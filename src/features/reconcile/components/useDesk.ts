@@ -1,22 +1,22 @@
 // Lo que se hace en la mesa. Cada cosa se ve al momento, dice qué pasó y deja «Deshacer»; las cifras las trae la respuesta
 // del núcleo, que ya viene con el resumen: aquí no se suma nada.
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
+import type { Undo } from '../../../app/data/useReversible';
 import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { playMoment, statementDone } from '../../../app/moments';
 import { useModule } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
-import { useUiStore } from '../../../app/state/uiStore';
 import { DomainError, type Id, type StatementLineView, type StatementRecordItem, type StatementSummary, type StatementView, type Tax } from '../../../core';
-import { t as tGlobal, useT, type TranslateParams } from '../../../i18n';
+import { t as tGlobal, useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { itemsOf, itemOf, offeredOf, withMark, withSolved, type RecordContext } from '../logic/desk';
+import { useHistory } from './useHistory';
 
-type Undo = () => Promise<unknown>;
 const NO_TAXES: readonly Tax[] = [];
 
 export function useDesk(view: StatementView) {
@@ -49,30 +49,9 @@ export function useDesk(view: StatementView) {
   const patch = useCallback((change: (v: StatementView) => StatementView) => client.setQueryData<StatementView>(key, (v) => (v === undefined ? v : change(v))), [client, id, ws]);
   const settle = (summary: StatementSummary, change: (v: StatementView) => StatementView = (v) => v) => patch((v) => ({ ...change(v), ...summary }));
   const reload = () => void client.invalidateQueries({ queryKey: key });
-  const warn = (error: unknown) => void pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, tGlobal) }, tone: 'warn' });
-
-  // Todo lo hecho desde que se abrió, en orden: `Z` va deshaciendo de lo último a lo primero.
-  const done = useRef<Array<{ undo: Undo; toast: number | null }>>([]);
-  const take = async (entry: { undo: Undo; toast: number | null }) => {
-    if (!done.current.includes(entry)) return;
-    done.current = done.current.filter((x) => x !== entry);
-    if (entry.toast !== null) useUiStore.getState().dismissToast(entry.toast);
-    try {
-      await entry.undo();
-    } catch (error) {
-      warn(error);
-      reload();
-    }
-  };
-  const remember = (undo: Undo, toast?: { key: string; params?: TranslateParams }) => {
-    const entry = { undo, toast: null as number | null };
-    done.current.push(entry);
-    if (toast !== undefined) entry.toast = pushToast({ message: toast.key, about: id, undo: () => void take(entry), ...(toast.params === undefined ? {} : { params: toast.params }) });
-  };
-  const undoLast = () => {
-    const last = done.current.at(-1);
-    if (last !== undefined) void take(last);
-  };
+  const { warn, remember, undoLast, forget } = useHistory(id, reload);
+  // Al salir de la mesa lo hecho ya no se deshace con `Z`; el aviso que siga a la vista, sí.
+  useEffect(() => forget, [forget]);
 
   /** Hace algo y dice si salió. Mientras tanto, sus filas esperan. */
   const run = async (which: ReadonlySet<Id> | 'all', act: () => Promise<void>): Promise<boolean> => {
@@ -175,7 +154,7 @@ export function useDesk(view: StatementView) {
       const undo: Undo = () => cuadra.reconciliation.reopen(id);
       // Lo celebra la propia pantalla, y además queda cómo volver atrás.
       playMoment(statementDone(id, { name: view.accountName, date: formatShortDate(value.statement.throughDate, today) }));
-      done.current = [];
+      forget();
       remember(undo, { key: 'reconciliation.toast.finished' });
     });
 

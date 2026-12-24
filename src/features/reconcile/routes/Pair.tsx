@@ -6,13 +6,13 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useReversible } from '../../../app/data/useReversible';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { pairGap, type Id, type StatementLineView, type StatementView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Input, KindBadge, List, ListItem, MovementRow, SheetSave, Skeleton } from '../../../ui';
+import { useHistory } from '../components/useHistory';
 import { openLines } from '../logic/desk';
 import { candidatesFor, search } from '../logic/pair';
 import '../reconcile.css';
@@ -35,7 +35,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   const t = useT();
   const sheet = useSheet();
   const cuadra = useCuadra();
-  const reversible = useReversible();
+  const history = useHistory(v.statement.id, () => undefined);
   const today = useToday();
   const currency = useCurrency();
   const money = useMoneyFormat({ reveal: true });
@@ -66,13 +66,16 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   const save = async () => {
     setBusy(true);
     const lineIds = lines.map((l) => l.id);
-    const ok = await reversible(async () => {
+    try {
       if (line.state === 'differs') await cuadra.reconciliation.unmatch(v.statement.id, [line.id]);
       await cuadra.reconciliation.match(v.statement.id, [{ lineIds, transactionIds: picked.map((m) => m.id) }]);
-      return () => cuadra.reconciliation.unmatch(v.statement.id, lineIds);
-    }, { key: 'reconciliation.toast.matched', about: v.statement.id });
-    setBusy(false);
-    if (ok) sheet.close();
+      history.remember(() => cuadra.reconciliation.unmatch(v.statement.id, lineIds), { key: 'reconciliation.toast.matched' });
+      sheet.close();
+    } catch (error) {
+      history.warn(error);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const state = gap.problem ?? (gap.differenceMinor === 0 ? 'even' : null);
