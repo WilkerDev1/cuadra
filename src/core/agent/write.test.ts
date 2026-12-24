@@ -315,6 +315,36 @@ const CASES: readonly Case[] = [
       return { operaciones: [{ que: 'reabrir', san: 'San del mercado' }] };
     },
   },
+  { name: 'un borrador de factura', tool: 'facturar', go: 'card', input: () => ({ operaciones: [{ que: 'crear', cliente: 'Yudelka Ejemplo', lineas: [{ descripcion: 'Instalación', cantidad: '2', precio: '1000.00' }] }] }) },
+  { name: 'una cotización para un cliente nuevo', tool: 'facturar', go: 'card', input: () => ({ operaciones: [{ que: 'crear', tipo: 'cotizacion', cliente: 'Panadería La Espiga', crear_persona: true, lineas: [{ descripcion: 'Letrero', precio: '3500.00' }] }] }) },
+  {
+    name: 'cambiar un borrador', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(() => draft('invoice'));
+      return { operaciones: [{ que: 'cambiar', factura: 'Yudelka', lineas: [{ descripcion: 'Instalación', precio: '1500.00' }], nota: 'entrega el viernes', vence: '2026-07-30' }] };
+    },
+  },
+  {
+    name: 'facturar una cotización', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.invoices.issue(await draft('quote')));
+      return { operaciones: [{ que: 'desde_cotizacion', factura: 'Yudelka Ejemplo' }] };
+    },
+  },
+  {
+    name: 'duplicar un documento', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(() => draft('invoice'));
+      return { operaciones: [{ que: 'duplicar', factura: 'Yudelka', tipo: 'cotizacion' }] };
+    },
+  },
+  {
+    name: 'una nota de crédito de parte', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.invoices.issue(await draft('invoice')));
+      return { operaciones: [{ que: 'nota_de_credito', factura: 'Yudelka', lineas: [{ descripcion: 'Instalación', precio: '200.00' }], nota: 'devolución' }] };
+    },
+  },
 ];
 
 const goal = async (name: string, initialMinor: number) => {
@@ -328,6 +358,8 @@ const san = async (more: { mine?: number[]; startDate?: string; organizer?: bool
   await moduleOn('san');
   return (await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San del mercado', quotaMinor: 200_000, numbers: 10, mine: more.mine ?? [3], freq: 'month', startDate: more.startDate ?? '2026-07-15', accountId: k.acc['banco']!, organizer: more.organizer ?? false })).value.id;
 };
+const draft = async (kind: 'invoice' | 'quote') =>
+  (await k.cuadra.invoices.create({ workspaceId: k.ws, kind, contactId: k.friend, lines: [{ description: 'Instalación', unitPriceMinor: 100_000 }] })).value.id;
 const savedView = () => k.cuadra.views.save({ workspaceId: k.ws, name: 'Todo', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
 
 /** Lo que se deja preparado va un rato antes que el ensayo, como lo demás que ya estaba en el libro. */

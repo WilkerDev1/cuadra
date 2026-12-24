@@ -10,6 +10,7 @@ import { contabilidad } from './contabilidad';
 import { contexto } from './contexto';
 import { corregir } from './corregir';
 import { deudas } from './deudas';
+import { facturar } from './facturar';
 import { fijos } from './fijos';
 import { historial } from './historial';
 import { impuestos } from './impuestos';
@@ -40,6 +41,7 @@ const writing = {
   guardar_persona: persona,
   deudas_y_cobros: deudas,
   sanes,
+  facturar,
   fijos_y_suscripciones: fijos,
   planificar,
   organizar_libro: organizar,

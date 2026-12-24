@@ -1340,6 +1340,138 @@
       }
     },
     {
+      "name": "facturar",
+      "title": "Facturas en borrador",
+      "description": "Guardar en borrador una factura o una cotización, cambiar un borrador, facturar una cotización, duplicar o preparar una nota de crédito. Un borrador no se debe ni mueve dinero. Emitir, anular, cobrar y descartar lo hace la persona. Cómo van lo dice consultar_personas con tema facturas.",
+      "risk": "write",
+      "modules": [
+        "invoices"
+      ],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear",
+                    "cambiar",
+                    "desde_cotizacion",
+                    "duplicar",
+                    "nota_de_credito"
+                  ],
+                  "description": "Todas dejan un borrador. cambiar: solo un borrador. desde_cotizacion: la factura de una cotización ya emitida. nota_de_credito: devuelve una factura emitida."
+                },
+                "factura": {
+                  "type": "string",
+                  "description": "Cuál documento ya hecho: referencia (fac_…), número o nombre del cliente. En crear no va."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "factura",
+                    "cotizacion"
+                  ],
+                  "description": "En crear y duplicar. Sin él, factura."
+                },
+                "cliente": {
+                  "type": "string",
+                  "description": "A nombre de quién: nombre o referencia (per_…)."
+                },
+                "crear_persona": {
+                  "type": "boolean",
+                  "description": "true si ese cliente es nuevo."
+                },
+                "lineas": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "descripcion": {
+                        "type": "string",
+                        "description": "Qué se vende."
+                      },
+                      "cantidad": {
+                        "type": "string",
+                        "description": "Con punto para los decimales: \"1.5\". Sin ella, 1."
+                      },
+                      "precio": {
+                        "type": "string",
+                        "description": "De cada uno, como texto: \"1250.00\"."
+                      },
+                      "descuento": {
+                        "type": "string",
+                        "description": "En dinero, de la línea entera."
+                      },
+                      "descuento_porciento": {
+                        "type": "string",
+                        "description": "O en porcentaje: \"10\"."
+                      },
+                      "itbis_incluido": {
+                        "type": "boolean",
+                        "description": "true si el precio ya trae el impuesto dentro."
+                      },
+                      "sin_itbis": {
+                        "type": "boolean",
+                        "description": "true si la persona dice que no lleva."
+                      },
+                      "impuesto": {
+                        "type": "string",
+                        "description": "Nombre del impuesto, si no es el de siempre."
+                      }
+                    },
+                    "required": [
+                      "descripcion"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Lo que lleva. En cambiar reemplaza todas las líneas; en nota_de_credito, sin ellas devuelve todo."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "Categoría de ingreso."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD. Sin ella, hoy."
+                },
+                "vence": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD, o \"no\". Sin él, los días de crédito del cliente."
+                },
+                "ncf": {
+                  "type": "string",
+                  "description": "El NCF o e-NCF que dio el sistema autorizado. Nunca se inventa."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota del documento."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 20 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "fijos_y_suscripciones",
       "title": "Fijos y suscripciones",
       "description": "Lo que se repite (alquiler, luz, sueldo, cuotas, suscripciones): crear, cambiar, registrar que se pagó o cobró, saltar, pausar, terminar o enlazar con un movimiento ya anotado. Qué hay y qué vence lo dice mirar_adelante. Un pago que no es de un fijo va en anotar_movimientos.",

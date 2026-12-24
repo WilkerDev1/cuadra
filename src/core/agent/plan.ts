@@ -72,6 +72,11 @@ export const PLAN_CALLS = [
   'sans.receive',
   'sans.close',
   'sans.reopen',
+  'invoices.create',
+  'invoices.update',
+  'invoices.fromQuote',
+  'invoices.duplicate',
+  'invoices.creditNote',
 ] as const;
 export type PlanCall = (typeof PLAN_CALLS)[number];
 export type Step = readonly [call: PlanCall, ...args: unknown[]];

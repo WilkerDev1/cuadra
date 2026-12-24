@@ -179,9 +179,12 @@ describe('órdenes escondidas y referencias ajenas', () => {
     await k.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 77_700, date: '2026-06-18', description: 'Gasto Escondido', values: {} });
     await k.cuadra.schedules.create({ workspaceId: other, kind: 'expense', accountId: cash, amountMinor: 77_700, description: 'Fijo Escondido', rule: { freq: 'month', startDate: '2026-07-01' } });
     await k.cuadra.goals.create({ workspaceId: other, accountId: cash, name: 'Meta Escondida', targetMinor: 77_700 });
+    const theirClient = (await k.cuadra.contacts.create({ workspaceId: other, name: 'Cliente Escondido' })).value.id;
+    await k.cuadra.settings.setWs(other, 'modules', { ...(await k.cuadra.settings.allWs(other)).modules, invoices: true });
+    await k.cuadra.invoices.create({ workspaceId: other, contactId: theirClient, lines: [{ description: 'Trabajo Escondido', unitPriceMinor: 77_700 }] });
     await k.cuadra.views.save({ workspaceId: other, name: 'Vista Escondida', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
     await k.cuadra.sans.create({ workspaceId: other, name: 'San Escondido', quotaMinor: 77_700, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: cash });
-    for (const book of [k.ws, other]) await k.cuadra.settings.setWs(book, 'modules', { ...(await k.cuadra.settings.allWs(book)).modules, goals: true, budget: true, san: true });
+    for (const book of [k.ws, other]) await k.cuadra.settings.setWs(book, 'modules', { ...(await k.cuadra.settings.allWs(book)).modules, goals: true, budget: true, san: true, invoices: true });
     const { key } = await connect('record', [k.ws]);
     const said: string[] = [];
     for (const [tool, input] of [
@@ -199,6 +202,8 @@ describe('órdenes escondidas y referencias ajenas', () => {
       ['organizar_libro', { operaciones: [{ que: 'quitar_vista', vista: 'escondida' }] }],
       ['organizar_libro', { operaciones: [{ que: 'desactivar_opcion', opcion: 'escondida' }] }],
       ['sanes', { operaciones: [{ que: 'poner', san: 'escondido' }] }],
+      ['facturar', { operaciones: [{ que: 'cambiar', factura: 'escondido', nota: 'x' }] }],
+      ['facturar', { operaciones: [{ que: 'crear', cliente: 'Yudelka Ejemplo', lineas: [{ descripcion: 'Escondido' }] }] }],
       ['anotar_movimientos', { espacio: 'Libro Reservado', ...expense() }],
       ['buscar_movimientos', { texto: 'Escondido' }],
       ['ver_historial', { periodo: 'todo', limite: 50 }],
@@ -211,6 +216,7 @@ describe('órdenes escondidas y referencias ajenas', () => {
     for (const [i, text] of said.entries()) if (i !== 0) expect(text, String(i)).not.toContain('Cuenta Escondida');
     expect(all).not.toContain('Vista Escondida');
     expect(all).not.toContain('San Escondido');
+    for (const hidden of ['Cliente Escondido', 'Trabajo Escondido']) expect(all).not.toContain(hidden);
   });
 });
 
@@ -495,7 +501,7 @@ it('ninguna llamada espera un temporizador', async () => {
   await k.cuadra.connections.startEditing(connection.id);
   const movimiento = await refOf(key, 'Fundas');
   const { modules } = await k.cuadra.settings.allWs(k.ws);
-  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, goals: true, san: true });
+  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, goals: true, san: true, invoices: true });
   await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['banco']!, name: 'Para el techo' });
   await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San de la casa', quotaMinor: 100, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: k.acc['banco']! });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'setImmediate', 'requestAnimationFrame', 'requestIdleCallback'] });
@@ -509,6 +515,7 @@ it('ninguna llamada espera un temporizador', async () => {
       ['planificar', { operaciones: [{ que: 'apartar', meta: 'Para el techo', monto: '1.00' }] }],
       ['organizar_libro', { operaciones: [{ que: 'crear_opcion', nombre: 'Jardinería', lado: 'gasto' }] }],
       ['sanes', { operaciones: [{ que: 'poner', san: 'San de la casa' }] }],
+      ['facturar', { operaciones: [{ que: 'crear', cliente: 'Yudelka Ejemplo', lineas: [{ descripcion: 'Trabajo', precio: '1.00' }] }] }],
       ['abrir_en_pantalla', { pantalla: 'facturas' }],
     ] as const) {
       const reply = await call(key, tool, input, tool === 'abrir_en_pantalla' ? 'see' : 'do');
