@@ -96,6 +96,9 @@ export function ButtonGroup<V extends string>({ label, options, value, onChange,
       }
     }
   };
+  // Sin ninguna marcada, con Tab se entra igual: por la primera que se pueda.
+  const chosen = options.findIndex((o) => o.value === value);
+  const entry = chosen >= 0 ? chosen : options.findIndex((o) => o.disabled !== true);
   return (
     <div role="radiogroup" aria-label={label} className={cx('ui-group', fullWidth === true && 'ui-group--full', className)}>
       {options.map((opt, i) => {
@@ -110,7 +113,7 @@ export function ButtonGroup<V extends string>({ label, options, value, onChange,
             type="button"
             role="radio"
             aria-checked={active}
-            tabIndex={active ? 0 : -1}
+            tabIndex={i === entry ? 0 : -1}
             disabled={opt.disabled}
             className="ui-group__opt"
             style={opt.tone === undefined ? undefined : ({ '--seg-tone': opt.tone } as CSSProperties)}

@@ -31,7 +31,7 @@ export type { TableProps, TableColumn } from './primitives/Table';
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
-export { Field, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
+export { Field, FieldAction, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
 export { DateField, DateRulesProvider } from './primitives/DateField';
 export { TextList } from './primitives/TextList';
@@ -50,6 +50,8 @@ export type { DateFieldProps, DateRules } from './primitives/DateField';
 export type { TextListProps } from './primitives/TextList';
 export type { EditableRowsProps } from './primitives/EditableRows';
 export type { SortItem } from './primitives/Sortable';
+export { PickGrid } from './primitives/PickGrid';
+export type { PickGridProps, PickOption } from './primitives/PickGrid';
 export { ChoiceTiles } from './primitives/ChoiceTiles';
 export { StartTiles, TintMark, tintVars } from './primitives/StartTiles';
 export type { StartTile, StartTilesProps, Tint, TintMarkProps } from './primitives/StartTiles';
