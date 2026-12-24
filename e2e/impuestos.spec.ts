@@ -259,6 +259,30 @@ test('una compra pagada en dos movimientos: se dice que es la misma factura, se 
   await expect((await rentals()).filter({ hasText: second! })).toHaveCount(1);
 });
 
+test('con los datos del comprobante abiertos, un Deshacer no se pisa al guardar', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await go(page, `/e/${ws}/impuestos/606`);
+  await main(page).locator('.tx-row, tbody tr').filter({ hasText: 'Alquiler de Equipos' }).first().getByText(/B01\d{8}/).click();
+  const open = sheet(page).getByRole('link', { name: /ITBIS, propina y más/ });
+  const tip = page.getByRole('textbox', { name: 'Propina legal' });
+  const save = page.getByRole('button', { name: 'Guardar', exact: true });
+  const none = /^(0(\.00)?)?$/;
+  await open.click();
+  await tip.fill('10');
+  await save.click();
+  await expect(tip).toHaveCount(0);
+  await open.click();
+  await expect(tip).toHaveValue(/^10(\.00)?$/);
+  // Se deshace con la hoja otra vez abierta: enseña lo de ahora, y guardar otra cosa no devuelve la propina.
+  await undo(page).click();
+  await expect(tip).toHaveValue(none);
+  await page.getByRole('textbox', { name: 'Selectivo al consumo' }).fill('5');
+  await save.click();
+  await expect(tip).toHaveCount(0);
+  await open.click();
+  await expect(tip).toHaveValue(none);
+});
+
 test('el 609 sin pagos al exterior se da por hecho con decirlo, y se deshace', async ({ page, colmado: _ }) => {
   const ws = await studio(page);
   await go(page, `/e/${ws}/ajustes/impuestos`);
