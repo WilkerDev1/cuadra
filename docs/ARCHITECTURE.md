@@ -3043,12 +3043,12 @@ Reglas comunes: semilla fija `20261126`; ancla = `clock.today()` (los datos siem
 
 Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado en la tabla de captura), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
 
-**Entrar sin esperar.** Anotar un libro guardado a guardado son miles de idas y vueltas a la base, y cada una es un `postMessage` en la web. Con `CuadraDeps.demoBuilder` (`src/app/demo`), cada libro se anota con los mismos servicios en una base SQLite en memoria, dentro de un worker de usar y tirar (`build`), y vuelve como imagen de SQLite. El núcleo la mete en el libro de la persona en UNA transacción, con sus ids, su cadena y sus sellos (3.20). No es un guardado de `mutate`: ese ya ocurrió, acción por acción, donde se armó. El libro que entra es el mismo que anotado aquí, tabla por tabla (`demo-book.test.ts`, `demo-builder.test.ts`, `demo-install.test.ts`). En la base desechable, además, los lotes entran en bloque (`demo-bulk.ts`) y sin los índices secundarios.
+**Entrar sin esperar.** Anotar un libro guardado a guardado son miles de idas y vueltas a la base, y cada una es un `postMessage` en la web. Con `CuadraDeps.demoBuilder` (`src/app/demo`), cada libro se anota con los mismos servicios en una base SQLite en memoria, dentro de un worker de usar y tirar (`build`), y vuelve como imagen de SQLite, que la web y la app nativa adjuntan (7.3). El núcleo la mete en el libro de la persona en UNA transacción, con sus ids, su cadena y sus sellos (3.20). No es un guardado de `mutate`: ese ya ocurrió, acción por acción, donde se armó. El libro que entra es el mismo que anotado aquí, tabla por tabla (`demo-book.test.ts`, `demo-builder.test.ts`, `demo-install.test.ts`). En la base desechable, además, los lotes entran en bloque (`demo-bulk.ts`) y sin los índices secundarios.
 
 - Se entra con el primero (`onBook`). Los demás llegan detrás, de uno en uno, y la lista de espacios les guarda el sitio (`demo.pending`).
 - Lo que falta se anota en el ajuste `sys.demo.pending` dentro de la misma transacción que mete cada libro. Cerrar a medias no deja ninguno a medio llenar: al abrir, `resume` trae los que faltan. No sale en los respaldos y restaurar uno lo borra.
 - Si el worker no arranca, falla o calla 45 s antes del primer libro, se anota aquí, como siempre. Si falla con uno de los siguientes, se dejan de esperar.
-- La app nativa no tiene constructor: su CSP no deja workers ni `wasm` (`tauri.conf.json`) y allí se anota guardado a guardado. Darle uno pide `'wasm-unsafe-eval'` en `script-src` y `'self'` en `worker-src`.
+- La app nativa arma igual: su CSP deja solo los workers propios (`worker-src 'self'`) y `wasm` (`'wasm-unsafe-eval'` en `script-src`), y la imagen se adjunta con `db_image_*` (7.3).
 
 `demo.perf.test.ts` cuenta las idas a la base de un guardado normal, de anotar un libro y de instalar los cuatro.
 
@@ -3197,14 +3197,16 @@ src-tauri/
 └── src/
     ├── main.rs              # llama a cuadra_lib::run()
     ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
-    └── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
+    ├── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
+    ├── image.rs             # la imagen de un libro armado aparte: temporal, comprobación y ATTACH
+    └── save.rs              # el archivo que se está guardando
 ```
 
 Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 | Comando | Firma | Nota |
 |---|---|---|
-| `db_open` | `() -> DbInfo { sqlite_version, path }` | abre o reutiliza la conexión; si el webview se recargó a mitad de una transacción, la deshace |
+| `db_open` | `() -> DbInfo { sqlite_version, path, binary_ipc }` | abre o reutiliza la conexión; si el webview se recargó a mitad de una transacción, la deshace y suelta la imagen adjunta. Al abrir de nuevas borra las que dejara una app muerta a medias |
 | `db_all` | `(sql, params?) -> Vec<JsonRow>` | parámetros JSON (posicionales o con nombre) → `rusqlite::types::Value`; BLOB en ida y vuelta |
 | `db_run` | `(sql, params?) -> { changes }` | |
 | `db_run_many` | `(sql, rows) -> { changes }` | sentencia preparada reutilizada, atómica |
@@ -3212,15 +3214,21 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 | `db_exec` | `(sql)` | migraciones, `BEGIN IMMEDIATE`, `COMMIT`, `ROLLBACK` |
 | `db_export` | `() -> bytes` | `VACUUM INTO` a un temporal y lectura (respuesta binaria cruda) |
 | `db_close` | `()` | checkpoint del WAL y cierre |
+| `db_image_begin` | `()` | temporal nuevo en la caché privada (nombre aleatorio, 0600); suelta el anterior |
+| `db_image_chunk` | cuerpo: bytes, o `{ data: base64 }` | un trozo más de la imagen, en orden |
+| `db_image_attach` | `(alias, len)` | comprueba largo, cabecera, versión del esquema y `quick_check`, y la adjunta de solo lectura |
+| `db_image_detach` | `()` | desadjunta y borra |
 | `save_begin` | `(name) -> destino \| null` | «Guardar como» nativo; null si se cancela |
 | `save_chunk` | cuerpo: bytes | un trozo más, en orden |
 | `save_end` / `save_cancel` | `()` | deja el archivo en su sitio, o abandona el temporal |
 
-**La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
+**La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`, y `db_image_attach` solo para su `ATTACH`, con una ruta que elige Rust). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
+
+**La imagen de un libro** (`withAttachedImage` del puerto, como en la web). El núcleo copia las tablas con `INSERT … SELECT` en una transacción, así que instalar un ejemplo son unas pocas idas y no una por cada montón de filas. La imagen se adjunta `immutable=1`: solo se escribe en el libro, porque con WAL una transacción sobre dos archivos no es atómica entre ellos. En Unix el temporal se borra en cuanto SQLite lo tiene abierto. El escritorio manda sus bytes crudos; en Android el puente no lleva cuerpos binarios (Tauri los convierte en una lista JSON de casi cuatro letras por byte), así que van en base64 y a trozos de 512 KB.
 
 **Guardar y abrir.** En escritorio se escribe en un temporal y se renombra, así un disco lleno no estropea el respaldo anterior. En Android el selector del sistema entrega un `content://` y Rust escribe a través de `tauri-plugin-fs` (sin permisos de archivos para el webview). Abrir usa el `<input type="file">` de siempre: los dos webviews muestran el selector nativo.
 
-**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, marcos ni código en línea. Admite hilos propios (`worker-src 'self'`) y compilar WebAssembly (`'wasm-unsafe-eval'`), que es lo que piden los lectores de PDF y de QR; nada de `unsafe-eval` ni de `blob:`. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
+**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, marcos ni código en línea. Admite hilos propios (`worker-src 'self'`) y compilar WebAssembly (`'wasm-unsafe-eval'`), que es lo que piden los lectores de PDF y de QR y el que arma el ejemplo; nada de `unsafe-eval` ni de `blob:`. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
 
 Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
 
