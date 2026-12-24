@@ -28,7 +28,13 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure, 
   const t = useT();
   const cuadra = useCuadra();
   const picker = useRef<HTMLInputElement>(null);
+  const pick = useRef<HTMLButtonElement>(null);
+  const note = useRef<HTMLButtonElement>(null);
   const [over, setOver] = useState(false);
+  // Mientras se abre, el botón se apaga y el foco se cae: si no se pudo, va a lo que se puede hacer.
+  useEffect(() => {
+    if (failure !== null && !reading && document.activeElement === document.body) (note.current ?? pick.current)?.focus();
+  }, [failure, reading]);
   const take = (files: FileList | null | undefined) => {
     const file = files?.[0];
     // Soltar o pegar otro mientras se abre uno: se ignora, como el botón.
@@ -55,13 +61,13 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure, 
     <div className="imp-file" onPaste={paste} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={drop}>
       <div className={cx('imp-drop', over && 'is-over')} onDragEnter={() => setOver(true)} onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setOver(false)}>
         <input ref={picker} type="file" hidden accept={IMPORT_ACCEPT} onChange={(e) => { take(e.currentTarget.files); e.currentTarget.value = ''; }} />
-        <Button size="lg" icon={FolderOpen} loading={reading && locked === null} onClick={() => picker.current?.click()}>
+        <Button ref={pick} size="lg" icon={FolderOpen} loading={reading && locked === null} onClick={() => picker.current?.click()}>
           {t('import.file.pick')}
         </Button>
         <span className="imp-drop__kinds">{t('import.file.kinds')}</span>
       </div>
       {locked === null ? null : <Unlock key={locked.file.name} name={locked.file.name} wrong={locked.wrong} reading={reading} onUnlock={onUnlock} />}
-      {failure === null ? null : <Banner tone="error" {...(onNote === null ? {} : { action: <Button icon={SquarePen} onClick={onNote}>{t('import.file.note')}</Button> })}>{typeof failure === 'string' ? t(`import.file.${failure}`) : errorMessage(failure, t)}</Banner>}
+      {failure === null ? null : <Banner tone="error" {...(onNote === null ? {} : { action: <Button ref={note} icon={SquarePen} onClick={onNote}>{t('import.file.note')}</Button> })}>{typeof failure === 'string' ? t(`import.file.${failure}`) : errorMessage(failure, t)}</Banner>}
       <FieldGroup>
         <Field label={t('import.text.label')}>
           <Textarea rows={8} value={text} onChange={(e) => onText(e.currentTarget.value)} placeholder={t('import.text.example')} spellCheck={false} />
