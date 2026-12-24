@@ -78,6 +78,25 @@ test('saltar las preguntas también abre un espacio', async ({ page }) => {
   await expect(page).toHaveURL(/\/por-venir\/suscripciones$/);
 });
 
+test('descartar el Excel del principio deja el libro abierto y se puede seguir', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Tengo un Excel' }).click();
+  await page.getByRole('radio', { name: 'Mi negocio' }).click();
+  const task = page.getByRole('dialog', { name: 'Traer datos' });
+  await task.getByLabel('O pega una lista').fill('hielo 300\ngasolina 1,500');
+  await task.getByRole('button', { name: 'Leer la lista' }).click();
+  await expect(task.getByRole('button', { name: 'Traer 2 movimientos' })).toBeVisible();
+  await task.getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+  await expect(task).toBeHidden();
+  await expect(page).toHaveURL(/#\/e\/[^/]+$/);
+  await expect(page).not.toHaveTitle(/Traer datos/);
+  // Nada queda frenando la salida, y ni Traer ni las preguntas están detrás.
+  expect(await page.evaluate(() => (history.state as { idx: number }).idx)).toBe(0);
+  await page.getByRole('link', { name: 'Movimientos' }).first().click();
+  await expect(page).toHaveURL(/\/movimientos$/);
+});
+
 /** Renglones que ocupa cada palabra del nombre: una palabra partida ocupa dos. */
 const wordLines = (name: HTMLElement) => {
   const text = name.firstChild as Text;

@@ -35,7 +35,8 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   live.current = pathname;
   const [meta, setMeta] = useState<Meta>({ path: pathname, dirty: false, title: null });
   const { dirty, title } = meta.path === pathname ? meta : { dirty: false, title: null };
-  // El bloqueador lee la referencia: `setDirty(false)` y salir en el mismo tic (guardar) no debe preguntar.
+  // El bloqueador lee la referencia: `setDirty(false)` y salir en el mismo tic (guardar) no debe preguntar. Al salir de la
+  // hoja entera se olvida: escondida, su pregunta no se vería y frenaría toda la app.
   const unsaved = useRef<string | null>(null);
   /** La entrada de la que ya se pidió salir: un segundo aviso del navegador no retrocede dos veces. */
   const leaving = useRef<string | null>(null);
@@ -48,13 +49,14 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       if (leaving.current === key) return;
       leaving.current = key;
       const steps = whole ? trail.below + (trail.linked ? 1 : 0) : trail.below > 0 || trail.linked ? 1 : 0;
-      const toPage = () => void navigate(trail.bg, { replace: true });
-      if (steps === 0) toPage();
-      else if (whole && !trail.linked) {
+      if (whole) unsaved.current = null;
+      if (steps === 0) return void navigate(trail.bg, { replace: true });
+      if (whole && !trail.linked) {
         // Enlace directo con fichas encima: se baja hasta la primera y se cambia por su lista, sin enseñarla.
+        openAfterLeaving(key, trail.bg, true);
         setGone(true);
-        void Promise.resolve(navigate(-steps)).then(toPage);
-      } else void navigate(-steps);
+      }
+      void navigate(-steps);
     },
     [key, navigate, trail],
   );
@@ -64,6 +66,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
     (page: string) => {
       if (leaving.current === key) return;
       leaving.current = key;
+      unsaved.current = null;
       // Con la página de detrás en el historial se vuelve a ella y la nueva va encima; si no, ocupa su sitio.
       const steps = trail.below + (trail.linked ? 1 : 0);
       if (steps === 0) return void navigate(page, { replace: true });
