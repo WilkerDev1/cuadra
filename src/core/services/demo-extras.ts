@@ -2,8 +2,11 @@
 // contactos y datos fiscales antes de anotar; después, facturas, cuentas compartidas, la conciliación a medias,
 // apartados, asientos, lo ya presentado y el mes cerrado. Cada cosa queda fechada el día que le toca.
 import { addDays, monthKey } from '../dates';
-import { lastDayOfMonth, type DemoCount, type DemoFiscal, type DemoInvoice, type DemoPlan, type DemoStatement } from '../demo/plan';
+import { type DemoCount, type DemoFiscal, type DemoInvoice, type DemoPlan, type DemoStatement } from '../demo/plan';
 import { DomainError } from '../errors';
+import { chainHash, chainHead } from '../integrity/seal';
+import { runSeries, type SqlStep, type SqlValue } from '../ports';
+import { multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
 import type { Id, IsoDate, Minor, Tax } from '../types';
 import type { CoreDeps } from '../uow';
 import { createAttentionService } from './attention';
@@ -25,7 +28,7 @@ import { createShareService } from './share';
 import { createSignalsService } from './signals';
 import { createTaxesService } from './taxes';
 import { createTransactionsService } from './transactions';
-import { createVouchersService } from './vouchers';
+import { cleanDetails, createVouchersService } from './vouchers';
 
 /** El reloj guionizado del sembrado: cada cosa queda fechada el día en que ocurre en el plan. */
 export interface ScriptTime {
@@ -240,17 +243,71 @@ export async function seedStatement(ctx: ExtrasContext, s: DemoStatement, openin
 
 /**
  * El tipo de gasto del 606, solo en las compras que tienen comprobante: puesto por categoría, todo gasto de esa
- * categoría sin NCF saldría como un dato por arreglar.
+ * categoría sin NCF saldría como un dato por arreglar. Se aplica en una sola transacción, con la misma validación
+ * (`cleanDetails`), los mismos cambios y la misma cadena real del historial que `vouchers.update`.
  */
 async function seedExpenseTypes(deps: CoreDeps, f: DemoFiscal, anchor: IsoDate, keys: Keys, workspaceId: Id): Promise<void> {
-  const vouchers = createVouchersService(deps, createTransactionsService(deps));
   const byContact = new Map(f.expenseTypes.byContact.map((c) => [lookup(keys.options, `${c.field}.${c.key}`, 'option'), c.type]));
-  for (let month = f.since; month <= monthKey(anchor); month = monthKey(addDays(lastDayOfMonth(`${month}-01`), 1))) {
-    for (const v of await vouchers.list(workspaceId, { reportMonth: month, side: 'received' })) {
-      if (v.number === null || v.purchaseType !== null) continue;
-      await vouchers.update(v.id, { purchaseType: (v.contactId === null ? undefined : byContact.get(v.contactId)) ?? f.expenseTypes.usual });
+  const lastMonth = monthKey(anchor);
+  await deps.driver.transaction(async (tx) => {
+    const rows = await tx.all<{ id: Id; number: string; contact_option_id: Id | null }>(
+      `SELECT id, number, contact_option_id FROM vouchers
+       WHERE workspace_id = ? AND side = 'received' AND voided_at IS NULL
+         AND number IS NOT NULL AND purchase_type IS NULL
+         AND report_month >= ? AND report_month <= ?
+       ORDER BY report_month, doc_date, number, id`,
+      [workspaceId, f.since, lastMonth],
+    );
+    if (rows.length === 0) return;
+    let head = await chainHead(tx, workspaceId);
+    const now = deps.clock.now().toISOString();
+    const updateSteps: SqlStep[] = [];
+    const auditLogRows: SqlValue[][] = [];
+    const auditChangeRows: SqlValue[][] = [];
+    const auditChainRows: SqlValue[][] = [];
+    for (const v of rows) {
+      const purchaseType = (v.contact_option_id === null ? undefined : byContact.get(v.contact_option_id)) ?? f.expenseTypes.usual;
+      cleanDetails({ purchaseType });
+      updateSteps.push({ sql: 'UPDATE vouchers SET purchase_type = ?, updated_at = ? WHERE id = ?', params: [purchaseType, now, v.id] });
+      const actionId = deps.ids.next();
+      const auditRecord: AuditLogRecord = {
+        id: actionId,
+        workspace_id: workspaceId,
+        at: now,
+        action: 'edit',
+        entity_type: 'voucher',
+        entity_id: v.id,
+        account_id: null,
+        batch_id: null,
+        message: 'audit.voucher.edit',
+        params: toJson({ number: v.number }),
+        meta: null,
+      };
+      const changeRecord: AuditChangeRecord = {
+        action_id: actionId,
+        ord: 0,
+        entity_id: v.id,
+        path: 'purchase_type',
+        old_value: 'null',
+        new_value: toJson(purchaseType),
+      };
+      auditLogRows.push(recordValues('audit_log', auditRecord));
+      auditChangeRows.push(recordValues('audit_log_changes', changeRecord));
+      const pos = (head?.pos ?? 0) + 1;
+      const prevHash = head?.hash ?? '';
+      const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, [changeRecord], []);
+      auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
+      head = { pos, hash };
     }
-  }
+    const allSteps: SqlStep[] = [
+      ...updateSteps,
+      ...multiInsertSteps('audit_log', auditLogRows, 200),
+      ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
+      ...multiInsertSteps('audit_chain', auditChainRows, 200),
+    ];
+    for (let at = 0; at < allSteps.length; at += 50) await runSeries(tx, allSteps.slice(at, at + 50));
+  });
+  deps.events.emit({ workspaceId, tables: ['vouchers', 'audit_log'], reason: 'vouchers.update' });
 }
 
 /** Apartados, asientos, lo presentado y el mes cerrado: en ese orden, que el cierre va al final. */

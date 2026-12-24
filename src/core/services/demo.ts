@@ -428,7 +428,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
           const txRows: SqlValue[][] = [];
           const fvRows: SqlValue[][] = [];
           const taxRows: SqlValue[][] = [];
-          const voucherBatches: Array<{ at: string; items: NewVoucher[] }> = [];
+          const allVouchers: NewVoucher[] = [];
           const auditLogRows: SqlValue[][] = [];
           const auditSealRows: SqlValue[][] = [];
           const auditChainRows: SqlValue[][] = [];
@@ -443,7 +443,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
             for (const r of prepared.records) txRows.push(recordValues('transactions', r));
             for (const v of prepared.fieldValues) fvRows.push(recordValues('transaction_field_values', v));
             for (const x of prepared.taxes) taxRows.push(recordValues('transaction_taxes', x));
-            if (prepared.vouchers.length > 0) voucherBatches.push({ at, items: prepared.vouchers });
+            for (const v of prepared.vouchers) allVouchers.push({ ...v, at });
             for (const accId of prepared.touchedAccounts) touchedAccounts.add(accId);
 
             const actionId = deps.ids.next();
@@ -516,25 +516,25 @@ export function createDemoService(deps: CoreDeps): DemoService {
           const now = clock.now().toISOString();
           await enterMaintenance(tx, now);
           const steps: SqlStep[] = [
-            ...multiInsertSteps('batches', batchRows, 200),
+            ...multiInsertSteps('batches', batchRows, 500),
             ...[...touchedAccounts].map((id) => ({
               sql: 'UPDATE accounts SET next_seq = ? WHERE id = ?',
               params: [Number(wsCtx.accounts.get(id)!.next_seq), id] as SqlValue[],
             })),
-            ...multiInsertSteps('transactions', txRows, 200),
-            ...multiInsertSteps('transaction_field_values', fvRows, 200),
-            ...multiInsertSteps('transaction_taxes', taxRows, 200),
+            ...multiInsertSteps('transactions', txRows, 500),
+            ...multiInsertSteps('transaction_field_values', fvRows, 500),
+            ...multiInsertSteps('transaction_taxes', taxRows, 500),
           ];
           for (let at = 0; at < steps.length; at += 20) await runSeries(tx, steps.slice(at, at + 20));
 
-          for (const vb of voucherBatches) {
-            await insertVouchers({ tx, clock: new FixedClock(vb.at), ids: deps.ids, touch: (...t) => bus.emit({ tables: t }) }, workspaceId, vb.items, { shared: false });
+          if (allVouchers.length > 0) {
+            await insertVouchers({ tx, clock, ids: deps.ids, touch: (...t) => bus.emit({ tables: t }) }, workspaceId, allVouchers, { shared: false });
           }
 
           const auditSteps: SqlStep[] = [
-            ...multiInsertSteps('audit_log', auditLogRows, 200),
+            ...multiInsertSteps('audit_log', auditLogRows, 500),
             ...multiInsertSteps('audit_seals', auditSealRows, 500),
-            ...multiInsertSteps('audit_chain', auditChainRows, 200),
+            ...multiInsertSteps('audit_chain', auditChainRows, 500),
             { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
           ];
           for (let at = 0; at < auditSteps.length; at += 20) await runSeries(tx, auditSteps.slice(at, at + 20));
@@ -639,7 +639,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
         };
         const inMinor = Money.sum(it.rows.filter((r) => r.kind === 'income').map((r) => r.amountMinor));
         const outMinor = Money.sum(it.rows.filter((r) => r.kind === 'expense').map((r) => r.amountMinor));
-        const preview = await importCsv.preview(workspaceId, accountId, raw, mapping);
+        const preview = await importCsv.preview(workspaceId, accountId, raw, mapping, { propose: false });
         const include = preview.rows.filter((r) => r.draft !== null && r.status !== 'error' && r.status !== 'opening_suspect').map((r) => r.index);
         if (include.length !== it.rows.length || preview.fileTotals.inMinor !== inMinor || preview.fileTotals.outMinor !== outMinor) {
           const issues = preview.rows.filter((r) => r.status === 'error').slice(0, 3).map((r) => r.issues.join('+'));
@@ -1040,6 +1040,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
       // evita mantener 10 árboles extra fila a fila (todas las restricciones UNIQUE y PK siguen activas).
       if (!deps.driver.info.persistent) {
         await deps.driver.exec(`
+          PRAGMA foreign_keys = OFF;
           DROP INDEX IF EXISTS tx_ws_date;
           DROP INDEX IF EXISTS tx_ws_status;
           DROP INDEX IF EXISTS tx_ws_book;
@@ -1052,36 +1053,42 @@ export function createDemoService(deps: CoreDeps): DemoService {
           DROP INDEX IF EXISTS audit_changes_entity;
         `);
       }
-      const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];
-      if (opts.image === true) {
-        const verified = await deps.driver.get<{ value: string; updated_at: Timestamp }>(
-          "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
-        );
-        const tables = {} as BackupFile['tables'];
-        for (const table of BACKUP_TABLES) {
-          tables[table] = { columns: table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]], rows: [] };
+      try {
+        const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];
+        if (opts.image === true) {
+          const verified = await deps.driver.get<{ value: string; updated_at: Timestamp }>(
+            "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
+          );
+          const tables = {} as BackupFile['tables'];
+          for (const table of BACKUP_TABLES) {
+            tables[table] = { columns: table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]], rows: [] };
+          }
+          return {
+            result,
+            tables,
+            image: await deps.driver.exportBytes(),
+            backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
+          };
         }
-        return {
-          result,
-          tables,
-          image: await deps.driver.exportBytes(),
-          backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
-        };
+        return readTx(deps, async (tx) => {
+          const verified = await tx.get<{ value: string; updated_at: Timestamp }>(
+            "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
+          );
+          return {
+            result,
+            tables: await readTables(
+              tx,
+              { scope: 'workspace', workspaceId: result.value.workspace.id },
+              { unordered: true, singleWorkspace: true },
+            ),
+            backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
+          };
+        });
+      } finally {
+        if (!deps.driver.info.persistent) {
+          await deps.driver.exec('PRAGMA foreign_keys = ON').catch(() => undefined);
+        }
       }
-      return readTx(deps, async (tx) => {
-        const verified = await tx.get<{ value: string; updated_at: Timestamp }>(
-          "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
-        );
-        return {
-          result,
-          tables: await readTables(
-            tx,
-            { scope: 'workspace', workspaceId: result.value.workspace.id },
-            { unordered: true, singleWorkspace: true },
-          ),
-          backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
-        };
-      });
     },
     async pending() {
       const pending = await readPending(deps.driver);

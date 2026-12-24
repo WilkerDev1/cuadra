@@ -48,17 +48,27 @@ const byFirst = <T extends readonly [string, ...unknown[]]>(a: T, b: T): number 
  * Sin impuestos, el contenido es el mismo que antes de que existieran: los sellos anteriores siguen valiendo.
  */
 export function sealOf(t: SealedMovement, values: readonly SealedValue[], taxes: readonly SealedTax[] = []): string {
-  const fields = values
-    .map((v) => [v.field_id, v.value_text, v.value_number, v.value_date, v.value_option_id, v.value_bool] as const)
-    .sort(byFirst);
-  return sha256Hex(
-    JSON.stringify([
-      SEAL_VERSION, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date,
-      t.description, t.notes, t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id,
-      t.transfer_group_id, t.recorded_at, fields,
-      ...(taxes.length > 0 ? [[...taxes].sort(byFirst)] : []),
-    ]),
-  ).slice(0, 32);
+  const fields: Array<readonly [string, string | null, number | null, string | null, string | null, number | null]> =
+    values.length === 0 ? [] : new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i]!;
+    fields[i] = [v.field_id, v.value_text, v.value_number, v.value_date, v.value_option_id, v.value_bool];
+  }
+  if (fields.length > 1) fields.sort(byFirst);
+  const payload =
+    taxes.length > 0
+      ? [
+          SEAL_VERSION, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date,
+          t.description, t.notes, t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id,
+          t.transfer_group_id, t.recorded_at, fields,
+          taxes.length > 1 ? [...taxes].sort(byFirst) : taxes,
+        ]
+      : [
+          SEAL_VERSION, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date,
+          t.description, t.notes, t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id,
+          t.transfer_group_id, t.recorded_at, fields,
+        ];
+  return sha256Hex(JSON.stringify(payload)).slice(0, 32);
 }
 
 /** Sello de la imagen que dejó el trigger en sys_unsealed.before (vista sys_movement_image). */
@@ -230,12 +240,46 @@ interface TouchedItem {
   last_seal: string | null;
 }
 
+type LightSealRow = {
+  action: string | null;
+  head_pos: number | null;
+  head_hash: string | null;
+  changes: string;
+  has_unsealed: number;
+};
+
 /**
  * Pone la acción recién escrita al final de la cadena de su ámbito y sella los movimientos que tocó. La primera
  * vez que un ámbito con historia previa entra en la cadena, encadena lo anterior y sella todos sus movimientos.
  * Devuelve true si ya comprobó y limpió todo `sys_unsealed` (ahorra la consulta `hasUnsealed` en uow.ts).
  */
-export async function sealAction(tx: SqlExecutor, actionId: Id): Promise<boolean> {
+export async function sealAction(tx: SqlExecutor, actionId: Id, mayHaveMovements = true): Promise<boolean> {
+  // Camino ligero cuando la acción no tocó movimientos (cuentas, campos, comprobantes, vistas, fijos…):
+  // evita construir CTEs y subconsultas JSON sobre transactions/sys_unsealed. Si por descuido hubiera algo en
+  // sys_unsealed o la cadena aún no existiera, cae al camino completo sin perder ninguna garantía.
+  if (!mayHaveMovements) {
+    const light = await tx.get<LightSealRow>(
+      `SELECT
+         (SELECT ${jsonObjectSql('audit_log', 'a')} FROM audit_log a WHERE a.id = :id) AS action,
+         (SELECT c.pos FROM audit_chain c WHERE c.scope = COALESCE((SELECT workspace_id FROM audit_log WHERE id = :id), '') ORDER BY c.pos DESC LIMIT 1) AS head_pos,
+         (SELECT c.hash FROM audit_chain c WHERE c.scope = COALESCE((SELECT workspace_id FROM audit_log WHERE id = :id), '') ORDER BY c.pos DESC LIMIT 1) AS head_hash,
+         (SELECT json_group_array(${jsonObjectSql('audit_log_changes', 'ch')})
+            FROM (SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id = :id ORDER BY ord) ch) AS changes,
+         EXISTS (SELECT 1 FROM sys_unsealed) AS has_unsealed`,
+      { id: actionId },
+    );
+    if (light === undefined || light.action === null) throw new Error('sealAction: la acción no existe');
+    if (light.head_pos !== null && Number(light.has_unsealed) === 0) {
+      const action = JSON.parse(light.action) as AuditLogRecord;
+      const scope = scopeOf(action.workspace_id);
+      const changes = light.changes === '[]' ? [] : (JSON.parse(light.changes) as AuditChangeRecord[]);
+      const at = { scope, pos: Number(light.head_pos) + 1, prevHash: light.head_hash! };
+      const hash = chainHash(at, action, changes, []);
+      await tx.run(insertSql('audit_chain'), [actionId, scope, at.pos, at.prevHash, hash]);
+      return true;
+    }
+  }
+
   // En el caso habitual (cadena iniciada y ≤ CHUNK tocados), toda la lectura sale en UNA ida al driver.
   // CROSS JOIN fija el orden: siempre se parte de sys_unsealed (pocas filas) y se busca en transactions por PK.
   const bundle = await tx.get<FastSealRow>(

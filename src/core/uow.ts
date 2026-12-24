@@ -104,8 +104,10 @@ export async function mutate<T>(
       open = false;
     }
     // El historial se encadena aquí, con todo ya escrito: ningún servicio puede olvidarse de hacerlo.
+    const mayHaveMovements =
+      touched.has('transactions') || touched.has('transaction_field_values') || touched.has('transaction_taxes') || touched.has('batches');
     let allCleared = false;
-    if (auditActionId !== null) allCleared = await sealAction(tx, auditActionId);
+    if (auditActionId !== null) allCleared = await sealAction(tx, auditActionId, mayHaveMovements);
     else if (touched.has('transactions') || touched.has('transaction_field_values')) {
       throw new DomainError('write_without_history', { reason });
     }

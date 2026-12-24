@@ -127,11 +127,14 @@ export function sha256Hex(input: string | Uint8Array): string {
     h7 = (h7 + h) | 0;
   }
 
-  const words = [h0, h1, h2, h3, h4, h5, h6, h7];
-  let hex = '';
-  for (let i = 0; i < 8; i++) {
-    const w = words[i]!;
-    hex += HEX[(w >>> 24) & 0xff]! + HEX[(w >>> 16) & 0xff]! + HEX[(w >>> 8) & 0xff]! + HEX[w & 0xff]!;
-  }
-  return hex;
+  return (
+    HEX[(h0 >>> 24) & 0xff]! + HEX[(h0 >>> 16) & 0xff]! + HEX[(h0 >>> 8) & 0xff]! + HEX[h0 & 0xff]! +
+    HEX[(h1 >>> 24) & 0xff]! + HEX[(h1 >>> 16) & 0xff]! + HEX[(h1 >>> 8) & 0xff]! + HEX[h1 & 0xff]! +
+    HEX[(h2 >>> 24) & 0xff]! + HEX[(h2 >>> 16) & 0xff]! + HEX[(h2 >>> 8) & 0xff]! + HEX[h2 & 0xff]! +
+    HEX[(h3 >>> 24) & 0xff]! + HEX[(h3 >>> 16) & 0xff]! + HEX[(h3 >>> 8) & 0xff]! + HEX[h3 & 0xff]! +
+    HEX[(h4 >>> 24) & 0xff]! + HEX[(h4 >>> 16) & 0xff]! + HEX[(h4 >>> 8) & 0xff]! + HEX[h4 & 0xff]! +
+    HEX[(h5 >>> 24) & 0xff]! + HEX[(h5 >>> 16) & 0xff]! + HEX[(h5 >>> 8) & 0xff]! + HEX[h5 & 0xff]! +
+    HEX[(h6 >>> 24) & 0xff]! + HEX[(h6 >>> 16) & 0xff]! + HEX[(h6 >>> 8) & 0xff]! + HEX[h6 & 0xff]! +
+    HEX[(h7 >>> 24) & 0xff]! + HEX[(h7 >>> 16) & 0xff]! + HEX[(h7 >>> 8) & 0xff]! + HEX[h7 & 0xff]!
+  );
 }

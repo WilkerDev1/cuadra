@@ -169,7 +169,7 @@ function assertExtra(extra: NonNullable<VoucherDetails['extra']>): void {
   if (f.concept !== undefined && !['royalties', 'digital', 'other'].includes(f.concept)) throw bad('foreign.concept', f.concept);
 }
 
-function cleanDetails(d: VoucherDetails): VoucherDetails {
+export function cleanDetails(d: VoucherDetails): VoucherDetails {
   const out: VoucherDetails = { ...d };
   if (d.docDate !== undefined && !isIsoDate(d.docDate)) throw new DomainError('invalid_date', { field: 'docDate' });
   if (d.reportMonth !== undefined && !isIsoDate(`${d.reportMonth}-01`)) throw new DomainError('invalid_date', { field: 'reportMonth' });
