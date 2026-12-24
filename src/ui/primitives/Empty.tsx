@@ -6,7 +6,8 @@ import { TintMark, tintVars, type TintMarkProps } from './Tint';
 export interface StartTile extends Omit<TintMarkProps, 'size'> {
   id: string;
   label: string;
-  href: string;
+  /** Sin dirección, la pieza abre algo aquí mismo (una hoja) y es un botón. */
+  href?: string;
   onOpen: () => void;
 }
 
@@ -62,14 +63,16 @@ function Start({ ask, items, lead, leadLast = false, more = false }: Extract<Emp
   const tiles = items.length === 0 ? null : (
     <div className="ui-empty__tiles">
       <ul className="ui-starts" aria-labelledby={id}>
-        {items.map(({ id: key, label, href, onOpen, tint, icon, children }) => (
-          <li key={key}>
-            <a className="ui-start ui-state" href={href} style={tintVars(tint)} onClick={tap(onOpen)}>
+        {items.map(({ id: key, label, href, onOpen, tint, icon, children }) => {
+          const body = (
+            <>
               <TintMark tint={tint} {...(icon === undefined ? {} : { icon })}>{children}</TintMark>
               <span className="ui-start__label">{label}</span>
-            </a>
-          </li>
-        ))}
+            </>
+          );
+          const look = { className: 'ui-start ui-state', style: tintVars(tint) };
+          return <li key={key}>{href === undefined ? <button type="button" {...look} onClick={onOpen}>{body}</button> : <a {...look} href={href} onClick={tap(onOpen)}>{body}</a>}</li>;
+        })}
       </ul>
     </div>
   );
@@ -86,7 +89,7 @@ function Start({ ask, items, lead, leadLast = false, more = false }: Extract<Emp
 }
 
 /** La pieza grande de un comienzo: el papel de la pantalla en blanco. Toda ella abre el formulario. */
-export function StartLead({ label, href, onOpen, tint, icon, children }: Omit<StartTile, 'id'>) {
+export function StartLead({ label, href, onOpen, tint, icon, children }: Omit<StartTile, 'id'> & { href: string }) {
   return (
     <a className="ui-lead ui-state" href={href} style={tintVars(tint)} onClick={tap(onOpen)}>
       <span className="ui-lead__draw" aria-hidden="true">{children}</span>

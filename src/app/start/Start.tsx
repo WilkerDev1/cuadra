@@ -11,11 +11,15 @@ import { useGo } from '../registry/navigation';
 import { canStart, inSpace } from './rules';
 
 export type StartItem = Omit<StartTile, 'href' | 'onOpen'> & {
-  /** La ruta, con el formulario ya empezado (`?cual=…`). */
-  to: string;
   /** Solo si este espacio lo lleva encendido. */
   module?: ModuleId;
-};
+} & (
+    | {
+        /** La ruta, con el formulario ya empezado (`?cual=…`). */
+        to: string;
+      }
+    | { onOpen: () => void }
+  );
 
 export interface StartProps {
   /** «¿En qué san estás?». */
@@ -37,11 +41,17 @@ export function useCanStart(): boolean | null {
   return ws === undefined ? null : canStart({ hidden, lent: lent !== null, archived: ws.archivedAt !== null });
 }
 
+function tileOf({ module: _, ...item }: StartItem, go: (to: string) => void): StartTile {
+  if (!('to' in item)) return item;
+  const { to, ...tile } = item;
+  return { ...tile, href: hrefOf(to), onOpen: () => go(to) };
+}
+
 export function Start({ ask, said, items, ...rest }: StartProps) {
   const go = useGo();
   const { modules } = useSpaceProfile();
   const can = useCanStart();
   if (can === null) return null;
   if (!can) return said === undefined ? null : <EmptyState message={said} />;
-  return <EmptyState kind="start" ask={ask} items={inSpace(items, modules).map(({ to, module: _, ...item }) => ({ ...item, href: hrefOf(to), onOpen: () => go(to) }))} {...rest} />;
+  return <EmptyState kind="start" ask={ask} items={inSpace(items, modules).map((item) => tileOf(item, go))} {...rest} />;
 }

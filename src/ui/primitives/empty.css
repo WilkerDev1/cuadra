@@ -57,7 +57,7 @@
   display: flex; flex-direction: column; justify-content: space-between; gap: var(--s-3); min-inline-size: 0;
   padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3); border-radius: var(--shape-xl);
   background-color: var(--tint-soft); color: var(--c-on-surface); font: var(--type-title-md); text-decoration: none;
-  overflow-wrap: anywhere; touch-action: manipulation;
+  overflow-wrap: anywhere; touch-action: manipulation; border: 0; text-align: start; cursor: pointer;
   transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
 }
 .ui-start .ui-tint { --size: 3rem; }
