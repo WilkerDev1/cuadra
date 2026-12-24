@@ -118,6 +118,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
 | Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
 | De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado. Si es una cosa del libro (un fijo, una deuda, una factura), su icono y su tinta salen de `thingMark` (`app/registry/marks`) |
+| De qué es una categoría | `CategoryMark` | Su icono sobre su color, el mismo en toda la app: en Anotar, en los selectores, a la cabeza de cada movimiento, en Presupuesto, Resumen y Ajustes. Sale de `categoryLook`: el nombre manda, después la clave de su plantilla y, si no se reconoce, su inicial. El color guardado siempre gana. Donde solo hay un id, `CategoryIcon` y `optionMark` (`app/data/categories`). Cuadrado blando; las personas van en círculo |
 | Qué cambió: antes y después | `ChangeLines` (`app/record`) | Lo de antes tachado, flecha, lo de ahora. Igual en la ficha y en Historial |
 | Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
 | Filtros activos | `FilterChips`, `PeriodPicker` | |

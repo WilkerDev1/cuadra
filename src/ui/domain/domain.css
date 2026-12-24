@@ -315,6 +315,21 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 @keyframes ui-seal-in { from { scale: 2.4; rotate: -12deg; } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-seal-in {} }
 
+/* ---------- Icono de una categoría: cuadrado blando (las personas van en círculo) ---------- */
+.ui-cat {
+  --size: 2.5rem;
+  display: inline-grid; place-items: center; flex: none; inline-size: var(--size); block-size: var(--size); border-radius: 30%;
+  background: var(--tint-soft); color: color-mix(in srgb, var(--tint) 78%, var(--c-on-surface));
+  transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
+}
+.ui-cat svg { inline-size: 52%; block-size: 52%; stroke-width: 2; }
+.ui-cat--sm { --size: 1.625rem; }
+.ui-cat--sm svg { inline-size: 62%; block-size: 62%; }
+.ui-cat--lg { --size: 3rem; }
+.ui-cat__letter { font: 700 calc(var(--size) * .42)/1 var(--font); }
+.ui-cat.is-solid { background: var(--tint); color: var(--c-on-primary); }
+@media (forced-colors: active) { .ui-cat { border: 1px solid CanvasText; } }
+
 /* ---------- Distintivo de espacio ---------- */
 .ui-person {
   display: grid; place-items: center; flex: none; inline-size: var(--mark-size, 2.5rem); block-size: var(--mark-size, 2.5rem); border-radius: 50%;

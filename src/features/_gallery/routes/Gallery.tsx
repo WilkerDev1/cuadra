@@ -8,7 +8,7 @@ import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  IconButton, InfoTip, InOut, Input,
+  CategoryMark, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, PersonMark, PickGrid, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
@@ -377,6 +377,8 @@ function Fields() {
   );
 }
 
+/** Por su nombre, por la clave de su plantilla, con color propio y sin reconocer. */
+const CATEGORIES = [{ label: 'Colmado' }, { label: 'Luz' }, { label: 'Gasolina' }, { label: 'Lo de la distribuidora', key: 'mercancia' }, { label: 'Hielo', color: '#8a3ffc' }, { label: 'Zurrapa' }];
 const ACCOUNTS = [
   { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, uses: 90, detail: <AmountText currency={DOP} minor={2_845_000} size="row" /> },
   { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText currency={DOP} minor={18_420_050} size="row" /> },
@@ -602,6 +604,16 @@ function Marks() {
         <Button size="sm" onClick={() => setK(k + 1)}>
           Repetir
         </Button>
+      </Row>
+      <Row>
+        {CATEGORIES.map((c) => (
+          <span key={c.label} className="gal-cat">
+            <CategoryMark category={c} size="lg" />
+            <CategoryMark category={c} solid />
+            <CategoryMark category={c} size="sm" />
+            <span className="t-meta">{c.label}</span>
+          </span>
+        ))}
       </Row>
       <Row>
         {(['income', 'expense', 'transfer', 'opening'] as TxKind[]).map((kind) => (
