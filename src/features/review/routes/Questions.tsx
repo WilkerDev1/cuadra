@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { questionState } from '../../../core';
 import { shareText } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useMoneyFormat, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
@@ -22,7 +22,6 @@ export function Component() {
   const workspace = useWorkspace();
   const book = useBook(ws);
   const query = useQuestions(ws);
-  const money = useMoneyFormat();
   const toast = usePushToast();
   const compact = useBreakpoint() === 'compact';
   const [editing, setEditing] = useState<string | null>(null);
@@ -36,7 +35,7 @@ export function Component() {
 
   const share = async () => {
     const text = questionsText(t('review.questions.shareTitle', { name: workspace.data?.name ?? '' }), open, {
-      date: (d) => formatDate(d), money, more: (n) => t('review.andMore', { n }), untitled: t('review.untitled'),
+      date: (d) => formatDate(d), currency, more: (n) => t('review.andMore', { n }), untitled: t('review.untitled'),
     });
     try {
       if ((await shareText(text)) === 'copied') toast({ message: 'review.questions.copied' });

@@ -1,8 +1,10 @@
 package app.cuadra.android
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -11,19 +13,29 @@ import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintManager
+import android.provider.OpenableColumns
+import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.RandomAccessFile
+import org.json.JSONObject
 
-/** Lo que Tauri no cubre en Android: barras del sistema, teclado, texto compartido, impresión y vibración. */
+/** Lo que Tauri no cubre en Android: barras del sistema, teclado, lo compartido, impresión y vibración. */
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var sharedText = ""
+  private var sharedFile: Uri? = null
   private var background = Color.WHITE
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,10 +70,34 @@ class MainActivity : TauriActivity() {
   }
 
   private fun receive(intent: Intent): Boolean {
-    if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return false
-    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED) ?: return false
+    if (intent.action != Intent.ACTION_SEND) return false
+    val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+    if (file != null) {
+      // Solo lo que otra app presta: un `file://` podría señalar dentro de la carpeta de Cuadra.
+      if (file.scheme != ContentResolver.SCHEME_CONTENT || file.authority?.startsWith(packageName) == true) return false
+      synchronized(this) { sharedFile = file }
+      return true
+    }
+    if (intent.type != "text/plain") return false
+    // Uno de más: así la web sabe que no cabía entero y lo dice, en vez de recibirlo cortado.
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED + 1) ?: return false
     synchronized(this) { sharedText = text }
     return true
+  }
+
+  private val sharedCopy by lazy { File(cacheDir, "compartido") }
+
+  /** Copia contando: el tamaño que declara la otra app puede faltar o mentir. */
+  private fun copyShared(input: InputStream, out: OutputStream): Long {
+    val chunk = ByteArray(CHUNK)
+    var total = 0L
+    while (true) {
+      val read = input.read(chunk)
+      if (read < 0) return total
+      total += read
+      if (total > MAX_SHARED_FILE) return TOO_BIG
+      out.write(chunk, 0, read)
+    }
   }
 
   /** Puente con `src/data/tauri/nativeShell.ts`. El webview llama desde otro hilo. */
@@ -80,6 +116,35 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun takeSharedText(): String = synchronized(this@MainActivity) { sharedText.also { sharedText = "" } }
+
+    /** Copia el archivo a la caché de la app, porque el permiso para leerlo dura lo que esta pantalla, y dice cómo es. */
+    @JavascriptInterface
+    fun takeSharedFile(): String {
+      val uri = synchronized(this@MainActivity) { sharedFile.also { sharedFile = null } } ?: return ""
+      val name = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+      } catch (_: RuntimeException) { null }
+      val size = try {
+        contentResolver.openInputStream(uri)?.use { input -> sharedCopy.outputStream().use { copyShared(input, it) } } ?: -1L
+      } catch (_: IOException) { -1L } catch (_: RuntimeException) { -1L }
+      if (size < 0) sharedCopy.delete()
+      return JSONObject().put("name", name ?: "").put("type", contentResolver.getType(uri) ?: "").put("size", size).toString()
+    }
+
+    @JavascriptInterface
+    fun readSharedFile(offset: Double): String = try {
+      RandomAccessFile(sharedCopy, "r").use { file ->
+        file.seek(offset.toLong())
+        val chunk = ByteArray(CHUNK)
+        val read = file.read(chunk)
+        if (read <= 0) "" else Base64.encodeToString(chunk, 0, read, Base64.NO_WRAP)
+      }
+    } catch (_: IOException) { "" }
+
+    @JavascriptInterface
+    fun dropSharedFile() {
+      sharedCopy.delete()
+    }
 
     @JavascriptInterface
     fun print() = runOnUiThread {
@@ -126,6 +191,10 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
-    const val MAX_SHARED = 20_000
+    const val MAX_SHARED = 500_000
+    const val CHUNK = 512 * 1024
+    /** El mismo tope que `compartir-sw.js`. */
+    const val MAX_SHARED_FILE = 200L * 1024 * 1024
+    const val TOO_BIG = -2L
   }
 }

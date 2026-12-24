@@ -23,8 +23,8 @@ export function csvRows(text: string, opts: { delimiter?: string } = {}): { rows
   // Una comilla sin cerrar hace que la celda se trague las filas siguientes sin avisar: se relee línea a línea.
   const swallowed = parsed.errors.some((e) => e.type === 'Quotes') && parsed.data.some((r) => r.some((c) => c.includes('\n') || c.includes('\r')));
   const data = swallowed ? parseLineByLine(clean, parsed.meta.delimiter) : parsed.data;
-  // Quita el apóstrofo que pone csvSafeText al exportar (cabeceras incluidas: el CSV modelo y los exportados
-  // llevan los nombres de campo protegidos y deben volver a reconocerse).
+  // Quita el apóstrofo que pone csvSafeText al exportar (cabeceras incluidas: lo exportado lleva los nombres de campo
+  // protegidos y debe volver a reconocerse).
   const rows = (data.filter((r) => Array.isArray(r)) as string[][]).map((r) => r.map(csvUnsafeText));
   return { rows, delimiter: parsed.meta.delimiter };
 }
@@ -34,9 +34,4 @@ export function parseCsvText(text: string, opts: { delimiter?: string } = {}): R
   const { rows, delimiter } = csvRows(text, opts);
   // papaparse deja una fila [''] por el salto de línea final.
   return { ...tableFromRows(rows, { source: 'csv' }), delimiter };
-}
-
-/** Filas → CSV con BOM, para que Excel lea bien las tildes. */
-export function csvText(rows: readonly (readonly string[])[]): string {
-  return `\uFEFF${Papa.unparse(rows as string[][], { delimiter: ',', newline: '\r\n' })}\r\n`;
 }

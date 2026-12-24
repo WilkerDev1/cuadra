@@ -2,7 +2,7 @@
 // vibración y texto compartido desde otras apps. En el navegador no hace nada.
 import { openNativeShell, type NativeShell } from '../data';
 import { setHapticEngine } from '../ui';
-import { deliverSharedText } from './state/sharedText';
+import { deliverSharedFile, deliverSharedText } from './state/sharedText';
 import { THEME_COLOR } from './state/theme';
 
 export type BackAction = 'cancel' | 'popover' | 'history' | 'exit';
@@ -63,6 +63,8 @@ export async function startNative(): Promise<void> {
   followTheme(shell);
   if (shell.print !== null) window.print = shell.print;
   setHapticEngine(shell.haptic);
-  shell.onSharedText((text) => deliverSharedText(text)); // la misma entrada que el share_target de la web
+  // La misma entrada que el share_target de la web.
+  shell.onSharedText((text) => deliverSharedText(text));
+  shell.onSharedFile((file) => deliverSharedFile(file instanceof File ? { file, more: 0 } : file));
   await shell.onBack((canGoBack) => goBack(shell, canGoBack));
 }

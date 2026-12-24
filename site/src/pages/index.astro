@@ -10,10 +10,10 @@ import Never from '../home/Never.astro';
 import Profile from '../home/Profile.astro';
 import Write from '../home/Write.astro';
 import Base from '../layouts/Base.astro';
-import { APP } from '../lib/site';
+import Open from '../layouts/Open.astro';
 
 /** Los libros contables se enseñan cuando la app tenga su pantalla. El cálculo ya es el del núcleo. */
-const SHOW_LEDGER = false;
+const SHOW_LEDGER = true;
 ---
 
 <Base
@@ -33,7 +33,7 @@ const SHOW_LEDGER = false;
   <Install />
   <div class="closing-say" slot="closing">
     <h2>Abre la libreta y anota lo de hoy.</h2>
-    <a class="button" href={APP}>Abrir Cuadra</a>
+    <Open />
   </div>
 </Base>
 

@@ -6,6 +6,7 @@
 // - Lo seguro se marca al abrir. Lo demás se propone: primero lo que ya está anotado, luego un fijo pendiente, el abono
 //   de una deuda y, por último, un movimiento nuevo. Nada se crea ni se enlaza sin que se acepte.
 // - Que un movimiento conciliado no cambie lo guardan movement-guard.ts y el trigger `reconciled_movement` (005).
+import { autofill, type FillContext } from '../autofill';
 import { addDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
 import { statementBalanced } from '../facts';
@@ -15,14 +16,16 @@ import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type Acco
 import { balanceOf, type LineState, type StatementBalance } from '../statements/balance';
 import { fileInvalid } from '../statements/limits';
 import { matchStatement, type MatchLine, type MatchMovement, type MatchReason, type NearMatch } from '../statements/match';
-import { proposeForLines, readable, type DebtCandidate, type HabitCandidate, type LineProposal, type PendingCandidate } from '../statements/propose';
+import { proposeForLines, readable, type DebtCandidate, type LineProposal, type MovementFill, type PendingCandidate, type TransferCandidate } from '../statements/propose';
 import { readStatement, type StatementSource } from '../statements/read';
 import type { ParsedLine, ParsedStatement, StatementLayout, StatementNote, StatementTable } from '../statements/types';
+import type { TaxInput } from '../tax-math';
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { signedSql } from './balances';
 import { addEntry, debtMovementKind } from './debts';
+import { loadFillContext } from './habits';
 import { loadUpcoming, planPost, scheduleItems, writePosts, type PostPlan, type UpcomingState } from './schedules';
 import type { StatementMemory } from './settings';
 import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
@@ -45,6 +48,8 @@ export interface StatementInput {
   throughDate?: IsoDate;
   /** El archivo dice estar en otra moneda y aun así se quiere usar. */
   ignoreCurrency?: boolean;
+  /** Se lee aunque todo esté ya conciliado, para decir cuáles son. Solo para `preview`. */
+  listReconciled?: boolean;
 }
 
 export interface StatementPreview {
@@ -60,6 +65,8 @@ export interface StatementPreview {
   lines: ParsedLine[];
   /** Líneas que se saltan porque ya están en una conciliación terminada. */
   alreadyReconciled: number;
+  /** Esas líneas, y en qué puesto iban entre todas. */
+  reconciled: Array<{ at: number; line: ParsedLine }>;
   skipped: ParsedStatement['skipped'];
   notes: StatementNote[];
   /** Solo si venía en columnas: para enseñarla y corregir `layout`. */
@@ -140,6 +147,8 @@ export interface StatementRecordItem {
   description?: string;
   notes?: string;
   values?: FieldValues;
+  /** Los impuestos que ya van dentro del monto: los de la propuesta, u otros. Sin decirlo, ninguno. */
+  taxes?: TaxInput[]; // movement
   /** Por defecto la del banco. */
   date?: IsoDate;
   otherAccountId?: Id; // transfer
@@ -213,7 +222,7 @@ const DAYS_BACK = 60;
 const DAYS_AHEAD = 7;
 const MAX_MISSING = 2_000;
 const MAX_CANDIDATES = 20_000;
-const MAX_HABITS = 1_500;
+const MAX_TRANSFERS = 1_500;
 export const MAX_REASON_LENGTH = 200;
 const DEFAULT_DESCRIPTION = 'Movimiento del banco';
 /** Motivo que pone el núcleo al dejar fuera lo que pasó antes del saldo inicial del libro. */
@@ -440,7 +449,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
   let parsed: ParsedStatement | null = null;
   let remembered = false;
   const preview: StatementPreview = {
-    accounts: [], index: 0, fromDate: null, throughDate: null, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0,
+    accounts: [], index: 0, fromDate: null, throughDate: null, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
     skipped: [], notes: [], table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
   };
   if (input.source !== undefined) {
@@ -478,17 +487,18 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
       [account.id, lines[0]?.date ?? today],
     );
     const left = new Map(seen.map((r) => [r.key, r]));
-    const fresh = lines.filter((l) => {
+    const fresh = lines.filter((l, at) => {
       const r = left.get(`${l.date}|${l.amountMinor}|${l.description}|${l.reference}`);
       if (r === undefined || Number(r.n) === 0) return true;
       r.n = Number(r.n) - 1;
       if (openingMinor !== null) openingMinor += l.amountMinor;
+      preview.reconciled.push({ at, line: l });
       return false;
     });
-    if (lines.length > 0 && fresh.length === 0) throw fileInvalid('already_imported', { statementId: seen[0]!.statement_id });
-    preview.alreadyReconciled = lines.length - fresh.length;
+    if (lines.length > 0 && fresh.length === 0 && input.listReconciled !== true) throw fileInvalid('already_imported', { statementId: seen[0]!.statement_id });
+    preview.alreadyReconciled = preview.reconciled.length;
     preview.lines = fresh;
-    preview.fromDate = preview.alreadyReconciled > 0 ? fresh[0]!.date : parsed.fromDate;
+    preview.fromDate = preview.alreadyReconciled > 0 ? (fresh[0]?.date ?? null) : parsed.fromDate;
     preview.throughDate = parsed.throughDate !== null && parsed.throughDate > addDays(today, 1) ? [today, fresh.at(-1)?.date ?? today].reduce((a, b) => (a > b ? a : b)) : parsed.throughDate;
     // Sin saldos en el archivo, se sigue desde el último que dijo el banco.
     preview.openingMinor = openingMinor ?? (last === undefined ? null : Number(last.closing_minor));
@@ -527,7 +537,10 @@ async function looksFlipped(tx: SqlExecutor, accountId: Id, parsed: ParsedStatem
     const reversed = parsed.lines.filter((l) => amounts.has(-l.amountMinor)).length;
     if (straight !== reversed) return reversed > straight;
   }
-  // Sin nada que comparar: una tarjeta a la que se le debe al cliente es rara.
+  // Sin nada que comparar: una tarjeta a la que se le debe al cliente es rara. Pero si casi todo ya viene en negativo, lo
+  // raro es el saldo: voltearlo guardaría cada compra como un abono.
+  const negative = parsed.lines.filter((l) => l.amountMinor < 0).length;
+  if (negative > 1 && negative * 2 > parsed.lines.length) return false;
   return (parsed.closingMinor ?? 0) > 0 && (await bookBalance(tx, accountId)) <= 0;
 }
 
@@ -681,36 +694,31 @@ function debtsOf(st: UpcomingState): DebtCandidate[] {
   });
 }
 
-/** Lo que se hizo antes: con esa línea del banco, y si no, con esa descripción en el libro. Categoría y contacto. */
-async function loadHabits(tx: SqlExecutor, st: UpcomingState, accountId: Id): Promise<HabitCandidate[]> {
-  type Row = { text: string; signed: number; kind: string; description: string; other: string | null; chosen: string | null };
-  const shared = `${SIGNED} AS signed, t.kind, t.description,
-    (SELECT o.account_id FROM transactions o WHERE o.transfer_group_id = t.transfer_group_id AND o.id <> t.id) AS other,
-    (SELECT json_group_object(v.field_id, v.value_option_id) FROM transaction_field_values v JOIN fields f ON f.id = v.field_id
-      WHERE v.transaction_id = t.id AND f.role IN ('category', 'contact') AND v.value_option_id IS NOT NULL) AS chosen`;
+/** Las transferencias hechas antes: con esa línea del banco, y si no, con esa descripción en el libro. */
+async function loadTransfers(tx: SqlExecutor, st: UpcomingState, accountId: Id): Promise<TransferCandidate[]> {
+  type Row = { text: string; signed: number; description: string; other: string; last: string };
+  const shared = `${SIGNED} AS signed, t.description, o.account_id AS other, t.date || t.recorded_at AS last`;
+  const other = 'JOIN transactions o ON o.transfer_group_id = t.transfer_group_id AND o.id <> t.id JOIN accounts a ON a.id = o.account_id AND a.archived_at IS NULL';
   const bank = await tx.all<Row>(
-    `SELECT l.description AS text, ${shared} FROM statements s JOIN statement_lines l ON l.statement_id = s.id
-     JOIN statement_items i ON i.line_id = l.id JOIN transactions t ON t.id = i.transaction_id
-     WHERE s.account_id IN (SELECT id FROM accounts WHERE workspace_id = ?) AND t.status = 'active' AND t.kind <> 'opening'
-     ORDER BY s.account_id = ? DESC, l.date DESC, l.ord DESC LIMIT ?`,
-    [st.ws.workspace.id, accountId, MAX_HABITS],
+    `SELECT l.description AS text, ${shared} FROM statement_items i JOIN statement_lines l ON l.id = i.line_id JOIN transactions t ON t.id = i.transaction_id ${other}
+     WHERE t.workspace_id = ? AND t.status = 'active' ORDER BY t.account_id = ? DESC, l.date DESC, l.ord DESC LIMIT ?`,
+    [st.ws.workspace.id, accountId, MAX_TRANSFERS],
   );
   const book = await tx.all<Row>(
-    `SELECT t.description AS text, ${shared} FROM transactions t WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
-     ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT ?`,
-    [st.ws.workspace.id, MAX_HABITS],
+    `SELECT t.description AS text, ${shared} FROM transactions t ${other}
+     WHERE t.account_id = ? AND t.status = 'active' ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT ?`,
+    [accountId, MAX_TRANSFERS],
   );
-  const habit = (from: 'bank' | 'book') => (r: Row): HabitCandidate => {
-    const values: FieldValues = {};
-    for (const [fieldId, first] of Object.entries(fromJson<Record<Id, Id>>(r.chosen) ?? {})) {
-      const option = st.ws.options.get(st.ws.options.get(first)?.merged_into_id ?? first);
-      if (option !== undefined && option.deactivated_at === null && st.ws.fields.get(fieldId)?.deactivated_at === null) values[fieldId] = { type: 'list', optionId: option.id };
-    }
-    const other = r.other !== null && st.ws.accounts.get(r.other)?.archived_at === null ? r.other : null;
-    return { text: r.text, from, sign: Number(r.signed) > 0 ? 1 : -1, description: r.description, values, otherAccountId: other };
-  };
-  return [...bank.map(habit('bank')), ...book.map(habit('book'))];
+  return [...bank, ...book].map((r) => ({ text: r.text, sign: Number(r.signed) > 0 ? 1 : -1, description: r.description, otherAccountId: r.other, last: r.last }));
 }
+
+/** Con qué anotar una línea: el mismo motor que rellena el formulario, el texto y lo que se trae de un archivo. */
+const fillLine = (ctx: FillContext, accountId: Id) => (line: MatchLine): MovementFill => {
+  const f = autofill({ kind: line.amountMinor > 0 ? 'income' : 'expense', accountId, amountMinor: Math.abs(line.amountMinor), date: line.date, description: line.description, values: {} }, ctx);
+  const filled = Object.entries(f.values);
+  const category = ctx.fields.find((x) => x.role === 'category')?.id ?? '';
+  return { concept: f.concept, values: Object.fromEntries(filled.map(([id, v]) => [id, v.value])), taxIds: f.taxIds?.value ?? [], why: f.values[category]?.why ?? filled[0]?.[1].why ?? (f.concept === null ? null : 'alike'), last: f.last };
+};
 
 /** Para cada línea pendiente, qué hacer. En orden: lo ya anotado, y lo que falta por anotar. */
 async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Promise<{ proposals: Map<Id, StatementProposal>; near: Map<Id, NearMatch> }> {
@@ -727,8 +735,8 @@ async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Pro
     const found = proposeForLines(rest, {
       pending: pendingOf(st, core.account.id, addDays(core.row.through_date, DAYS_AHEAD)),
       debts: debtsOf(st),
-      habits: await loadHabits(tx, st, core.account.id),
-    });
+      transfers: await loadTransfers(tx, st, core.account.id),
+    }, fillLine(await loadFillContext(tx, core.row.workspace_id), core.account.id));
     for (const [lineId, p] of found) proposals.set(lineId, p);
   }
   return { proposals, near: new Map(result.near.map((n) => [n.lineId, n])) };
@@ -1194,6 +1202,7 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
         drafts.push({ lineId: line.id, as: 'movement', draft: {
           accountId: core.account.id, kind: into ? 'income' : 'expense', amountMinor: size, date,
           description: item.description === undefined ? text(own?.description).slice(0, MAX_DESCRIPTION_LENGTH) : text(undefined), notes, values: item.values ?? own?.values ?? {},
+          ...(item.taxes === undefined ? {} : { taxes: item.taxes }),
         } });
       }
       used.add(line.id);

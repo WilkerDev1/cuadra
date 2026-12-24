@@ -1,4 +1,6 @@
 // Anotar con lo mínimo, repartir desde el mismo formulario y retomar un lote que quedó a medias.
+import { readFile } from 'node:fs/promises';
+import readXlsxFile from 'read-excel-file/node';
 import { expect, go, test } from './fixtures';
 import { chooseItem, keypad, searchList, sheet } from './helpers';
 
@@ -106,4 +108,33 @@ test('buscar y elegir varios están a un toque, y soltar lo buscado devuelve la 
   await expect(bar).toBeHidden();
   await main.getByRole('button', { name: /^Quitar.*«?ventas de la/ }).first().click();
   await expect(phrase).toHaveCount(0);
+});
+
+test('lo marcado se exporta a Excel con sus movimientos y el resumen de eso mismo', async ({ page, colmado, mobile }) => {
+  // «Todo»: el filtro no recorta ningún periodo.
+  await go(page, `/e/${colmado}/movimientos?periodo=all`);
+  const main = page.getByRole('main');
+  await searchList(page, mobile, 'ventas de la');
+  if (mobile) {
+    await page.getByRole('button', { name: 'Más de Movimientos' }).click();
+    await page.getByRole('menuitem', { name: 'Elegir varios' }).click();
+  } else await main.getByRole('button', { name: 'Elegir', exact: true }).click();
+  const boxes = main.getByRole('checkbox', { name: /Ventas de la/ });
+  await boxes.nth(0).click();
+  await boxes.nth(1).click();
+  const bar = page.getByRole('toolbar', { name: 'Acciones sobre lo marcado' });
+  await expect(bar).toContainText('2 marcados');
+  await bar.getByRole('button', { name: 'Más acciones' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Exportar' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/marcados.*\.xlsx$/);
+  const sheets = await readXlsxFile(await readFile((await download.path()) ?? ''));
+  expect(sheets.map((s) => s.sheet).slice(0, 2)).toEqual(['Movimientos', 'Resumen']);
+  const [movements, summary] = sheets;
+  const listed = movements!.data.filter((r) => r.some((c) => typeof c === 'string' && c.startsWith('Ventas de la')));
+  expect(listed).toHaveLength(2);
+  // El resumen suma esas dos entradas y nada más.
+  const header = movements!.data.find((r) => r.includes('Entrada'))!;
+  const total = listed.reduce((sum, r) => sum + Number(r[header.indexOf('Entrada')]), 0);
+  expect(total).toBeGreaterThan(0);
+  expect(summary!.data.flat().some((c) => typeof c === 'number' && Math.abs(c - total) < 0.005)).toBe(true);
 });

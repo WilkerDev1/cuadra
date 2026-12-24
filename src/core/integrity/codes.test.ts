@@ -101,6 +101,18 @@ describe('emitir y comprobar', () => {
     expect(await t.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'match', printed: { inMinor: 500, openingsMinor: 0 } });
   });
 
+  it('con algo fechado después, el código no cambia al llegar ese día', async () => {
+    await sale(500, '2026-05-10');
+    await sale(40, '2026-07-01');
+    const recipe = t.cuadra.reports.preset('summary', { preset: 'all' });
+    const report = await t.cuadra.reports.issueCode(ws.id, await t.cuadra.reports.build(ws.id, recipe), 'Todo');
+    const books = await t.cuadra.books.issueCode(ws.id, await t.cuadra.books.pack(ws.id, { from: '2026-01-01', to: '2026-12-31' }), 'Libros');
+    const states = async () => Promise.all([report, books].map(async (c) => (await t.cuadra.integrity.verifyCode(c.code)).status));
+    expect(await states()).toEqual(['match', 'match']);
+    t.clock.set('2026-07-02T12:00:00Z');
+    expect(await states()).toEqual(['match', 'match']);
+  });
+
   it('título vacío o espacio inexistente', async () => {
     await expect(issue('  ')).rejects.toMatchObject({ code: 'name_required' });
     const doc = await t.cuadra.reports.build(ws.id, t.cuadra.reports.preset('summary', { preset: 'all' }));

@@ -85,6 +85,7 @@ nav li + li { margin: 0; }
 .button:hover { background: var(--c-highlight-press); }
 .button:active { border-radius: 0.85rem; scale: 0.97; opacity: 1; }
 .button--quiet { background: color-mix(in srgb, var(--c-on-forest) 21%, var(--c-forest)); color: var(--c-on-forest); }
+.button--soon, .button--soon:is(:hover, :active) { border: 2px solid currentColor; border-radius: 1.5rem; background: none; color: inherit; scale: 1; cursor: default; }
 .button--quiet:hover { background: color-mix(in srgb, var(--c-on-forest) 30%, var(--c-forest)); }
 
 /* ---------- Pie: el nombre en grande y el cuadro de la marca por punto ---------- */
