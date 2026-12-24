@@ -10,7 +10,7 @@ import { useT } from '../../../i18n';
 import { Banner, IconButton, PageHeader, Skeleton } from '../../../ui';
 import { PaperActions } from '../components/PaperActions';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
-import { usePaperWords, usePlace } from '../use';
+import { usePaperWords, usePlace, useScreenPaperWords } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -18,17 +18,19 @@ export function Component() {
   const { go } = usePlace();
   const money = useMoneyFormat();
   const words = usePaperWords();
+  const seen = useScreenPaperWords();
   const { invoiceId = '' } = useParams();
   const q = useCuadraQuery(queryDefs.invoiceDocument(useWorkspaceId(), invoiceId));
   const paper = useMemo(() => (q.data === undefined ? null : invoicePaper(q.data, words)), [q.data, words]);
+  const onScreen = useMemo(() => (q.data === undefined ? null : invoicePaper(q.data, seen)), [q.data, seen]);
   if (q.isError) return <><PageHeader title={t('invoices.one')} /><Banner tone="info">{t('contacts.gone')}</Banner></>;
-  if (q.data === undefined || paper === null) return <Skeleton rows={8} />;
+  if (q.data === undefined || paper === null || onScreen === null) return <Skeleton rows={8} />;
   const title = invoiceTitle(q.data, t);
   return (
     <div className="ppl-doc">
       <PageHeader lead={<IconButton className="ppl-back" icon={ArrowLeft} label={t('invoices.back')} onClick={() => go(`facturas/${invoiceId}`)} />} title={title} actions={<PaperActions paper={paper} />} />
       <div className="ppl-doc__paper">
-        <PaperView paper={paper} label={t('invoices.paper.says', { title, name: q.data.customer?.name ?? t('invoices.noCustomer'), amount: money(q.data.totals.totalMinor) })} />
+        <PaperView paper={onScreen} label={t('invoices.paper.says', { title, name: q.data.customer?.name ?? t('invoices.noCustomer'), amount: money(q.data.totals.totalMinor) })} />
       </div>
     </div>
   );

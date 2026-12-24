@@ -13,7 +13,7 @@ import { useWords } from './words';
 /** Cuántos días antes de hoy se abre la tira si quedó algo atrasado ahí. */
 export const NEAR_DAYS = 3;
 
-export function AgendaHead({ days, outMinor, payday, today, first, split, span, day, onDay, crowded }: { days: readonly AgendaDay[]; /** Lo que sale antes de cobrar o, sin ingreso fijo, en `span` días. */ outMinor: number; payday: PaydayView; today: IsoDate; first: IsoDate; split: IsoDate; span: number; day: AgendaDay | null; onDay: (d: IsoDate | null) => void; /** El día en que se junta todo, si no lo dice ya el panel. */ crowded: IsoDate | null }) {
+export function AgendaHead({ days, payday, today, first, split, span, day, onDay, crowded }: { days: readonly AgendaDay[]; payday: PaydayView; today: IsoDate; first: IsoDate; split: IsoDate; span: number; day: AgendaDay | null; onDay: (d: IsoDate | null) => void; /** El día en que se junta todo, si no lo dice ya el panel. */ crowded: IsoDate | null }) {
   const t = useT();
   const words = useWords();
   const mark = useItemMark();
@@ -42,18 +42,19 @@ export function AgendaHead({ days, outMinor, payday, today, first, split, span, 
   }, [days, mark, payday.next, split, today, t, words]);
   return (
     <section className="up-head" aria-label={t('upcoming.agenda')}>
-      <Figure outMinor={outMinor} payday={payday} span={span} day={day} crowded={crowded} onDay={onDay} />
+      <Figure payday={payday} span={span} day={day} crowded={crowded} onDay={onDay} />
       <DayStrip label={t('upcoming.days')} days={strip} today={today} first={first} selected={day?.date ?? null} onSelect={onDay} />
     </section>
   );
 }
 
-function Figure({ outMinor, payday, span, day, crowded, onDay }: { outMinor: number; payday: PaydayView; span: number; day: AgendaDay | null; crowded: IsoDate | null; onDay: (d: IsoDate) => void }) {
+function Figure({ payday, span, day, crowded, onDay }: { payday: PaydayView; span: number; day: AgendaDay | null; crowded: IsoDate | null; onDay: (d: IsoDate) => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const words = useWords();
   const currency = useCurrency();
-  const { next, leftMinor } = payday;
+  // Lo que sale es del dinero para gastar, como lo que queda: pagar la tarjeta y pasar a ahorros también cuentan.
+  const { next, leftMinor, outMinor } = payday;
   // Un día ya resuelto: lo que se pagó o, si solo entró dinero, lo que entró.
   const done = day === null || day.items.length > 0 ? null : (day.done.every((d) => d.kind === 'income') ? 'got' : 'paid');
   const [label, minor] =

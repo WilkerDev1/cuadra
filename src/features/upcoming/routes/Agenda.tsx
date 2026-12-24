@@ -23,7 +23,7 @@ import { AgendaExport, AgendaTable } from '../components/AgendaTable';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { StartFixed } from '../components/Ideas';
 import { refKey, splitDay } from '../logic/agenda';
-import { agendaDays, backTo, firstDay, outUntil } from '../logic/days';
+import { agendaDays, backTo, firstDay } from '../logic/days';
 import { newFixedPath } from '../logic/form';
 import '../upcoming.css';
 
@@ -106,7 +106,6 @@ export function Component() {
       </div>
     );
   const open = view.items.find((i) => opened !== null && itemPath(i, ws)?.split('?')[0] === opened)?.key ?? null;
-  const { next } = payday.data;
   const crowd = beside || view.crowded === null ? null : { date: view.crowded.date, node: <TryOther view={view} /> };
   return (
     <div className="up">
@@ -120,7 +119,7 @@ export function Component() {
           </>
         }
       />
-      {table ? null : <AgendaHead days={days} outMinor={outUntil(items, next === null ? addDays(today, NEAR) : addDays(next.date, -1))} payday={payday.data} today={today} first={firstDay(days, today, NEAR_DAYS)} split={split} span={NEAR} day={day} onDay={(d) => put('dia', d)} crowded={crowd?.date ?? null} />}
+      {table ? null : <AgendaHead days={days} payday={payday.data} today={today} first={firstDay(days, today, NEAR_DAYS)} split={split} span={NEAR} day={day} onDay={(d) => put('dia', d)} crowded={crowd?.date ?? null} />}
       {table ? null : <ArrivalLine />}
       <div ref={keys.ref} className="up-list">
         {table ? (
