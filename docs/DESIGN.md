@@ -116,7 +116,9 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
-| Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
+| Primera vez de una pantalla | `Start` (`src/app/start`) | La pantalla en blanco, que se toca, y piezas que abren el formulario ya empezado. Receta en §4, «Vacío» |
+| Hasta tres cosas | `Pieces`, `Piece` | Cada una en grande, con su dibujo y sus acciones; desde la cuarta, `List` o `Table` |
+| Renglones de libreta, escritos o en blanco | `LeafRows` | Con su columna para el dinero |
 | De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado. Si es una cosa del libro (un fijo, una deuda, una factura), su icono y su tinta salen de `thingMark` (`app/registry/marks`) |
 | Qué cambió: antes y después | `ChangeLines` (`app/record`) | Lo de antes tachado, flecha, lo de ahora. Igual en la ficha y en Historial |
 | Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
@@ -127,7 +129,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
 | Algo que la persona debe resolver | `Banner` | Uno por pantalla |
 | Explicación imprescindible | `InfoTip` | Una frase |
-| Vacío | `EmptyState` | Una frase y una acción |
+| Filtro sin resultados, o todo al día | `EmptyState` | Una línea y la salida; con `kind="clear"`, la buena noticia |
 | Espera corta / con avance | `Skeleton`, `LoadingIndicator` / `Progress` | |
 | Marcar filas | `useSelection`, y `mark={selection.mark(id)}` en la fila | Ver §4 «Marcar» |
 | Acciones sobre lo marcado | `SelectionBar` | Con la suma. Dos o tres a la vista, el resto en `more` |
@@ -272,7 +274,23 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 
 **Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
 
-**Vacío.** `EmptyState variant="first-use"` con una frase y la acción que lo llena. Con filtros, `no-results` y «Quitar filtros».
+**Vacío, y casi vacío.** Hay tres vacíos y no se parecen. Ninguno explica la pantalla.
+
+1. *Primera vez.* **La pantalla en blanco es la misma de siempre, sin escribir, y se toca.** Movimientos es la hoja donde se escribe; Fijos, el mes donde se señala el día; un san, sus diez números; Facturas, el papel del negocio; Personas, sus dos mitades; Inicio, la pizarra con un hueco por cuenta. Al lado o debajo, de tres a seis piezas para lo demás.
+   - Se monta con `Start` (`src/app/start`): `ask` es una pregunta corta cuyas respuestas son las piezas («¿Qué pagas todos los meses?»); cada `item` lleva icono, `tint`, una o dos palabras y `to`, la ruta del formulario **ya empezado** (`?cual=luz`, `?lado=owed`). El dibujo va en `lead`: algo que se toca por partes, o `StartLead` si entero abre una sola cosa. `leadLast` si nombrar es más rápido que señalar.
+   - Una pieza lleva a algo que existe en ese espacio: `module` la quita con el módulo apagado, y el orden y las palabras salen de `templateId` (en un negocio se fía y se vende; en una casa se presta y entra).
+   - `said` es lo mismo sin invitar («Ningún fijo»). `Start` lo pone solo con los montos escondidos, el aparato prestado o el espacio archivado.
+   - El dibujo es del mundo de Cuadra y se hace con lo mismo que lleva la pantalla llena (`LeafRows`, `PaperView`, el calendario). Nada de ilustraciones, consejos ni frases de ánimo.
+2. *Con este filtro no hay.* `EmptyState message action`: una línea y lo que se toca para salir, con la palabra exacta («Quitar filtros», «Ver todos»). El filtro sigue a la vista.
+3. *Todo al día.* `EmptyState kind="clear"`: en bosque, con la marca y el subrayado, en el sitio de la pieza protagonista. Debajo, lo siguiente que viene. Solo si de verdad no queda nada: lo pospuesto no cuenta como hecho.
+
+**Pocos** es hasta tres (`FEW`). Lo que hay se enseña entero y en grande, nunca con relleno:
+   - Cada cosa va en su `Piece`: distintivo, nombre, cifra, dos o tres datos cortos, **el mismo dibujo del vacío ya escrito** (`drawing`) y sus acciones a la vista. Una sola ocupa el ancho; dos o tres, a la par.
+   - Con una sola no hay total: la cifra grande de la pantalla sobra, porque sería la misma. Los filtros, la búsqueda y los segmentos esperan a que haya qué filtrar.
+   - Sin nada con qué comparar no hay gráfica ni «más que el mes pasado».
+   - Debajo, `Start more` con «¿Qué más?» y hasta cuatro piezas de lo que aún falta. Lo ya puesto no se ofrece.
+
+**Para todos:** el botón de crear de la cabecera no sale mientras se lee ni con la pantalla en blanco (las piezas ya lo hacen), y hasta que llegan los datos no se pinta ni el vacío ni la lista: un vacío que parpadea miente. En las pruebas, los tres estados: nada, uno y muchos.
 
 **Error.** Se queda lo que ya se veía. `Banner tone="error"` con qué pasó y un botón para seguir. Si falló una acción, un aviso con «Reintentar».
 
