@@ -1,7 +1,6 @@
 // Qué entra solo y qué espera en una tarjeta: una función para todas las puertas (el asistente de dentro, otra IA por el
 // puente o la terminal, Android), y este archivo es todo lo que decide. Mira lo que el ensayo escribió, nunca el nombre
-// de la herramienta ni lo que diga el modelo o un documento. Lo que no reconoce espera: una frase nueva del historial es
-// tarjeta hasta que alguien la ponga aquí.
+// de la herramienta ni lo que diga el modelo o un documento.
 //
 // | Lo que escribió el ensayo                                   | Leer | Proponer | Anotar  | Editar  | Asistente |
 // |-------------------------------------------------------------|------|----------|---------|---------|-----------|
@@ -11,15 +10,21 @@
 // | líneas de un documento (estado de cuenta, lista importada)  | no   | pantalla | pantalla| pantalla| pantalla  |
 // | crear cliente, categoría o vista (sin dinero)               | no   | tarjeta  | entra   | entra   | entra (1) |
 // | anotar dinero nuevo (gasto, ingreso, abono, fiado...)       | no   | tarjeta  | entra   | entra   | tarjeta   |
-// | corregir, anular o cambiar algo que ya estaba               | no   | tarjeta  | tarjeta | entra   | tarjeta   |
-// | siempre propuesta (2)                                       | no   | tarjeta  | tarjeta | tarjeta | tarjeta   |
-// | por encima de un tope (3)                                   | no   | tarjeta  | tarjeta | tarjeta | -         |
+// | corregir, anular o cambiar algo que ya estaba               | no   | tarjeta  | tarjeta | entra(2)| tarjeta   |
+// | siempre propuesta (3)                                       | no   | tarjeta  | tarjeta | tarjeta | tarjeta   |
+// | por encima de un tope (4)                                   | no   | tarjeta  | tarjeta | tarjeta | -         |
+// | una frase del historial que este archivo no conoce          | no   | tarjeta  | tarjeta | tarjeta | tarjeta   |
 //
 // (1) Hasta 5 cosas. Con un documento en la conversación, nada.
-// (2) Saldo inicial; RNC, teléfono, correo o límite de crédito de quien ya existía; perdonar o saldar sin que entre
-//     dinero; lo que no tiene vuelta; más de 20 cosas; un archivo (por su ruta o adjunto); después de un documento; una
+// (2) Solo las frases de `EDITABLE`, una por una. Tener vuelta en `INVERSES` no basta: una nueva espera hasta que alguien
+//     la ponga aquí, y `decide.test.ts` recorre `INVERSES` entero para que ninguna quede sin decidir.
+// (3) Saldo inicial; RNC, teléfono, correo o límite de crédito de quien ya existía; perdonar o saldar sin que entre
+//     dinero, y dar por perdido lo de un san; un fijo que anota solo (crearlo, ponerlo así, reanudarlo o cambiarle el
+//     dinero); lo que no tiene vuelta; más de 20 cosas; un archivo (por su ruta o adjunto); después de un documento; una
 //     duda (cualquier aviso, menos el normal de un abono, o algo que la herramienta no supo).
-// (3) 50 cambios o 10 anulaciones por hora, o un movimiento mayor que el tope del libro (sin tope conocido, con dinero).
+// (4) 50 cambios o 10 anulaciones por hora, o un monto mayor que el tope del libro (sin tope conocido, cualquier monto).
+//     Monto es todo lo que el ensayo escribió como dinero, sea de un movimiento, un fijo, una meta o un límite: el de
+//     antes y el de después, y los totales que van en la frase. De más, nunca de menos.
 import { INVERSES, undoOutlook } from '../undo';
 import type { Composition } from '../compose';
 import type { AuditEntry, Id, Minor, Warning } from '../types';
@@ -43,7 +48,7 @@ export interface Permit {
 }
 
 /** Lo que dejó el ensayo (`compose`). */
-export type Rehearsal = Pick<Composition<unknown>, 'entries' | 'warnings' | 'movements' | 'born'>;
+export type Rehearsal = Pick<Composition<unknown>, 'entries' | 'warnings' | 'movements' | 'born' | 'automatic'>;
 
 export type Why =
   | 'nothing'
@@ -54,6 +59,7 @@ export type Why =
   | 'opening'
   | 'identity'
   | 'no_money_settle'
+  | 'automatic'
   | 'no_way_back'
   | 'too_many'
   | 'from_file'
@@ -62,6 +68,7 @@ export type Why =
   | 'propose_only'
   | 'changes_existing'
   | 'not_new'
+  | 'not_listed'
   | 'hour_limit'
   | 'void_limit'
   | 'amount_limit'
@@ -96,11 +103,45 @@ const CREATES: ReadonlySet<string> = new Set([
 ]);
 /** Lo nuevo que no mueve dinero: lo único que el asistente de dentro hace sin tarjeta. */
 const NO_MONEY: ReadonlySet<string> = new Set(['audit.contact.create', 'audit.option.create', 'audit.view.create']);
+const of = (type: string, verbs: string): string[] => verbs.split(' ').map((verb) => `audit.${type}.${verb}`);
+/**
+ * Con Editar, las frases que entran solas si no las frena otra regla. Lo que no está aquí espera: lo de la pantalla y lo
+ * de «siempre propuesta» se dice abajo, y una frase nueva no entra hasta que alguien la ponga.
+ */
+const EDITABLE: ReadonlySet<string> = new Set([
+  'audit.transferTax',
+  ...of('tx', 'create edit void restore void_reason move'),
+  ...of('transfer', 'create edit void restore'),
+  ...of('split', 'create edit void restore split change join'),
+  ...of('bulk', 'reclassify date taxes void account'),
+  ...of('batch', 'capture restore void'),
+  ...of('share', 'mine theirs'),
+  ...of('attachment', 'add restore remove'),
+  ...of('voucher', 'add none edit link unlink'),
+  ...of('contact', 'create edit'),
+  ...of('option', 'create edit rename deactivate reactivate'),
+  ...of('field', 'create edit rename deactivate reactivate'),
+  ...of('account', 'create edit rename unarchive'),
+  ...of('view', 'create duplicate restore edit remove'),
+  ...of('debt', 'create charge payment link_charge link_payment edit paid reopen apply_payment void_charge void_payment'),
+  ...of('invoice', 'collect create edit undiscard'),
+  ...of('quote', 'create edit undiscard'),
+  ...of('credit', 'create edit undiscard'),
+  ...of('san', 'create edit member paid unpaid put receive close reopen'),
+  ...of('schedule', 'create edit post post_many link skip skip_many unskip pause resume end reopen'),
+  ...of('subscription', 'create mark unmark trial cancel resume'),
+  ...of('budget', 'set clear set_goal clear_goal set_many'),
+  ...of('goal', 'create edit put take put_many close reopen'),
+  ...of('card', 'terms clear'),
+  ...of('cash', 'adjusted sold count'),
+  ...of('question', 'ask close reopen'),
+  'audit.allocation.apply',
+]);
 /** No se ofrece nunca, ni con pantalla. */
 const NEVER = /^(connections\.|audit\.(backup|demo|integrity|code)\.|audit\.workspace\.purge$)/;
 const ARCHIVE = /\.archive$/;
 /** Se revisan línea a línea en Conciliar y en Traer, que ya existen. */
-const DOCUMENT_LINES = /^audit\.(statement|import)\./;
+const DOCUMENT_LINES = /^audit\.(statement\.|import\.|batch\.import$)/;
 const VOIDS = /\.void(_charge|_payment)?$/;
 /** Lo que dice quién es alguien y cuánto se le fía. */
 const IDENTITY: ReadonlySet<string> = new Set(['contact:tax_id', 'contact:tax_id_kind', 'contact:phone', 'contact:email', 'contact:credit_limit_minor']);
@@ -114,10 +155,24 @@ const personOnly = (message: string): boolean => {
 
 const idsOf = (e: AuditEntry): Id[] => [e.entityId, ...e.changes.map((c) => c.entityId)].filter((id): id is Id => id !== null);
 const subject = (e: AuditEntry, c: AuditEntry['changes'][number]): Id => c.entityId ?? e.entityId ?? e.id;
-const amountIn = (value: unknown): number => {
-  const n = (value as { amountMinor?: unknown } | null | undefined)?.amountMinor;
-  return typeof n === 'number' ? Math.abs(n) : 0;
-};
+/** Cómo se llama lo que es dinero: `amountMinor` en lo que va dentro, `amount_minor` en la columna que cambió. */
+const MONEY_NAME = /(Minor|_minor)$/;
+/** Las líneas que llevan el monto suelto sin decirlo en su nombre. */
+const MONEY_PATH = /_minor$|^budget:|^taxes\.cardWithheld:/;
+/** El monto más grande que hay dentro de `value`. `money`: el nombre por el que se llegó a él dice que es dinero. */
+function amountIn(value: unknown, money: boolean): number {
+  if (typeof value === 'number') return money ? Math.abs(value) : 0;
+  if (value === null || typeof value !== 'object') return 0;
+  const inner = Array.isArray(value) ? value.map((v) => amountIn(v, money)) : Object.entries(value).map(([key, v]) => amountIn(v, MONEY_NAME.test(key)));
+  return inner.reduce((max, n) => Math.max(max, n), 0);
+}
+const written = (e: AuditEntry): number[] => [amountIn(e.params, false), ...e.changes.flatMap((c) => [amountIn(c.old, MONEY_PATH.test(c.path)), amountIn(c.new, MONEY_PATH.test(c.path))])];
+
+/** Lo de un fijo que dice cuánto dinero se anotará solo, cuándo y de dónde. */
+const FEEDS: ReadonlySet<string> = new Set(['*', 'mode', 'kind', 'account_id', 'to_account_id', 'amount_minor', 'amount_is_estimate', 'rule', 'debt_id']);
+/** Estas solo cuando se vacían: es volver a ponerlo en marcha. */
+const REVIVES: ReadonlySet<string> = new Set(['paused_at', 'ended_at', 'cancelled_on']);
+const feedsLater = (c: AuditEntry['changes'][number]): boolean => FEEDS.has(c.path) || (REVIVES.has(c.path) && (c.new === null || c.new === undefined));
 
 /** Cuántas cosas cambia, cuántas anula y cuál es el movimiento más grande que toca. */
 function measure(r: Rehearsal): { changes: number; voids: number; biggest: Minor } {
@@ -134,11 +189,8 @@ function measure(r: Rehearsal): { changes: number; voids: number; biggest: Minor
     changes += things;
     if (VOIDS.test(e.message)) voids += things;
   }
-  const biggest = Math.max(
-    0,
-    ...r.movements.map((m) => m.amountMinor),
-    ...r.entries.flatMap((e) => [amountIn(e.params), ...e.changes.filter((c) => c.path.startsWith('entry:')).map((c) => amountIn(c.new))]),
-  );
+  // Sin `Math.max(...lista)`: una captura enorme no puede reventar la pila.
+  const biggest = [...r.movements.map((m) => m.amountMinor), ...r.entries.flatMap(written)].reduce((max, n) => Math.max(max, n), 0);
   return { changes, voids, biggest };
 }
 
@@ -149,7 +201,8 @@ function alwaysCard(permit: Permit, r: Rehearsal, changes: number): Why[] {
   if (r.movements.some((m) => m.kind === 'opening') || has((e) => e.message.startsWith('audit.opening.'))) why.push('opening');
   if (has((e) => e.changes.some((c) => IDENTITY.has(c.path) && !r.born.has(subject(e, c))))) why.push('identity');
   const paid = (debt: Id | null) => has((e) => e.entityId === debt && (e.message === 'audit.debt.payment' || e.message === 'audit.debt.link_payment'));
-  if (has((e) => e.message === 'audit.debt.forgiven' || (e.message === 'audit.debt.paid' && !paid(e.entityId)))) why.push('no_money_settle');
+  if (has((e) => e.message === 'audit.debt.forgiven' || e.message === 'audit.san.write_off' || (e.message === 'audit.debt.paid' && !paid(e.entityId)))) why.push('no_money_settle');
+  if (has((e) => e.changes.some((c) => r.automatic.has(subject(e, c)) && feedsLater(c)))) why.push('automatic');
   if (!undoOutlook(r.entries).can) why.push('no_way_back');
   if (changes > MANY) why.push('too_many');
   if (permit.fromFile === true || has((e) => e.changes.some((c) => c.path.startsWith('attachment:') && (c.old === null || c.old === undefined)))) why.push('from_file');
@@ -188,6 +241,7 @@ export function decide(permit: Permit, r: Rehearsal): Verdict {
       if (touchesExisting(r)) why.push('changes_existing');
       break;
     case 'edit':
+      if (why.length === 0 && r.entries.some((e) => !EDITABLE.has(e.message))) why.push('not_listed');
       break;
   }
   if (permit.level === 'record' || permit.level === 'edit') {

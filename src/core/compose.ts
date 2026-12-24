@@ -70,6 +70,8 @@ export interface Composition<T> {
   /** Los movimientos tocados, como quedan, y lo que nació aquí. Es lo que mira quien decide si entra solo. */
   movements: WrittenMovement[];
   born: ReadonlySet<Id>;
+  /** Los fijos tocados que quedan anotando solos. */
+  automatic: ReadonlySet<Id>;
 }
 export interface WrittenMovement {
   id: Id;
@@ -391,11 +393,12 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
       const plain = plainText(born, stamps);
       const actions = entries.map((e): [string, string] => [e.message, hash(plain([e.action, e.entityType, e.entityId, e.accountId, e.batchId, e.message, e.params, e.changes]))]);
       const movements = await touchedMovements(tx, ids_);
+      const automatic = new Set((await tx.all<{ id: Id }>(`SELECT id FROM schedules WHERE mode = 'auto' AND id ${IN_IDS}`, { ids: JSON.stringify(ids_) })).map((r) => r.id));
       const written = movements.map((m): WrittenMovement => ({
         id: m['id'] as Id, kind: m['kind'] as string, status: m['status'] as string, amountMinor: Number(m['amount_minor']), transferGroupId: m['transfer_group_id'] as Id | null,
       }));
       return {
-        value, entries, warnings, keys, after, written, born,
+        value, entries, warnings, keys, after, written, born, automatic,
         /** La clave de un saldo en la huella: lo recién creado, por su orden. */
         key: (k: { type: string; id: Id }) => JSON.parse(plain(`${k.type}:${k.id}`)) as string,
         print: { v: PRINT_VERSION, group, actions, movements: hash(plain(movements)), warnings: hash(plain(warnings)) },
@@ -424,7 +427,7 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
           return { ...k, name, beforeMinor: before.get(`${k.type}:${k.id}`)?.minor ?? null, afterMinor: minor };
         });
         const print: Print = { ...run.print, pos, balances: balances.map((b) => [run.key(b), b.name, b.beforeMinor, b.afterMinor]) };
-        return { print, result: { status, value: run.value, group, print: JSON.stringify(print), content: contentOf(print), entries: run.entries, balances, warnings: run.warnings, movements: run.written, born: run.born } };
+        return { print, result: { status, value: run.value, group, print: JSON.stringify(print), content: contentOf(print), entries: run.entries, balances, warnings: run.warnings, movements: run.written, born: run.born, automatic: run.automatic } };
       };
       if (opts.mode === 'commit') {
         const done = settle(early, 'committed');

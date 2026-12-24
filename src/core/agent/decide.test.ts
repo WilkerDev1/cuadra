@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { composeKit, JPG, type ComposeKit, type Operation } from '../compose.testkit';
 import type { AuditEntry } from '../types';
+import { INVERSES } from '../undo';
 import { decide, usualLimit, type Level, type Permit, type Rehearsal, type Verdict, type Why } from './decide';
 
 const permit = (level: Level, more: Partial<Permit> = {}): Permit => ({ level, changesLeft: 50, voidsLeft: 10, maxMinor: 100_000_00, ...more });
@@ -17,6 +18,7 @@ const said = (message: string): Rehearsal => ({
   warnings: [],
   movements: [],
   born: new Set(),
+  automatic: new Set(),
 });
 
 const expense = (c: Pick<Parameters<Operation>[0], 'transactions'>, k: ComposeKit, amountMinor = 25_000, description = 'Café molido') =>
@@ -98,7 +100,7 @@ describe('decidir', () => {
   });
 
   it('sin nada escrito no hay nada que decidir', () => {
-    expect(decide(permit('edit'), { entries: [], warnings: [], movements: [], born: new Set() })).toMatchObject({ go: 'no', why: ['nothing'] });
+    expect(decide(permit('edit'), { entries: [], warnings: [], movements: [], born: new Set(), automatic: new Set() })).toMatchObject({ go: 'no', why: ['nothing'] });
   });
 
   it('el asistente: más de cinco cosas, o con un documento en la conversación, van a tarjeta', async () => {
@@ -132,6 +134,97 @@ describe('decidir', () => {
     expect(decide(permit('edit', { maxMinor: null }), two)).toMatchObject({ go: 'card', why: ['no_amount_limit'] });
     const person = await written(k, (c) => c.contacts.create({ workspaceId: k.ws, name: 'Sin dinero' }));
     expect(decide(permit('record', { maxMinor: null }), person).go).toBe('enter');
+  });
+
+  const BIG = 200_000_00;
+  const rule = { freq: 'month' as const, every: 1, days: [15], startDate: '2026-07-15' };
+  const fixed = (k: ComposeKit, more: object = {}) => ({ workspaceId: k.ws, kind: 'expense' as const, accountId: k.acc['banco']!, amountMinor: 200_000, description: 'Internet', rule, ...more });
+
+  /** Cualquier monto que el ensayo escriba cuenta para el tope, se llame como se llame la llamada y también el de antes. */
+  it.each<[string, (k: ComposeKit) => Promise<Operation> | Operation]>([
+    ['cambiarle el monto a un fijo', (k) => (c) => c.schedules.update(k.rent, { amountMinor: BIG })],
+    ['bajarle el monto a un fijo que era enorme', async (k) => { await k.cuadra.schedules.update(k.rent, { amountMinor: BIG }); return (c) => c.schedules.update(k.rent, { amountMinor: 100 }); }],
+    ['un presupuesto', (k) => (c) => c.budgets.set(k.ws, { optionId: k.cat['mercancia']!, direction: 'out', amountMinor: BIG })],
+    ['una meta', (k) => (c) => c.goals.create({ workspaceId: k.ws, name: 'Camioneta', accountId: k.acc['banco']!, targetMinor: BIG })],
+    ['el límite de crédito de alguien nuevo', (k) => (c) => c.contacts.create({ workspaceId: k.ws, name: 'Colmado Rosa', creditLimitMinor: BIG })],
+  ])('el tope también mira %s', async (_name, operation) => {
+    const k = await composeKit();
+    const r = await written(k, await operation(k));
+    expect(decide(permit('edit'), r)).toMatchObject({ go: 'card', why: ['amount_limit'] });
+    expect(decide(permit('edit', { maxMinor: BIG }), r).go).toBe('enter');
+  });
+
+  /** Un fijo automático es dinero que entra después sin nadie delante. */
+  it('un fijo automático va siempre a tarjeta: crearlo, ponerlo, reanudarlo o cambiarle el dinero', async () => {
+    const k = await composeKit();
+    const auto = (await k.cuadra.schedules.create(fixed(k, { mode: 'auto', description: 'Luz' }))).value.id;
+    const card = async (operation: Operation) => expect(decide(permit('edit'), await written(k, operation))).toMatchObject({ go: 'card', why: ['automatic'] });
+    const enters = async (operation: Operation) => expect(decide(permit('edit'), await written(k, operation)).go).toBe('enter');
+
+    await card((c) => c.schedules.create(fixed(k, { mode: 'auto' })));
+    await card((c) => c.subscriptions.create({ workspaceId: k.ws, accountId: k.acc['banco']!, amountMinor: 50_000, description: 'Música', mode: 'auto', rule }));
+    await card((c) => c.schedules.update(k.rent, { mode: 'auto' }));
+    await card((c) => c.schedules.update(auto, { amountMinor: 300_000 }));
+    await card((c) => c.schedules.update(auto, { rule: { ...rule, days: [20] } }));
+    await card((c) => c.schedules.update(auto, { accountId: k.acc['caja']! }));
+    await enters((c) => c.schedules.update(auto, { notes: 'con recibo' }));
+    await enters((c) => c.schedules.pause(auto));
+    await enters((c) => c.schedules.end(auto));
+    await k.cuadra.schedules.pause(auto);
+    await card((c) => c.schedules.resume(auto));
+    await k.cuadra.schedules.end(auto);
+    await card((c) => c.schedules.reopen(auto));
+    // El manual no: entra como cualquier otro cambio.
+    await enters((c) => c.schedules.update(k.rent, { amountMinor: 1_600_000 }));
+    await enters((c) => c.schedules.create(fixed(k)));
+  });
+
+  it('dar por perdido lo de un san es perdonar', () => {
+    for (const level of ['record', 'edit'] as const) expect(decide(permit(level), said('audit.san.write_off'))).toMatchObject({ go: 'card', why: expect.arrayContaining(['no_money_settle']) });
+  });
+
+  /**
+   * Con Editar, frase por frase de todo lo que Cuadra escribe en el historial: qué entra solo, qué va a tarjeta, qué se
+   * hace en su pantalla y qué no se ofrece. Una frase nueva en `INVERSES` sin sitio aquí rompe la prueba.
+   */
+  const WITH_EDIT: Record<Go, string> = {
+    enter: `
+      account.create account.edit account.rename account.unarchive allocation.apply attachment.add attachment.remove attachment.restore
+      batch.capture batch.restore batch.void budget.clear budget.clear_goal budget.set budget.set_goal budget.set_many bulk.account
+      bulk.date bulk.reclassify bulk.taxes bulk.void card.clear card.terms cash.adjusted cash.count cash.sold contact.create contact.edit
+      credit.create credit.edit credit.undiscard debt.apply_payment debt.charge debt.create debt.edit debt.link_charge debt.link_payment
+      debt.payment debt.reopen debt.void_charge debt.void_payment field.create field.deactivate field.edit field.reactivate field.rename
+      goal.close goal.create goal.edit goal.put goal.put_many goal.reopen goal.take invoice.collect invoice.create invoice.edit
+      invoice.undiscard option.create option.deactivate option.edit option.reactivate option.rename question.ask question.close
+      question.reopen quote.create quote.edit quote.undiscard san.close san.create san.edit san.member san.paid san.put san.receive
+      san.reopen san.unpaid schedule.create schedule.edit schedule.end schedule.link schedule.pause schedule.post schedule.post_many
+      schedule.reopen schedule.resume schedule.skip schedule.skip_many schedule.unskip share.mine share.theirs split.change split.create
+      split.edit split.join split.restore split.split split.void subscription.cancel subscription.create subscription.mark
+      subscription.resume subscription.trial subscription.unmark transfer.create transfer.edit transfer.restore transfer.void transferTax
+      tx.create tx.edit tx.move tx.restore tx.void tx.void_reason view.create view.duplicate view.edit view.remove view.restore
+      voucher.add voucher.edit voucher.link voucher.none voucher.unlink`,
+    card: `
+      allocation.undo bulk.revert cash.match contact.retire debt.forgiven debt.paid debt.restore_charge debt.restore_payment
+      filing.restore opening.create opening.edit opening.restore opening.void question.answer san.put_undo san.receive_undo san.write_off
+      schedule.auto schedule.undo schedule.undo_create schedule.undo_reopen schedule.undo_resume`,
+    screen: `
+      account.archive batch.import books.archive books.create books.edit books.entry books.link books.unarchive books.void closing.close
+      closing.reopen contact.unmerge credit.discard credit.issue credit.void field.delete filing.file filing.void fiscal.card
+      fiscal.category fiscal.profile fiscal.profile_from fiscal.sequence fiscal.sequence_close fiscal.unused import.commit invoice.discard
+      invoice.issue invoice.void option.delete option.merge profile.change quote.discard quote.issue quote.void review.apply review.open
+      review.reapply review.renew settings signal.review signal.review_note signal.unreview statement.discard statement.done
+      statement.group statement.ignore statement.record statement.reopen statement.start statement.takeBack tax.clear_default tax.create
+      tax.deactivate tax.edit tax.enable tax.rate tax.reactivate tax.set_default template.apply voucher.void workspace.archive
+      workspace.create workspace.edit workspace.import workspace.import_paused workspace.periods workspace.rename workspace.signals
+      workspace.unarchive`,
+    no: `backup.restore code.issue demo.seed integrity.start workspace.purge`,
+  };
+
+  it('con Editar entra lo que está dicho, frase por frase, y ninguna más', () => {
+    const table = Object.entries(WITH_EDIT).flatMap(([go, list]) => list.trim().split(/\s+/).map((name) => [`audit.${name}`, go as Go] as const));
+    expect(table.map(([message]) => message).sort()).toEqual(Object.keys(INVERSES).sort());
+    const got = Object.fromEntries(table.map(([message]) => [message, decide(permit('edit'), said(message)).go]));
+    expect(got).toEqual(Object.fromEntries(table));
   });
 
   it('el tope que se propone sale de lo normal del libro', () => {
