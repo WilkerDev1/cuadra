@@ -265,7 +265,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       const q = new URLSearchParams();
       if (state.expr !== '') q.set('monto', state.expr);
       if (state.accountId !== null) q.set('cuenta', state.accountId);
-      setDirty(false);
+      // Allí solo viajan el monto y la cuenta: soltar un papel adjunto o un reparto se pregunta, como al cerrar.
+      if (files.length === 0 && lines === null) setDirty(false);
       go(`/e/${ws}/transferencia?${q.toString()}`, { replace: true });
       return;
     }
@@ -657,7 +658,14 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       repeated={
         repeated
           ? {
-              onSee: knownAt === null ? null : () => go(knownAt),
+              onSee:
+                knownAt === null
+                  ? null
+                  : () => {
+                      // Con solo el papel de algo que ya está, salir a verlo no pierde nada.
+                      if (files.length === 1 && lines === null && !isDirty(baseline, said)) setDirty(false);
+                      go(knownAt);
+                    },
               onAgain: () => {
                 setAgain(invoice.reading);
                 putPaper(invoice.reading, { anyway: true });
