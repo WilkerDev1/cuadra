@@ -914,9 +914,45 @@ export function createDemoService(deps: CoreDeps): DemoService {
     await runSeries(tx, steps);
   }
 
+/** Índices secundarios no únicos que se quitan en la base scratch y se recrean si se adopta la imagen entera. */
+const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
+  { name: 'tx_ws_date', create: 'CREATE INDEX IF NOT EXISTS tx_ws_date ON transactions (workspace_id, date, account_id, seq)' },
+  { name: 'tx_ws_status', create: 'CREATE INDEX IF NOT EXISTS tx_ws_status ON transactions (workspace_id, status, date, recorded_at, id)' },
+  { name: 'tx_ws_book', create: 'CREATE INDEX IF NOT EXISTS tx_ws_book ON transactions (workspace_id, account_id, date, status, kind, direction, amount_minor)' },
+  { name: 'tfv_field_option', create: 'CREATE INDEX IF NOT EXISTS tfv_field_option ON transaction_field_values (field_id, value_option_id)' },
+  { name: 'tfv_option', create: 'CREATE INDEX IF NOT EXISTS tfv_option ON transaction_field_values (value_option_id) WHERE value_option_id IS NOT NULL' },
+  { name: 'audit_ws_at', create: 'CREATE INDEX IF NOT EXISTS audit_ws_at ON audit_log (workspace_id, at)' },
+  { name: 'audit_entity', create: 'CREATE INDEX IF NOT EXISTS audit_entity ON audit_log (entity_type, entity_id, at)' },
+  { name: 'audit_account', create: 'CREATE INDEX IF NOT EXISTS audit_account ON audit_log (account_id, at) WHERE account_id IS NOT NULL' },
+  { name: 'audit_action', create: 'CREATE INDEX IF NOT EXISTS audit_action ON audit_log (workspace_id, action, at)' },
+  { name: 'audit_changes_entity', create: 'CREATE INDEX IF NOT EXISTS audit_changes_entity ON audit_log_changes (entity_id) WHERE entity_id IS NOT NULL' },
+];
+
   /** Mete un libro armado aparte, entero o nada. null: ya no se esperaba (otro lo trajo, o se restauró un respaldo). */
   async function install(book: DemoBook, turn: Turn): Promise<Mutation<DemoSeedResult> | null> {
     const workspaceId = book.result.value.workspace.id;
+    const canReplace =
+      book.image !== undefined &&
+      deps.driver.replaceEmptyWithImage !== undefined &&
+      !(turn !== null && 'claim' in turn);
+    if (canReplace) {
+      const busy = await deps.driver.get<{ busy: number }>('SELECT EXISTS(SELECT 1 FROM workspaces) OR EXISTS(SELECT 1 FROM audit_log) AS busy');
+      if (Number(busy?.busy ?? 1) === 0) {
+        const now = deps.clock.now().toISOString();
+        const after = turn !== null && 'queue' in turn ? turn.queue : null;
+        const replaced = await deps.driver.replaceEmptyWithImage!(book.image!, async (tx) => {
+          await runSeries(tx, SCRATCH_INDEX_DDL.map((idx) => ({ sql: idx.create })));
+          const fk = await tx.all('PRAGMA foreign_key_check');
+          if (fk.length > 0) throw new DomainError('backup_invalid', { reason: 'foreign_keys', violations: fk.slice(0, 5) });
+          if (after !== null) await writePending(tx, after, now);
+        });
+        if (replaced) {
+          deps.events.emit({ workspaceId, tables: [...TABLE_NAMES], reason: 'demo.seed' });
+          const { value } = book.result;
+          return { ...book.result, value: { ...value, workspace: { ...value.workspace, sortOrder: 0 } } };
+        }
+      }
+    }
     const useImage = book.image !== undefined && deps.driver.withAttachedImage !== undefined;
     const body = async (tx: SqlExecutor): Promise<number | null> => {
       let after = turn !== null && 'queue' in turn ? turn.queue : null;
@@ -1039,19 +1075,9 @@ export function createDemoService(deps: CoreDeps): DemoService {
       // Base temporal en memoria que se descarta tras exportar: quitar índices secundarios que no se consultan aquí
       // evita mantener 10 árboles extra fila a fila (todas las restricciones UNIQUE y PK siguen activas).
       if (!deps.driver.info.persistent) {
-        await deps.driver.exec(`
-          PRAGMA foreign_keys = OFF;
-          DROP INDEX IF EXISTS tx_ws_date;
-          DROP INDEX IF EXISTS tx_ws_status;
-          DROP INDEX IF EXISTS tx_ws_book;
-          DROP INDEX IF EXISTS tfv_field_option;
-          DROP INDEX IF EXISTS tfv_option;
-          DROP INDEX IF EXISTS audit_ws_at;
-          DROP INDEX IF EXISTS audit_entity;
-          DROP INDEX IF EXISTS audit_account;
-          DROP INDEX IF EXISTS audit_action;
-          DROP INDEX IF EXISTS audit_changes_entity;
-        `);
+        await deps.driver.exec(
+          `PRAGMA foreign_keys = OFF;\n${SCRATCH_INDEX_DDL.map((idx) => `DROP INDEX IF EXISTS ${idx.name};`).join('\n')}`,
+        );
       }
       try {
         const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];

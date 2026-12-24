@@ -21,6 +21,7 @@ export type WorkerRequestBody =
   | { op: 'export' }
   | { op: 'attachImage'; alias: string; image: Uint8Array }
   | { op: 'detachImage'; alias: string }
+  | { op: 'replaceEmpty'; image: Uint8Array }
   /** Vuelca ya a IndexedDB (modo memory-idb). En OPFS no hace nada. */
   | { op: 'flush' }
   /** Cierra la conexión y libera los access handles de OPFS (pauseVfs) para cederla a otra pestaña. */
@@ -49,6 +50,7 @@ export interface WorkerResultMap {
   export: Uint8Array;
   attachImage: undefined;
   detachImage: undefined;
+  replaceEmpty: { replaced: boolean; settings: Array<{ key: string; value: string; updated_at: string }> };
   flush: undefined;
   pause: undefined;
   close: undefined;

@@ -220,26 +220,68 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
     async withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
       if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw new Error(`Alias de base inválido: ${alias}`);
       const current = requireDb();
-      current.exec(`ATTACH DATABASE ':memory:' AS ${alias}`);
+      current.exec('PRAGMA foreign_keys = OFF');
       try {
-        const p = sqlite3.wasm.allocFromTypedArray(image);
-        const flags = sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE;
-        current.checkRc(sqlite3.capi.sqlite3_deserialize(current.pointer!, alias, p, image.byteLength, image.byteLength, flags));
-        return await driver.transaction(fn);
+        current.exec(`ATTACH DATABASE ':memory:' AS ${alias}`);
+        try {
+          const p = sqlite3.wasm.allocFromTypedArray(image);
+          const flags = sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE;
+          current.checkRc(sqlite3.capi.sqlite3_deserialize(current.pointer!, alias, p, image.byteLength, image.byteLength, flags));
+          return await driver.transaction(fn);
+        } finally {
+          for (const [sql, stmt] of cached) {
+            if (sql.includes(alias)) {
+              stmt.finalize();
+              cached.delete(sql);
+            }
+          }
+          try {
+            current.exec(`DETACH DATABASE ${alias}`);
+          } catch {
+            // nada que desadjuntar
+          }
+        }
       } catch (err) {
         throw normalizeSqlError(err);
       } finally {
-        for (const [sql, stmt] of cached) {
-          if (sql.includes(alias)) {
-            stmt.finalize();
-            cached.delete(sql);
-          }
-        }
         try {
-          current.exec(`DETACH DATABASE ${alias}`);
+          current.exec('PRAGMA foreign_keys = ON');
         } catch {
-          // nada que desadjuntar
+          // base cerrada
         }
+      }
+    },
+    async replaceEmptyWithImage(image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>): Promise<boolean> {
+      const current = requireDb();
+      const hasData =
+        Number(current.selectValue('SELECT EXISTS(SELECT 1 FROM workspaces) OR EXISTS(SELECT 1 FROM audit_log)')) !== 0;
+      if (hasData) return false;
+      const settings = current.selectObjects(
+        "SELECT key, value, updated_at FROM settings WHERE scope_id = ''",
+      ) as Array<{ key: string; value: string; updated_at: string }>;
+      forgetStatements();
+      try {
+        const p = sqlite3.wasm.allocFromTypedArray(image);
+        const flags = sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE;
+        current.checkRc(sqlite3.capi.sqlite3_deserialize(current.pointer!, 'main', p, image.byteLength, image.byteLength, flags));
+        current.exec('PRAGMA foreign_keys = ON');
+        current.exec('PRAGMA journal_mode = MEMORY');
+        current.exec('PRAGMA synchronous = OFF');
+        current.exec('PRAGMA temp_store = MEMORY');
+        current.exec('PRAGMA cache_size = -16000');
+        await driver.transaction(async (tx) => {
+          for (const s of settings) {
+            await tx.run(
+              `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
+               ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+              [s.key, s.value, s.updated_at],
+            );
+          }
+          await after(tx);
+        });
+        return true;
+      } catch (err) {
+        throw normalizeSqlError(err);
       }
     },
     close(): Promise<void> {

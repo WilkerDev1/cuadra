@@ -20,6 +20,7 @@ export interface SqlBackend {
   exportBytes(): Promise<Uint8Array>;
   attachImage?(alias: string, image: Uint8Array): Promise<void>;
   detachImage?(alias: string): Promise<void>;
+  replaceEmpty?(image: Uint8Array): Promise<{ replaced: boolean; settings: Array<{ key: string; value: string; updated_at: string }> }>;
   close(): Promise<void>;
 }
 
@@ -132,12 +133,40 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
           withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
             return mutex.run(async () => {
               guard();
-              await call(() => backend.attachImage!(alias, image));
+              await call(() => backend.exec('PRAGMA foreign_keys = OFF'));
               try {
-                return await runInTransaction(fn);
+                await call(() => backend.attachImage!(alias, image));
+                try {
+                  return await runInTransaction(fn);
+                } finally {
+                  await backend.detachImage!(alias).catch(() => undefined);
+                }
               } finally {
-                await backend.detachImage!(alias).catch(() => undefined);
+                await backend.exec('PRAGMA foreign_keys = ON').catch(() => undefined);
               }
+            });
+          },
+        }
+      : {}),
+
+    ...(backend.replaceEmpty
+      ? {
+          replaceEmptyWithImage(image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>): Promise<boolean> {
+            return mutex.run(async () => {
+              guard();
+              const res = await call(() => backend.replaceEmpty!(image));
+              if (!res.replaced) return false;
+              await runInTransaction(async (tx) => {
+                for (const s of res.settings) {
+                  await tx.run(
+                    `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
+                     ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+                    [s.key, s.value, s.updated_at],
+                  );
+                }
+                await after(tx);
+              });
+              return true;
             });
           },
         }

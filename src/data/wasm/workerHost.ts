@@ -73,6 +73,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
   let pool: SAHPoolUtil | null = null;
   let db: Database | null = null;
   let mode: Mode | null = null;
+  let opfsFilename = '/cuadra.sqlite3';
   let store: ByteStore | null = null;
 
   // Persistencia del modo memory-idb. writeCounter sube solo con lo que puede cambiar la base: una lectura
@@ -325,6 +326,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     let restored = false;
     let otherBook = false;
     if (body.mode === 'opfs') {
+      opfsFilename = body.filename;
       pool ??= await sqlite3.installOpfsSAHPoolVfs({
         name: SAHPOOL_NAME,
         directory: SAHPOOL_DIRECTORY,
@@ -483,6 +485,37 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         requireDb().exec(`DETACH DATABASE ${body.alias}`);
         return { result: undefined };
       }
+      case 'replaceEmpty': {
+        const current = requireDb();
+        const hasData =
+          Number(current.selectValue('SELECT EXISTS(SELECT 1 FROM workspaces) OR EXISTS(SELECT 1 FROM audit_log)')) !== 0;
+        if (hasData) return { result: { replaced: false, settings: [] } };
+        const settings = current.selectObjects(
+          "SELECT key, value, updated_at FROM settings WHERE scope_id = ''",
+        ) as Array<{ key: string; value: string; updated_at: string }>;
+        forgetStatements();
+        if (mode === 'opfs') {
+          current.close();
+          db = null;
+          pool!.unlink(opfsFilename);
+          await importBook(pool!, opfsFilename, body.image);
+          const next = requireDb();
+          next.exec('PRAGMA foreign_keys = ON');
+          next.exec('PRAGMA journal_mode = TRUNCATE');
+          next.exec('PRAGMA busy_timeout = 3000');
+          next.exec('PRAGMA cache_size = -16000');
+        } else {
+          const p = sqlite3!.wasm.allocFromTypedArray(body.image);
+          const flags = sqlite3!.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3!.capi.SQLITE_DESERIALIZE_RESIZEABLE;
+          current.checkRc(sqlite3!.capi.sqlite3_deserialize(current.pointer!, 'main', p, body.image.byteLength, body.image.byteLength, flags));
+          current.exec('PRAGMA foreign_keys = ON');
+          current.exec('PRAGMA journal_mode = MEMORY');
+          current.exec('PRAGMA busy_timeout = 3000');
+          current.exec('PRAGMA cache_size = -16000');
+        }
+        writeCounter++;
+        return { result: { replaced: true, settings } };
+      }
       case 'flush':
         await flush();
         return { result: undefined };
@@ -510,7 +543,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     } catch (err) {
       options.post({ id, ok: false, error: serializeError(err) });
     } finally {
-      if (db && (body.op === 'run' || body.op === 'runMany' || body.op === 'runSeries' || body.op === 'exec')) schedulePersist();
+      if (db && (body.op === 'run' || body.op === 'runMany' || body.op === 'runSeries' || body.op === 'exec' || body.op === 'replaceEmpty')) schedulePersist();
     }
   }
 
