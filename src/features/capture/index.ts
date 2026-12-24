@@ -8,7 +8,7 @@ export const feature: FeatureModule = {
   routes: [
     { path: 'nuevo', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.entry.title', whileLent: true, lazy: () => import('./routes/QuickEntry') },
     { path: 'transferencia', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.transfer.title', lazy: () => import('./routes/Transfer') },
-    { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title', fab: false, lazy: () => import('./routes/TableCapture') },
+    { path: 'captura', scope: 'workspace', presentation: 'task', behind: 'movimientos', titleKey: 'capture.many.title', fab: false, lazy: () => import('./routes/Many') },
   ],
   nav: [
     { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tab: false, icon: TableProperties, order: 20 },
