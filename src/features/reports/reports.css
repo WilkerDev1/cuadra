@@ -159,7 +159,8 @@
 .rep-paper[data-big] .rep-table .ui-table { font-size: var(--t-meta); }
 .rep-paper[data-big] .rep-table .ui-table :is(th, td) { padding-inline: var(--s-1); }
 .rep-chunk { content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--rows, 20) * var(--fila-densa) + 6rem); }
-.rep-chunk__title { margin: var(--s-4) 0 var(--s-1); font-size: var(--t-small); font-weight: var(--w-strong); font-stretch: var(--wd-normal); color: var(--ink-2); text-transform: capitalize; }
+.rep-chunk__title { margin: var(--s-4) 0 var(--s-1); font-size: var(--t-small); font-weight: var(--w-strong); font-stretch: var(--wd-normal); color: var(--ink-2); }
+.rep-chunk__title::first-letter { text-transform: uppercase; }
 .rep-table thead th { position: static; background: transparent; }
 .rep-table tfoot td { vertical-align: top; padding-block-start: var(--s-3); }
 .rep-table td:not(.is-grow) { white-space: nowrap; }

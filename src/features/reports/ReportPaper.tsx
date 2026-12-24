@@ -5,7 +5,7 @@ import type { Account, Currency, ReportDocument, StatementLine, SummaryGroup, Tr
 import { toIsoDate } from '../../core';
 import { periodText } from '../../app/data/period';
 import { useT } from '../../i18n';
-import { formatDate, formatDayMonth } from '../../i18n/format';
+import { formatDate, formatDayMonth, formatPeriod } from '../../i18n/format';
 import { AmountText, MoneyNotes, Table, type TableColumn } from '../../ui';
 import { amountRem, chunkByMonth, filterLines, hasSection, isBig, joinNames, longestAmount, lowerFirst, SHEET_REM, withRunningBalances } from './model';
 
@@ -57,10 +57,7 @@ function lastDayOf(iso: string): string {
   return `${iso.slice(0, 8)}${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 }
 
-function monthName(month: string): string {
-  const [y = 0, m = 1] = month.split('-').map(Number);
-  return new Intl.DateTimeFormat('es-DO', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1)));
-}
+const monthName = (month: string) => formatPeriod(`${month}-01`, 'month');
 
 /** Título del documento: «Informe resumido por Categoría y Centro». */
 export function documentTitle(t: (k: string, p?: Record<string, string | number>) => string, doc: ReportDocument): string {

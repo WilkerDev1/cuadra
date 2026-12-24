@@ -9,6 +9,7 @@ import { useT } from '../../i18n';
 import { formatDate, formatDayMonth } from '../../i18n/format';
 import { AmountText, tintVars, type Tint } from '../../ui';
 import { coverRecipe, filterLines, whenOf, type Paper, type Span } from './model';
+import { isEmptyReport } from './ReportPaper';
 import { useDelivery, useReportDoc } from './useReport';
 
 /** El color dice cuánto abarca. Nunca el del aviso ni el del error. */
@@ -53,7 +54,10 @@ export function Cover({ paper, to, children }: { paper: Paper; to: string; child
           {/* Con algo fuera se dice aquí: es lo que distingue a dos del mismo mes. */}
           {doc === undefined || filterLines(doc.meta.filterDescription).length === 0 ? null : <p className="rep-cover__only">{filterLines(doc.meta.filterDescription).join(' · ')}</p>}
         </div>
-        {doc === undefined ? null : form === 'detailed' ? (
+        {doc === undefined ? null : isEmptyReport(doc) ? (
+          // Dos ceros no dicen nada: es una hoja en blanco.
+          <p className="rep-lines">{t('reports.doc.empty')}</p>
+        ) : form === 'detailed' ? (
           <p className="rep-lines">
             {t('reports.list.moves', { n: doc.totals.count })}
           </p>
