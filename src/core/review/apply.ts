@@ -41,6 +41,8 @@ export interface Judged extends Proposal {
   taxes: TaxAmount[];
   /** En 'option', lo que falta por cambiar y en cuál. */
   sheet: { optionId: Id; contact: boolean; patch: Partial<OptionSheet> } | null;
+  /** En 'void', a cuál pasó: uno de este libro o de los que trae la devolución. null: a ninguno, o no se puede saber. */
+  movedTo: Id | null;
 }
 export interface Judgement {
   items: Judged[];
@@ -203,9 +205,13 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, { ops, option
   const targets = [...new Set(ops.flatMap((o) => (o.op === 'add' || o.op === 'journal' || o.op === 'option' ? [] : [o.transactionId])))];
   const { legs, seals } = await loadMovements(tx, workspaceId, targets);
   const addIds = ops.flatMap((o) => (o.op === 'add' ? [o.id, ...(o.otherId === undefined ? [] : [o.otherId])] : []));
+  const movedIds = ops.flatMap((o) => (o.op === 'void' && o.movedTo !== undefined ? [o.movedTo] : []));
   const taken = new Map(
-    (await tx.all<{ id: Id; w: Id }>('SELECT t.id, t.workspace_id AS w FROM json_each(?) j CROSS JOIN transactions t ON t.id = j.value', [JSON.stringify(addIds)])).map((r) => [r.id, r.w]),
+    (await tx.all<{ id: Id; w: Id }>('SELECT t.id, t.workspace_id AS w FROM json_each(?) j CROSS JOIN transactions t ON t.id = j.value', [JSON.stringify([...addIds, ...movedIds])])).map((r) => [r.id, r.w]),
   );
+  /** El archivo lo escribe otro: uno de otro libro, o que no está en ninguna parte, no se enlaza. */
+  const coming = new Set(addIds);
+  const movedTo = (id: Id | undefined): Id | null => (id !== undefined && (taken.has(id) ? taken.get(id) === workspaceId : coming.has(id)) ? id : null);
 
   // Anular pasa por la misma guarda que a mano: deudas, conciliaciones y compras divididas, que se anulan enteras.
   const voids = ops.flatMap((o) => (o.op === 'void' ? voiding(legs.get(o.transactionId) ?? []) : []));
@@ -265,7 +271,7 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, { ops, option
   const claimed = await takenNames(tx, ws, optionOps);
 
   const items = ops.map((op, index): Judged => {
-    const base = { index, op: op.op, source: op, ...FINE, toAccountId: null, legs: [] as Leg[], values: {} as Record<Id, FieldValue | null>, taxes: [] as TaxAmount[], sheet: null, lines: [] as ProposalLine[], movement: null, option: null, entry: null };
+    const base = { index, op: op.op, source: op, ...FINE, toAccountId: null, legs: [] as Leg[], values: {} as Record<Id, FieldValue | null>, taxes: [] as TaxAmount[], sheet: null, movedTo: null as Id | null, lines: [] as ProposalLine[], movement: null, option: null, entry: null };
     if (op.op === 'option') return { ...base, ...judgeOption(op) };
     if (op.op === 'journal') {
       const { id, date, memo } = op;
@@ -330,6 +336,7 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, { ops, option
       });
     } else {
       item.lines = [line('status', row.status, 'voided'), ...(op.reason === null ? [] : [line('void_reason', row.void_reason, op.reason)])];
+      item.movedTo = op.movedTo === op.transactionId ? null : movedTo(op.movedTo);
       already = row.status === 'voided';
       if (!already) why = voidReason(found);
     }
@@ -459,8 +466,7 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
         changes.push({ entityId: row.id, path: 'status', old: 'active', new: 'voided' });
         if (c.source.reason !== null) changes.push({ entityId: row.id, path: 'void_reason', old: null, new: c.source.reason });
         // El pase de cuenta se hizo en la copia: aquí solo queda dicho así, y la guarda lo lee (movement-guard.ts).
-        const { movedTo } = c.source;
-        if (movedTo !== undefined) changes.push({ entityId: row.id, path: 'moved_to', new: movedTo }, { entityId: movedTo, path: 'moved_from', new: row.id });
+        if (c.movedTo !== null) changes.push({ entityId: row.id, path: 'moved_to', new: c.movedTo }, { entityId: c.movedTo, path: 'moved_from', new: row.id });
       }
     }
   }
