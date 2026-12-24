@@ -21,7 +21,6 @@ import { useWords } from './words';
 
 /** Renglones de la hoja en blanco (más, si ya se gastó en más categorías) y piezas debajo. */
 const LINES = 3;
-const MOST_LINES = 6;
 const TILES = 6;
 const MORE_TILES = 4;
 
@@ -45,8 +44,11 @@ function useTiles(b: BudgetMonth, onAsk: (asked: Asked) => void) {
 function useSpentHref(b: BudgetMonth) {
   const ws = useWorkspaceId();
   const { rules } = useSpaceProfile();
-  return (optionId: Id) => movementsHref(ws, spentFilter(b, optionId, rules));
+  return (optionId: Id | null) => movementsHref(ws, spentFilter(b, optionId, rules));
 }
+
+/** Lo gastado sin categoría, o en una que ya no se usa, se enseña pero no lleva tope. */
+const canCap = (r: UnbudgetedRow): boolean => r.optionId !== null && r.active;
 
 /** Sin ningún tope: la hoja con las primeras categorías y su hueco; las demás, en piezas. */
 export function StartBudget({ b, loose, rest, onAsk }: { b: BudgetMonth; loose: readonly UnbudgetedRow[]; rest: readonly UnbudgetedRow[]; onAsk: (asked: Asked) => void }) {
@@ -56,9 +58,10 @@ export function StartBudget({ b, loose, rest, onAsk }: { b: BudgetMonth; loose: 
   const currency = useCurrency();
   const tiles = useTiles(b, onAsk);
   const spentHref = useSpentHref(b);
-  // En la hoja, lo que ya se gastó, de más a menos; en las piezas, lo que aún no.
-  const spent = loose.filter((r) => r.optionId !== null && r.active).sort((a, b) => b.usedMinor - a.usedMinor);
-  const written = [...spent, ...rest].slice(0, Math.min(Math.max(spent.length, LINES), MOST_LINES));
+  // En la hoja, todo lo que ya se gastó, de más a menos: suma la cifra de arriba. En las piezas, las que aún no.
+  const byUsed = [...loose].sort((a, b) => b.usedMinor - a.usedMinor);
+  const spent = byUsed.filter(canCap);
+  const written = [...spent, ...rest].slice(0, Math.max(spent.length, LINES));
   const others = [...spent, ...rest].slice(written.length);
   return (
     <Start
@@ -70,18 +73,18 @@ export function StartBudget({ b, loose, rest, onAsk }: { b: BudgetMonth; loose: 
           <LeafRows
             label={t('upcoming.budget.caps')}
             blank={2}
-            rows={written.map((r) => {
-              const name = r.label ?? '';
+            rows={[...written, ...byUsed.filter((r) => !canCap(r))].map((r) => {
+              const name = r.label ?? t('upcoming.budget.none');
               return {
-                id: r.optionId!,
+                id: r.optionId ?? 'none',
                 title: name,
                 meta:
                   r.usedMinor === 0 ? undefined : (
-                    <a href={hrefOf(spentHref(r.optionId!))} onClick={(e) => { e.preventDefault(); go(spentHref(r.optionId!)); }}>
+                    <a href={hrefOf(spentHref(r.optionId))} onClick={(e) => { e.preventDefault(); go(spentHref(r.optionId)); }}>
                       {t('upcoming.budget.thisMonth', { amount: words.money(r.usedMinor) })}
                     </a>
                   ),
-                amount: <Hole symbol={currency.symbol ?? currency.code} label={t('upcoming.budget.capOf', { name })} onOpen={() => onAsk({ optionId: r.optionId!, name, minor: 0, direction: 'out' })} />,
+                amount: !canCap(r) ? null : <Hole symbol={currency.symbol ?? currency.code} label={t('upcoming.budget.capOf', { name })} onOpen={() => onAsk({ optionId: r.optionId!, name, minor: 0, direction: 'out' })} />,
               };
             })}
           />

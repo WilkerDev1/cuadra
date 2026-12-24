@@ -49,22 +49,37 @@ export function SummaryChart(props: SummaryChartProps) {
 
 // ── Lectura (arriba de la gráfica) ───────────────────────────────────────────────────
 
-function Readout({ point, children, href }: { point: Point | null; children?: ReactNode; href?: string }) {
+interface Said {
+  label: string;
+  figures: ReactNode;
+}
+
+/** `widest` es la lectura más larga de esta gráfica: guarda el sitio sin verse. Si la gráfica bajara al leer una barra, la
+ *  barra se iría de debajo del puntero, la lectura se borraría y vuelta a empezar. */
+function Readout({ said, href, widest }: { said: Said | null; href: string; widest: Said }) {
   const t = useT();
+  const open = (
+    <>
+      {t('insights.chart.open')}
+      <ArrowRight aria-hidden="true" />
+    </>
+  );
   return (
-    <div className="ins-readout" aria-live="polite">
-      {point === null ? null : (
-        <>
-          <span className="ins-readout__label">{point.label}</span>
-          {children}
-          {href === undefined ? null : (
-            <Link className="ins-readout__open" to={href}>
-              {t('insights.chart.open')}
-              <ArrowRight aria-hidden="true" />
-            </Link>
-          )}
-        </>
-      )}
+    <div className="ins-readout">
+      <div className="ins-readout__said ins-readout__said--widest" aria-hidden="true">
+        <span className="ins-readout__label">{widest.label}</span>
+        <span className="ins-readout__figures">{widest.figures}</span>
+        <span className="ins-readout__open">{open}</span>
+      </div>
+      <div className="ins-readout__said" aria-live="polite">
+        {said === null ? null : (
+          <>
+            <span className="ins-readout__label">{said.label}</span>
+            <span className="ins-readout__figures">{said.figures}</span>
+            <Link className="ins-readout__open" to={href}>{open}</Link>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -117,7 +132,39 @@ function ColumnPlot({ points, chart, measure, unit, compare, currency, title, hr
     move(next);
   };
 
-  const sp = sel === null ? null : (points[sel] ?? null);
+  /** Sin señalar ninguno se lee el que más interesa: el último periodo con algo o, si no son periodos, el mayor. */
+  const rest = useMemo(() => {
+    if (unit === null) return points.reduce((a, p, i) => (Math.abs(p.value) > Math.abs(points[a]!.value) ? i : a), 0);
+    const last = points.findLastIndex((p) => p.group.inMinor !== 0 || p.group.outMinor !== 0 || p.value !== 0);
+    return last === -1 ? n - 1 : last;
+  }, [points, unit, n]);
+  const read = sel ?? rest;
+  const sp = points[read] ?? null;
+  const figures = (inMinor: number, outMinor: number, kept: number, value: number, prev: number | null) =>
+    ladder ? (
+      <>
+        <AmountText minor={inMinor} kind="income" size="m" currency={currency} />
+        <AmountText minor={outMinor} kind="expense" size="m" currency={currency} />
+        <span className="ins-readout__aside">
+          {t('insights.chart.cumulative')} <AmountText minor={kept} size="m" currency={currency} />
+        </span>
+      </>
+    ) : (
+      <>
+        <ValueText value={value} measure={measure} currency={currency} />
+        {prev === null ? null : (
+          <span className="ins-readout__aside">
+            {t('insights.chart.previous')} <ValueText value={prev} measure={measure} currency={currency} />
+          </span>
+        )}
+      </>
+    );
+  const longest = (values: readonly number[]) => values.reduce((a, b) => (textOf(b).length > textOf(a).length ? b : a), 0);
+  const prevs = points.flatMap((p) => (p.prev === null ? [] : [p.prev]));
+  const widest = {
+    label: points.reduce((a, p) => (p.label.length > a.length ? p.label : a), ''),
+    figures: figures(longest(points.map((p) => p.group.inMinor)), longest(points.map((p) => p.group.outMinor)), longest(cum), longest(points.map((p) => p.value)), prevs.length === 0 ? null : longest(prevs)),
+  };
   const tabStop = focus ?? pinned ?? n - 1;
   const fmtAxis = (v: number) => axisLabel(v, (abs) => (measure === 'count' ? new Intl.NumberFormat(getLocale()).format(abs) : axisText(abs)));
 
@@ -126,26 +173,11 @@ function ColumnPlot({ points, chart, measure, unit, compare, currency, title, hr
       <figcaption className="visually-hidden">
         {title}. {t('insights.chart.keys')}
       </figcaption>
-      <Readout point={sp} {...(sp === null ? {} : { href: hrefFor(sp) })}>
-        {sp === null ? null : ladder ? (
-          <>
-            <AmountText minor={sp.group.inMinor} kind="income" size="m" currency={currency} />
-            <AmountText minor={sp.group.outMinor} kind="expense" size="m" currency={currency} />
-            <span className="ins-readout__aside">
-              {t('insights.chart.cumulative')} <AmountText minor={cum[sel ?? 0] ?? 0} size="m" currency={currency} />
-            </span>
-          </>
-        ) : (
-          <>
-            <ValueText value={sp.value} measure={measure} currency={currency} />
-            {sp.prev === null ? null : (
-              <span className="ins-readout__aside">
-                {t('insights.chart.previous')} <ValueText value={sp.prev} measure={measure} currency={currency} />
-              </span>
-            )}
-          </>
-        )}
-      </Readout>
+      <Readout
+        said={sp === null ? null : { label: sp.label, figures: figures(sp.group.inMinor, sp.group.outMinor, cum[read] ?? 0, sp.value, sp.prev) }}
+        href={sp === null ? '' : hrefFor(sp)}
+        widest={widest}
+      />
       <div className={cx('ins-plot', ladder && dc !== null && 'ins-plot--dual')}>
         <div className="ins-plot__y" aria-hidden="true">
           <span>{fmtAxis(d.hi)}</span>
@@ -187,7 +219,7 @@ function ColumnPlot({ points, chart, measure, unit, compare, currency, title, hr
                     to={hrefFor(p)}
                     tabIndex={i === tabStop ? 0 : -1}
                     aria-label={label}
-                    className={cx('ins-col', sel === i && 'is-sel')}
+                    className={cx('ins-col', sel === i && 'is-sel', sel === null && read === i && 'is-read')}
                     onMouseEnter={() => setHover(i)}
                     onFocus={() => setFocus(i)}
                     onBlur={() => setFocus(null)}

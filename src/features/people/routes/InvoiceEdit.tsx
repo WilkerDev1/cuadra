@@ -21,7 +21,7 @@ import { PersonPick } from '../components/PersonPick';
 import { draftOf, draftProblems, newLine, previewLines, recoverDraft, stillWrong, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
 import { invoicePaper } from '../paper/invoicePaper';
 import { documentOf } from '../paper/sheet';
-import { useListField, usePaperWords, usePlace } from '../use';
+import { useListField, usePlace, useScreenPaperWords } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -62,7 +62,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   const { go } = usePlace();
   const money = useMoneyFormat();
   const currency = useCurrency();
-  const words = usePaperWords();
+  const words = useScreenPaperWords();
   const taxModule = useModule('taxes');
   const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
   const usual = useCuadraQuery(queryDefs.captureDefaults(ws)).data;

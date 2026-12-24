@@ -94,15 +94,21 @@
 .ins-legend__mark--step { border-color: var(--chart-line); }
 .ins-legend__mark--vtick { inline-size: 0; block-size: 0.875rem; border-block-start: 0; border-inline-start: var(--bw-2) solid var(--ink-2); }
 
-/* Lectura del grupo señalado (reserva su alto: nada salta) */
-.ins-readout {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3);
-  min-block-size: var(--target); font-size: var(--t-small);
+/* Lectura del grupo señalado. La más larga ocupa la misma celda sin verse: al leer, nada se mueve. */
+.ins-readout { display: grid; font-size: var(--t-small); }
+.ins-readout__said {
+  grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-3); min-inline-size: 0;
+}
+.ins-readout__said--widest { visibility: hidden; pointer-events: none; }
+.ins-readout__figures { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); min-inline-size: 0; }
+@container ins (width >= 40rem) {
+  .ins-readout__said { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ins-readout__figures { grid-column: 2; grid-row: 1; }
 }
 .ins-readout__label { font-weight: var(--w-strong); }
 .ins-readout__aside { display: inline-flex; align-items: baseline; gap: var(--s-1); color: var(--ink-2); }
 .ins-readout__open {
-  display: inline-flex; align-items: center; gap: var(--s-1); margin-inline-start: auto;
+  display: inline-flex; align-items: center; gap: var(--s-1);
   min-block-size: var(--target); color: var(--accent-ink); font-weight: var(--w-medium); text-decoration: none;
 }
 .ins-readout__open svg { inline-size: 1rem; block-size: 1rem; }
@@ -141,7 +147,7 @@
   cursor: pointer; touch-action: manipulation; color: inherit;
 }
 .ins-col:focus-visible { outline-offset: -2px; box-shadow: none; z-index: 2; }
-.ins-col.is-sel { background: var(--surface-2); }
+.ins-col:is(.is-sel, .is-read) { background: var(--surface-2); }
 .ins-bar {
   position: absolute; inset-inline: 0; margin-inline: auto;
   inline-size: clamp(2px, 62%, 2.5rem);

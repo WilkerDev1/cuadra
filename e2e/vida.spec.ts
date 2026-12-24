@@ -87,6 +87,29 @@ test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }
   await expect(page).toHaveURL(new RegExp(`/e/${ws}$`));
 });
 
+test('Resumen: leer una barra no mueve la gráfica', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/resumen`);
+  const bars = page.locator('.ins-cols a');
+  await expect(bars.first()).toBeVisible();
+  const said = page.locator('.ins-readout [aria-live]');
+  const top = async () => (await page.locator('.ins-plot').boundingBox())!.y - (await page.locator('.ins-readout').boundingBox())!.y;
+  // Sin señalar ninguna se lee el último mes.
+  const last = await said.innerText();
+  const still = await top();
+  await bars.first().hover();
+  await expect(said).not.toHaveText(last, { useInnerText: true });
+  const first = await said.innerText();
+  // Si la gráfica bajara, la barra se iría de debajo del puntero y la lectura se encendería y apagaría sola.
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(80);
+    expect(await said.innerText()).toBe(first);
+    expect(await top()).toBe(still);
+  }
+  await page.mouse.move(0, 0);
+  await expect(said).toHaveText(last, { useInnerText: true });
+  expect(await top()).toBe(still);
+});
+
 test('gastos hormiga: la sección de Resumen abre el detalle y Atrás vuelve', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/resumen`);
