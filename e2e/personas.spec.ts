@@ -273,6 +273,59 @@ test('Facturas: tocar lo vencido deja justo eso, y la tabla las trae todas', asy
   await expect(main.getByRole('table')).toContainText('Agroindustrias del Cibao');
 });
 
+test('Deudas: cuándo llega a cero, qué pasa si se pone más, y la tabla con las cerradas', async ({ page, colmado: _, mobile }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  await go(page, `/e/${ws}/deudas`);
+  const main = page.getByRole('main');
+  const plans = main.getByRole('list', { name: 'En cuotas' });
+  await expect(plans.getByRole('listitem')).toHaveCount(1);
+  await expect(plans).toContainText(/Cuota \d+ de \d+/);
+  await expect(plans).toContainText(/En cero en \p{L}+ \d{4}/u);
+
+  // Con el teclado: cada paso, una fecha más cercana. No se guarda nada.
+  const slider = main.getByRole('slider', { name: 'Si pones más en cada cuota' });
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Lo de siempre');
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', /^\+RD\$.*a más tardar, \d+ cuotas menos$/);
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Lo de siempre');
+
+  // Lo que no va en cuotas está recogido, y lo que se abre suma lo que dice su título.
+  const fold = main.locator('summary', { hasText: 'Debes, sin cuotas' });
+  const total = minorOf((await fold.innerText()).match(/RD\$[\d,.\s]+/)![0]);
+  await fold.click();
+  const rows = main.getByRole('list', { name: 'Debes, sin cuotas' }).locator('[data-row] .ui-amount');
+  await expect(rows.first()).toBeVisible();
+  expect((await rows.allInnerTexts()).reduce((sum, x) => sum + minorOf(x), 0)).toBe(total);
+
+  // Tocar la cifra deja ese lado; otra vez lo devuelve.
+  const owed = main.getByRole('button', { name: /^Te deben/ }).first();
+  await owed.click();
+  await expect(page).toHaveURL(/lado=owed/);
+  await expect(plans).toHaveCount(0);
+  await owed.click();
+  await expect(plans).toHaveCount(1);
+
+  // La ficha abre encima o al lado; sola, lleva su camino.
+  await plans.getByRole('link').first().click();
+  await expect(sheet(page, mobile, 'Deuda')).toBeVisible();
+  await expect(card(page).getByRole('slider')).toHaveCount(mobile ? 1 : 0);
+
+  await go(page, `/e/${ws}/deudas?vista=tabla`);
+  const debt = main.getByRole('table', { name: 'Debes' }).getByRole('row').filter({ hasText: 'Préstamo del carro' });
+  await expect(debt).toContainText(/\p{L}+ \d{4}/u);
+  // Era menos lo abonado es lo que queda, también en el total; y ese total es la cifra de arriba.
+  for (const row of [debt, main.getByRole('table', { name: 'Debes' }).getByRole('row').filter({ hasText: 'Total' })]) {
+    const [was, paid, left] = (await row.locator('.ui-amount').allInnerTexts()).map(minorOf);
+    expect(was! - paid!).toBe(left);
+  }
+  const owe = main.getByRole('button', { name: /^Debes/ }).first().locator('.ui-amount');
+  await expect(main.getByRole('table', { name: 'Debes' }).getByRole('row').filter({ hasText: 'Total' })).toContainText((await owe.innerText()).replace(/^RD\$|\s/g, ''));
+});
+
 test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, colmado: _, mobile }) => {
   await go(page, '/');
   await page.getByRole('main').getByText('Mis finanzas').first().click();
@@ -287,5 +340,8 @@ test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, co
   await main.getByRole('link', { name: 'San de la oficina' }).click();
   const san = sheet(page, mobile, 'San');
   await expect(san.getByText('Ronda 5 de 10').first()).toBeVisible();
-  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // Sola en el teléfono, la ficha lleva a quién le falta; al lado de la pieza no lo repite y cuenta quién cobró ya.
+  await expect((mobile ? san : main).getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveCount(mobile ? 1 : 0);
+  await expect(san.getByRole('list', { name: 'Ya cobraron' }).getByRole('link')).toHaveCount(4);
 });

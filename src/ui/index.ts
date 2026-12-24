@@ -74,6 +74,7 @@ export { LoadingIndicator, Progress } from './primitives/Progress';
 export { Disclosure } from './primitives/Disclosure';
 export type { DisclosureProps } from './primitives/Disclosure';
 export { Meter } from './primitives/Meter';
+export { Slider, type SliderProps } from './primitives/Slider';
 export type { MeterProps } from './primitives/Meter';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
 

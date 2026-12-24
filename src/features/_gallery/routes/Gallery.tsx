@@ -10,7 +10,7 @@ import {
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
-  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
@@ -165,6 +165,7 @@ function Choices() {
   const [kind, setKind] = useState<TxKind>('expense');
   const [chip, setChip] = useState('Materiales');
   const [on, setOn] = useState(true);
+  const [more, setMore] = useState(60_000);
   const [radio, setRadio] = useState('a');
   const name = useId();
   const [tiles, setTiles] = useState<string[]>(['agua']);
@@ -208,6 +209,7 @@ function Choices() {
           <Radio name={name} label="Cada semana" checked={radio === 'a'} onSelect={() => setRadio('a')} />
           <Radio name={name} label="Cada mes" description="Solo si hubo cambios" checked={radio === 'b'} onSelect={() => setRadio('b')} />
         </fieldset>
+        <Slider label="Si pones más en cada cuota" value={more} max={200_000} step={10_000} valueText={`${more / 100} pesos más`} onChange={setMore} />
       </Card>
     </>
   );
@@ -668,7 +670,7 @@ function Amounts() {
       <Sums />
       <SumBands drawing={<Sparkline values={SPARK} width={600} height={56} label="Lo que se espera" />}>
         <SumBand label="Por cobrar" way="in" minor={9_049_800} currency={DOP} parts={[{ id: 'late', label: 'Vencidas', minor: 4_849_800, tone: 'late', pieces: [] }, { id: 'plan', label: 'Cuotas siguientes', minor: 4_200_000, tone: 'plan', pieces: [] }]} />
-        <SumBand label="Cobradas en 12 meses" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
+        <SumBand label="Cobradas en un año" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
       </SumBands>
       <Agenda label="Lo que viene" items={WAITING} />
       <Week />

@@ -400,6 +400,8 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 .ui-sum[data-on] > .ui-sum__parts, [data-count="1"] > .ui-sum > .ui-sum__parts { display: flex; }
 [data-count="2"] > .ui-sum > .ui-sum__parts { grid-column: 1 / -1; }
 .ui-sum__part-row { flex: 1 1 6.25rem; max-inline-size: 12rem; display: grid; grid-template-columns: auto 1fr; column-gap: var(--s-2); align-content: center; align-items: center; min-block-size: var(--touch); padding: var(--s-1) var(--s-2); border-radius: var(--shape-md); text-align: start; color: inherit; background-color: transparent; }
+.ui-sum__part-row:not(:has(> .ui-sum__key)) { grid-template-columns: minmax(0, 1fr); }
+.ui-sum__part-row:not(:has(> .ui-sum__key)) > .ui-amount { grid-column: 1; }
 .ui-sum__part-row[aria-pressed="true"] { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
 .ui-sum__key { inline-size: 0.75rem; block-size: 0.75rem; border-radius: var(--shape-xs); background: var(--part); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-on-surface) 22%, transparent); }
 .ui-sum__name { font: var(--type-label-md); color: var(--c-on-surface-variant); }
