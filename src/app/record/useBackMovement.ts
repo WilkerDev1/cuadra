@@ -12,6 +12,7 @@ import { useReversible } from '../data/useReversible';
 import { useGo } from '../registry/navigation';
 import { useToday } from '../state/day';
 import { backWithEcf, ecfInPaper, knownPath } from './ecfPhoto';
+import { atOnce } from './withPaper';
 
 export type Fit = 'known' | 'same' | 'other_amount' | null;
 
@@ -27,7 +28,8 @@ export function fitOf(tx: Pick<Transaction, 'kind' | 'status' | 'amountMinor'>, 
   return amount === r.amountMinor || amount === r.document.totalMinor ? 'same' : 'other_amount';
 }
 
-export function useBackMovement(): (transactionId: Id, files: readonly File[]) => Promise<void> {
+/** `group`: con qué se anotó, si el QR llega después de guardar. La factura se suma y el mismo «Deshacer» se la lleva. */
+export function useBackMovement(): (transactionId: Id, files: readonly File[], group?: Id) => Promise<void> {
   const cuadra = useCuadra();
   const ws = useWorkspaceId();
   const run = useReversible();
@@ -36,7 +38,7 @@ export function useBackMovement(): (transactionId: Id, files: readonly File[]) =
   const t = useT();
   const today = useToday();
   return useCallback(
-    async (transactionId, files) => {
+    async (transactionId, files, group) => {
       let reading: EcfReading | null = null;
       try {
         for (const file of files) if ((reading ??= await ecfInPaper(cuadra, ws, file, today)) !== null) break;
@@ -63,10 +65,15 @@ export function useBackMovement(): (transactionId: Id, files: readonly File[]) =
       const who = contact === undefined ? undefined : tx.values[contact.id];
       const reference = fields.find((f) => f.role === 'reference' && f.type === 'text' && f.active);
       const written = reference === undefined ? undefined : tx.values[reference.id];
+      const back = (c: Parameters<typeof backWithEcf>[0]) => backWithEcf(c, transactionId, found, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: tx.taxes.length > 0 });
       const put = () =>
-        run(async () => (await backWithEcf(cuadra, transactionId, found, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: tx.taxes.length > 0 })).undo, {
-          key: 'common.ecf.put', params: { number },
-        });
+        run(
+          async () => {
+            const { undo } = group === undefined ? await back(cuadra) : (await atOnce(cuadra, ws, back, group)).value.result;
+            return () => undo(cuadra);
+          },
+          { key: 'common.ecf.put', params: { number } },
+        );
       const putAnyway = { label: 'common.ecf.putAnyway', run: () => void put() };
       // Ahí hay escrito otra cosa («Cheque 4411»): no se pisa sin preguntar.
       if (written?.type === 'text' && written.value.trim() !== '' && written.value.trim().toUpperCase() !== number) pushToast({ message: 'common.ecf.taken', params: { number, value: written.value }, tone: 'warn', action: putAnyway });
