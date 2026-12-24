@@ -90,7 +90,7 @@ describe('coverage.ts', () => {
     const reader = readerOf(demos.cuadra) as unknown as Record<string, Service>;
     const names = Object.entries(reader).flatMap(([service, methods]) => Object.keys(methods).map((m) => `${service}.${m}`));
     expect(names.sort()).toEqual([...READS.keys(), ...PREPARES].sort());
-    expect(PREPARES).toEqual(['transactions.fillContext']);
+    expect(PREPARES).toEqual(['transactions.fillContext', 'schedules.linkCandidates', 'schedules.noted']);
     expect(names.filter((n) => /\.(create|update|void|restore|set|add|remove|delete|post|close|apply|seed|commit|mark|put|take)/i.test(n))).toEqual([]);
     expect(Object.isFrozen(reader) && Object.values(reader).every(Object.isFrozen)).toBe(true);
   });

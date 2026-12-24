@@ -2613,6 +2613,7 @@ herramienta ─▶ plan (llamadas a servicios) ─▶ ensayo (compose) ─▶ de
 | `corregir_movimientos` | Cambiar, anular o recuperar lo ya anotado |
 | `guardar_persona` | La ficha de un cliente o suplidor |
 | `deudas_y_cobros` | Fiado, préstamo, abono, perdonar, saldar, vencimiento y quitar una línea |
+| `fijos_y_suscripciones` | Fijos y suscripciones: crear, cambiar, registrar o saltar una fecha, pausar, terminar y enlazar un pago ya anotado. Con dos fechas que podrían ser, pregunta |
 | `abrir_en_pantalla` | Llevar la app a una pantalla. No escribe |
 
 - **Decide lo que el ensayo escribió**, nunca el nombre de la herramienta ni lo que diga el modelo o un documento. Lo que no se reconoce espera en una tarjeta. La tabla está en `decide.ts` y se prueba entera en `decide.test.ts`.

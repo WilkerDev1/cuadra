@@ -25,6 +25,22 @@ export const PLAN_CALLS = [
   'debts.voidEntry',
   'debts.settle',
   'debts.reopen',
+  'schedules.create',
+  'schedules.update',
+  'schedules.pause',
+  'schedules.resume',
+  'schedules.end',
+  'schedules.reopen',
+  'schedules.post',
+  'schedules.link',
+  'schedules.skip',
+  'schedules.unskip',
+  'subscriptions.create',
+  'subscriptions.mark',
+  'subscriptions.unmark',
+  'subscriptions.setTrial',
+  'subscriptions.cancel',
+  'subscriptions.resume',
 ] as const;
 export type PlanCall = (typeof PLAN_CALLS)[number];
 export type Step = readonly [call: PlanCall, ...args: unknown[]];

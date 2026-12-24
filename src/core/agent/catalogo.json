@@ -1175,6 +1175,201 @@
       }
     },
     {
+      "name": "fijos_y_suscripciones",
+      "title": "Fijos y suscripciones",
+      "description": "Lo que se repite (alquiler, luz, sueldo, cuotas, suscripciones): crear, cambiar, registrar que se pagó o cobró, saltar, pausar, terminar o enlazar con un movimiento ya anotado. Qué hay y qué vence lo dice mirar_adelante. Un pago que no es de un fijo va en anotar_movimientos.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear",
+                    "cambiar",
+                    "registrar",
+                    "saltar",
+                    "volver_a_pedir",
+                    "enlazar",
+                    "pausar",
+                    "reanudar",
+                    "terminar",
+                    "volver_a_poner",
+                    "cancelar_suscripcion",
+                    "marcar_suscripcion",
+                    "quitar_marca",
+                    "prueba"
+                  ],
+                  "description": "registrar: se pagó o cobró una fecha. saltar: esa fecha no va; volver_a_pedir lo deshace. enlazar: la fecha ya está anotada en un movimiento. marcar_suscripcion: un gasto fijo se ve como suscripción. prueba: cuándo acaba la gratis."
+                },
+                "fijo": {
+                  "type": "string",
+                  "description": "Cuál: nombre o referencia (fij_…). En crear no va."
+                },
+                "concepto": {
+                  "type": "string",
+                  "description": "Nombre del fijo. En registrar, el del movimiento si es otro."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "entrada",
+                    "salida",
+                    "transferencia"
+                  ],
+                  "description": "Entra, sale o pasa."
+                },
+                "monto": {
+                  "type": "string",
+                  "description": "Como texto: \"1250.00\". En registrar, solo si fue otro o el del fijo es aproximado."
+                },
+                "aproximado": {
+                  "type": "boolean",
+                  "description": "true si el monto cambia cada vez."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "Nombre o referencia."
+                },
+                "cuenta_destino": {
+                  "type": "string",
+                  "description": "En transferencias."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "Categoría del libro."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "A quién se paga o quién paga."
+                },
+                "crear_persona": {
+                  "type": "boolean",
+                  "description": "true si esa persona es nueva."
+                },
+                "campos": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "campo": {
+                        "type": "string",
+                        "description": "Nombre del campo, tal como sale en contexto_del_libro."
+                      },
+                      "valor": {
+                        "type": "string",
+                        "description": "Una opción de su lista, un texto, un número, una fecha o \"sí\"/\"no\"."
+                      }
+                    },
+                    "required": [
+                      "campo",
+                      "valor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Otros campos propios de este libro, como Fondo, Proyecto o Forma de pago."
+                },
+                "deuda": {
+                  "type": "string",
+                  "description": "Si cada pago abona una deuda: deu_… o nombre."
+                },
+                "cada": {
+                  "type": "string",
+                  "enum": [
+                    "dia",
+                    "semana",
+                    "mes",
+                    "año"
+                  ],
+                  "description": "Cada cuánto se repite."
+                },
+                "cada_cuantos": {
+                  "type": "integer",
+                  "description": "Cada 2 semanas: 2. Sin decirlo, 1."
+                },
+                "dias": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "description": "Número de día."
+                  },
+                  "description": "Del mes (31: el último) o de la semana (1 lunes … 7 domingo)."
+                },
+                "desde": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD de la primera vez."
+                },
+                "hasta": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD en que termina."
+                },
+                "veces": {
+                  "type": "integer",
+                  "description": "Cuántas en total (cuotas)."
+                },
+                "fin_de_semana": {
+                  "type": "string",
+                  "enum": [
+                    "antes",
+                    "despues"
+                  ],
+                  "description": "Si cae sábado o domingo, cuándo va."
+                },
+                "se_anota_solo": {
+                  "type": "boolean",
+                  "description": "true solo si la persona pide que Cuadra lo anote sin preguntar."
+                },
+                "suscripcion": {
+                  "type": "boolean",
+                  "description": "En crear: es una suscripción."
+                },
+                "vence": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD de la fecha del fijo, si hay que decir cuál."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "Cuándo se pagó (registrar) o se canceló."
+                },
+                "movimiento": {
+                  "type": "string",
+                  "description": "En enlazar: mov_…."
+                },
+                "fin_de_prueba": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD, o \"ninguna\"."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota que se guarda."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "abrir_en_pantalla",
       "title": "Abrir en Cuadra",
       "description": "Abre una pantalla de Cuadra para que la persona haga allí lo que solo se hace a mano: emitir o anular una factura, cerrar un mes, conciliar, los impuestos, juntar fichas, ajustes. No cambia nada del libro. Úsala solo si la persona lo pide o si otra herramienta dijo que algo se hace en su pantalla.",

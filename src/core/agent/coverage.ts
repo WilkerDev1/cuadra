@@ -239,7 +239,7 @@ export const COVERAGE = {
     reopen: escribe('fijos_y_suscripciones'),
     post: escribe('fijos_y_suscripciones'),
     link: escribe('fijos_y_suscripciones'),
-    linkCandidates: escribe('fijos_y_suscripciones'),
+    linkCandidates: prepara('fijos_y_suscripciones'),
     postMany: escribe('fijos_y_suscripciones'),
     skip: escribe('fijos_y_suscripciones'),
     skipMany: escribe('fijos_y_suscripciones'),
@@ -248,7 +248,7 @@ export const COVERAGE = {
     runDue: fuera('Lo llama la app al abrir: anota lo que ya era automático.'),
     suggest: escribe('fijos_y_suscripciones'),
     dismiss: ORDEN,
-    noted: escribe('fijos_y_suscripciones'),
+    noted: prepara('fijos_y_suscripciones'),
   },
   subscriptions: {
     overview: lee('mirar_adelante'),

@@ -47,7 +47,99 @@ const CASES: readonly Case[] = [
     name: 'quitar una línea', tool: 'deudas_y_cobros', go: 'card',
     input: () => ({ operaciones: [{ que: 'quitar_linea', persona: 'Suplidora del Valle', monto: '11800.00' }] }),
   },
+  { name: 'un fijo nuevo', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'crear', concepto: 'Internet', tipo: 'salida', monto: '2000.00', cuenta: 'Banco', cada: 'mes', dias: [15] }] }) },
+  { name: 'registrar el alquiler', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'registrar', fijo: 'Alquiler del local' }] }) },
+  { name: 'saltar', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'saltar', fijo: 'Alquiler del local' }] }) },
+  {
+    name: 'volver a pedir', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.schedules.skip(k.rent, '2026-06-05'));
+      return { operaciones: [{ que: 'volver_a_pedir', fijo: 'Alquiler del local' }] };
+    },
+  },
+  { name: 'cambiar el monto', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'cambiar', fijo: 'Alquiler del local', monto: '16000.00', dias: [1] }] }) },
+  { name: 'pausar', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'pausar', fijo: 'Alquiler del local' }] }) },
+  {
+    name: 'reanudar', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.schedules.pause(k.rent));
+      return { operaciones: [{ que: 'reanudar', fijo: 'Alquiler del local' }] };
+    },
+  },
+  { name: 'terminar', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'terminar', fijo: 'Alquiler del local' }] }) },
+  {
+    name: 'volver a poner', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.schedules.end(k.rent));
+      return { operaciones: [{ que: 'volver_a_poner', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'enlazar un pago ya anotado', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async (key) => {
+      await earlier(() => k.cuadra.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 1_500_000, date: '2026-06-05', description: 'Pago de la renta', values: {} }));
+      return { operaciones: [{ que: 'enlazar', fijo: 'Alquiler del local', movimiento: await refOf(key, 'renta') }] };
+    },
+  },
+  {
+    name: 'una suscripción nueva', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(subscriptionsOn);
+      return { operaciones: [{ que: 'crear', suscripcion: true, concepto: 'Música en línea', monto: '350.00', cuenta: 'Banco', cada: 'mes', desde: '2026-07-01', fin_de_prueba: '2026-06-30' }] };
+    },
+  },
+  {
+    name: 'marcar un fijo como suscripción', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(subscriptionsOn);
+      return { operaciones: [{ que: 'marcar_suscripcion', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'cancelar, y la prueba de otra', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await subscriptionsOn();
+        await k.cuadra.subscriptions.mark(k.rent);
+        await subscription('Antivirus');
+      });
+      return { operaciones: [{ que: 'cancelar_suscripcion', fijo: 'Alquiler del local' }, { que: 'prueba', fijo: 'Antivirus', fin_de_prueba: '2026-07-31' }] };
+    },
+  },
+  {
+    name: 'quitar la marca', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await subscriptionsOn();
+        await k.cuadra.subscriptions.mark(k.rent);
+      });
+      return { operaciones: [{ que: 'quitar_marca', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'volver a poner una suscripción cancelada', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await subscriptionsOn();
+        await k.cuadra.subscriptions.mark(k.rent);
+        await k.cuadra.subscriptions.cancel(k.rent);
+      });
+      return { operaciones: [{ que: 'volver_a_poner', fijo: 'Alquiler del local' }] };
+    },
+  },
 ];
+
+/** Lo que se deja preparado va un rato antes que el ensayo, como lo demás que ya estaba en el libro. */
+async function earlier(what: () => Promise<unknown>): Promise<void> {
+  await what();
+  k.clock.advance(60_000);
+}
+const subscriptionsOn = async () => {
+  const { modules } = await k.cuadra.settings.allWs(k.ws);
+  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, subscriptions: true });
+};
+const subscription = (description: string) =>
+  k.cuadra.subscriptions.create({ workspaceId: k.ws, accountId: k.acc['banco']!, amountMinor: 45_000, description, rule: { freq: 'month', startDate: '2026-07-10' } });
 
 /** Los que construyen su entrada buscando antes: la promesa se espera aquí. */
 const inputOf = async (c: Case, key: string): Promise<unknown> => c.input(key);
