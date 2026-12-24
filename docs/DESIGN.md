@@ -266,7 +266,7 @@ En un formulario no van: campos fuera de un `FieldGroup`; un `<select>` o una fe
 
 En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/helpers.ts`: ni `Select` ni `DateField` son del sistema.
 
-**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono, el monto, las teclas y el botón de guardar no salen de la vista. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono es un papel, un estante y las teclas: el papel dice lo que se va a guardar (concepto, cuenta, fecha, foto), y tocar una de sus partes cambia el estante, no la pantalla. El monto, las teclas y el botón de guardar no salen de la vista. Los tipos van en la barra de la hoja (`SheetBar`), en el sitio del título. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
 
 **Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
 
