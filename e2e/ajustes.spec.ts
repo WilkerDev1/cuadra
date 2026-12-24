@@ -85,7 +85,8 @@ test('las vistas guardadas se renombran, se eliminan y vuelven', async ({ page, 
   await expect(fold('Los anulados')).toHaveAttribute('aria-expanded', 'true');
   await list.getByRole('button', { name: 'Abrir' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}/movimientos\\?`));
-  await expect(page.getByRole('heading', { level: 1, name: 'Movimientos' })).toBeAttached();
+  // Abierta, el título de Movimientos lleva el nombre de la vista.
+  await expect(main(page).getByRole('heading', { level: 1 }).getByRole('button', { name: 'Los anulados', exact: true })).toBeVisible();
 });
 
 test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve con el PIN', async ({ page, colmado, mobile }) => {

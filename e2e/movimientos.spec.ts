@@ -1,5 +1,6 @@
 // Anotar con lo mínimo, repartir desde el mismo formulario y retomar un lote que quedó a medias.
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, test } from './fixtures';
 import { chooseItem, concept, keypad, searchList, sheet } from './helpers';
@@ -13,10 +14,10 @@ test('una salida solo con el monto se guarda y queda por completar', async ({ pa
   else await form.getByRole('textbox', { name: 'Monto' }).fill('87');
   await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
-  // Se llama como su tipo y queda en «Por completar», donde se le pone la categoría.
+  // Se llama como su tipo y queda en «Por completar»; su ficha ofrece ponerle la categoría.
   await go(page, `/e/${colmado}/movimientos?f=${incomplete}`);
-  await page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: '87.00' }).getByRole('link', { name: /^Salida/ }).click();
-  await expect(page.getByRole('link', { name: /Por completar/ })).toBeVisible();
+  await page.getByRole('main').getByRole('listitem').filter({ hasText: '87.00' }).getByRole('link', { name: /^Salida/ }).click();
+  await expect(page.getByRole('link', { name: 'Poner categoría' })).toBeVisible();
 });
 
 test('lo habitual se propone, se dice y se quita; y la compra se reparte sin salir del formulario', async ({ page, colmado, mobile }) => {
@@ -48,7 +49,7 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
   await go(page, `/e/${colmado}/movimientos`);
   // Playwright desplaza la página para llegar a los campos de abajo, y la lista solo pinta lo que se ve.
   await page.evaluate(() => window.scrollTo(0, 0));
-  const row = page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: 'Compra de pan para reventa' }).first();
+  const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Compra de pan para reventa' }).first();
   await expect(row).toContainText('1,000.00');
 });
 
@@ -88,14 +89,16 @@ test('buscar y elegir varios están a un toque, y soltar lo buscado devuelve la 
   await searchList(page, mobile, 'ventas de la');
   const phrase = main.getByRole('button', { name: /«ventas de la»/ }).first();
   await expect(phrase).toBeVisible();
-  // En el teléfono el campo vuelve a ser un icono, y tocar la frase lo abre con lo escrito.
+  // Tocar la frase lleva al campo, con lo escrito; Esc lo suelta y lo buscado se queda.
   if (mobile) {
-    await expect(main.getByRole('searchbox')).toBeHidden();
+    await expect(main.getByRole('searchbox')).not.toBeFocused();
     await phrase.click();
     await expect(main.getByRole('searchbox')).toBeFocused();
     await expect(main.getByRole('searchbox')).toHaveValue('ventas de la');
     await main.getByRole('searchbox').press('Escape');
-    await expect(main.getByRole('button', { name: 'Buscar en la lista' })).toBeFocused();
+    await expect(main.getByRole('searchbox')).not.toBeFocused();
+    await expect(main.getByRole('searchbox')).toHaveValue('ventas de la');
+    await expect(phrase).toBeVisible();
     await page.getByRole('button', { name: 'Más de Movimientos' }).click();
     await chooseItem(page, 'Elegir varios');
   } else await main.getByRole('button', { name: 'Elegir', exact: true }).click();
@@ -137,4 +140,54 @@ test('lo marcado se exporta a Excel con sus movimientos y el resumen de eso mism
   const total = listed.reduce((sum, r) => sum + Number(r[header.indexOf('Entrada')]), 0);
   expect(total).toBeGreaterThan(0);
   expect(summary!.data.flat().some((c) => typeof c === 'number' && Math.abs(c - total) < 0.005)).toBe(true);
+});
+
+const sums = (page: Page) => page.getByRole('main').getByRole('region', { name: 'Lo que entró y salió' });
+const movements = (page: Page) => page.getByRole('main').getByRole('list', { name: 'Movimientos' });
+
+test('un tramo elegido con el teclado en el dibujo estrecha la lista, y se quita', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  const dayNumbers = movements(page).locator('.lg-day__name strong');
+  await expect(dayNumbers.first()).toBeVisible();
+  const latest = await dayNumbers.first().innerText();
+  // Los dos primeros días del mes: Inicio va al primero y Mayús + flecha crece.
+  await sums(page).getByRole('listbox', { name: 'Cada día' }).focus();
+  await page.keyboard.press('Home');
+  await expect(page).toHaveURL(/dias=(\d{4}-\d{2})-01\.\.\1-01/);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page).toHaveURL(/dias=(\d{4}-\d{2})-01\.\.\1-02/);
+  await expect(sums(page).getByRole('group', { name: 'Los días elegidos' })).toBeVisible();
+  await expect.poll(async () => (await dayNumbers.allInnerTexts()).filter((d) => Number(d) > 2)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/dias=/);
+  await expect(sums(page).getByRole('group', { name: 'Los días elegidos' })).toHaveCount(0);
+  await expect(dayNumbers.first()).toHaveText(latest);
+});
+
+test('tocar «Salió» deja solo las salidas, y tocarlo otra vez lo quita', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  const out = sums(page).getByRole('button', { name: /^Salió/ });
+  // Cómo se lee la cifra de cada fila dice de qué tipo es.
+  const amounts = (kind: RegExp) => movements(page).getByRole('img', { name: kind });
+  await expect(amounts(/^entrada de /).first()).toBeAttached();
+  await out.click();
+  await expect(out).toHaveAttribute('aria-pressed', 'true');
+  await expect(amounts(/^(entrada|transferencia|saldo inicial) de /)).toHaveCount(0);
+  await expect(amounts(/^salida de /).first()).toBeAttached();
+  await out.click();
+  await expect(out).toHaveAttribute('aria-pressed', 'false');
+  await expect(amounts(/^entrada de /).first()).toBeAttached();
+});
+
+test('una vista guardada se abre desde el título', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  const main = page.getByRole('main');
+  const title = main.getByRole('heading', { level: 1 });
+  // El ejemplo trae esta: las salidas del mes.
+  await title.getByRole('button', { name: 'Movimientos', exact: true }).click();
+  await chooseItem(page, 'Gastos de este mes');
+  await expect(title.getByRole('button', { name: 'Gastos de este mes', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]f=/);
+  await expect(main.getByRole('button', { name: /solo salidas/ }).first()).toBeVisible();
+  await expect(movements(page).getByRole('img', { name: /^entrada de / })).toHaveCount(0);
 });

@@ -37,12 +37,16 @@ export interface MovementRowProps {
   actions?: readonly RowAction[];
   /** El concepto cabe en dos renglones: con casilla y botón al lado queda poco sitio. */
   wrap?: boolean;
+  /** El concepto entero, corriendo por debajo de la cifra (`ListItem.flow`). */
+  flow?: boolean;
+  /** La moneda delante. `false` si ya la dice la cabecera. */
+  symbol?: boolean;
   place?: 'first' | 'middle' | 'last' | 'only';
   className?: string;
 }
 
 /** Un movimiento en una lista. El mismo en Inicio, Movimientos, cuenta, lote y búsqueda. */
-export function MovementRow({ title, meta, kind, category = null, minor, currency, voided = false, reveal = false, ...rest }: MovementRowProps) {
+export function MovementRow({ title, meta, kind, category = null, minor, currency, symbol = true, voided = false, reveal = false, ...rest }: MovementRowProps) {
   const line = meta?.filter((m) => m !== null && m !== undefined && m !== '').join(' · ');
   return (
     <ListItem
@@ -50,7 +54,7 @@ export function MovementRow({ title, meta, kind, category = null, minor, currenc
       name={title}
       lead={category === null ? <KindBadge kind={kind} iconOnly size="mark" /> : <CategoryMark category={category} />}
       {...(line === undefined || line === '' ? {} : { meta: line })}
-      trailing={<AmountText minor={minor} kind={kind} voided={voided} reveal={reveal} currency={currency} />}
+      trailing={<AmountText minor={minor} kind={kind} voided={voided} reveal={reveal} currency={currency} symbol={symbol} />}
       voided={voided}
       wrap={false}
       {...rest}

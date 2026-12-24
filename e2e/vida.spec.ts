@@ -77,7 +77,8 @@ test('san: poner la cuota baja el banco y sube lo que te deben', async ({ page, 
   await expect(page.getByRole('checkbox', { name: /Yohanna/ })).not.toBeChecked();
   await page.getByRole('checkbox', { name: /Yohanna/ }).check();
   await page.goBack();
-  await expect(san.getByRole('link', { name: /Junior/ })).toContainText('2 de 10');
+  await san.getByRole('link', { name: /Junior/ }).click();
+  await expect(page.getByRole('checkbox', { name: /Yohanna/ })).toBeChecked();
 });
 
 test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }) => {

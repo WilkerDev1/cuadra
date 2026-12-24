@@ -291,6 +291,7 @@ export const COVERAGE = {
   transferTax: { pay: escribe('anotar_movimientos') },
   debts: {
     list: lee('consultar_personas'),
+    outlook: fuera('El camino a cero lo dibuja la pantalla de Deudas; ninguna herramienta lo lee todavía.'),
     get: lee('consultar_personas'),
     totals: lee('consultar_personas'),
     create: escribe('deudas_y_cobros'),
@@ -516,6 +517,10 @@ export const COVERAGE = {
     kindOf: RESPALDO, checkBook: RESPALDO, openBook: RESPALDO, copyOf: RESPALDO, copies: RESPALDO, draft: RESPALDO, export: RESPALDO, read: RESPALDO, apply: RESPALDO,
   },
   demo: { profiles: EJEMPLO, plan: EJEMPLO, seed: EJEMPLO, seedAll: EJEMPLO, build: EJEMPLO, pending: EJEMPLO, resume: EJEMPLO },
+  rhythm: {
+    of: DE_OTRO_MODO('queries.summarize, que agrupa por día, semana o mes'),
+    split: DE_OTRO_MODO('queries.summarize'),
+  },
   compose: fuera('No es una herramienta: es por donde pasa todo lo que escriba una.'),
   undo: {
     action: fuera('Deshacer lo hace la persona desde el Historial.'),

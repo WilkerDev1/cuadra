@@ -57,6 +57,21 @@ export function voidConsequence(related: readonly Related[]): { key: 'count' | '
   return invoice === undefined ? null : { key: 'invoice', related: invoice };
 }
 
+/** Los campos que nadie llenó y vale la pena ofrecer: la persona y las listas. Una fecha o un número sin poner no falta. */
+export function emptyFields(tx: Pick<Transaction, 'kind' | 'direction' | 'values'>, fields: readonly Field[]): Field[] {
+  if (tx.kind !== 'income' && tx.kind !== 'expense') return [];
+  return fields
+    .filter((f) => f.active && f.role !== 'category' && f.type === 'list' && tx.values[f.id] === undefined && (f.appliesTo === 'both' || f.appliesTo === tx.direction))
+    .sort((a, b) => Number(b.role === 'contact') - Number(a.role === 'contact'));
+}
+
+/** Los doce meses que terminan en el de `today`, enteros. */
+export function yearTo(today: IsoDate): { from: IsoDate; to: IsoDate } {
+  const [y = 0, m = 1] = today.split('-').map(Number);
+  const from = new Date(Date.UTC(y, m - 12, 1)).toISOString().slice(0, 10);
+  return { from, to: monthOf(today).to };
+}
+
 /** El mes de un día, entero: a donde lleva tocar una categoría de ese día. */
 export function monthOf(date: IsoDate): { from: IsoDate; to: IsoDate } {
   const [y = 0, m = 1] = date.split('-').map(Number);

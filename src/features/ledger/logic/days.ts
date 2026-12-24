@@ -105,6 +105,10 @@ export function groupByDay(rows: readonly TransactionRow[], opts: { hasMore: boo
   return out;
 }
 
+/** Sin días: ordenados por el monto o por cuándo se anotaron, una fila tras otra. */
+export const inARow = (rows: readonly TransactionRow[]): LedgerItem[] =>
+  collapseSplits(rows).map(({ row, parts }): RowItem => ({ type: 'row', key: `r:${row.id}`, row, ...(parts === undefined ? {} : { parts }) }));
+
 /** N.º de movimiento con ceros a la izquierda (DESIGN §10.5: «n.º 0142»). */
 export function padSeq(seq: number): string {
   return String(seq).padStart(4, '0');

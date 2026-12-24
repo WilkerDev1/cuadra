@@ -58,7 +58,7 @@ export function Component() {
     create.mutate(undefined, {
       onSuccess: (r) => {
         sheet.setDirty(false);
-        go(`deudas/${r.value.id}`, true);
+        go(`deudas/${r.value.id}${params.get('plazos') === null ? '' : '/plazos'}`, true);
       },
     });
   };

@@ -2175,6 +2175,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | Cifra | De dónde sale |
 |---|---|
 | «Te deben» y «Debes» | `debts.totals`. La lista de contactos y la antigüedad dan la misma (prueba de propiedad) |
+| Cuándo queda en cero una deuda en cuotas, por cuál va y qué pasa si se pone más | `debts.outlook` (`debt-path.ts`). Sus totales son los de `debts.totals` |
 | Lo vencido y lo próximo que vence | `duesOf` (`debt-store.ts`): cada factura con su fecha y lo demás con la de la deuda. La usan `contacts.list`, `debts.list` y `debts.get` |
 | Lo cobrado y lo que falta de una factura | `settleLedger` (`invoice-math.ts`): el reparto de los abonos activos de su deuda. No se guarda |
 | En qué está una factura | `invoiceState` |
@@ -2200,6 +2201,7 @@ export interface ContactsService {
 ```
 
 - `outlook` y `habits` son `src/core/people.ts`, puro, sobre lo mismo que ya suman `debts` y `duesOf`: los totales de `outlook` son los de `debts.totals`. Una deuda sin contacto sale con su nombre, y la que va a plazos se parte: la próxima cuota va en el tramo de su día y el resto en `quotas` («Cuotas siguientes»). «Sin fecha» es solo lo que no tiene ninguna. Con menos de cuatro pagos no hay ritmo: sería una casualidad. Lo fiado cuenta como compra el día que se fió, no otra vez al pagarse.
+- `debts.outlook` es `src/core/debt-path.ts`, puro. La fecha final sale de las fechas del fijo que paga la deuda y de lo que baja cada cuota. El interés de cada una es el de en medio de las tres últimas pagadas, y se deja fijo: como en un préstamo va bajando, la fecha es «a más tardar». Si no hay base, `end` es null y `why` dice por qué: `paused` (el fijo está en pausa), `several` (la pagan varios), `unpaid` (no se ha pagado ninguna y el fijo no dice cuántas son), `short` (las cuotas acordadas no alcanzan), `interest` (la cuota no llega a bajarla) o `far` (más de 600). Si el fijo tiene un número de cuotas y alcanzan, manda lo acordado. `payoffWith(plan, extra, hoy)` contesta «con tanto más, cuándo»; `extraScale` da null donde no se puede contestar sin suponer.
 - El RNC y la cédula se reconocen por su largo (9 y 11 dígitos) y se comprueba el último. Si no cuadra, `tax_id_invalid` con `reason: 'digit'`; repetir con `acceptTaxId: true` lo guarda, porque hay documentos reales que no cumplen. El largo no se perdona. La regla de la cédula (Luhn) es la que se usa en la práctica: no se encontró un documento oficial que la publique.
 - El estado de cuenta, sin `from`, empieza donde la cuenta estuvo en cero por última vez, que es lo que explica lo que se debe hoy. `from: null` lo da entero.
 - Juntar dos fichas y desactivar una son operaciones del campo (`fields.mergeOptions`, `fields.deactivateOption`). Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Desactivar a alguien con saldo avisa (`contact_has_balance`). Una factura emitida sigue apuntando a quien se le emitió, y al leer se sigue la fusión.

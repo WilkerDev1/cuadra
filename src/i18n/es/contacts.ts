@@ -131,6 +131,7 @@ export default {
   'contacts.today.none': 'Nada que cobrar ni pagar esta semana',
   'contacts.today.next': 'Lo siguiente',
   // ── La tabla ──
+  'contacts.table.total': 'Total',
   'contacts.table': 'Ver como tabla',
   'contacts.table.off': 'Ver como lista',
   'contacts.table.file': 'Personas {space}',

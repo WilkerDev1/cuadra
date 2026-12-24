@@ -223,6 +223,9 @@ export const queryDefs = {
     def(['queries.totals', ws, filter], filteredTables(filter), (c) => c.queries.totals(ws, filter)),
   summary: (ws: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }) =>
     def(['queries.summary', ws, input], filteredTables(input.filter), (c) => c.queries.summarize(ws, input)),
+  /** Cuánto entró y salió en cada paso del periodo de un filtro, y en qué. */
+  rhythm: (ws: Id, filter: TxFilter) => def(['rhythm.of', ws, filter], filteredTables(filter), (c) => c.rhythm.of(ws, filter)),
+  rhythmSplit: (ws: Id, filter: TxFilter, groupBy: GroupBy) => def(['rhythm.split', ws, filter, groupBy], filteredTables(filter), (c) => c.rhythm.split(ws, { filter, groupBy })),
   home: (ws: Id, input?: { month?: string }) =>
     def(['queries.home', ws, input?.month ?? null], tablesOf(TX_TABLES, GOAL_TABLES), (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
@@ -317,6 +320,8 @@ export const queryDefs = {
   peopleOutlook: (ws: Id) => def(['contacts.outlook', ws], PEOPLE_TABLES, (c) => c.contacts.outlook(ws)),
   contactHabits: (ws: Id, id: Id) => def(['contacts.habits', ws, id], PEOPLE_TABLES, (c) => c.contacts.habits(id)),
   contactDuplicates: (ws: Id) => def(['contacts.duplicates', ws], PEOPLE_TABLES, (c) => c.contacts.duplicates(ws)),
+  /** Cuánto falta para llegar a cero: la cabecera de Deudas, sus plazos y la ficha. */
+  debtOutlook: (ws: Id) => def(['debts.outlook', ws], tablesOf(PEOPLE_TABLES, 'schedule_occurrences'), (c) => c.debts.outlook(ws)),
   debts: (ws: Id, opts: NonNullable<Parameters<Cuadra['debts']['list']>[1]> = {}) => def(['debts.list', ws, opts], PEOPLE_TABLES, (c) => c.debts.list(ws, opts)),
   debt: (ws: Id, id: Id) => def(['debts.get', ws, id], PEOPLE_TABLES, (c) => c.debts.get(id)),
   debtTotals: (ws: Id) => def(['debts.totals', ws], PEOPLE_TABLES, (c) => c.debts.totals(ws)),
