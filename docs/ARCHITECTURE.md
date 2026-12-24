@@ -3305,7 +3305,7 @@ src-tauri/
     ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
     ├── bridge.rs            # el lado de la app del puente con otras IA (3.21); solo escritorio
     ├── bin/cuadra.rs        # el ayudante: llama a cuadra_puente
-    ├── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
+    ├── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra-2.sqlite3
     ├── image.rs             # la imagen de un libro armado aparte: temporal, comprobación y ATTACH
     └── save.rs              # el archivo que se está guardando
 ```
@@ -3400,14 +3400,14 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 
 ### ADR-9 · OPFS sahpool en worker con candado entre pestañas; nunca un segundo libro
 
-**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-2-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia. Si hay libro en los dos y no son el mismo, se abre el que contiene al otro; si ninguno lo contiene, el de más historial. El otro queda entre las copias como «otro libro» y la app lo dice. Si no cabe la copia, no se toca ninguno. Una pestaña con cambios que no pudo guardar no cede el candado. `localStorage` recuerda que hubo un libro: si al volver no está, se avisa en vez de enseñar una libreta nueva como si nada.
+**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-2-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra-2.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia. Si hay libro en los dos y no son el mismo, se abre el que contiene al otro; si ninguno lo contiene, el de más historial. El otro queda entre las copias como «otro libro» y la app lo dice. Si no cabe la copia, no se toca ninguno. Una pestaña con cambios que no pudo guardar no cede el candado. `localStorage` recuerda que hubo un libro: si al volver no está, se avisa en vez de enseñar una libreta nueva como si nada.
 **Por qué.** Probado en la verificación técnica: una segunda pestaña rompe el access handle y caer a otro almacenamiento crea datos divergentes.
 **Consecuencias.** `navigator.storage.persist()` al arrancar y estado visible en Ajustes.
 
 ### ADR-10 · El sitio en la raíz, la app en `/app/`, y un service worker de relevo
 
 **Contexto.** Hasta la 0.1 la app se publicaba en la raíz de Pages, con un service worker que atendía toda la raíz. Había enlaces `…/cuadra/#/…` repartidos, instalaciones y libros guardados.
-**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia y el navegador guarda por origen, no por carpeta. **La 0.2 es otro programa que la 0.1** (24 de diciembre): sus datos llevan nombres propios (`.cuadra-2`, `cuadra-2-db`, `cuadra-2`, `cuadra-2.ui`), así que ninguna de las dos ve ni toca el libro de la otra, y no se pasa nada de una a otra. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
+**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia y el navegador guarda por origen, no por carpeta. **La 0.2 es otro programa que la 0.1** (24 de diciembre): sus datos llevan nombres propios (`.cuadra-2`, `cuadra-2-db`, `cuadra-2`, `cuadra-2.ui`; en el escritorio, `cuadra-2.sqlite3`), así que ninguna de las dos ve ni toca el libro de la otra, y no se pasa nada de una a otra. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
 
 | Quién llega | Qué pasa |
 |---|---|

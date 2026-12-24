@@ -47,9 +47,9 @@ Fecha de esta tabla: 24 de diciembre de 2026, versión 0.2.0-beta.1. «Sin proba
 
 | Sistema | Carpeta |
 |---|---|
-| Linux | `~/.local/share/app.cuadra.desktop/cuadra.sqlite3` |
-| Windows | `%APPDATA%\app.cuadra.desktop\cuadra.sqlite3` |
-| macOS | `~/Library/Application Support/app.cuadra.desktop/cuadra.sqlite3` |
+| Linux | `~/.local/share/app.cuadra.desktop/cuadra-2.sqlite3` |
+| Windows | `%APPDATA%\app.cuadra.desktop\cuadra-2.sqlite3` |
+| macOS | `~/Library/Application Support/app.cuadra.desktop/cuadra-2.sqlite3` |
 | Android | Almacenamiento privado de la app. Se borra al desinstalarla o al borrar sus datos |
 
 El navegador y la app nativa son libros distintos, aunque estén en el mismo equipo. Para pasar de uno a otro: respaldo y restaurar.

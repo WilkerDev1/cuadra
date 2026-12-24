@@ -58,14 +58,26 @@ const BY_REGION: Record<string, Currency> = {
   ...Object.fromEntries(['PR', 'EC', 'SV', 'PA'].map((r) => [r, { code: 'USD', minorDigits: 2, symbol: 'US$' } as Currency])),
   ...Object.fromEntries(EURO.map((r) => [r, { code: 'EUR', minorDigits: 2, symbol: '€' } as Currency])),
 };
-/** La moneda según el idioma del equipo. Se cambia en Ajustes mientras no haya movimientos. */
-export function currencyFor(languages: readonly string[]): Currency {
-  for (const tag of languages) {
-    const region = /-([A-Z]{2})\b/.exec(tag)?.[1];
+const PESO: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
+/** Donde es corriente llevar el equipo en inglés o en «Español (Estados Unidos)», la hora dice el país mejor que el idioma. */
+const BY_ZONE: Record<string, string> = {
+  'America/Santo_Domingo': 'DO',
+  'America/Mexico_City': 'MX',
+  'America/Monterrey': 'MX',
+  'America/Bogota': 'CO',
+  'America/Sao_Paulo': 'BR',
+  'America/Puerto_Rico': 'PR',
+  'America/Guayaquil': 'EC',
+  'America/El_Salvador': 'SV',
+  'America/Panama': 'PA',
+};
+/** La moneda según la hora y, si no dice nada, el idioma del equipo. Se cambia en Ajustes mientras no haya movimientos. */
+export function currencyFor(languages: readonly string[], zone = Intl.DateTimeFormat().resolvedOptions().timeZone): Currency {
+  for (const region of [BY_ZONE[zone], ...languages.map((tag) => /-([A-Z]{2})\b/.exec(tag)?.[1])]) {
     if (region !== undefined && BY_REGION[region] !== undefined) return BY_REGION[region];
     if (region === 'DO') break;
   }
-  return { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
+  return PESO;
 }
 
 /** «Negocio», o «Negocio 2» si ya hay uno. */
