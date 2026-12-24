@@ -53,7 +53,7 @@ test('con el archivo: se anota lo que falta, se deja fuera lo devuelto, se termi
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   // Las dos que ya tienen categoría, de una vez; y se deshacen juntas.
-  await main.getByRole('button', { name: 'Anotar las 2 listas' }).click();
+  await main.getByRole('button', { name: 'Anotar las 2' }).click();
   await missing(page, 2);
   await page.getByRole('button', { name: 'Deshacer' }).click();
   await missing(page, 4);
