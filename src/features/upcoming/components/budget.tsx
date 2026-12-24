@@ -5,33 +5,37 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import type { BudgetMonth, BudgetRow, Direction, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Meter, type AmountSize } from '../../../ui';
+import { AmountText, type AmountSize } from '../../../ui';
 import { useCurrency } from '../../../app/data/hooks';
-import { shareOf, toneOf } from '../logic/budget';
+import { roughly, shortOf, toneOf } from '../logic/budget';
+import { PaceBar } from './PaceBar';
 import { useAmountField, useWords } from './words';
 
-/** «Quedan RD$3,200»; si no alcanza, por qué. */
-export function useBudgetWords(): (r: BudgetRow) => string {
+/** «Quedan RD$3,200»; si no alcanza, por cuánto. Y lo que se puede gastar al día en lo que resta. */
+export function useBudgetWords(): (r: BudgetRow) => { text: string; day: string | null } {
   const t = useT();
   const words = useWords();
+  const { minorDigits } = useCurrency();
   return (r) => {
     const amount = words.money(Math.abs(r.remainingMinor));
-    if (r.direction === 'in') return t(r.remainingMinor <= 0 ? 'upcoming.budget.reached' : 'upcoming.budget.toCome', { amount });
-    if (r.state === 'over') return t('upcoming.budget.over', { amount: words.money(r.usedMinor - r.amountMinor) });
-    if (r.state === 'committed_over') return t('upcoming.budget.committedOver', { amount });
-    if (r.state === 'at_risk') return t('upcoming.budget.atRisk');
-    return r.remainingMinor === 0 ? t('upcoming.budget.exact') : t('upcoming.budget.left', { amount });
+    if (r.direction === 'in') return { text: t(r.remainingMinor <= 0 ? 'upcoming.budget.reached' : 'upcoming.budget.toCome', { amount }), day: null };
+    if (r.state === 'over') return { text: t('upcoming.budget.over', { amount: words.money(r.usedMinor - r.amountMinor) }), day: null };
+    if (r.state === 'committed_over') return { text: t('upcoming.budget.committedOver', { amount }), day: null };
+    const day = r.perDayMinor === null || r.perDayMinor === 0 ? null : t('upcoming.budget.perDay', { amount: words.money(r.perDayMinor) });
+    if (r.state === 'at_risk') return { text: t('upcoming.budget.atRisk', { amount: words.money(roughly(shortOf(r), minorDigits)) }), day };
+    return { text: r.remainingMinor === 0 ? t('upcoming.budget.exact') : t('upcoming.budget.left', { amount }), day };
   };
 }
 
-/** La barra con su texto. La cifra ya está escrita: la barra es dibujo. */
+/** La barra con su ritmo y su texto. La cifra ya está escrita: la barra es dibujo. */
 export function BudgetLine({ r, children }: { r: BudgetRow; children?: ReactNode }) {
-  const tone = toneOf(r);
+  const { text, day } = useBudgetWords()(r);
   return (
     <span className="up-gauge">
-      <Meter {...shareOf(r)} tone={r.direction === 'in' ? 'ok' : tone} />
+      <PaceBar r={r} />
       <span className="up-gauge__say">
-        <span className={tone === 'ok' ? undefined : 'up-warn'}>{useBudgetWords()(r)}</span>
+        <span className={toneOf(r) === 'ok' ? undefined : 'up-warn'}>{text}</span>
+        {day === null ? null : <span className="up-gauge__day">{day}</span>}
         {children}
       </span>
     </span>

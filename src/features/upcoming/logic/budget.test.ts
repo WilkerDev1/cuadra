@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetMonth, BudgetProposal, BudgetRow, FieldOption } from '../../../core';
-import { byNeed, proposedRows, shareOf, spentFilter, toneOf, untouched } from './budget';
+import { barOf, byNeed, dayMarks, lenders, proposedRows, roughly, shareOf, shortOf, spentFilter, toneOf, untouched } from './budget';
 
 const row = (label: string, state: BudgetRow['state'], used: number, committed = 0): BudgetRow => ({ label, state, amountMinor: 1000, usedMinor: used, committedMinor: committed }) as BudgetRow;
 const CAL = { monthStart: 1, weekStart: 1 } as const;
@@ -32,5 +32,61 @@ describe('presupuesto', () => {
     expect(spentFilter(b, 'x', CAL)).toEqual({ period: { from: '2026-06-01', to: '2026-06-15' }, kinds: ['income', 'expense'], fields: [{ fieldId: 'cat', op: 'any_of', optionIds: ['x'] }] });
     expect(spentFilter({ ...b, month: '2026-05' }, 'x', CAL).period).toEqual({ from: '2026-05-01', to: '2026-05-31' });
     expect(spentFilter({ ...b, month: '2026-06' }, 'x', { monthStart: 25, weekStart: 1 }).period).toEqual({ from: '2026-05-25', to: '2026-06-15' });
+  });
+});
+
+describe('la barra con su ritmo', () => {
+  const bar = (usedMinor: number, committedMinor = 0, evenMinor: number | null = null) => barOf({ amountMinor: 1_000, usedMinor, committedMinor, evenMinor });
+  it('lo gastado, lo que está por salir y a qué altura iría hoy', () => {
+    expect(bar(400, 200, 500)).toEqual({ parts: [{ from: 0, to: 0.4, kind: 'used', over: false }, { from: 0.4, to: 0.6, kind: 'committed', over: false }], cap: 1, even: 0.5 });
+  });
+  it('lo que se pasa del tope se ve pasado', () => {
+    expect(bar(1_250, 0, 800)).toEqual({ parts: [{ from: 0, to: 0.8, kind: 'used', over: false }, { from: 0.8, to: 1, kind: 'used', over: true }], cap: 0.8, even: 0.64 });
+    expect(bar(900, 350).parts.map((p) => [p.kind, p.over])).toEqual([['used', false], ['committed', false], ['committed', true]]);
+  });
+  it('sin tope o con más devoluciones que gasto, vacía', () => {
+    expect(barOf({ amountMinor: 0, usedMinor: 5, committedMinor: 0, evenMinor: null })).toEqual({ parts: [], cap: 1, even: null });
+    expect(bar(-50).parts).toEqual([]);
+  });
+});
+
+describe('los días bajo la barra', () => {
+  it('van a la altura de lo que tocaría llevar ese día, con lo fijo por delante', () => {
+    // 300 fijos y 700 repartidos en 30 días: el 15 tocarían 650.
+    const marks = dayMarks({ amountMinor: 1_000, usedMinor: 500, committedMinor: 0, evenMinor: 650 }, 15, 30);
+    expect(marks.map((m) => m.day)).toEqual([1, 8, 15, 22, 30]);
+    expect(marks[0]!.at).toBeCloseTo(0.3 + 0.7 / 30, 6);
+    expect(marks.at(-1)!.at).toBeCloseTo(1, 6);
+    expect(marks.find((m) => m.today)).toEqual({ day: 15, at: 0.65, today: true });
+  });
+  it('los que pisan a hoy se quitan; el último día solo queda hoy', () => {
+    expect(dayMarks({ amountMinor: 1_000, usedMinor: 0, committedMinor: 0, evenMinor: 700 }, 21, 30).map((m) => m.day)).toEqual([1, 8, 15, 21, 30]);
+    expect(dayMarks({ amountMinor: 1_000, usedMinor: 0, committedMinor: 0, evenMinor: 1_000 }, 30, 30)).toEqual([{ day: 30, at: 1, today: true }]);
+    expect(dayMarks({ amountMinor: 1_000, usedMinor: 0, committedMinor: 0, evenMinor: null }, null, 30)).toEqual([]);
+  });
+});
+
+describe('lo que se calcula a futuro', () => {
+  it('se dice en redondo', () => {
+    expect([619_917, 1_360_083, 84_530, 7_750, 50, 123_456_789].map((n) => roughly(n, 2))).toEqual([620_000, 1_360_000, 84_500, 7_800, 50, 123_000_000]);
+    expect(roughly(6_199, 0)).toBe(6_200);
+    expect(roughly(0, 2)).toBe(0);
+  });
+});
+
+describe('de dónde sacar lo que falta', () => {
+  const full = (label: string, amountMinor: number, usedMinor: number, more: Partial<BudgetRow> = {}): BudgetRow => ({ optionId: label, label, direction: 'out', active: true, state: 'on_track', amountMinor, usedMinor, committedMinor: 0, projectedMinor: null, evenMinor: null, ...more }) as BudgetRow;
+  const food = full('comida', 1_000, 1_130, { state: 'over' });
+  it('lo que falta: lo que se pasó o lo que se pasaría a este paso', () => {
+    expect(shortOf(food)).toBe(130);
+    expect(shortOf(full('x', 1_000, 800, { projectedMinor: 1_200, state: 'at_risk' }))).toBe(200);
+    expect(shortOf(full('x', 1_000, 800))).toBe(0);
+    expect(shortOf(full('x', 1_000, 1_800, { direction: 'in' }))).toBe(0);
+  });
+  it('en redondo, primero las que lo cubren enteras; nunca de otra que va justa', () => {
+    const rows = [food, full('ropa', 500, 0), full('gasolina', 2_000, 700, { projectedMinor: 1_950 }), full('salidas', 900, 850, { state: 'at_risk' }), full('regalos', 300, 295), full('salud', 800, 100)];
+    expect(lenders(rows, food, 100).map((l) => [l.row.label, l.giveMinor])).toEqual([['salud', 200], ['ropa', 200]]);
+    expect(lenders(rows, food, 50).map((l) => [l.row.label, l.giveMinor])).toEqual([['salud', 150], ['ropa', 150], ['gasolina', 50]]);
+    expect(lenders(rows, full('ropa', 500, 0), 100)).toEqual([]);
   });
 });
