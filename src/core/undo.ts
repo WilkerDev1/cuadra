@@ -536,7 +536,8 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   ...all('debt', 'paid forgiven', back((c, e) => c.debts.reopen(own(e)))),
   'audit.debt.reopen': back((c, e) => c.debts.settle(own(e), oldOf(e, 'settled_as') as 'paid' | 'forgiven')),
   'audit.debt.apply_payment': back(applyPaymentBack),
-  ...all('debt', 'void_charge void_payment', never('missing')),
+  ...all('debt', 'void_charge void_payment', back(async (c, e) => { for (const l of e.changes) if (l.path.startsWith('entry:')) await c.debts.restoreEntry(after(l.path, 'entry:')); })),
+  ...all('debt', 'restore_charge restore_payment', never('undo')),
   'audit.invoice.collect': back(voidBorn),
   ...['invoice', 'quote', 'credit'].reduce<Record<string, Inverse>>((out, type) => ({
     ...out, ...all(type, 'create undiscard', back((c, e) => c.invoices.discard(own(e)))), ...all(type, 'edit', back(restoreDraft)), ...all(type, 'discard issue void', never('person')),

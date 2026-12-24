@@ -337,6 +337,25 @@ describe('deshacer un grupo', () => {
         await c.vouchers.attach({ debtEntryId: entry.id }, { number: ncf('B01', 95) });
       },
     }),
+    'anular un cargo con su comprobante, un abono con dinero y el de una factura': kase({
+      given: async (c) => {
+        const charge = (await c.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: k.supplier, amountMinor: 118_000, date: '2026-06-20', voucher: ncf('B01', 96), taxes: [{ taxId: k.tax['itbis_18']! }] })).value.entry.id;
+        const payment = (await c.debts.addPayment(k.debt, { accountId: k.acc['banco']!, amountMinor: 40_000, date: '2026-06-21' })).value.entry.id;
+        const sold = (await c.debts.chargeContact({ workspaceId: k.ws, side: 'owed', contactId: k.friend, amountMinor: 9_000, date: '2026-06-20', voucher: ncf('B02', 96) })).value.entry.id;
+        const invoice = (await c.invoices.issue((await c.invoices.create(bill(k.friend))).value.id, { voucher: null })).value.id;
+        await c.invoices.collect(invoice, { accountId: k.acc['caja']!, amountMinor: 30_000, date: '2026-06-20' });
+        const collected = (await k.driver.get<{ id: Id }>('SELECT debt_entry_id AS id FROM invoice_payments WHERE invoice_id = ?', [invoice]))!.id;
+        return { charge, payment, sold, invoice, collected };
+      },
+      op: async (c, { charge, payment, sold, collected }) => {
+        for (const id of [charge, payment, sold, collected]) await c.debts.voidEntry(id);
+      },
+      state: async ({ charge, sold, invoice }) => [
+        (await k.cuadra.debts.get(k.debt)).entries,
+        ...(await Promise.all([charge, sold].map(async (id) => (await k.cuadra.vouchers.list(k.ws, { target: { debtEntryId: id } })).map((v) => [v.number, v.voidedAt])))),
+        (await k.cuadra.invoices.get(invoice)).pendingMinor,
+      ],
+    }),
     'cobrar una factura y corregir a cuál fue el cobro': kase({
       given: async (c) => {
         const issue = async () => (await c.invoices.issue((await c.invoices.create(bill(k.friend))).value.id, { voucher: null })).value;

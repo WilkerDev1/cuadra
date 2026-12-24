@@ -83,6 +83,7 @@ describe('funciones', () => {
     audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
     connections: ['contact', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
+    debts: ['restoreEntry'], // la usa deshacer
     fields: ['retireOption'],
     settings: ['all'],
   };

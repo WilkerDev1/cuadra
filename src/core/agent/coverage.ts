@@ -301,6 +301,7 @@ export const COVERAGE = {
     addCharge: escribe('deudas_y_cobros'),
     addPayment: escribe('deudas_y_cobros'),
     voidEntry: escribe('deudas_y_cobros'),
+    restoreEntry: fuera('Es la vuelta atrás de anular una línea: la usa deshacer.'),
     settle: escribe('deudas_y_cobros'),
     reopen: escribe('deudas_y_cobros'),
   },
