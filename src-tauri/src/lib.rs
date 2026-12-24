@@ -150,6 +150,33 @@ fn open_picked(app: &AppHandle, file: FilePath) -> Result<Saving, DbError> {
     Ok(Saving::direct(app.fs().open(file, options)?))
 }
 
+/// Sin composición acelerada, WebKitGTK aborta el proceso web en cualquier `document.startViewTransition`
+/// (https://bugs.webkit.org/show_bug.cgi?id=324730). Ahí se quita la función antes de que la app navegue: todo lo que la
+/// usa pregunta al momento si existe, y las pantallas cambian sin animación.
+#[cfg(target_os = "linux")]
+const NO_VIEW_TRANSITIONS: &str = "delete Document.prototype.startViewTransition;";
+
+/// Estas variables la apagan. Se sabe antes de abrir la ventana, y la de la composición no se nota en sus ajustes.
+#[cfg(target_os = "linux")]
+fn breaks_view_transitions(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    ["WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"]
+        .iter()
+        .any(|name| var(name).is_some_and(|value| value != "0"))
+}
+
+/// Sin GL (un controlador que falla, una máquina virtual) no hay variable que mirar: lo dice la vista.
+#[cfg(target_os = "linux")]
+fn drop_view_transitions_without_gl(webview: &tauri::Webview) {
+    use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
+    let page = webview.clone();
+    let _ = webview.with_webview(move |platform| {
+        let settings = WebViewExt::settings(&platform.inner());
+        if settings.is_some_and(|s| s.hardware_acceleration_policy() == HardwareAccelerationPolicy::Never) {
+            let _ = page.eval(NO_VIEW_TRANSITIONS);
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -165,6 +192,23 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build());
+
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_page_load(|webview, payload| {
+        if payload.event() == tauri::webview::PageLoadEvent::Finished {
+            drop_view_transitions_without_gl(webview);
+        }
+    });
+    #[cfg(target_os = "linux")]
+    let builder = if breaks_view_transitions(|name| std::env::var_os(name)) {
+        builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("sin-transiciones")
+                .js_init_script(NO_VIEW_TRANSITIONS)
+                .build(),
+        )
+    } else {
+        builder
+    };
 
     // Solo lo usa Rust para escribir en `content://`; la capacidad no da permisos de archivos al webview.
     #[cfg(mobile)]
@@ -209,6 +253,20 @@ mod tests {
         assert_eq!(safe_name("../../.bashrc"), "-..-.bashrc");
         assert_eq!(safe_name("Año: 1/2.csv"), "Año- 1-2.csv");
         assert_eq!(safe_name(" .. "), "cuadra");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn view_transitions_are_removed_only_without_acceleration() {
+        let with = |set: &[(&str, &str)]| {
+            super::breaks_view_transitions(|name| set.iter().find(|(n, _)| *n == name).map(|(_, value)| value.into()))
+        };
+        assert!(!with(&[]));
+        assert!(with(&[("WEBKIT_DISABLE_DMABUF_RENDERER", "1")]));
+        assert!(with(&[("WEBKIT_DISABLE_DMABUF_RENDERER", "")]));
+        assert!(with(&[("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]));
+        assert!(!with(&[("WEBKIT_DISABLE_DMABUF_RENDERER", "0"), ("WEBKIT_DISABLE_COMPOSITING_MODE", "0")]));
+        assert!(!with(&[("LIBGL_ALWAYS_SOFTWARE", "1")]));
     }
 
     /// Una sola versión para la app: package.json manda (tauri.conf.json ya apunta a él).
