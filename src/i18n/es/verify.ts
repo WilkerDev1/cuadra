@@ -53,6 +53,7 @@ export default {
   'verify.problem.statement_changed': 'Una conciliación terminada cambió por fuera',
   'verify.problem.filing_changed': 'Una declaración presentada cambió por fuera',
   'verify.problem.invoice_changed': 'Un documento emitido cambió por fuera',
+  'verify.problem.collection_changed': 'Lo cobrado de una factura cambió por fuera',
   'verify.problem.attachment_changed': 'Una foto no es la que se guardó',
   'verify.problem.attachment_missing': 'Falta una foto',
   'verify.problem.closing_drift': 'El cierre hasta el {date} ya no suma lo mismo',

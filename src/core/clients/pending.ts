@@ -11,7 +11,7 @@ import { isDeliverable, loadMonthBook, reopens, toFiling } from '../services/fis
 import { readHistories, versionOf } from '../services/fiscal-profile';
 import { loadFiscalRows, type FiscalRows } from '../services/fiscal-rows';
 import { minorOf } from '../services/queries';
-import { compileFilter } from '../sql/filter';
+import { compileFilter, creditReceiptMissingSql } from '../sql/filter';
 import { selectColumns, type FilingRecord } from '../sql/rows';
 import { VAT_WITHHOLDING_PREFIX } from '../tax-math';
 import type { Id, IsoDate, Minor, TxFilter } from '../types';
@@ -35,7 +35,10 @@ export interface PendingRows {
 }
 export interface Pending {
   unclassified: PendingRows;
+  /** Gastos anotados sin comprobante: la lista de Movimientos que abre `pendingFilter` suma lo mismo. */
   receipts: PendingRows;
+  /** Compras a crédito sin comprobante, que no son movimientos. `first`: el mes por donde empezar a ponerlos. */
+  credit: { count: number; totalMinor: Minor; first: string | null };
   /** `open`: la conciliación que se quedó a medias, si hay una. */
   unreconciled: Array<PendingAccount & { open: { id: Id; through: IsoDate; since: IsoDate } | null }>;
   uncounted: PendingAccount[];
@@ -102,12 +105,18 @@ const CASH = `WITH ${SPACES}
   WHERE a.type = 'cash' AND a.archived_at IS NULL AND a.held_for IS NULL AND ${MOVED}
   ORDER BY a.sort_order, a.id`;
 
+const CREDIT = `WITH ${SPACES}
+  SELECT s.id AS ws, COUNT(*) AS n, SUM(e.amount_minor) AS total, MIN(e.date) AS first
+  FROM s CROSS JOIN debts d ON d.workspace_id = s.id CROSS JOIN debt_entries e ON e.debt_id = d.id AND e.date BETWEEN s.since AND s.until
+  WHERE ${creditReceiptMissingSql('e', 'd')}
+  GROUP BY s.id`;
+
 /** Un viaje por cosa, sean uno o veinte espacios. */
 export async function readPending(tx: SqlExecutor, clock: Clock, periods: readonly PendingPeriod[]): Promise<Map<Id, Pending>> {
   const unclassified = await countRows(tx, clock, periods, 'incomplete');
   const receipts = await countRows(tx, clock, periods, 'receiptMissing');
   const out = new Map<Id, Pending>(
-    periods.map((p, i) => [p.workspaceId, { unclassified: unclassified[i]!, receipts: receipts[i]!, unreconciled: [], uncounted: [], questions: 0, hasBanks: false, hasCash: false }]),
+    periods.map((p, i) => [p.workspaceId, { unclassified: unclassified[i]!, receipts: receipts[i]!, credit: { count: 0, totalMinor: 0, first: null }, unreconciled: [], uncounted: [], questions: 0, hasBanks: false, hasCash: false }]),
   );
   const spaces = JSON.stringify(
     periods.map(({ workspaceId, from, to }) => {
@@ -115,6 +124,9 @@ export async function readPending(tx: SqlExecutor, clock: Clock, periods: readon
       return { id: workspaceId, since: from ?? FIRST_DAY, until: to, month: from !== null && from > month ? from : month };
     }),
   );
+  for (const r of await tx.all<{ ws: Id; n: number; total: number; first: IsoDate }>(CREDIT, { spaces })) {
+    out.get(r.ws)!.credit = { count: Number(r.n), totalMinor: minorOf(r.total), first: monthKey(r.first) };
+  }
   type Row = { ws: Id; id: Id; name: string; last: IsoDate | null; open: string | null; done: 0 | 1 };
   for (const r of await tx.all<Row>(BANKS, { spaces })) {
     const p = out.get(r.ws)!;

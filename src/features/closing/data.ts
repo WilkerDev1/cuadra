@@ -11,7 +11,7 @@ export const closingDefs = {
   review: (ws: Id, through: IsoDate | null) =>
     def(
       ['monthClose.review', ws, through],
-      tablesOf(TX_TABLES, LINKED_TABLES, 'option_fiscal', 'audit_log', 'period_closings', 'questions', 'signal_reviews', 'schedules', 'schedule_field_values', 'filings', 'fiscal_profiles', 'debts', 'invoices'),
+      tablesOf(TX_TABLES, LINKED_TABLES, 'option_fiscal', 'audit_log', 'period_closings', 'questions', 'signal_reviews', 'schedules', 'schedule_field_values', 'filings', 'fiscal_profiles', 'debts', 'debt_entry_taxes', 'invoices'),
       (c) => c.monthClose.review(ws, through!),
     ),
 };

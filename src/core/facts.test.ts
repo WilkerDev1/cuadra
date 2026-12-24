@@ -11,7 +11,7 @@ describe('umbrales', () => {
     const debt = { id: 'd', name: 'Coop', side: 'owe' as const, settledAt: null };
     const at = (balanceMinor: number, paidMinor: number) => ({ balanceMinor, paidMinor });
     expect(debtCleared(debt, at(10, 0), at(0, 10))).toEqual({ fact: 'debt_cleared', debtId: 'd', name: 'Coop', side: 'owe' });
-    expect(debtCleared(debt, at(10, 0), at(-5, 15))).not.toBeNull();
+    expect(debtCleared(debt, at(10, 0), at(-5, 15))).toMatchObject({ credit: true }); // pagó de más
     expect(debtCleared(debt, at(10, 0), at(1, 9))).toBeNull();
     expect(debtCleared(debt, at(0, 10), at(-5, 15))).toBeNull();
     expect(debtCleared(debt, at(10, 0), at(0, 0))).toBeNull(); // se anuló el cargo
@@ -85,6 +85,17 @@ describe('en los servicios', () => {
     // Lo que tú le debes a ella es otra cuenta: no le quita estar al día contigo.
     expect(await pay(tab, 300)).toEqual([{ fact: 'debt_cleared', debtId: tab, name: 'Ana', side: 'owed' }]);
     expect(await pay(mine, 200)).toEqual([{ fact: 'debt_cleared', debtId: mine, name: 'Ana', side: 'owe' }]);
+  });
+
+  it('al cobrar de más se dice que queda saldo a favor, venga de la deuda pagada o de otra suya', async () => {
+    const ana = (await h.cuadra.contacts.create({ workspaceId: ws, name: 'Ana' })).value.id;
+    const open = async (name: string) =>
+      (await h.cuadra.debts.create({ workspaceId: ws, side: 'owed', contactId: ana, name, initial: { amountMinor: 500, date: '2026-06-01' } })).value.id;
+    const [first, second] = [await open('Fiado'), await open('Préstamo')];
+    await h.cuadra.debts.addPayment(first, { accountId: cash, amountMinor: 600 });
+    expect(last().facts).toEqual([{ fact: 'debt_cleared', debtId: first, name: 'Fiado', side: 'owed', rest: true, credit: true }]);
+    await h.cuadra.debts.addPayment(second, { accountId: cash, amountMinor: 500 });
+    expect(last().facts).toEqual([{ fact: 'debt_cleared', debtId: second, name: 'Ana', side: 'owed', credit: true }]);
   });
 
   it('una deuda se paga al abonar, una vez; pagar de más o borrar un cargo no lo repite', async () => {

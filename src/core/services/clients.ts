@@ -67,6 +67,7 @@ export function createClientsService(deps: CoreDeps): ClientsService {
         const filers = await readFilers(tx, ids, month);
         const rows = spaces.map((s): ClientRow & { sort: number } => {
           const p = pending.get(s.id)!;
+          const receiptsMissing = p.receipts.count + p.credit.count;
           const filer = filers.get(s.id);
           let next: Obligation | null = null;
           for (let i = 0; filer !== undefined && next === null && i < LOOK_AHEAD; i += 1) {
@@ -81,13 +82,13 @@ export function createClientsService(deps: CoreDeps): ClientsService {
               ? 'filed'
               : waiting
                 ? 'waiting'
-                : p.unclassified.count + p.receipts.count + p.unreconciled.length > 0
+                : p.unclassified.count + receiptsMissing + p.unreconciled.length > 0
                   ? 'sorting'
                   : p.questions > 0
                     ? 'asking'
                     : 'ready';
           return {
-            workspaceId: s.id, name: s.name, color: s.color, step, next, unclassified: p.unclassified.count, receiptsMissing: p.receipts.count, openQuestions: p.questions,
+            workspaceId: s.id, name: s.name, color: s.color, step, next, unclassified: p.unclassified.count, receiptsMissing, openQuestions: p.questions,
             unreconciled: p.unreconciled.length, uncounted: p.uncounted.length, bookReceivedAt: s.copy, lastMovementDate: s.last, sort: Number(s.sort),
           };
         });

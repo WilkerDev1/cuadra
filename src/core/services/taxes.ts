@@ -17,7 +17,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, vatAlreadyCountedSql, type TaxRecord } from '../sql/rows';
 import { NO_TAX_DEFAULTS, taxDefaultsOf, usualTaxes, type TaxDefaults, type TaxHint } from '../tax-defaults';
 import { inForce, isVatWithholding, readBreakdown, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
-import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind, Timestamp, VoucherExtra } from '../types';
+import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind, Timestamp, VoucherExtra, Warning } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
@@ -453,6 +453,19 @@ export function repeatedUses(uses: readonly VoucherUse[]): (id: Id) => VoucherUs
         (x.debtId === null || x.debtId !== mine.debtId),
     );
   };
+}
+
+/**
+ * El aviso de una compra a crédito, como el de un gasto al contado: su comprobante ya está en un gasto, o en otra compra, de
+ * la misma persona. El abono de esa libreta que lo cite no es otra compra; otro cargo suyo, sí.
+ */
+export async function creditVoucherWarning(tx: SqlExecutor, workspaceId: Id, debtId: Id, entryId: Id, number: string): Promise<Warning | null> {
+  const uses = (await loadUses(tx, workspaceId, [number])).filter((u) => u.id === entryId || u.source === 'debt_entry' || u.debtId !== debtId);
+  const others = repeatedUses(uses.map((u) => ({ ...u, debtId: null })))(entryId);
+  const twin = others.find((u) => u.source === 'transaction');
+  if (twin === undefined) return others.length === 0 ? null : { code: 'voucher_repeated', transactionId: null, seq: null };
+  const row = await tx.get<{ seq: number }>('SELECT seq FROM transactions WHERE id = ?', [twin.id]);
+  return { code: 'voucher_repeated', transactionId: twin.id, seq: Number(row!.seq) };
 }
 
 const signed = (d: Pick<TaxDocument, 'sign'>, amount: Minor): Minor => (d.sign === -1 && amount !== 0 ? -amount : amount);

@@ -4,7 +4,7 @@
 // personas y sus datos), los campos de texto y los comprobantes, o por lo que dice (monto o fecha). Lo que se lee como
 // fecha o monto puede ser parte de un nombre («Julio Peña», «Caja 2»): también se mira en ellos, por palabras enteras.
 import type { PeriodRules } from '../dates';
-import { mayBeName, readAsName, readQuery, type QueryPiece } from '../search/read';
+import { clipSearch, mayBeName, readAsName, readQuery, type QueryPiece } from '../search/read';
 import { normalizeSearch } from '../text';
 import type { IsoDate } from '../types';
 
@@ -147,7 +147,7 @@ function pieceSql(piece: QueryPiece, sql: TextSql, beside: readonly string[]): s
 
 /** El nombre entero, escrito así. */
 const exactly = (text: string, { add }: Pick<TextSql, 'add'>): Has => {
-  const glob = add(accented(normalizeSearch(text)));
+  const glob = add(accented(normalizeSearch(clipSearch(text))));
   return (column) => `${bare(column)} GLOB ${glob}`;
 };
 
@@ -189,7 +189,8 @@ export function nameWinsSql(date: readonly QueryPiece[], name: readonly QueryPie
  * esa caja y no «caja» con un dos en cualquier parte. Y si un número y un mes pueden ser un día o un nombre y su mes, va
  * una sola con las dos lecturas: la del nombre si `nameWinsSql`, y si no, la de la fecha.
  */
-export function textConditions(text: string, sql: TextSql): string[] {
+export function textConditions(input: string, sql: TextSql): string[] {
+  const text = clipSearch(input);
   const pieces = byCost(readQuery(text, sql.today, sql.rules));
   const name = readAsName(text, sql.today, sql.rules);
   let conditions: string[];

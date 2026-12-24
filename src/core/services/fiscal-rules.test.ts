@@ -729,6 +729,48 @@ describe('con el mes cerrado, un comprobante no se anula ni con motivo', () => {
   });
 });
 
+describe('608: una factura anulada sin motivo', () => {
+  const setup = async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Cliente Ficticio', '999000012');
+    const make = async (fiscalNumber: string) => {
+      const draft = (await k.cuadra.invoices.create({ workspaceId: k.ws, contactId: who, issueDate: '2026-07-02', categoryOptionId: k.cat['ventas']!, fiscalNumber, lines: [{ description: 'Artículo', unitPriceMinor: 100_000, taxId: k.tax['itbis_18']! }] })).value;
+      return (await k.cuadra.invoices.issue(draft.id)).value;
+    };
+    const fine = await make(ncf('B01', 1));
+    const lacking = await make(ncf('B01', 2));
+    await k.cuadra.invoices.void(fine.id, { reason: 'Prueba', code: 5 });
+    await k.cuadra.invoices.void(lacking.id, { reason: 'Prueba' });
+    return { k, lacking };
+  };
+
+  it('dice cuál es, deja ponérselo y entre tanto saca el resto en borrador', async () => {
+    const { k, lacking } = await setup();
+    const before = await k.cuadra.fiscal.preview(k.ws, '608', '2026-07');
+    expect(before.text).toBeNull();
+    expect(before.problems.filter((p) => p.severity === 'blocks')).toMatchObject([{ code: 'void_code_missing', ref: { type: 'invoice', id: lacking.id } }]);
+    expect(before.draft?.split('\r\n').slice(1)).toEqual([`${ncf('B01', 1)}|20260720|05`]);
+
+    const voucher = before.problems.find((p) => p.severity === 'blocks')!.id!;
+    await expect(k.cuadra.vouchers.void(voucher, { code: 11 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'invalid_amount');
+    expect((await k.cuadra.vouchers.void(voucher, { code: 6 })).value).toMatchObject({ voidCode: 6, voidReason: 'Prueba' });
+    // Ya completo, anularlo otra vez es lo de siempre.
+    await expect(k.cuadra.vouchers.void(voucher, { reason: 'Otra', code: 6 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'already_voided');
+    const after = await k.cuadra.fiscal.preview(k.ws, '608', '2026-07');
+    expect(after.draft).toBeUndefined();
+    expect(after.text?.split('\r\n').slice(1)).toEqual([`${ncf('B01', 1)}|20260720|05`, `${ncf('B01', 2)}|20260720|06`]);
+    expect((await k.cuadra.audit.forEntity('voucher', voucher))[0]).toMatchObject({ message: 'audit.voucher.void_code' });
+    expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+  });
+
+  it('con su mes cerrado no se pone', async () => {
+    const { k } = await setup();
+    const voucher = (await k.cuadra.fiscal.preview(k.ws, '608', '2026-07')).problems.find((p) => p.severity === 'blocks')!.id!;
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-07-19' });
+    await expect(k.cuadra.vouchers.void(voucher, { code: 6 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+  });
+});
+
 describe('una compra que pasó a otra cuenta', () => {
   it('no vuelve con la nueva viva: en el 606 y en el IT-1 sigue una sola vez', async () => {
     const k = await fiscalKit({ today: '2026-07-06' });

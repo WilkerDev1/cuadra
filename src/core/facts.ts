@@ -5,8 +5,11 @@
 import type { DebtSide, Id, Minor } from './types';
 
 export type DomainFact =
-  /** Se terminó de pagar; sigue abierta hasta que se cierre. `rest`: a esa persona aún le falta otra del mismo lado, así que `name` es la deuda. */
-  | { fact: 'debt_cleared'; debtId: Id; name: string; side: DebtSide; rest?: true }
+  /**
+   * Se terminó de pagar; sigue abierta hasta que se cierre. `rest`: a esa persona aún le falta otra del mismo lado, así
+   * que `name` es la deuda. `credit`: además quedó saldo a favor de quien pagó de más.
+   */
+  | { fact: 'debt_cleared'; debtId: Id; name: string; side: DebtSide; rest?: true; credit?: true }
   | { fact: 'invoice_paid'; invoiceId: Id; number: number }
   | { fact: 'statement_balanced'; statementId: Id; accountId: Id } // lista para terminar
   | { fact: 'goal_reached'; goalId: Id; name: string }
@@ -17,7 +20,7 @@ type Balance = { balanceMinor: Minor; paidMinor: Minor };
 /** Un pago la dejó en cero. Anular un cargo también puede dejarla en cero, pero eso es corregir, no pagar. */
 export function debtCleared(debt: { id: Id; name: string; side: DebtSide; settledAt: string | null }, before: Balance, after: Balance): DomainFact | null {
   const crossed = debt.settledAt === null && before.balanceMinor > 0 && after.balanceMinor <= 0 && after.paidMinor > before.paidMinor;
-  return crossed ? { fact: 'debt_cleared', debtId: debt.id, name: debt.name, side: debt.side } : null;
+  return crossed ? { fact: 'debt_cleared', debtId: debt.id, name: debt.name, side: debt.side, ...(after.balanceMinor < 0 ? { credit: true } : {}) } : null;
 }
 
 /** Con este cobro no le falta nada. Un borrador (sin número) no se cobra. */

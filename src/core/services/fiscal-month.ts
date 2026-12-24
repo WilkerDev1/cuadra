@@ -25,7 +25,7 @@ import { electronicExempts } from '../fiscal/do/withholding';
 import { closedThrough } from '../integrity/period';
 import type { Clock, SqlExecutor } from '../ports';
 import { sha256Hex } from '../sha256';
-import { compileFilter } from '../sql/filter';
+import { compileFilter, creditReceiptMissingSql } from '../sql/filter';
 import { selectColumns, type FilingRecord } from '../sql/rows';
 import { isVatWithholding } from '../tax-math';
 import type { EntityRef, Id, IsoDate, Minor, Timestamp } from '../types';
@@ -625,14 +625,22 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
   };
   add(rows.groups.map((g) => knownOf(g, isVat)));
   add(groupByVoucher(await relatedDocuments(tx, workspaceId, rows), rows.taxes).map((g) => knownOf(g, isVat)));
-  // Salidas de una categoría del 606 que no llevan impuesto ni comprobante: no son un documento, y también lo piden.
-  // Con el mismo filtro que las cuenta y las lista en Movimientos.
+  // Salidas de una categoría del 606 que no llevan impuesto ni comprobante: no son un documento, y también lo piden. Con
+  // ellas, lo comprado a crédito sin comprobante. Los dos, con la misma regla con la que los cuenta el cierre.
   const { where, params } = compileFilter(pendingFilter('receiptMissing', monthRange(month)), { workspaceId, clock });
-  const loose = (await tx.all<{ id: Id; date: IsoDate; amount: number; at: string; description: string }>(`SELECT t.id, t.date, t.description, t.amount_minor AS amount, t.updated_at AS at FROM transactions t WHERE ${where} ORDER BY t.date, t.recorded_at, t.id`, params)).filter((r) => !known.has(r.id));
+  const loose = (await tx.all<{ id: Id; debt: Id | null; date: IsoDate; amount: number; at: string; description: string }>(
+    `SELECT t.id, NULL AS debt, t.date, t.description, t.amount_minor AS amount, t.updated_at AS at, t.recorded_at AS written FROM transactions t WHERE ${where}
+     UNION ALL
+     SELECT e.id, d.id, e.date, COALESCE(NULLIF(e.note, ''), d.name), e.amount_minor, e.created_at, e.created_at
+     FROM debts d JOIN debt_entries e ON e.debt_id = d.id WHERE d.workspace_id = :cws AND e.date BETWEEN :cfrom AND :cto AND ${creditReceiptMissingSql('e', 'd')}
+     ORDER BY date, written, id`,
+    { ...params, cws: workspaceId, cfrom: monthRange(month).from, cto: monthRange(month).to },
+  )).filter((r) => !known.has(r.id));
   if (loose.length > 0) {
     add(loose.map((r): Known => ({
       entry: { id: r.id, side: 'received', number: null, declined: false, voided: false, party: null, date: r.date, reportMonth: month, expenseType: 0, vat: [], vatToCostMinor: 0, totalMinor: Number(r.amount), modifies: null, changedAt: r.at },
-      ref: { type: 'movement', id: r.id }, target: { transactionId: r.id }, voucherId: null, contact: null, description: r.description,
+      ...(r.debt === null ? { ref: { type: 'movement' as const, id: r.id }, target: { transactionId: r.id } } : { ref: { type: 'debt' as const, id: r.debt }, target: { debtEntryId: r.id } }),
+      voucherId: null, contact: null, description: r.description,
     })));
   }
   add(await ownNeighbours(tx, workspaceId, [...known.values()].map((k) => k.entry).filter((e) => e.reportMonth === month)));

@@ -34,6 +34,7 @@ export function problemRef(p: IntegrityProblem): EntityRef | null {
     case 'statement_changed':
       return { type: 'statement', id: p.statementId };
     case 'invoice_changed':
+    case 'collection_changed':
       return { type: 'invoice', id: p.invoiceId };
     case 'closing_drift':
       return { type: 'closing', id: p.closingId };

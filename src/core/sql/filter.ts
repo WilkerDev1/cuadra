@@ -134,6 +134,15 @@ export const receiptMissingSql = (t: string, also?: string): string => {
     AND NOT ${voucher(`vl.debt_entry_id IN (SELECT de.id FROM debt_entries de WHERE de.transaction_id = ${t}.id AND de.voided_at IS NULL)`)})`;
 };
 
+/**
+ * Lo mismo para una compra a crédito (`e`: su línea de la deuda, `d`: la deuda): el cargo de lo que debo que no movió
+ * dinero, con ITBIS o con una categoría del 606. No es un movimiento, así que no sale en Movimientos: se cuenta aparte.
+ */
+export const creditReceiptMissingSql = (e: string, d: string): string => `(${d}.side = 'owe' AND ${e}.kind = 'charge' AND ${e}.transaction_id IS NULL AND ${e}.voided_at IS NULL
+    AND (EXISTS (SELECT 1 FROM debt_entry_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.debt_entry_id = ${e}.id AND k.kind = 'vat')
+      OR EXISTS (SELECT 1 FROM option_fiscal o WHERE o.option_id = ${e}.category_option_id AND o.purchase_type IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM voucher_links vl JOIN vouchers vc ON vc.id = vl.voucher_id WHERE vc.voided_at IS NULL AND vl.debt_entry_id = ${e}.id))`;
+
 /** De una cifra a sus movimientos (docs/ARCHITECTURE.md 3.4): lo que liga un movimiento con otra cosa. */
 function linkConditions(f: TxFilter, t: string, ws: string, p: Params): string[] {
   const out: string[] = [];

@@ -15,9 +15,23 @@ export interface VoidedRow {
   reason: number | null;
 }
 
+/** Los motivos que pide la DGII, en el orden en que se ofrecen: el 4, corregir los datos, es el de siempre. */
+export const VOID_CODES = [4, 5, 6, 7, 8, 1, 2, 3, 9, 10] as const;
+
 const ALLOWED: ReadonlySet<string> = new Set(['01', '02', '03', '04', '11', '12', '13', '14', '15', '16', '17']);
 
 export function export608(request: FilingRequest<VoidedRow>): FilingFile {
+  const file = build(request);
+  // Sin motivo no se puede enviar, pero lo demás sí se puede revisar: un borrador sin esas filas.
+  const blocks = file.problems.filter((p) => p.severity === 'blocks');
+  if (blocks.length === 0 || blocks.some((p) => p.code !== 'void_code_missing')) return file;
+  const lacking = new Set(blocks.map((p) => p.id));
+  const rows = request.rows.filter((r) => !lacking.has(r.id));
+  const draft = rows.length === 0 ? null : build({ ...request, rows }).text;
+  return draft === null ? file : { ...file, draft };
+}
+
+function build(request: FilingRequest<VoidedRow>): FilingFile {
   const repeated = repeatedBy<VoidedRow>((r) => r.voucher);
   return buildFiling(
     '608',

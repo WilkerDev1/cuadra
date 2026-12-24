@@ -120,6 +120,8 @@ export interface FilingFile {
   content: string;
   count: number;
   problems: FilingProblem[];
+  /** Solo el 608: el archivo sin las filas a las que les falta el motivo, para revisarlo mientras tanto. */
+  draft?: string;
 }
 
 const PERIOD = /^\d{4}-(?:0[1-9]|1[0-2])$/;

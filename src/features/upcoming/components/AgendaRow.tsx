@@ -58,9 +58,14 @@ export function AgendaRow({ item, noted, selected = false, dated = false, answer
   const block = blockOf(item);
   const same = other ? undefined : noted;
   const facts = [dated ? words.short(item.date) : undefined, from(item)].filter((x) => x !== undefined && x !== '');
+  // Lo atrasado avisa en su propia fila, la pinte quien la pinte: Inicio, «Atrasado» o su día suelto.
   const fact: RowCell =
     block !== null ? { id: 'fact', value: blockText(t, block), tone: 'warn' }
-    : { id: 'fact', value: same !== undefined ? t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) }) : facts.join(' · ') };
+    : {
+        id: 'fact',
+        value: same !== undefined ? t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) }) : facts.join(' · '),
+        ...(item.state === 'overdue' ? { tone: 'warn' as const } : {}),
+      };
 
   const control =
     !answers ? undefined

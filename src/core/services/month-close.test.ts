@@ -61,6 +61,41 @@ describe('cada paso lleva a una lista cuyo total coincide', () => {
     expect(items.map((t) => t.id)).toEqual([missing]);
   });
 
+  // No son movimientos: van en su propio renglón del mismo paso y se arreglan en la lista del mes de Impuestos.
+  it('sin comprobante: también lo comprado a crédito', async () => {
+    const vat = await addTax(k, 'ITBIS', 'vat', 1_800);
+    await profile();
+    await k.driver.run('INSERT INTO option_fiscal (option_id, purchase_type, updated_at) VALUES (?, 9, ?)', [k.cat['mercancia']!, '2026-06-01T00:00:00.000Z']);
+    const credit = async (side: 'owe' | 'owed', amountMinor: number, more: { taxes?: boolean; category?: boolean; voucher?: string | null; date?: string } = {}) =>
+      (await k.cuadra.debts.create({
+        workspaceId: k.ws, side, name: `Almacén ${amountMinor}`,
+        initial: {
+          amountMinor, date: more.date ?? '2026-06-12',
+          ...(more.taxes === true ? { taxes: [{ taxId: vat }] } : {}),
+          ...(more.category === true ? { categoryOptionId: k.cat['mercancia']! } : {}),
+          ...(more.voucher === undefined ? {} : { voucher: more.voucher }),
+        },
+      })).value.id;
+    const withVat = await credit('owe', 11_800, { taxes: true });
+    const listed = await credit('owe', 4_000, { category: true });
+    await credit('owe', 900); // ni ITBIS ni categoría del 606: un préstamo, por ejemplo
+    await credit('owe', 23_600, { taxes: true, voucher: 'B0100000001' });
+    await credit('owe', 5_900, { taxes: true, voucher: null }); // «No tiene» también contesta
+    await credit('owed', 7_000, { taxes: true }); // lo que vendo fiado no es una compra
+    const gone = await credit('owe', 1_180, { taxes: true });
+    await k.cuadra.debts.voidEntry((await k.cuadra.debts.get(gone)).entries[0]!.id);
+    await credit('owe', 2_360, { taxes: true, date: '2026-07-02' }); // del mes siguiente
+
+    const s = (await step('receipts'))!;
+    expect(s).toMatchObject({ done: false, count: 2, amountMinor: 15_800 });
+    expect(s.items).toMatchObject([{ kind: 'receipt_missing', count: 2, amountMinor: 15_800, facts: { credit: '2026-06' } }]);
+    expect(attentionFilter(s.items[0]!)).toBeNull();
+    // Lo que abre ese renglón pide justo esas dos, y ninguna otra.
+    const month = await k.cuadra.fiscal.month(k.ws, '2026-06');
+    const missing = month.issues.filter((i) => i.code === 'missing');
+    expect(missing.map((i) => (i.ref?.type === 'debt' ? i.ref.id : null)).sort()).toEqual([withVat, listed].sort());
+  });
+
   it('bancos: los que se han conciliado alguna vez, y todos si el libro declara', async () => {
     await expense(k, 1_000, 'mercancia', { account: 'banco' });
     expect(await step('banks')).toBeUndefined(); // nadie le ha pedido conciliar

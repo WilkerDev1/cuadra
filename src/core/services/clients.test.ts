@@ -53,6 +53,14 @@ describe('quién sale', () => {
 });
 
 describe('en qué va su mes', () => {
+  it('una compra a crédito sin comprobante también falta, y hay que ordenarlo', async () => {
+    const c = await client('Ferretería Ejemplo');
+    await sale(c, 5_000);
+    await h.driver.run("INSERT INTO option_fiscal (option_id, purchase_type, updated_at) VALUES (?, 9, '2026-06-01T00:00:00.000Z')", [c.option]);
+    await h.cuadra.debts.create({ workspaceId: c.ws, side: 'owe', name: 'Almacén', initial: { amountMinor: 4_000, date: '2026-06-12', categoryOptionId: c.option } });
+    expect((await portfolio())[0]).toMatchObject({ step: 'sorting', receiptsMissing: 1 });
+  });
+
   it('faltan papeles → ordenar → dudas → listo → presentado → cerrado', async () => {
     const c = await client('Ferretería Ejemplo');
     const now = async () => (await portfolio())[0]!;
