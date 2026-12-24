@@ -15,6 +15,11 @@
   .lb-when { flex-wrap: nowrap; inline-size: auto; margin-inline-start: 0; }
   .lb-switch { font: var(--type-title-md-em); }
 }
+/* Con la letra al doble ni el nombre del libro cabe en la fila: que baje lo demás. */
+@container lb (width < 16rem) {
+  .lb-bar, .lb-when { flex-wrap: wrap; }
+  .lb-bar > *, .lb-when > * { flex: 0 1 auto; max-inline-size: 100%; min-inline-size: 0; }
+}
 .lb-heading { display: flex; align-items: center; gap: var(--s-1); min-inline-size: 0; }
 .lb-heading__name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lb-switch { display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: var(--touch); padding-inline: var(--s-3); margin-inline-start: calc(-1 * var(--s-3)); border: 0; border-radius: var(--shape-full); background: transparent; color: var(--c-on-surface); font: var(--type-title-lg-em); text-align: start; cursor: pointer; }
@@ -228,3 +233,11 @@
 .lb-paper .lb-entry { break-inside: avoid; }
 .lb-paper .lb-table--journal .lb-entry > tr:first-child > * { padding-block-start: 1.2mm; }
 .lb-paper .lb-table--journal .lb-entry > tr:last-child > * { padding-block-end: 1.2mm; }
+
+/* El asiento sin escribir: Debe, Haber, renglones y la doble raya */
+.lb-blank { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; padding: var(--s-4) var(--s-4) var(--s-6); border-radius: var(--shape-xl); background: var(--card); }
+.lb-blank > span { padding-block-end: var(--s-2); border-block-end: 2px solid var(--c-on-surface-variant); font: var(--type-title-md); text-align: center; }
+.lb-blank > i { min-block-size: 2.5rem; border-block-end: var(--bw) solid var(--c-outline); }
+.lb-blank > b { min-block-size: 3rem; border-block-end: 4px double var(--c-on-surface-variant); }
+.lb-blank > :nth-child(odd) { border-inline-end: var(--bw) solid var(--c-outline); }
+

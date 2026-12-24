@@ -182,3 +182,20 @@ test('un campo: la pieza lo trae nombrado y, creado, se abre el suyo', async ({ 
   await expect(main.getByRole('heading', { name: 'Dónde' })).toBeVisible();
 });
 
+test('un asiento de ajuste: la pieza trae el concepto y sus dos cuentas, y queda en grande', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/libros?libro=asientos`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: '¿Qué hay que ajustar?' })).toBeVisible();
+  await main.getByRole('link', { name: 'Depreciación', exact: true }).click();
+  const form = sheet(page, mobile, 'Nuevo asiento');
+  await expect(form.getByRole('textbox', { name: 'Concepto' })).toHaveValue(/^Depreciación de /);
+  await form.getByRole('textbox', { name: 'Debe' }).first().fill('2500');
+  await form.getByRole('button', { name: 'Completar' }).click();
+  await form.getByRole('button', { name: 'Guardar asiento' }).click();
+  await expect(sheet(page, mobile, /asiento/i).getByText('2,500.00').first()).toBeVisible();
+  await go(page, `/e/${colmado}/libros?libro=asientos`);
+  const piece = main.getByRole('article').filter({ hasText: 'Depreciación de ' });
+  await expect(piece).toContainText('Depreciación acumulada');
+  await expect(piece).toContainText('2,500.00');
+});
+
