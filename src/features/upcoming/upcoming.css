@@ -409,6 +409,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 @container jar (width < 12rem) {
   .up-jar__say, .up-jar__foot { max-inline-size: calc(100% - 1.25rem); }
   .up-jar__say .ui-amount { font: var(--type-title-md-em); }
+  /* El aviso gana lo que sus lados le quitaban: su texto queda con lo demás y la caja no llega a las marcas. */
+  .up-jar__warn { margin-inline: calc(-1 * var(--s-2)) var(--s-1); padding-inline: var(--s-2); }
   .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); }
   .up-jar__wall li:not([data-top]) { flex-direction: column; align-items: flex-end; gap: 0; translate: none; margin-block-end: -1px; line-height: 1.1; }
   .up-jar__wall li:not([data-top]) > :is(span, svg) { margin-inline-end: var(--s-1); }
