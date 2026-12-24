@@ -81,7 +81,7 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
   const menu = page.getByRole('menu');
   // Primero las de siempre; detrás, las que ponen los módulos encendidos.
   const names = await menu.getByRole('menuitem').allInnerTexts();
-  expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/].map((name) => expect.stringMatching(name)));
+  expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Anotar varios/].map((name) => expect.stringMatching(name)));
   expect(names).toEqual(expect.arrayContaining([/^Fiar/, /^Cobrar/, /^Partir una cuenta/, /^Facturar/].map((name) => expect.stringMatching(name))));
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
@@ -92,8 +92,8 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
 test('buscar lleva a cualquier pantalla y cambiar de espacio conserva el marco', async ({ page, colmado, mobile }) => {
   if (mobile) await page.getByRole('button', { name: 'Buscar' }).click();
   else await page.keyboard.press('Control+k');
-  await page.getByRole('combobox', { name: /^Buscar una pantalla/ }).fill('histor');
-  await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'Buscar' }).fill('historial');
+  await page.getByRole('option', { name: /^Historial/ }).first().click();
   await expect(page).toHaveURL(/\/historial$/);
 
   if (mobile) await (await openDoor(page)).getByRole('link', { name: /^Mis finanzas/ }).click();
@@ -137,7 +137,7 @@ test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) =
 
 test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmado }) => {
   const routes: ReadonlyArray<readonly [string, RegExp]> = [
-    ['captura', /Captura/], ['lotes', /Lotes/], ['resumen', /Resumen/], ['informes', /Informes/], ['historial', /Historial/],
+    ['captura', /Anotar varios/], ['lotes', /Lotes/], ['resumen', /Resumen/], ['informes', /Informes/], ['historial', /Historial/],
     ['ajustes', /Ajustes/], ['ajustes/campos', /Campos/], ['ajustes/vistas', /Vistas/],
   ];
   for (const [path, title] of routes) {

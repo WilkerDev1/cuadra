@@ -2,8 +2,11 @@
 // Lo usan Por venir y Pendientes: el mismo botón hace lo mismo en los dos.
 import type { Cuadra, Id, Mutation, OccurrenceRef, PostOverrides, ScheduleKind } from '../../core';
 import { recordSaved } from '../moments';
+import { dueNow } from './agendaBlock';
 import { useMoneyFormat, useWorkspaceId } from './hooks';
 import { useCuadraMutation } from './useCuadraMutation';
+
+export { dueNow };
 
 /** Lleva consigo la acción del historial, que es lo que se deshace. */
 export async function withAction<T>(m: Promise<Mutation<T>>): Promise<Mutation<{ value: T; actionId: Id | null }>> {

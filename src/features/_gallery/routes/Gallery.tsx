@@ -12,7 +12,7 @@ import {
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker,
   PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand,
   SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
-  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
+  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, Trend, MoneyPath, RhythmBars, type RhythmRange,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -119,7 +119,7 @@ function Buttons() {
         ))}
         <Button loading>Guardando</Button>
         <Button disabled disabledReason="Añade una fila.">
-          Guardar lote
+          Anotar
         </Button>
       </Row>
       <Row label="Partido, icono y conmutador">
@@ -940,17 +940,24 @@ function States() {
 
 function Keypad() {
   const [kind, setKind] = useState<TxKind>('expense');
+  const tint = { background: `color-mix(in oklab, var(--c-${kind === 'expense' ? 'out' : 'in'}-container) 55%, var(--c-surface-container-low))` };
   return (
-    <div className="gal-keypad" style={{ background: `color-mix(in oklab, var(--c-${kind === 'expense' ? 'out' : 'in'}-container) 55%, var(--c-surface-container-low))` }}>
-      <ButtonGroup
-        fullWidth
-        label="Tipo"
-        value={kind}
-        onChange={setKind}
-        options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
-      />
-      <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} onAnother={noop} />
-    </div>
+    <>
+      <div className="gal-keypad" style={tint}>
+        <ButtonGroup
+          fullWidth
+          label="Tipo"
+          value={kind}
+          onChange={setKind}
+          options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
+        />
+        <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} onAnother={noop} />
+      </div>
+      <div className="gal-keypad" style={tint}>
+        <h3 className="t-title-sm">Solo suma una fila más (sin lima)</h3>
+        <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} adding submitLabel="Añadir" />
+      </div>
+    </>
   );
 }
 
@@ -1005,6 +1012,12 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
       </Card>
       <Card>
         <Line currency={DOP} title="Saldo por mes" points={LINE} step />
+      </Card>
+      <Card style={{ display: 'grid', blockSize: '14rem' }}>
+        <MonthBars glance currency={DOP} title="Luz, las últimas veces" months={LINE.map((p) => ({ id: p.label, label: p.label, tick: p.label, minor: p.minor }))} tone="out" />
+      </Card>
+      <Card style={{ display: 'grid', blockSize: '14rem' }}>
+        <Trend currency={DOP} title="Lo que falta por pagar" points={LINE.map((p, i) => ({ label: p.label, minor: p.minor, at: i / LINE.length }))} step start={LINE[0]!.label} end="hoy" />
       </Card>
       <Card>
         <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={LOWEST} floorMinor={300_000} />

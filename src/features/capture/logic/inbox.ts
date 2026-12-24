@@ -1,5 +1,5 @@
-// Lo leído de un texto, de camino a otra pantalla de captura (de «Nuevo» a Transferencia o a la revisión de varias
-// filas). En memoria: ni en la URL ni en el historial del navegador, donde quedaría a la vista.
+// Lo leído de un texto, de camino a otra pantalla de captura (de «Nuevo» a Transferencia o a «Anotar varios»).
+// En memoria: ni en la URL ni en el historial del navegador, donde quedaría a la vista.
 import { useSyncExternalStore } from 'react';
 import type { Id } from '../../../core';
 import type { Reading } from './quick';

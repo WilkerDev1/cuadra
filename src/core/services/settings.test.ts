@@ -10,6 +10,11 @@ afterEach(async () => {
 
 describe('un lote a medio anotar', () => {
   const drafts: CaptureDrafts = {
+    sheet: {
+      accountId: 'a', date: '2026-12-23', kind: 'expense', label: 'Cierre de caja', paper: '2,200.00', mode: 'net', values: { per: 'Ana' },
+      rows: [{ cells: { description: 'Hielo', amount: '350.00', cat: 'Suministros' }, usual: ['cat'], ask: true, photo: 'p2', line: 3 }],
+      papers: [{ id: 'p1', name: 'cuaderno.jpg' }, { id: 'p3', name: 'Texto pegado', text: 'hielo 350' }],
+    },
     keypad: { accountId: 'a', kind: 'expense', control: '1000', lines: [{ minor: 40_000, description: 'Fundas', values: { f: { type: 'list', optionId: 'o' } } }] },
     grid: { accountId: 'a', kind: 'income', control: '', label: 'Lote', date: '2026-12-01', rows: [{ date: '', description: 'Venta', amount: '500' }] },
   };
@@ -35,6 +40,9 @@ describe('un lote a medio anotar', () => {
     await bad({ keypad: { ...drafts.keypad, lines: [{ minor: 1.5, description: '', values: {} }] } });
     await bad({ grid: { ...drafts.grid, rows: [{ amount: 500 }] } });
     await bad({ keypad: { ...drafts.keypad, kind: 'transfer' } });
+    await bad({ sheet: { ...drafts.sheet, rows: [{ cells: { amount: 350 } }] } });
+    await bad({ sheet: { ...drafts.sheet, mode: 'algunas' } });
+    await bad({ sheet: { ...drafts.sheet, papers: [{ id: 1, name: 'x' }] } });
     await bad([]);
   });
 });

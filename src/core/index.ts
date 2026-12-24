@@ -59,6 +59,7 @@ import { createFiscalService, type FiscalService } from './services/fiscal';
 import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createSearchService, type SearchService } from './services/search';
 import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
@@ -99,6 +100,8 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  /** Cualquier cosa del libro, dicha como se dice. */
+  readonly search: SearchService;
   readonly rhythm: RhythmService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
@@ -208,6 +211,7 @@ function createServices(core: CoreDeps): Services {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    search: createSearchService(core),
     rhythm: createRhythmService(core),
     reports,
     views: createViewsService(core),
@@ -372,6 +376,7 @@ export {
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
 export type { DomainFact } from './facts';
+export { PAPER_MODES, paperAccounts, paperGap, paperHint, paperSum, type PaperHint, type PaperHintRow, type PaperItem, type PaperMode, type PaperRule, type PaperSense, type PaperSum } from './paper-sum';
 export {
   cashEnd,
   describeFilter,
@@ -469,6 +474,8 @@ export {
   type StatementTextFormat,
 } from './contacts';
 export { groupFilter } from './services/queries';
+export { SEARCH_KINDS, SEARCH_LIMIT, searchFilter, type Namesake, type SearchGroup, type SearchHit, type SearchInput, type SearchKind, type SearchRef, type SearchResults, type SearchService } from './services/search';
+export { mayBeName, readAsName, readQuery, saysName, saysWords, withoutPiece, type QueryPiece } from './search/read';
 export type { SpaceClock } from './services/space-clock';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
@@ -521,6 +528,8 @@ export type {
 export type { CopyReason, CopyStore, SafetyCopy } from './services/copies';
 export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type { BatchRepeat, RecurringBatch, RepeatIssue, RepeatRow } from './services/batch-repeat';
+export type { BatchCounts, BatchInput, BatchMissing, BatchPreview, BatchRow, BatchRowCheck, BatchRowError, BatchRowProblem, BatchRowState, BatchSaveResult } from './services/batch-save';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
 export { paceOf } from './services/budgets';
@@ -744,7 +753,7 @@ export { PLAN_DAYS, ringDays, type Ring } from './notices/rings';
 export type { NoticesService } from './services/notices';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
-export type { CaptureDrafts, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { CaptureDrafts, CaptureSheetDraft, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,
@@ -808,7 +817,7 @@ export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
 export type { SmallMovement, SmallSpendView } from './services/small-spend';
 export { isOpenAccount } from './accounts';
-export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export { invalidSanField, MAX_SAN_NUMBERS, roundOf, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';

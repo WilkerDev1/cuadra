@@ -15,7 +15,7 @@ import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, inForce, paperOf, type Id, type InvoiceDefaults, type InvoiceDetail, type InvoiceKind, type Tax } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, Checkbox, DateField, Field, FieldGroup, FieldNote, Input, Menu, Skeleton, Switch, Textarea } from '../../../ui';
+import { AmountText, Banner, Button, Checkbox, DateField, Field, FieldGroup, FieldNote, Input, Menu, Skeleton, Textarea } from '../../../ui';
 import { LineEditor, lineFieldId } from '../components/LineEditor';
 import { PersonPick } from '../components/PersonPick';
 import { draftOf, draftProblems, newLine, previewLines, recoverDraft, stillWrong, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
@@ -231,7 +231,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
               )}
               <LineEditor lines={d.lines} onChange={(lines) => change({ lines })} taxes={taxMap} offered={offered} taxIncluded={d.taxIncluded} usualTax={defaults?.taxId ?? null} suggestions={suggestions} problems={wrongLines} />
               {missing('lines') ? <div className="ui-field ui-field--invalid" role="alert"><FieldNote id="inv-lines-bad">{t('invoices.lines.missing')}</FieldNote></div> : null}
-              {taxed ? <Switch label={t('invoices.taxIncluded')} checked={d.taxIncluded} onChange={(taxIncluded) => change({ taxIncluded })} /> : null}
+              {taxed ? <Checkbox label={t('invoices.taxIncluded')} checked={d.taxIncluded} onChange={(taxIncluded) => change({ taxIncluded })} /> : null}
               {totals === undefined ? null : (
                 <dl className="ui-field ppl-sums" data-half="wide">
                   {totals.discountMinor === 0 && totals.taxMinor === 0 ? null : <div><dt>{t('invoices.paper.subtotal')}</dt><dd><AmountText minor={totals.subtotalMinor} currency={currency} neutral /></dd></div>}

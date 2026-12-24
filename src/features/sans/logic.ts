@@ -1,5 +1,5 @@
 // Lo que un san dice en una línea, y el formulario convertido en sus condiciones.
-import { sanPot, sanTurns, type Id, type IsoDate, type SanTerms, type SanView } from '../../core';
+import { roundOf, sanPot, sanTurns, type Id, type IsoDate, type SanTerms, type SanView } from '../../core';
 
 export type SanLine =
   | { kind: 'done' }
@@ -24,8 +24,7 @@ export function lineOf(san: SanView): SanLine {
 /** La ronda que está poniéndose ahora, para quien lo organiza. */
 export const currentRound = (san: SanView) => san.board?.rounds.find((r) => r.state === 'late' || r.state === 'next') ?? null;
 
-/** En qué ronda va: la mía si juego; si solo lo organizo, la que toca. */
-export const roundOf = (san: SanView): number => san.state?.round ?? san.board?.rounds.find((r) => r.state === 'next')?.number ?? san.terms.numbers;
+export { roundOf };
 
 /** Las rondas de hoy en adelante de todos los que siguen abiertos, por su día. */
 export function roundsAhead(sans: readonly SanView[], today: IsoDate): { san: SanView; turn: SanView['turns'][number]; potMinor: number }[] {

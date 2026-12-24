@@ -19,6 +19,7 @@ import type { SqlExecutor } from '../ports';
 import { addCapped } from '../projection';
 import type { AccountType, AttentionItem, AttentionKind, DebtSummary, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { papersOf, type PaperBatch } from './batch-paper';
 import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
 import { cardsWithTerms } from './cards';
@@ -149,6 +150,15 @@ interface Rest {
   salesDays: number;
 }
 
+/** Los lotes con total que no cuadran y que nadie ha dado por buenos así. */
+async function unbalanced(tx: SqlExecutor, workspaceId: Id, batches: ReadonlyArray<Omit<PaperBatch, 'accepted'> & { label: string; accepted: number }>): Promise<Rest['batches']> {
+  const papers = await papersOf(tx, workspaceId, batches.map((b) => ({ ...b, accepted: b.accepted === 1 })));
+  return batches.flatMap((b) => {
+    const { differenceMinor, accepted } = papers.get(b.id)!;
+    return differenceMinor === null || differenceMinor === 0 || accepted ? [] : [{ id: b.id, label: b.label, difference: differenceMinor }];
+  });
+}
+
 async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed: IsoDate | null): Promise<Rest> {
   const row = await tx.get<Record<'movements' | 'questions' | 'declares' | 'untaxed' | 'cards' | 'closes' | 'firstOpen' | 'salesDays' | 'snoozed' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
     `SELECT
@@ -160,9 +170,9 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed
        (SELECT json_group_array(json(s.value)) FROM settings s WHERE s.scope_id IN ('', :ws) AND s.key = 'attention.snoozed') AS snoozed,
        (SELECT value FROM settings WHERE scope_id = :ws AND key = 'integrity.last') AS integrity,
        (SELECT json_group_object(s.key, json(s.value)) FROM settings s WHERE s.scope_id = '' AND s.key IN ('backup.lastVerifiedAt', 'backup.reminderDays')) AS backup,
-       (SELECT json_group_array(json_object('id', y.id, 'label', y.label, 'difference', y.s - y.control)) FROM (
-          SELECT b.id, b.label, b.control_total_minor AS control, SUM(t.amount_minor) AS s FROM batches b JOIN transactions t ON t.batch_id = b.id AND t.status = 'active'
-          WHERE b.workspace_id = :ws AND b.control_total_minor IS NOT NULL GROUP BY b.id HAVING s <> b.control_total_minor) y) AS batches,
+       (SELECT json_group_array(json_object('id', b.id, 'label', b.label, 'accountId', b.account_id, 'control', b.control_total_minor, 'accepted', b.control_mismatch_accepted, 'meta', b.meta))
+          FROM batches b WHERE b.workspace_id = :ws AND b.control_total_minor IS NOT NULL
+            AND EXISTS (SELECT 1 FROM transactions t WHERE t.batch_id = b.id AND t.status = 'active')) AS batches,
        (SELECT json_group_array(json_object('id', s.id, 'accountId', s.account_id, 'through', s.through_date, 'since', substr(s.created_at, 1, 10)))
           FROM statements s WHERE s.workspace_id = :ws AND s.status = 'open') AS statements,
        (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = :ws AND q.closed_at IS NULL AND q.answer IS NULL
@@ -179,7 +189,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed
     snoozed: Object.assign({}, ...parse<Array<Record<string, IsoDate>>>(row?.snoozed, [])) as Record<string, IsoDate>,
     backup: parse(row?.backup, {}),
     integrity: parse(row?.integrity, null),
-    batches: parse(row?.batches, []),
+    batches: await unbalanced(tx, workspaceId, parse(row?.batches, [])),
     statements: parse(row?.statements, []),
     questions: Number(row?.questions ?? 0),
     declares: Number(row?.declares) === 1,

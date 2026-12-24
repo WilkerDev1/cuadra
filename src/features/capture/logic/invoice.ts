@@ -31,7 +31,7 @@ export interface FillInvoice extends InvoiceContext {
 }
 
 /** Los comprobantes fiscales van en pesos: en un libro en otra moneda ese total no es el del libro. */
-const amountOf = (r: PaperReading, currency: InvoiceContext['currency']): Minor | null => (currency.code === 'DOP' ? r.amountMinor : null);
+export const amountOf = (r: PaperReading, currency: InvoiceContext['currency']): Minor | null => (currency.code === 'DOP' ? r.amountMinor : null);
 
 const fieldOf = <F extends Field>(fields: readonly F[], role: Field['role']): F | undefined => fields.find((f) => f.role === role && f.active);
 
@@ -113,7 +113,7 @@ export const withPaperTaxes = (draft: TxDraft, paper: PaperTaxes | null): TxDraf
   paperApplies(paper, draft.amountMinor, draft.taxes?.map((t) => t.taxId)) ? { ...draft, taxes: paper.inputs } : draft;
 
 /** Los datos del papel que van en campos: el número, su fecha y de quién es, si ya tiene ficha. */
-function paperValues(r: PaperReading, fields: InvoiceContext['fields']): Array<{ id: Id; value: FieldValue | null }> {
+export function paperValues(r: PaperReading, fields: InvoiceContext['fields']): Array<{ id: Id; value: FieldValue | null }> {
   const out: Array<{ id: Id; value: FieldValue | null }> = [];
   const who = whoOf(r, fields);
   const reference = fieldOf(fields, 'reference');

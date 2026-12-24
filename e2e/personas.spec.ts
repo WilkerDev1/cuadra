@@ -166,7 +166,7 @@ test('un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guar
   // Con Enter va sin guiones; el campo se los pone al salir de él, y sigue siendo el mismo documento.
   await rnc.press('Enter');
   await expect(form.getByText('Si está bien escrito, guarda otra vez.')).toBeVisible();
-  await form.getByRole('button', { name: 'Guardar' }).click();
+  await form.getByRole('button', { name: 'Crear persona' }).click();
   await expect(page).toHaveURL(/\/personas\/(?!nueva)[^/?]+$/);
 });
 
@@ -393,7 +393,7 @@ test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo tr
   await form.getByRole('textbox', { name: 'Monto' }).fill('500');
   await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), 'ayer');
   await fillDate(form.getByRole('textbox', { name: 'Vence', exact: true }), 'ayer');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear deuda' }).click();
   await page.waitForURL(/\/deudas\/(?!nueva)[^/?]+$/);
 
   for (const route of ['personas', 'deudas']) {
@@ -413,4 +413,21 @@ test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo tr
   const panel = page.locator('.ppl-today');
   await expect(panel.getByRole('region', { name: 'Vencido' }).locator('time[data-late]')).toHaveCount(1);
   await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
+});
+
+test('buscar el nombre de antes de dos fichas juntadas encuentra la que quedó y lo dice', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/personas/nueva`);
+  const form = sheet(page, mobile, /persona/i);
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Distribuidora Sol Nasiente');
+  await form.getByRole('button', { name: 'Crear persona' }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  await go(page, `/e/${colmado}/personas`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Juntarlas' }).click();
+  await expect(main.getByRole('button', { name: 'Juntarlas' })).toHaveCount(0);
+
+  await main.getByRole('searchbox').fill('nasiente');
+  const found = main.getByRole('link', { name: /Distribuidora Sol Naciente/ });
+  await expect(found.first()).toBeVisible();
+  await expect(main.getByText('Antes «Distribuidora Sol Nasiente»')).toBeVisible();
 });

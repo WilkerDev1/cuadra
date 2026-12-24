@@ -74,7 +74,7 @@ function Panel({ ws }: { ws: Id }) {
         )}
         <AutoText label={t('contacts.phone')} half type="tel" value={typed.phone} maxLength={60} autoComplete="tel" {...bind('phone')} />
         <AutoText label={t('contacts.email')} half="wide" type="email" value={typed.email} maxLength={120} autoComplete="email" {...bind('email')} />
-        <AutoText label={t('contacts.address')} value={typed.address} maxLength={300} autoComplete="street-address" {...bind('address')} />
+        <AutoText label={t('contacts.address')} wrap value={typed.address} maxLength={300} autoComplete="street-address" {...bind('address')} />
         <AutoText label={t('invoices.settings.footer')} help={t('invoices.settings.footer.help')} multiline value={typed.footer} maxLength={1000} {...bind('footer')} />
       </FieldGroup>
       <StartNumbers ws={ws} />

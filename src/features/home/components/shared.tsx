@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { monthRange, type IsoDate, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDayMonth, formatLongDay, getLocale } from '../../../i18n/format';
+import { formatDayMonth, formatLongDay, getLocale, shortMonth } from '../../../i18n/format';
 import { cx } from '../../../ui';
 import { bucketMonth, type BucketRange, type Grain } from '../logic/buckets';
 import { changeRatio } from '../logic/chart';
@@ -89,14 +89,6 @@ export function useCompare(): (cur: Minor, prev: Minor, against: Against) => str
     if (Math.abs(r) < 0.005) return say('same');
     return say(r > 0 ? 'more' : 'less', { pct: formatPct(r) });
   };
-}
-
-/** Mes corto para ejes: «nov», y «ene 26» al cambiar de año. */
-export function shortMonth(key: string, withYear = false): string {
-  const [y, m] = key.split('-').map(Number);
-  const d = new Date(Date.UTC(y ?? 2000, (m ?? 1) - 1, 15));
-  const month = new Intl.DateTimeFormat(getLocale(), { month: 'short', timeZone: 'UTC' }).format(d).replace('.', '');
-  return withYear ? `${month} ${String(y).slice(2)}` : month;
 }
 
 /** «noviembre 2026». */

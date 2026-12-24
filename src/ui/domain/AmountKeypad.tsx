@@ -35,6 +35,8 @@ export interface AmountKeypadProps {
   onAnother?: (minor: Minor) => void;
   /** Texto del botón principal; por defecto «Anotar salida»/«Anotar entrada»/«Transferir». */
   submitLabel?: string;
+  /** El botón no es el que guarda, solo suma una más: sin el lima. */
+  adding?: boolean;
   /** Mostrar el visor de monto encima de las teclas (por defecto sí). */
   showDisplay?: boolean;
   /** A la izquierda del visor: otra forma de empezar, lo que ya va anotado en esta tanda. */
@@ -71,6 +73,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     onSubmit,
     onAnother,
     submitLabel,
+    adding = false,
     showDisplay = true,
     beside,
     aside,
@@ -286,7 +289,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
               <span className="ui-btn__label">{t('ui.keypad.another')}</span>
             </button>
           ) : null)}
-        <button type="button" className="ui-btn ui-btn--primary ui-btn--key" onClick={() => submit(false)} disabled={busy} aria-busy={busy || undefined}>
+        <button type="button" className={cx('ui-btn ui-btn--key', adding ? 'ui-btn--filled' : 'ui-btn--primary')} onClick={() => submit(false)} disabled={busy} aria-busy={busy || undefined}>
           <span className="ui-btn__label">{label2}</span>
         </button>
       </div>

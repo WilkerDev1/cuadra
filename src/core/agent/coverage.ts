@@ -119,6 +119,10 @@ export const COVERAGE = {
   batches: {
     capture: escribe('anotar_movimientos'),
     previewCapture: escribe('anotar_movimientos'),
+    save: escribe('anotar_movimientos'),
+    preview: escribe('anotar_movimientos'),
+    repeat: escribe('anotar_movimientos'),
+    recurring: escribe('anotar_movimientos'),
     list: fuera('El lote en que entró un movimiento sale en su detalle.'),
     get: fuera('El lote en que entró un movimiento sale en su detalle.'),
     void: escribe('corregir_movimientos'),
@@ -501,6 +505,12 @@ export const COVERAGE = {
     adjustments: pantalla('Un asiento de ajuste lo hace quien lleva la contabilidad.'),
     adjustment: pantalla('Un asiento de ajuste lo hace quien lleva la contabilidad.'),
     draftFrom: pantalla('Un asiento de ajuste lo hace quien lleva la contabilidad.'),
+  },
+  search: {
+    find: DE_OTRO_MODO('transactions.list con texto, que busca con la misma regla'),
+    lookup: fuera('Trae lo último que se abrió en este aparato.'),
+    frequent: fuera('Son los atajos de Buscar antes de escribir.'),
+    namesakes: fuera('Solo sirve para dibujar lo marcado en Buscar.'),
   },
   usage: { byModule: fuera('Sirve para avisar antes de apagar un módulo, y eso lo hace la persona.') },
   auth: {

@@ -142,6 +142,8 @@ export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
 export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
+export { Trend } from './charts/Glance';
+export type { TrendPoint, TrendProps } from './charts/Glance';
 export { Projection } from './charts/Projection';
 export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';

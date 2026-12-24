@@ -1125,7 +1125,8 @@ export function toField(r: FieldRecord, options: readonly FieldOptionRecord[] = 
   };
 }
 
-export function toBatch(r: BatchRecord & { active_count?: SqlValue; voided_count?: SqlValue; restorable_count?: SqlValue }): Batch {
+/** Sin su papel, que sale de sus movimientos (services/batch-paper.ts). */
+export function toBatch(r: BatchRecord & { active_count?: SqlValue; voided_count?: SqlValue; restorable_count?: SqlValue }): Omit<Batch, 'paper'> {
   return {
     id: r.id,
     workspaceId: r.workspace_id,
