@@ -145,6 +145,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
+| Un dibujo de un vistazo, dentro de una ficha | `Columns`, `Trend` | Sin ejes ni tabla: llenan el alto que les den. Una columna en color, las demás apagadas |
 | Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
@@ -206,10 +207,12 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 
 **Buscar.** Llega a cualquier cosa del libro, y lo que sale se reconoce sin leerlo: cada resultado se pinta con las piezas de su pantalla.
 
-- **Nace de su botón**, con la lupa en el mismo punto. El alto no cambia mientras se escribe, y hasta que llega lo nuevo se queda lo anterior.
+- **Nace de su botón**, con la lupa en el mismo punto. Hasta que llega lo nuevo se queda lo anterior.
+- **Mide lo que lleva:** crece en cuanto hace falta y encoge una vez, al parar de escribir. Ni en cada letra ni al ir de una fila a otra.
 - **Sin escribir:** «Lo último» y «Lo que más mueves». Libro nuevo: las maneras de anotar. Sin espacio abierto: los espacios.
-- **Al escribir:** primero lo que se llama justo así, luego tres de cada clase y «Ver los 352». Lo de la app va detrás, con icono sin tinta; lo que coincide solo por otra palabra dice por cuál.
-- **Desde 1024**, al lado de la lista va la ficha de lo marcado: arriba qué es; abajo, siempre en el mismo sitio, cuánto y qué se hace. Más estrecho, esa pieza la lleva solo lo que se llama justo así. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
+- **Al escribir:** primero lo que se llama justo así, luego tres de cada clase y «Ver los 352». Los espacios van en su grupo. «En la app», detrás de todo, es solo para pantallas y ajustes, con icono sin tinta; lo que coincide solo por otra palabra dice por cuál.
+- **Desde 1024**, al lado de la lista va la ficha de lo marcado: qué es, cuánto, qué se hace y, al pie, **sus datos dibujados**. Uno por clase: las últimas veces de un movimiento o de un fijo, los meses de una categoría, el saldo de una cuenta, de una deuda o de una persona, cuánto va de un apartado o de un san. Sin título ni leyenda; señalar una parte dice su monto. Llega el último, en un sitio que ya tenía. Sin nada que dibujar, la ficha es más baja, no más vacía. Más estrecho, esa pieza la lleva solo lo que se llama justo así, sin dibujo. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
+- **Lo que se hace** con cada cosa: la primera acción es la que más se usa con las de su clase. Registrar un fijo es de un toque solo si ya toca y se sabe cuánto es; si no, abre su ficha.
 - **Lo marcado** (donde está Enter) lleva un tono neutro, no el verde de lo elegido. Solo hay algo marcado si hay teclado.
 - **En el teléfono** ocupa la pantalla y las fichas para quedarse con una clase van al pie, junto al pulgar. Salen solo si algo se queda sin enseñar. Atrás cierra.
 - **Nada encontrado** no es un callejón: lo mismo sin el trozo que sobra, anotarlo, y lo que más se mueve.
