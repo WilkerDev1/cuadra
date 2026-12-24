@@ -204,7 +204,18 @@ test('lo que el QR no trae se pide, y la misma factura no entra dos veces', asyn
   await page.getByRole('button', { name: 'Anotar otra vez' }).click();
   await expect(page.getByText('Esta factura ya está anotada.')).toHaveCount(0);
   await expect(page.getByText(/^El papel dice /)).toBeVisible();
+  await expect(page.getByText(/^El papel dice .*E320000000009/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Quitar la foto' }).click();
+  await expect(page.getByText(/^El papel dice /)).toHaveCount(0);
+
+  // Sin nada escrito no queda ninguna discrepancia: el botón «Poner eso» no tendría qué poner.
+  // Se sale antes: ir a la misma dirección dejaría la hoja de antes, con lo tecleado.
+  await go(page, `/e/${colmado}`);
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E320000000009', total: '1,180.00' }, 'una-mas.png');
+  await page.getByRole('button', { name: 'Anotar otra vez' }).click();
+  await expectAmount(page, mobile, '1,180');
   await expect(page.getByText(/^El papel dice /)).toHaveCount(0);
 });
 
@@ -643,4 +654,166 @@ test('una factura en PDF puesta a lo ya anotado le pone su comprobante', async (
   await detail.locator('[data-receipt="file"]').setInputFiles({ name: 'factura.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await facturePdf(f)) });
   await expect(page.getByText('Factura E310000000461 puesta de comprobante')).toBeVisible({ timeout: 30_000 });
   await expect(detail.getByRole('button', { name: 'Ver factura.pdf' }).locator('img')).toBeVisible({ timeout: 20_000 });
+});
+
+// ── El tipo, el deshacer y lo que no debe perderse ──
+
+const kindRadio = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Tipo' }).getByRole('radio', { name, exact: true });
+const saveEntry = (page: Page) => page.getByRole('button', { name: 'Anotar entrada', exact: true });
+
+test('sin el RNC propio, la factura de un proveedor no se anota como entrada aunque se anoten más entradas', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/ajustes/anotar`);
+  await page.getByRole('main').getByRole('radiogroup', { name: 'Tipo' }).getByRole('radio', { name: 'Entrada' }).click();
+
+  // Desde «Traer datos».
+  const task = await openStatement(page, colmado, 'factura.pdf', await facturePdf(sample(ago(2), 'E310000000463')));
+  await expect(task).toHaveCount(0, { timeout: 20_000 });
+  await expect(readFrom(page, 'E310000000463')).toBeVisible({ timeout: 20_000 });
+  await expect(save(page)).toBeVisible();
+
+  // Con el botón «Anotar», que abre en el tipo de siempre, y la foto puesta después, también.
+  await go(page, `/e/${colmado}`);
+  await page.getByRole('button', { name: 'Anotar', exact: true }).click();
+  await expect(saveEntry(page)).toBeVisible();
+  await addPhoto(page, { voucher: 'E310000000464', total: '2,360.00', date: ago(2) });
+  await expect(readFrom(page, 'E310000000464')).toBeVisible();
+  await expect(save(page)).toBeVisible();
+  // Y si la persona dice que es una entrada, lo es: sin su RNC, el papel no lo sabe.
+  await kindRadio(page, 'Entrada').click();
+  await expect(saveEntry(page)).toBeVisible();
+  await expect(page.getByText(/^El papel (dice|es) /)).toHaveCount(0);
+  if (!mobile) await expect(page.getByRole('textbox', { name: /^Comprobante/ })).toHaveValue('E310000000464');
+});
+
+test('con la compra puesta, pasar a entrada no le da el número del proveedor, y volver se dice', async ({ page, colmado, mobile }) => {
+  await withTaxes(page, colmado);
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000466', total: '11,800.00', date: ago(2) });
+  await expect(readFrom(page, 'E310000000466')).toBeVisible();
+  await kindRadio(page, 'Entrada').click();
+  await expect(page.getByText('El papel es una compra.')).toBeVisible();
+  await expect(page.getByText(/^El papel dice /)).toHaveCount(0);
+  // El botón dice lo que hace, y lo hace.
+  await page.getByRole('button', { name: 'Poner Salida', exact: true }).click();
+  await expect(kindRadio(page, 'Salida')).toBeChecked();
+  await expect(page.getByText('El papel es una compra.')).toHaveCount(0);
+
+  await kindRadio(page, 'Entrada').click();
+  await conceptOf(page).fill('Entrada con el papel de otro');
+  await saveEntry(page).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  const detail = await detailOf(page, colmado, 'Entrada con el papel de otro');
+  await expect(detail.getByRole('button', { name: 'Ver factura.webp' })).toBeVisible();
+  await expect(detail.getByText('E310000000466')).toHaveCount(0);
+
+  // Ida y vuelta por el selector: el número vuelve con la salida, sin tocar nada más.
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000467', total: '1,180.00', date: ago(2) });
+  await expect(readFrom(page, 'E310000000467')).toBeVisible();
+  await kindRadio(page, 'Entrada').click();
+  await kindRadio(page, 'Salida').click();
+  await expect(page.getByText(/^El papel (dice|es) /)).toHaveCount(0);
+  await conceptOf(page).fill('Compra que fue y volvió');
+  await save(page).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  await expect((await detailOf(page, colmado, 'Compra que fue y volvió')).getByText('E310000000467', { exact: true }).first()).toBeVisible();
+});
+
+test('tras deshacer, la misma factura se vuelve a anotar con su comprobante', async ({ page, colmado, mobile }) => {
+  const invoice = { voucher: 'E310000000468', total: '11,800.00', date: ago(2) };
+  await openNew(page, colmado);
+  await addPhoto(page, invoice);
+  await expect(readFrom(page, invoice.voucher)).toBeVisible();
+  await save(page).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  await page.locator('.ui-toast', { hasText: 'Anotado' }).getByRole('button', { name: 'Deshacer' }).first().click();
+  await expect(page.locator('.ui-toast', { hasText: 'Anotado' })).toHaveCount(0);
+
+  await openNew(page, colmado);
+  await addPhoto(page, invoice);
+  await expect(readFrom(page, invoice.voucher)).toBeVisible();
+  await expect(page.getByText('Esta factura ya está anotada.')).toHaveCount(0);
+  await expectAmount(page, mobile, '11,800');
+  await conceptOf(page).fill('Anotada tras deshacer');
+  await save(page).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  await expect((await detailOf(page, colmado, 'Anotada tras deshacer')).getByText(invoice.voucher, { exact: true }).first()).toBeVisible();
+
+  // Ahora sí está: y «Verla» lleva a la que vale, sin preguntar por lo que nadie escribió.
+  await openNew(page, colmado);
+  await addPhoto(page, invoice);
+  await expect(page.getByText('Esta factura ya está anotada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Verla' }).click();
+  await expect(page).toHaveURL(/\/movimientos\//);
+  await expect(page.getByRole('dialog', { name: '¿Descartar los cambios?' })).toHaveCount(0);
+  await expect(page.getByRole('dialog').or(page.getByRole('complementary', { name: 'Detalle' })).getByText('Anotada tras deshacer').first()).toBeVisible();
+});
+
+test('pasar a transferencia con el papel puesto pregunta antes de soltarlo', async ({ page, colmado }) => {
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000469', total: '1,800.00', date: ago(3) });
+  await expect(readFrom(page, 'E310000000469')).toBeVisible();
+  const ask = page.getByRole('dialog', { name: '¿Descartar los cambios?' });
+  await kindRadio(page, 'Transferencia').click();
+  await ask.getByRole('button', { name: 'Seguir editando' }).click();
+  await expect(readFrom(page, 'E310000000469')).toBeVisible();
+  await expect(kindRadio(page, 'Salida')).toBeChecked();
+  await kindRadio(page, 'Transferencia').click();
+  await ask.getByRole('button', { name: 'Descartar' }).click();
+  await expect(page).toHaveURL(/\/transferencia/);
+});
+
+test('con un aviso bajo la factura, las categorías no quedan debajo de las teclas', async ({ page, colmado, mobile }) => {
+  test.skip(!mobile, 'Las teclas propias son del teléfono');
+  await go(page, `/e/${colmado}/cierres`);
+  await page.getByRole('main').getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(page.getByRole('main').getByText(/^Cerrado: /)).toBeVisible();
+
+  const categories = page.getByRole('group', { name: 'Categoría' });
+  /** Los botones de categoría a la vista que otra cosa tapa por abajo. */
+  const covered = () =>
+    categories.getByRole('button').evaluateAll((all) =>
+      all.flatMap((el) => {
+        const r = el.getBoundingClientRect();
+        return r.height === 0 || el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 3)) ? [] : [el.textContent];
+      }),
+    );
+  const settled = async () => {
+    await expect(categories.getByRole('button', { name: 'Todas' })).toBeVisible();
+    await expect.poll(covered).toEqual([]);
+  };
+
+  // De un mes cerrado.
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000470', total: '3,540.00', date: endOfLastMonth() });
+  await expect(page.getByText(/un mes cerrado/)).toBeVisible();
+  await settled();
+  // Con otra cosa ya escrita.
+  await openNew(page, colmado);
+  await keypad(page, '75');
+  await addPhoto(page, { voucher: 'E310000000471', total: '590.00', date: ago(0) });
+  await expect(page.getByText(/^El papel dice /)).toBeVisible();
+  await settled();
+  // Y con las dos a la vez.
+  await openNew(page, colmado);
+  await keypad(page, '75');
+  await addPhoto(page, { voucher: 'E310000000472', total: '590.00', date: endOfLastMonth() });
+  await expect(page.getByText(/un mes cerrado/)).toBeVisible();
+  await expect(page.getByText(/^El papel dice /)).toBeVisible();
+  await settled();
+});
+
+test('la marca del papel no se confunde con la cuenta de la tanda', async ({ page, colmado, mobile }) => {
+  test.skip(!mobile, 'En el escritorio la tanda va en su cinta');
+  await openNew(page, colmado);
+  await keypad(page, '1250');
+  await page.getByRole('button', { name: 'Anotar y otro' }).click();
+  const display = page.locator('.ui-keypad__display');
+  await expect(display).toContainText('1 anotado');
+  await addPhoto(page, { voucher: 'E310000000473', total: '1,250,000.00', date: ago(1) });
+  await expect(display).toContainText('Del QR');
+  await expect(display).not.toContainText('1 anotado');
+  await page.getByRole('button', { name: 'Quitar la foto' }).click();
+  await expect(display).toContainText('1 anotado');
 });
