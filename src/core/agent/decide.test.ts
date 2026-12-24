@@ -215,7 +215,8 @@ describe('decidir', () => {
       invoice.issue invoice.void option.delete option.merge profile.change quote.discard quote.issue quote.void review.apply review.open
       review.reapply review.renew settings signal.review signal.review_note signal.unreview statement.discard statement.done
       statement.group statement.ignore statement.record statement.reopen statement.start statement.takeBack tax.clear_default tax.create
-      tax.deactivate tax.edit tax.enable tax.rate tax.reactivate tax.set_default template.apply voucher.void workspace.archive
+      tax.deactivate tax.edit tax.enable tax.rate tax.reactivate tax.set_default template.apply voucher.void voucher.void_code
+      workspace.archive
       workspace.create workspace.edit workspace.import workspace.import_paused workspace.periods workspace.rename workspace.signals
       workspace.unarchive`,
     no: `backup.restore code.issue demo.seed integrity.start workspace.purge`,
