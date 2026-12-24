@@ -12,7 +12,7 @@ import { useCanStart } from '../../../app/registry/start';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
-import { Banner, FEW, IconButton, Menu, PageHeader } from '../../../ui';
+import { Banner, FEW, IconButton, Menu } from '../../../ui';
 import { FilterBar, Filters } from '../components/FilterBar';
 import type { FilterSection } from '../components/FilterSheet';
 import { StartLedger } from '../components/Leaf';
@@ -58,18 +58,30 @@ export function Component() {
     JSON.stringify(filter.period) !== JSON.stringify(DEFAULT_PERIOD);
   const leaf = useLeaf(within(filter, stretch), order, filtered);
   const batches = { id: 'batches', label: t('ledger.batches.title'), icon: Layers, onSelect: () => go(`/e/${ws}/lotes`) };
-  if (leaf != null)
-    return (
-      <div className="lg">
-        <PageHeader title={t('ledger.title')} {...(leaf.length === 0 ? {} : { actions: <Menu label={t('ledger.more')} items={[batches]} /> })} />
-        <StartLedger written={leaf} />
-      </div>
+  /** Lo que ya está escrito, cuando cabe en la hoja: se enseña con la invitación a anotar. */
+  const start = leaf ?? null;
+  const actions =
+    leaf === undefined ? null : leaf !== null ? (
+      leaf.length === 0 ? null : <Menu label={t('ledger.more')} items={[batches]} />
+    ) : (
+      <>
+        {canTable ? <IconButton icon={as === 'table' ? ListIcon : Table2} label={t(as === 'table' ? 'ledger.table.off' : 'ledger.table')} onClick={() => setAs(as === 'table' ? 'days' : 'table')} /> : null}
+        <ExportButton source={exportSource(workspace.data?.name ?? '', { filter: within(filter, stretch) })} />
+        <Menu
+          label={t('ledger.more')}
+          items={[
+            ...(compact ? [{ id: 'pick', label: t('ledger.pickMany'), icon: CheckCheck, onSelect: () => pick.current() }] : []),
+            batches,
+          ]}
+        />
+      </>
     );
 
   return (
     <div className="lg">
       {/* Hasta saber si hay algo, sin filtros: aparecían y se iban al abrir un libro sin estrenar. */}
-      {leaf === undefined ? <PageHeader title={t('ledger.title')} /> : <FilterBar
+      <FilterBar
+        bare={leaf !== null}
         title={t('ledger.title')}
         filter={filter}
         setFilter={setFilter}
@@ -77,36 +89,27 @@ export function Component() {
         search={search}
         typed={typed}
         sheet={sheet}
-        actions={
-          <>
-            {canTable ? <IconButton icon={as === 'table' ? ListIcon : Table2} label={t(as === 'table' ? 'ledger.table.off' : 'ledger.table')} onClick={() => setAs(as === 'table' ? 'days' : 'table')} /> : null}
-            <ExportButton source={exportSource(workspace.data?.name ?? '', { filter: within(filter, stretch) })} />
-            <Menu
-              label={t('ledger.more')}
-              items={[
-                ...(compact ? [{ id: 'pick', label: t('ledger.pickMany'), icon: CheckCheck, onSelect: () => pick.current() }] : []),
-                batches,
-              ]}
-            />
-          </>
-        }
-      />}
-      {invalid ? <Banner tone="info">{t('ledger.filter.invalidLink')}</Banner> : null}
-      <LedgerView
-        filter={filter}
-        filtered={filtered}
-        pick={pick}
-        stretch={stretch}
-        onStretch={setStretch}
-        order={order}
-        onOrder={setOrder}
-        onFilter={setFilter}
-        onFilterBy={sheet[1]}
-        onClearFilters={() => setFilter({ period: DEFAULT_PERIOD })}
-        onAllDates={() => setFilter({ ...filter, period: { preset: 'all' } })}
-      >
-        <Filters filter={filter} setFilter={setFilter} typed={typed} onSection={sheet[1]} onSearch={() => search.current?.focus()} />
-      </LedgerView>
+        actions={actions}
+      />
+      {start === null ? null : <StartLedger written={start} />}
+      {start === null && invalid ? <Banner tone="info">{t('ledger.filter.invalidLink')}</Banner> : null}
+      {start !== null ? null : (
+        <LedgerView
+          filter={filter}
+          filtered={filtered}
+          pick={pick}
+          stretch={stretch}
+          onStretch={setStretch}
+          order={order}
+          onOrder={setOrder}
+          onFilter={setFilter}
+          onFilterBy={sheet[1]}
+          onClearFilters={() => setFilter({ period: DEFAULT_PERIOD })}
+          onAllDates={() => setFilter({ ...filter, period: { preset: 'all' } })}
+        >
+          <Filters filter={filter} setFilter={setFilter} typed={typed} onSection={sheet[1]} onSearch={() => search.current?.focus()} />
+        </LedgerView>
+      )}
     </div>
   );
 }
