@@ -1,9 +1,10 @@
 import {
-  AppWindow, Banknote, BookUser, Boxes, Calculator, CarFront, Fuel, Handshake, KeyRound, Lightbulb, Motorbike, PlugZap, Shapes, ShoppingCart, SmartphoneCharging, Snowflake, UserRoundMinus, UserRoundPlus, UsersRound, Wifi, type LucideIcon,
+  AppWindow, Banknote, BookUser, Boxes, Calculator, CarFront, Coffee, DoorOpen, Fuel, Gavel, HandCoins, Handshake, House, IdCard, IdCardLanyard, KeyRound, Landmark, Lightbulb, Motorbike, NotebookTabs, Plane, PlugZap, Scale, Shapes,
+  ShieldCheck, ShoppingCart, SmartphoneCharging, Snowflake, Ticket, Trash2, TrendingUp, Undo2, UserRoundMinus, UserRoundPlus, UsersRound, Wifi, type LucideIcon,
 } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import { BUNDLED_TEMPLATES } from '../../templates';
-import { categoryLook } from './categoryLook';
+import { CATEGORY_ICONS, categoryLook } from './categoryLook';
 
 const icon = (label: string, key?: string) => categoryLook({ label, ...(key === undefined ? {} : { key }) }).icon;
 const categories = BUNDLED_TEMPLATES.flatMap((t) => t.fields.filter((f) => f.role === 'category').map((f) => ({ id: t.id, options: f.options ?? [] })));
@@ -11,7 +12,7 @@ const categories = BUNDLED_TEMPLATES.flatMap((t) => t.fields.filter((f) => f.rol
 describe('icono y color de una categoría', () => {
   it.each<[string, LucideIcon]>([
     ['Colmado', ShoppingCart], ['Compra de mercancía', Boxes], ['Hielo', Snowflake], ['GASOLINA', Fuel], ['Luz', Lightbulb], ['Luz, agua y gas', PlugZap], ['Internet y teléfono', Wifi],
-    ['Delivery', Motorbike], ['Taller y mantenimiento', CarFront], ['Nómina', UsersRound], ['Salario', Banknote], ['Honorarios del contador', Calculator], ['Alquiler del local', KeyRound],
+    ['Delivery', Motorbike], ['Taller y mantenimiento', CarFront], ['Nómina', IdCardLanyard], ['Salario', Banknote], ['Honorarios del contador', NotebookTabs], ['Alquiler del local', DoorOpen],
     ['Aporte del dueño', UserRoundPlus], ['Retiro del dueño', UserRoundMinus], ['Cobros de ventas a crédito', BookUser], ['Pago de préstamo', Handshake], ['Software y suscripciones', AppWindow],
     ['Servicios y recargas', SmartphoneCharging], ['Otros gastos', Shapes],
   ])('«%s» se reconoce por su nombre', (label, expected) => expect(icon(label)).toBe(expected));
@@ -25,6 +26,11 @@ describe('icono y color de una categoría', () => {
         expect(same, `${id}, ${side}`).toEqual([]);
       }
     }
+  });
+
+  it('ninguna lleva un icono que en la app ya es otra cosa', () => {
+    const taken = { Calculator, Coffee, Gavel, HandCoins, House, IdCard, KeyRound, Landmark, Plane, Scale, ShieldCheck, Ticket, Trash2, TrendingUp, Undo2, UsersRound };
+    expect(Object.entries(taken).filter(([, i]) => CATEGORY_ICONS.has(i)).map(([name]) => name)).toEqual([]);
   });
 
   it('en las plantillas, el color de cada categoría es el que le toca por lo que es', () => {

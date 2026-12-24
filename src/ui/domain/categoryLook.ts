@@ -2,26 +2,29 @@
 // nombre, porque la persona pudo cambiarlo; si el nombre no lo aclara, la clave de su plantilla; y si tampoco, no hay
 // icono: `CategoryMark` pone su inicial. El color guardado siempre gana al de aquí.
 import {
-  AppWindow, Armchair, Award, Baby, Banknote, Beef, Beer, BookUser, Boxes, BriefcaseBusiness, Bus, Calculator, CarFront, Carrot, Church, Clapperboard, ClipboardCheck, Clover, Coffee, Coins, Croissant, Droplets, Dumbbell,
-  Flame, Fuel, Gavel, Gift, GraduationCap, HandCoins, HandHeart, Handshake, HardHat, HeartHandshake, HeartPulse, Hourglass, House, IdCard, KeyRound, Landmark, Lightbulb, Megaphone, Motorbike, Package, PackageOpen, Paperclip,
-  PartyPopper, PawPrint, Percent, PiggyBank, Plane, PlugZap, Refrigerator, School, Scissors, Send, Shapes, ShieldCheck, ShieldPlus, ShieldUser, Shirt, ShoppingCart, Smartphone, SmartphoneCharging, Snowflake, Sofa, SprayCan, Sprout,
-  SquareParking, Store, Ticket, Trash2, TrendingUp, Tv, Umbrella, Undo2, UserRoundMinus, UserRoundPlus, UsersRound, Utensils, Wifi, Wrench, Hammer,
+  AppWindow, Armchair, Award, Baby, BadgeCheck, BadgeDollarSign, Banknote, BanknoteArrowDown, Bean, Beef, Beer, BookUser, Boxes, BriefcaseBusiness, Bus, CarFront, Carrot, Cctv, Church, Clapperboard, ClipboardCheck, Clover,
+  Coins, Croissant, DoorOpen, Droplets, Dumbbell, FilePenLine, Flame, Fuel, Gift, GraduationCap, Hammer, HandHeart, Handshake, HardHat, HeartHandshake, HeartPulse, Hourglass, HouseHeart, IdCardLanyard, Lightbulb, Luggage,
+  Megaphone, Motorbike, NotebookTabs, Package, PackageOpen, Paperclip, PartyPopper, PawPrint, Percent, PiggyBank, PlugZap, Recycle, Refrigerator, Reply, School, Scissors, Send, Shapes, ShieldPlus, ShieldUser, Shirt,
+  ShoppingCart, Smartphone, SmartphoneCharging, Snowflake, Sofa, SprayCan, Sprout, SquareParking, Store, Tickets, Tractor, Tv, Umbrella, UserRoundMinus, UserRoundPlus, Utensils, Wifi, Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { Tint } from '../primitives/StartTiles';
 import { hashString, spaceInitial } from './spaceTint';
 
-/** Por orden: gana la primera que coincide, así que lo concreto va antes que lo general. Las palabras, sin tildes. */
+/**
+ * Por orden: gana la primera que coincide, así que lo concreto va antes que lo general. Las palabras, sin tildes. Ningún icono que en
+ * la app ya sea otra cosa: las personas de «Personas», la papelera de borrar, la llave de la contraseña.
+ */
 const LOOKS: ReadonlyArray<readonly [LucideIcon, Tint, RegExp]> = [
   // Entre la persona y su negocio
   [UserRoundMinus, 7, /\bretiro/],
   [UserRoundPlus, 7, /\baportes? (del?|de los|de las|de la)? ?(duen|soci|propietari|capital)|^aporte duen/],
   // Lo prestado y lo fiado
   [BookUser, 3, /\bfiad|\b(cobro|venta)s?\b.*\bcredito/],
-  [HandCoins, 5, /\bprestamos? recibid/],
+  [BanknoteArrowDown, 5, /\bprestamos? recibid/],
   [Handshake, 5, /\b(prestamo|deuda|financiamiento|tarjeta de credito)/],
   [Hourglass, 2, /\b(anticipo|avance|deposito)s? de (l|un|los )?\w*(client|alumn)|^anticipos clientes/],
-  [Undo2, 2, /\b(reembols|devoluci)/],
+  [Reply, 2, /\b(reembols|devoluci)/],
   // Impuestos antes que «servicios» o «seguro»
   [ShieldUser, 5, /\b(seguridad social|tss|afp|infotep)\b/],
   [Scissors, 4, /\bretenci/],
@@ -34,30 +37,30 @@ const LOOKS: ReadonlyArray<readonly [LucideIcon, Tint, RegExp]> = [
   [Droplets, 3, /\b(agua|botellon)/],
   [SmartphoneCharging, 2, /\b(recarga|paquetico)/],
   [Smartphone, 2, /\b(telefono|celular|telefonia|minutos)/],
-  [Trash2, 8, /\b(basura|ayuntamiento)/],
-  [KeyRound, 7, /\b(alquiler|renta\b|hipoteca|arrendamiento|vivienda)/],
+  [Recycle, 8, /\b(basura|ayuntamiento)/],
+  [DoorOpen, 7, /\b(alquiler|renta\b|hipoteca|arrendamiento|vivienda)/],
   // Gente que cobra
-  [UsersRound, 5, /\b(nomina|emplead|jornal|regalia|salarios y|dia de trabajo)/],
+  [IdCardLanyard, 5, /\b(nomina|emplead|jornal|regalia|salarios y|dia de trabajo)/],
   [Banknote, 1, /\b(salario|sueldo|quincena)/],
   [Hammer, 2, /\b(trabajos? extra|ingresos? extra|chirip|picoteo|freelance)/],
-  [Calculator, 4, /\b(contador|contable|contabilidad)/],
-  [Gavel, 4, /\b(abogad|legal|notari|multa)/],
+  [NotebookTabs, 4, /\b(contador|contable|contabilidad)/],
+  [FilePenLine, 4, /\b(abogad|legal|notari|multa)/],
   [BriefcaseBusiness, 4, /\b(honorario|asesor|consultor)/],
   // Moverse
   [Fuel, 2, /\b(combustible|gasolina|gasoil|diesel)/],
   [Motorbike, 2, /\b(delivery|motoconcho|motor\b|moto\b|pasola|mensajer|envio|flete|acarreo)/],
   [SquareParking, 2, /\b(parqueo|peaje|estacionamiento)/],
   [CarFront, 8, /\b(taller|vehiculo|carro|jeepeta|yipeta|gomas?\b|repuesto)/],
-  [Plane, 3, /\b(viaje|vacacion|vuelo|hotel|resort)/],
+  [Luggage, 3, /\b(viaje|vacacion|vuelo|hotel|resort)/],
   [Bus, 2, /\b(transporte|pasaje|taxi|uber|concho|guagua|metro\b|viatico)/],
   // El local y sus cosas
   [HardHat, 7, /\b(construcci|obras?\b|albanil)/],
   [Wrench, 8, /\b(mantenimiento|reparaci|arreglo|plomer|herramienta)/],
   [Refrigerator, 8, /\b(equipo|nevera|freezer|electrodomestico|maquinaria)/],
   [SprayCan, 2, /\b(limpieza|aseo|detergente)/],
-  [ShieldCheck, 8, /\b(vigilan|guardian|alarma|camaras?\b|seguridad\b)/],
+  [Cctv, 8, /\b(vigilan|guardian|alarma|camaras?\b|seguridad\b)/],
   [Megaphone, 6, /\b(publicidad|mercadeo|marketing|anuncio|promoci|letrero|volante)/],
-  [Landmark, 8, /\b(comisi|bancari|banco\b|cargos?\b)/],
+  [BadgeDollarSign, 8, /\b(comisi|bancari|banco\b|cargos?\b)/],
   [AppWindow, 3, /\b(software|hosting|dominio|licencia)/],
   [Tv, 4, /\b(suscripci|netflix|spotify|streaming)/],
   [PackageOpen, 5, /\b(suministro|empaque|funda|envase|desechable)/],
@@ -74,7 +77,7 @@ const LOOKS: ReadonlyArray<readonly [LucideIcon, Tint, RegExp]> = [
   [Store, 1, /\b(ventas?\b|mi negocio|negocio\b|tienda|caja del dia)/],
   // Comer
   [ShoppingCart, 1, /\b(supermercado|colmado|despensa|compra (de la casa|del mes|semanal)|alimento|comida (de la )?casa|mercado\b)/],
-  [Coffee, 7, /\b(cafe\b|cafeteria)/],
+  [Bean, 7, /\b(cafe\b|cafeteria)/],
   [Utensils, 7, /\b(restaurante|comida|comedor|almuerzo|cena\b|desayuno|salidas?\b|picadera)/],
   // La salud, la escuela y la casa
   [ShieldPlus, 3, /\b(seguro (medico|de salud)|ars\b)/],
@@ -89,13 +92,13 @@ const LOOKS: ReadonlyArray<readonly [LucideIcon, Tint, RegExp]> = [
   [Clapperboard, 5, /\b(entretenimiento|cine\b|diversion|ocio\b|juego|teteo|bonche)/],
   [Shirt, 6, /\b(ropa|calzado|zapato|tenis\b|lavanderia)/],
   [Sofa, 8, /\b(hogar|mueble|decoraci)/],
-  [House, 7, /\b(casa\b|apartamento|remodel)/],
+  [HouseHeart, 7, /\b(casa\b|apartamento|remodel)/],
   // Dar y recibir
   [Church, 1, /\b(diezmo|iglesia|primicia)/],
   [Coins, 7, /\b(ofrenda|propina|menudo|vuelto)/],
-  [IdCard, 2, /\b(cuotas?\b|membresia|socios?\b)/],
+  [BadgeCheck, 2, /\b(cuotas?\b|membresia|socios?\b)/],
   [Clover, 1, /\b(loteria|banca de apuesta|bingo|quiniela)/],
-  [Ticket, 7, /\b(actividad|rifa|boleta|kermes)/],
+  [Tickets, 7, /\b(actividad|rifa|boleta|kermes)/],
   [PartyPopper, 5, /\b(evento|fiesta|celebraci|cumple|navidad|bautizo)/],
   [Award, 3, /\b(subvenci|patrocini|fondos?\b)/],
   [HeartHandshake, 6, /\b(familia|ayuda|mama\b|papa\b|manutenci)/],
@@ -105,12 +108,15 @@ const LOOKS: ReadonlyArray<readonly [LucideIcon, Tint, RegExp]> = [
   [Armchair, 4, /\b(pension|jubilaci|retirad)/],
   // Guardar y crecer
   [PiggyBank, 1, /\b(ahorro|san\b|sanes\b|alcancia)/],
-  [TrendingUp, 7, /\b(interes|inversi|certificado|dividendo|ganancia)/],
-  [Sprout, 1, /\b(finca|siembra|semilla|cosecha|jardin)/],
+  [Sprout, 7, /\b(interes|inversi|certificado|dividendo|ganancia)/],
+  [Tractor, 1, /\b(finca|siembra|semilla|cosecha|jardin)/],
   [ClipboardCheck, 2, /\bservicios?\b/],
   // El cajón de sastre, siempre gris
   [Shapes, 8, /\b(otr[oa]s?\b|varios|miscelane|general(es)?\b|imprevist)/],
 ];
+
+/** Todos los que puede llevar una categoría. */
+export const CATEGORY_ICONS: ReadonlySet<LucideIcon> = new Set(LOOKS.map(([icon]) => icon));
 
 export interface CategoryLook {
   /** `null`: no se sabe de qué es; se enseña su inicial. */
