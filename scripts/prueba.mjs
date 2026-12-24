@@ -25,8 +25,8 @@ const BASE = ['origin/feat/cuadra-0.2', 'origin/main', 'main'];
 const SHARED = 0.4;
 /** Más recorridos que estos ya son cosa del CI. */
 const MOST = 24;
-/** Lo que cambia la compilación o el arranque sin que nadie lo importe. */
-const EVERYWHERE = /^(index\.html|vite\.config\.ts|package\.json|pnpm-lock\.yaml|public\/|src\/i18n\/|src\/main\.tsx|e2e\/(fixtures|helpers)\.ts|playwright\.config\.ts)/;
+/** Lo que cambia la compilación o el arranque sin que nadie lo importe, y lo que comparten los recorridos. */
+const EVERYWHERE = /^(index\.html|vite\.config\.ts|package\.json|pnpm-lock\.yaml|public\/|src\/i18n\/|src\/main\.tsx|e2e\/(?!.*\.spec\.ts$)|playwright\.config\.ts)/;
 /** Leen el código entero, no lo importan: van siempre. */
 const WATCHERS = ['src/test/architecture.test.ts', 'src/test/convergence.test.ts'];
 

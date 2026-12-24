@@ -71,6 +71,10 @@ describe('lo que está debajo de todas las pantallas', () => {
     expect(prueba.isForAll(app, `src/data/migrations/${sql}`)).toBe(true);
   });
 
+  it('lo que comparten los recorridos, también; un recorrido suelto, no', () => {
+    for (const f of readdirSync(join(ROOT, 'e2e'))) expect(prueba.isForAll(app, `e2e/${f}`), f).toBe(!f.endsWith('.spec.ts'));
+  });
+
   it('una pieza de una pantalla, una prueba y sus ayudas, no', () => {
     for (const file of ['src/features/upcoming/components/budgetPieces.tsx', 'src/core/money.test.ts', 'src/test/harness.ts', 'src/features/_gallery/routes/Gallery.tsx']) expect(prueba.isForAll(app, file), file).toBe(false);
   });
