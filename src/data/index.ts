@@ -3,7 +3,7 @@
 //
 // Orden (ARCHITECTURE.md 7.3 y ADR-9):
 //   1. '__TAURI_INTERNALS__' in window → driver de Tauri (src/data/tauri, Oleada 3G).
-//   2. Candado 'cuadra-db' (navigator.locks); si otra pestaña lo tiene → onBlocked(takeOver).
+//   2. Candado 'cuadra-2-db' (navigator.locks); si otra pestaña lo tiene → onBlocked(takeOver).
 //   3. Worker con opfs-sahpool. 4. Si OPFS falla → ':memory:' + IndexedDB en el mismo worker.
 //   5. Copia automática en IndexedDB antes de migrar una BD existente. 6. migrate().
 import type { AgentLink, SqlDriver, SqlDriverInfo } from '../core/ports';
@@ -232,7 +232,7 @@ function withExtras(
 
 export async function openDatabase(options: OpenDatabaseOptions = {}, deps: OpenDatabaseDeps = {}): Promise<OpenedDatabase> {
   const openStore = deps.openByteStore ?? (() => openIdbStore());
-  const bookMarker = deps.bookMarker ?? localMarker('cuadra.libro');
+  const bookMarker = deps.bookMarker ?? localMarker('cuadra-2.libro');
 
   if ((deps.isTauri ?? detectTauri)()) {
     const driver = await loadTauriDriver();
@@ -278,7 +278,7 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
       });
       return next;
     };
-    const marker = deps.opfsMarker ?? localMarker('cuadra.opfs');
+    const marker = deps.opfsMarker ?? localMarker('cuadra-2.opfs');
     const opfsHasBook = marker.get() || (await (deps.opfsHasFiles ?? opfsHasFiles)());
     const expectBook = bookMarker.get();
     const delays = opfsHasBook ? [...(deps.retryDelaysMs ?? OPFS_RETRY_DELAYS_MS)] : [];

@@ -21,7 +21,7 @@ export interface DeviceCopiesDeps {
   toArchive: ((image: Uint8Array) => Promise<Blob>) | null;
 }
 
-const COPIES_DB = 'cuadra-copias';
+const COPIES_DB = 'cuadra-2-copias';
 const SHEETS = 'fichas';
 const FILES = 'archivos';
 
