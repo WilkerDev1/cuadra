@@ -205,7 +205,7 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo ense√±a entero, sin gr√
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
   await concept(form).fill('Gasolina');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${ws}/resumen`);
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
