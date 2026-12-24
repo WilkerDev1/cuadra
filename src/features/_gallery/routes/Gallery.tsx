@@ -11,7 +11,7 @@ import {
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
   Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
+  sortRows, StartLead, Slider, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -658,6 +658,12 @@ function Week() {
   return <DayStrip label="Días con algo" days={DAYS} today={DAYS[1]!.date} first={DAYS[0]!.date} selected={day} onSelect={setDay} />;
 }
 
+/** El monto cambia mientras se arrastra; la raya es donde se está hoy. */
+function Try() {
+  const [n, setN] = useState(4);
+  return <Slider label="Cuánto apartar al mes" max={10} value={n} onChange={setN} notch={3} says={`RD$${n},000.00 al mes`} />;
+}
+
 function Amounts() {
   const [n, setN] = useState(34653000);
   return (
@@ -672,6 +678,7 @@ function Amounts() {
       </SumBands>
       <Agenda label="Lo que viene" items={WAITING} />
       <Week />
+      <Try />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>

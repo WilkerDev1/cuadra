@@ -75,6 +75,8 @@ export { Disclosure } from './primitives/Disclosure';
 export type { DisclosureProps } from './primitives/Disclosure';
 export { Meter } from './primitives/Meter';
 export type { MeterProps } from './primitives/Meter';
+export { Slider } from './primitives/Slider';
+export type { SliderProps } from './primitives/Slider';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
 
 // Dominio
