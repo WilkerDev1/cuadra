@@ -51,7 +51,7 @@ test('un san: tocar el número lo deja puesto', async ({ page, mobile }) => {
   await expect(san).toBeChecked();
   await go(page, `/e/${ws}/personas/sanes`);
   await page.getByRole('main').getByRole('link', { name: 'Número 7', exact: true }).click();
-  await expect(sheet(page, mobile, /san/i)).toBeVisible();
+  await expect(sheet(page, mobile, 'Nuevo san')).toBeVisible();
   await expect(page).toHaveURL(/numero=7/);
 });
 
@@ -221,8 +221,9 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Gasolina');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  // En ancho el concepto sugiere lo ya escrito.
+  await form.getByRole('textbox', { name: 'Concepto' }).or(form.getByRole('combobox', { name: 'Concepto' })).first().fill('Gasolina');
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${ws}/resumen`);
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
