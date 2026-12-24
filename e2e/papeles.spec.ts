@@ -547,7 +547,8 @@ test('sin conexión, la factura en PDF se anota con su nombre, su ITBIS y su pap
     const detail = await detailOf(page, colmado, 'Mercancía con su PDF');
     await expect(detail.getByText(f.voucher)).toBeVisible();
     await expect(detail.getByRole('button', { name: 'Ver factura.pdf' }).locator('img')).toBeVisible({ timeout: 20_000 });
-    await expect(detail.getByText(/1,800\.00/).first()).toBeVisible();
+    // Entero: el monto, 11,800.00, también acaba así.
+    await expect(detail.getByText(/^RD\$1,800\.00$/).filter({ visible: true }).first()).toBeVisible();
     await detail.getByRole('button', { name: 'Ver factura.pdf' }).click();
     await expect(page.getByRole('dialog', { name: 'factura.pdf' }).getByRole('img', { name: 'factura.pdf' })).toBeVisible();
   } finally {
