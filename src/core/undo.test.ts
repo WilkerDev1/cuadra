@@ -43,6 +43,9 @@ describe('registro de inversas', () => {
   });
 });
 
+/** Un fijo mensual de la cuenta del banco. */
+const month = (startDate: string, more: object = {}) => ({ workspaceId: k.ws, kind: 'expense' as const, accountId: k.acc['banco']!, amountMinor: 5_000, description: 'Luz', rule: { freq: 'month' as const, every: 1, days: [Number(startDate.slice(8))], startDate }, ...more });
+
 describe('deshacer un grupo', () => {
   it.each(Object.entries(OPERATIONS))('%s: vuelven los saldos y los informes', async (_, op) => {
     const before = await money(k);
@@ -182,7 +185,6 @@ describe('deshacer un grupo', () => {
   const kase = <T>(x: Case<T>): Case<unknown> => x as Case<unknown>;
   const out = (c: ComposedCuadra | ComposeKit['cuadra'], amountMinor = 500) =>
     c.transactions.createTransfer({ fromAccountId: k.acc['banco']!, toAccountId: k.acc['caja']!, amountMinor, date: '2026-06-20', description: 'A la caja' });
-  const month = (startDate: string, more: object = {}) => ({ workspaceId: k.ws, kind: 'expense' as const, accountId: k.acc['banco']!, amountMinor: 5_000, description: 'Luz', rule: { freq: 'month' as const, every: 1, days: [Number(startDate.slice(8))], startDate }, ...more });
   const noStamps = (x: unknown) => JSON.parse(JSON.stringify(x, (key, v: unknown) => (key === 'updatedAt' || key === 'endedAt' ? undefined : v))) as unknown;
   const bill = (contactId: Id, unitPriceMinor = 100_000) => ({ workspaceId: k.ws, contactId, issueDate: '2026-06-10', lines: [{ description: 'Trabajo', unitPriceMinor }] });
   const san = { name: 'San de prueba', quotaMinor: 1_000, numbers: 4, mine: [1], freq: 'week' as const, startDate: '2026-06-06' };
@@ -617,6 +619,130 @@ describe('deshacer un grupo', () => {
     if (r.status !== 'undone') throw new Error(r.status);
     await expect(undo(r.entries[0]!.group!)).rejects.toMatchObject({ code: 'not_undoable', details: { reason: 'undo' } });
     expect(await codeOf(undo('no-es'))).toBe('not_found');
+  });
+});
+
+describe('lo que la persona hizo encima de lo del grupo', () => {
+  type Person = ComposeKit['cuadra'];
+  /** `group` hace lo suyo, `person` algo encima, y deshacer tiene que negarse sin tocar nada. */
+  async function refused<T>(group: (c: ComposedCuadra) => Promise<T>, person: (c: Person, x: T) => Promise<unknown>) {
+    const done = await save(group);
+    k.clock.advance(60_000);
+    await person(k.cuadra, done.value);
+    const before = await dump(k.driver);
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+    expect(await dump(k.driver)).toEqual(before);
+  }
+  const income = (c: Person, accountId: Id, amountMinor = 250_000) => c.transactions.create({ accountId, kind: 'income', amountMinor, date: '2026-06-20', description: 'Lo mío' });
+  const jar = async (c: ComposedCuadra | Person) => (await c.accounts.create({ workspaceId: k.ws, name: 'Alcancía', type: 'cash', opening: { amountMinor: 5_000, direction: 'in', date: '2026-06-01' } })).value.id;
+
+  it.each<[string, (c: Person, account: Id) => Promise<unknown>]>([
+    ['anota un ingreso', (c, a) => income(c, a)],
+    ['anota un gasto', (c, a) => spend(c).then(({ value }) => c.transactions.moveToAccount(value.id, a))],
+    ['le pasa dinero del banco', (c, a) => c.transactions.createTransfer({ fromAccountId: k.acc['banco']!, toAccountId: a, amountMinor: 1_000_000, date: '2026-06-20', description: 'x' })],
+    ['corrige el saldo inicial', (c, a) => c.transactions.setOpening(a, { amountMinor: 9_000, direction: 'in', date: '2026-06-01' })],
+    ['la cuenta a mano', (c, a) => c.cash.count({ accountId: a, countedMinor: 4_500, adjustment: {} })],
+    ['le pone un fijo', (c, a) => c.schedules.create(month('2026-07-05', { accountId: a }))],
+  ])('en una cuenta que nació con él, la persona %s', async (_, act) => {
+    await refused(jar, act);
+  });
+
+  it('una cuenta que se volvió a abrir y ya se usó no se archiva; si solo cambió de nombre, sí', async () => {
+    const id = (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Vieja' })).value.id;
+    await k.cuadra.accounts.archive(id);
+    await refused((c) => c.accounts.unarchive(id), (c) => income(c, id, 800_000));
+    await k.cuadra.accounts.archive(id).catch(() => undefined);
+    const other = (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Otra vieja' })).value.id;
+    await k.cuadra.accounts.archive(other);
+    const done = await save((c) => c.accounts.unarchive(other));
+    await k.cuadra.accounts.update(other, { name: 'Con nombre nuevo' });
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+
+  const gasto = async (c: ComposedCuadra) => (await spend(c, 180_000)).value.id;
+  it('un gasto suyo usado como abono', async () => {
+    await refused(gasto, (c, id) => c.debts.addPayment(k.debt, { transactionId: id }));
+  });
+  it('un gasto suyo emparejado en el extracto', async () => {
+    const id = async (c: ComposedCuadra) =>
+      (await c.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 17_500, date: '2026-06-12', description: 'Comisión' })).value.id;
+    await refused(id, (c, tx) => c.reconciliation.match(k.statement, [{ lineIds: [k.line], transactionIds: [tx] }]));
+  });
+  it('un gasto suyo marcado en la conciliación', async () => {
+    const id = async (c: ComposedCuadra) =>
+      (await c.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 100, date: '2026-06-12', description: 'x' })).value.id;
+    await refused(id, (c, tx) => c.reconciliation.mark(k.statement, [tx]));
+  });
+  it('el comprobante de un gasto suyo, corregido', async () => {
+    await refused(
+      async (c) => {
+        const id = await gasto(c);
+        return (await c.vouchers.attach({ transactionId: id }, { number: ncf('B01', 93) })).value.id;
+      },
+      (c, v) => c.vouchers.update(v, { contactId: k.supplier, tipMinor: 300 }),
+    );
+  });
+  it('un campo suyo, ya con datos', async () => {
+    await refused(
+      async (c) => (await c.fields.create({ workspaceId: k.ws, label: 'Obra', type: 'text' })).value.id,
+      async (c, field) => c.transactions.update((await spend(c)).value.id, { values: { [field]: { type: 'text', value: 'Casa 3' } } }),
+    );
+  });
+  it.each<[string, (c: Person, debt: Id) => Promise<unknown>]>([
+    ['un fijo para pagarla', (c, debtId) => c.schedules.create(month('2026-07-05', { debtId }))],
+    ['un abono', (c, debt) => c.debts.addPayment(debt, { accountId: k.acc['caja']!, amountMinor: 100, date: '2026-06-20' })],
+    ['un cargo', (c, debt) => c.debts.addCharge(debt, { amountMinor: 100, date: '2026-06-20' })],
+  ])('una deuda suya con %s', async (_, act) => {
+    await refused(async (c) => (await c.debts.create({ workspaceId: k.ws, side: 'owe', name: 'Nueva', initial: { accountId: k.acc['banco']!, amountMinor: 90_000, date: '2026-06-20' } })).value.id, act);
+  });
+  it.each<[string, (c: Person, x: { id: Id; line: Id }) => Promise<unknown>]>([
+    ['una pareja', async (c, { id, line }) => c.reconciliation.match(id, [{ lineIds: [line], transactionIds: [(await spend(c, 1_000)).value.id] }])],
+    ['una línea fuera', (c, { id, line }) => c.reconciliation.ignore(id, [line], 'No es mía')],
+  ])('una conciliación que empezó, con %s', async (_, act) => {
+    await refused(
+      async (c) => {
+        const s = (await c.reconciliation.start({ accountId: k.acc['caja']!, source: { kind: 'text', text: 'Fecha,Descripción,Débito,Crédito,Balance\n2026-06-10,PAGO,10.00,,49990.00' } })).value;
+        return { id: s.statement.id, line: s.lines[0]!.id };
+      },
+      act,
+    );
+  });
+
+  it('reabrir una deuda perdonada y prestar más: ya no se vuelve a perdonar', async () => {
+    await k.cuadra.debts.settle(k.debt, 'forgiven');
+    await refused((c) => c.debts.reopen(k.debt), (c) => c.debts.addCharge(k.debt, { accountId: k.acc['banco']!, amountMinor: 500_000, date: '2026-06-20' }));
+  });
+  it('reabrir un san y pagarle una cuota', async () => {
+    const id = (await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San de prueba', quotaMinor: 1_000, numbers: 4, mine: [1], freq: 'week', startDate: '2026-06-06', accountId: k.acc['caja']!, priorRounds: 0 })).value.id;
+    await k.cuadra.sans.put(id, { date: '2026-06-13' });
+    await k.cuadra.sans.close(id, { writeOff: true });
+    await refused((c) => c.sans.reopen(id), (c) => c.sans.put(id, { date: '2026-06-20' }));
+  });
+  it('reabrir una meta y apartar en ella', async () => {
+    const id = (await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['caja']!, name: 'Nevera', targetMinor: 90_000 })).value.id;
+    await k.cuadra.goals.close(id);
+    await refused((c) => c.goals.reopen(id), (c) => c.goals.put(id, { amountMinor: 20_000 }));
+  });
+  it('lo que apartó y la persona ya sacó no se saca otra vez; si apartó más, sí se deshace', async () => {
+    const id = (await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['caja']!, name: 'Nevera', targetMinor: 90_000, initialMinor: 50_000 })).value.id;
+    await refused((c) => c.goals.put(id, { amountMinor: 30_000 }), (c) => c.goals.take(id, { amountMinor: 20_000 }));
+    const done = await save((c) => c.goals.put(id, { amountMinor: 1_000 }));
+    await k.cuadra.goals.put(id, { amountMinor: 2_000 });
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+  it('lo que no se apoya en lo del grupo no estorba', async () => {
+    const done = await save(async (c) => {
+      await jar(c);
+      await c.debts.create({ workspaceId: k.ws, side: 'owed', name: 'Préstamo a Ana' });
+      return gasto(c);
+    });
+    k.clock.advance(60_000);
+    await income(k.cuadra, k.acc['banco']!);
+    await k.cuadra.transactions.update(done.value, { description: 'Otra' });
+    await k.cuadra.transactions.update(done.value, { description: 'Hielo' });
+    await k.cuadra.reconciliation.mark(k.statement, [(await income(k.cuadra, k.acc['banco']!)).value.id]);
+    expect((await undo(done.group)).status).toBe('undone');
+    await clean();
   });
 });
 

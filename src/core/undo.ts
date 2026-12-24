@@ -84,8 +84,7 @@ const voidBorn: Step = async (c, e, driver) => {
   const ids = born(e);
   // De uno en uno: al anular un lado de una transferencia o una parte de una compra cae la otra.
   for (let [next] = await active(driver, 'transactions', ids); next !== undefined; [next] = await active(driver, 'transactions', ids)) await c.transactions.void(next);
-  const entries = e.changes.flatMap((l) => (l.path.startsWith('entry:') && l.old == null ? [after(l.path, 'entry:')] : []));
-  for (const id of await active(driver, 'debt_entries', entries)) {
+  for (const id of await active(driver, 'debt_entries', bornEntries(e))) {
     // La de un movimiento anulado ya no cuenta, y no se anula aparte.
     if ((await driver.get("SELECT 1 FROM debt_entries e JOIN transactions t ON t.id = e.transaction_id WHERE e.id = ? AND t.status = 'voided'", [id])) === undefined) await c.debts.voidEntry(id);
   }
@@ -354,7 +353,13 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.option.deactivate': back((c, e) => c.fields.reactivateOption(own(e))),
   'audit.option.reactivate': back((c, e) => c.fields.deactivateOption(own(e))),
   ...all('option', 'delete merge', never('person')),
-  ...all('field', 'create reactivate', back((c, e) => c.fields.deactivate(own(e)))),
+  'audit.field.create': back(async (c, e) => {
+    // Con datos puestos, quitarlo los escondería.
+    const usage = await c.fields.usage(own(e));
+    if (usage.active > 0 || usage.elsewhere !== undefined) throw later(e);
+    await c.fields.deactivate(own(e));
+  }),
+  'audit.field.reactivate': back((c, e) => c.fields.deactivate(own(e))),
   ...all('field', 'edit rename', back((c, e) => c.fields.update(own(e), olds(e, { label: 'label', role: 'role', appliesTo: 'appliesTo', showInList: 'showInList' })))),
   'audit.field.deactivate': back((c, e) => c.fields.reactivate(own(e))),
   'audit.field.delete': never('person'),
@@ -482,27 +487,78 @@ export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 
 
 // ── Lo que cambió después ────────────────────────────────────────────────────────────
 
-/** Si algo de lo que tocó el grupo ya no está como lo dejó. De lo que nació con él, cualquier cosa cuenta. */
+/** Lo que se puede cambiar de algo sin que deshacer lo pise: cómo se llama, cómo se ve y lo que se quiere de él. */
+const PROPS = new Set(['name', 'notes', 'color', 'icon', 'type', 'sort_order', 'description', 'due_date', 'target_minor', 'target_date', 'contact_option_id', 'holder_option_id']);
+const harmless = (path: string | null) => path !== null && (PROPS.has(path) || path.startsWith('field:') || path.startsWith('tax:') || path.startsWith('member:'));
+/** Lo que vuelve a abrirse: deshacerlo lo cierra otra vez, con lo que le hayan puesto encima. */
+const REOPENS = new Set(['audit.account.unarchive', 'audit.debt.reopen', 'audit.san.reopen', 'audit.goal.reopen']);
+/** Resúmenes del libro entero: nombran cosas sin apoyarse en ellas. */
+const SUMMARIES = /^audit\.(closing|workspace|backup|integrity|signal)\./;
+/** Lo que tiene vida propia: si nació aquí, que algo lo nombre después ya cuenta. Personas y opciones no: al retirarlas se mira si se usan. */
+const THINGS = ['transactions', 'debts', 'debt_entries', 'accounts', 'goals', 'statements', 'sans', 'schedules', 'fields', 'vouchers'];
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+
+const bornEntries = (e: AuditEntry) => e.changes.flatMap((l) => (l.path.startsWith('entry:') && l.old == null ? [after(l.path, 'entry:')] : []));
+const goalSign = (value: unknown) => Math.sign((value as { amountMinor?: number } | null)?.amountMinor ?? 0);
+
+/**
+ * Si algo de lo que tocó el grupo ya no está como lo dejó, o si alguien se apoyó después en ello. De lo que nació con él
+ * cuenta cualquier cosa, también lo que se anota en otra parte: un abono, una pareja del extracto, un fijo que paga la deuda.
+ */
 async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: readonly AuditEntry[], last: number): Promise<void> {
   const batches = entries.flatMap((e) => (e.message === 'audit.batch.capture' || e.message === 'audit.import.commit' ? (e.batchId ?? []) : []));
   const rows = batches.length === 0 ? [] : await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id IN (SELECT value FROM json_each(?))', [JSON.stringify(batches)]);
-  const fresh = new Set([...entries.flatMap(born), ...rows.map((r) => r.id)]);
+  const made = [...entries.flatMap(born), ...rows.map((r) => r.id), ...entries.flatMap(bornEntries), ...entries.flatMap((e) => (/\.(create|start)$/.test(e.message) && e.entityId !== null ? [e.entityId] : []))];
+  const vouchers = await driver.all<{ id: Id }>(
+    'SELECT DISTINCT voucher_id AS id FROM voucher_links WHERE transaction_id IN (SELECT value FROM json_each(:ids)) OR debt_entry_id IN (SELECT value FROM json_each(:ids))',
+    { ids: JSON.stringify(made) },
+  );
+  const fresh = new Set([...made, ...vouchers.map((v) => v.id)]);
+  const things = new Set((await driver.all<{ id: Id }>(THINGS.map((t) => `SELECT id FROM ${t} WHERE id IN (SELECT value FROM json_each(:ids))`).join(' UNION '), { ids: JSON.stringify([...fresh]) })).map((r) => r.id));
   const paths = new Set(entries.flatMap((e) => e.changes.map((l) => `${l.entityId ?? ''} ${l.path}`)));
   const ids = new Set([...fresh, ...entries.flatMap((e) => e.changes.flatMap((l) => l.entityId ?? []))]);
-  const since = await driver.all<{ entity_id: Id; path: string; old_value: string | null; new_value: string | null; message: string }>(
-    `SELECT l.entity_id, l.path, l.old_value, l.new_value, a.message
-     FROM audit_chain k CROSS JOIN audit_log a ON a.id = k.action_id CROSS JOIN audit_log_changes l ON l.action_id = a.id
-     WHERE k.scope = ? AND k.pos > ? AND l.entity_id IN (SELECT value FROM json_each(?)) ORDER BY k.pos, l.ord`,
-    [workspaceId, last, JSON.stringify([...ids])],
+
+  const reopened = new Set(entries.flatMap((e) => (REOPENS.has(e.message) && e.entityId !== null ? [e.entityId] : [])));
+  // Anular un abono viejo cambia la deuda que se volvió a abrir.
+  for (const r of await driver.all<{ id: Id }>('SELECT transaction_id AS id FROM debt_entries WHERE transaction_id IS NOT NULL AND debt_id IN (SELECT value FROM json_each(?))', [JSON.stringify([...reopened])])) reopened.add(r.id);
+  /** Hacia dónde movió el grupo cada apartado. */
+  const moves = new Map<Id, Set<number>>();
+  for (const l of entries.flatMap((e) => e.changes)) if (l.entityId != null && l.path.startsWith('entry:') && goalSign(l.new) !== 0) moves.set(l.entityId, (moves.get(l.entityId) ?? new Set()).add(goalSign(l.new)));
+
+  const since = await driver.all<{ message: string; target: Id | null; account: Id | null; entity_id: Id | null; path: string | null; old_value: string | null; new_value: string | null }>(
+    `SELECT a.message, a.entity_id AS target, a.account_id AS account, l.entity_id, l.path, l.old_value, l.new_value
+     FROM audit_chain k CROSS JOIN audit_log a ON a.id = k.action_id LEFT JOIN audit_log_changes l ON l.action_id = a.id
+     WHERE k.scope = ? AND k.pos > ? ORDER BY k.pos, l.ord`,
+    [workspaceId, last],
   );
+  const changed = (entityId: Id, path: string | null, message: string) => new DomainError('changed_later', { entityId, path, message });
   // Lo que cambió y volvió a como estaba no estorba.
   const moved = new Map<string, { first: string | null; last: (typeof since)[number] }>();
   for (const l of since) {
-    if (!fresh.has(l.entity_id) && !paths.has(`${l.entity_id} ${l.path}`)) continue;
+    if (SUMMARIES.test(l.message)) continue;
+    const named = [l.target, l.account, l.entity_id, ...(`${l.path} ${l.old_value} ${l.new_value}`.match(UUID) ?? [])];
+    const open = named.find((x) => x !== null && reopened.has(x));
+    if (open != null && !harmless(l.path)) throw changed(open, l.path, l.message);
+    const on = l.entity_id !== null && l.path?.startsWith('entry:') === true ? moves.get(l.entity_id) : undefined;
+    if (on !== undefined && on.has(-goalSign(JSON.parse(l.new_value ?? 'null')))) throw changed(l.entity_id!, l.path, l.message);
+    // Lo que se anota en lo propio se compara abajo; lo que nombra desde fuera algo que nació aquí ya es apoyarse en ello.
+    if (l.entity_id === null || !fresh.has(l.entity_id)) {
+      const used = named.find((x) => x !== null && things.has(x));
+      if (used != null) throw changed(used, l.path, l.message);
+    }
+    if (l.entity_id === null || l.path === null || !ids.has(l.entity_id) || (!fresh.has(l.entity_id) && !paths.has(`${l.entity_id} ${l.path}`))) continue;
     const key = `${l.entity_id} ${l.path}`;
     moved.set(key, { first: moved.has(key) ? moved.get(key)!.first : l.old_value, last: l });
   }
-  for (const { first, last: l } of moved.values()) if (first !== l.new_value) throw new DomainError('changed_later', { entityId: l.entity_id, path: l.path, message: l.message });
+  for (const { first, last: l } of moved.values()) if (first !== l.new_value) throw changed(l.entity_id!, l.path, l.message);
+
+  // Marcar en el extracto no deja historial: se mira lo que hay.
+  const ticked = await driver.get<{ id: Id }>(
+    `SELECT COALESCE(i.transaction_id, i.statement_id) AS id FROM statement_items i JOIN statements s ON s.id = i.statement_id AND s.status <> 'discarded'
+     WHERE i.created_at > :at AND (i.transaction_id IN (SELECT value FROM json_each(:ids)) OR i.statement_id IN (SELECT value FROM json_each(:ids)))`,
+    { at: entries.at(-1)!.at, ids: JSON.stringify([...things]) },
+  );
+  if (ticked !== undefined) throw changed(ticked.id, null, 'audit.statement.group');
 }
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
