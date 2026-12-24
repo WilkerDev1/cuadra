@@ -77,15 +77,16 @@ export function readable<T>(items: readonly T[], weight: (item: T) => number, mo
   return shown.length > 1 && sum(rest) <= TOO_MUCH * (sum(shown) + sum(rest));
 }
 
-/** Menos que esto y lo que sale no se distingue. */
-const LEAST_SHARE = 0.55;
+/** Desde dónde lo que sale va a escala y, si es menos, cuánto se le da. En ancho, a la mitad de la mitad deja de leerse. */
+const SCALED = { wide: { from: 0.275, drawn: 0.55 }, narrow: { from: 0.7, drawn: 0.7 } } as const;
 /**
  * Qué parte del dibujo es para lo que sale: la de lo que entra fijo que ya está comprometida. Sin ingreso fijo, o si no alcanza,
- * toda. Si es muy poca se dibuja más grande de lo que toca, y `more` dice que lo libre sigue más allá del borde.
+ * toda. Si es poca se dibuja más grande de lo que toca, y `more` dice que lo libre sigue más allá del borde. En el teléfono lo
+ * libre va debajo y empujaría la lista: ahí nunca pasa de una franja.
  */
-export function splitMonth(outMinor: number, inMinor: number): { share: number; more: boolean } {
+export function splitMonth(outMinor: number, inMinor: number, room: keyof typeof SCALED = 'wide'): { share: number; more: boolean } {
   if (inMinor <= 0 || outMinor >= inMinor) return { share: 1, more: false };
   const share = outMinor / inMinor;
-  // A la mitad de la mitad es cuando deja de leerse; entre medias, va a escala.
-  return share < LEAST_SHARE / 2 ? { share: LEAST_SHARE, more: true } : { share, more: false };
+  const { from, drawn } = SCALED[room];
+  return share < from ? { share: drawn, more: true } : { share, more: false };
 }

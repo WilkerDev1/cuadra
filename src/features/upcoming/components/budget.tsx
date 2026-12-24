@@ -7,7 +7,7 @@ import type { BudgetMonth, BudgetRow, Direction, Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, type AmountSize } from '../../../ui';
 import { useCurrency } from '../../../app/data/hooks';
-import { roughly, shortOf, toneOf } from '../logic/budget';
+import { aDay, roughly, shortOf, toneOf } from '../logic/budget';
 import { PaceBar } from './PaceBar';
 import { useAmountField, useWords } from './words';
 
@@ -21,7 +21,8 @@ export function useBudgetWords(): (r: BudgetRow) => { text: string; day: string 
     if (r.direction === 'in') return { text: t(r.remainingMinor <= 0 ? 'upcoming.budget.reached' : 'upcoming.budget.toCome', { amount }), day: null };
     if (r.state === 'over') return { text: t('upcoming.budget.over', { amount: words.money(r.usedMinor - r.amountMinor) }), day: null };
     if (r.state === 'committed_over') return { text: t('upcoming.budget.committedOver', { amount }), day: null };
-    const day = r.perDayMinor === null || r.perDayMinor === 0 ? null : t('upcoming.budget.perDay', { amount: words.money(r.perDayMinor) });
+    // El último día, lo de hoy es lo que queda.
+    const day = r.perDayMinor === null || r.perDayMinor === 0 || r.perDayMinor === r.remainingMinor ? null : t('upcoming.budget.perDay', { amount: words.money(aDay(r.perDayMinor, minorDigits)) });
     if (r.state === 'at_risk') return { text: t('upcoming.budget.atRisk', { amount: words.money(roughly(shortOf(r), minorDigits)) }), day };
     return { text: r.remainingMinor === 0 ? t('upcoming.budget.exact') : t('upcoming.budget.left', { amount }), day };
   };

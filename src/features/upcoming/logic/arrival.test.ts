@@ -75,6 +75,15 @@ describe('lo que se puede probar', () => {
     expect(amounts).toEqual([50_000, 100_000, 120_000]);
     expect(from).toBe(1);
   });
+  it('todo son montos que se dicen: nada al centavo', () => {
+    const { amounts, from } = tryAmounts({ ...beach, remainingMinor: 4_100_000, thisMonthMinor: 0, paceMinor: 553_333, targetDate: '2027-04-30' }, '2026-12');
+    expect(amounts[from]).toBe(553_000);
+    expect(amounts).toContain(820_000);
+    expect(shortBy({ remainingMinor: 1_000_000, thisMonthMinor: 0, targetDate: '2027-02-10' }, 333_333, '2026-12')).toBe(334_000);
+    expect(shortBy({ remainingMinor: 1_000_000, thisMonthMinor: 0, targetDate: '2027-02-10' }, 333_334, '2026-12')).toBeNull();
+    const first = tryAmounts({ ...beach, remainingMinor: 350_000, thisMonthMinor: 0, paceMinor: null, targetDate: null }, '2026-12');
+    expect(first.amounts[first.from]).toBe(30_000);
+  });
   it('sin haber metido nada se parte de llegar en un año; completo, no hay nada que probar', () => {
     const { amounts, from } = tryAmounts({ ...beach, remainingMinor: 1_200_000, thisMonthMinor: 0, paceMinor: null, targetDate: null }, '2026-12');
     expect(amounts[from]).toBe(100_000);

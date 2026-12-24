@@ -64,5 +64,8 @@ describe('lo comprometido', () => {
   it('si sale muy poco, se ve igual, y se sabe que lo libre sigue', () => {
     expect(splitMonth(6, 120)).toEqual({ share: 0.55, more: true });
     expect(splitMonth(36, 120)).toEqual({ share: 0.3, more: false });
+    // En el teléfono, lo libre es una franja que se sabe que sigue.
+    expect(splitMonth(60, 120, 'narrow')).toEqual({ share: 0.7, more: true });
+    expect(splitMonth(96, 120, 'narrow')).toEqual({ share: 0.8, more: false });
   });
 });

@@ -268,7 +268,8 @@ test('presupuesto: los topes propuestos se ponen de una vez, y una categoría ab
   await page.keyboard.press('Enter');
   await expect(cap).toContainText('1,234');
   await main.getByRole('button', { name: 'Usar estos topes' }).click();
-  await expect(main.getByText('Queda del mes')).toBeVisible();
+  // Con un tope tan corto y según el día del mes, el total queda o ya se pasó: lo dice con sus palabras, no con un menos.
+  await expect(main.getByText(/^(Queda del mes|Te pasaste por)$/)).toBeVisible();
   await expect(cap).toContainText('1,234');
   await undo(page).click();
   await expect(main.getByRole('button', { name: 'Usar estos topes' })).toBeVisible();

@@ -2,18 +2,20 @@
 // fue lo más grande.
 import { useState } from 'react';
 import { CategoryIcon } from '../../../app/data/categories';
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useCurrency, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { hrefOf } from '../../../app/registry/links';
+import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { monthRange, type BudgetMonth, type BudgetRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName, formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, CategoryMark, Chip, List, WideRow } from '../../../ui';
-import { byNeed, lenders, roughly, shortOf, type Lender } from '../logic/budget';
+import { byNeed, lenders, roughly, shortOf, stillDue, type Lender } from '../logic/budget';
+import { useItemMark } from './ItemMark';
 import { useWords } from './words';
 
 /** Se pide en redondo: de cien en cien. */
@@ -67,7 +69,7 @@ export function Cover({ b, short }: { b: BudgetMonth; short: ReturnType<typeof u
             cells={[{ id: 'spare', value: t('upcoming.cover.spare', { amount: words.money(l.spareMinor) }) }]}
             action={
               <Button size="sm" variant="secondary" loading={move.isPending && move.variables.from.optionId === l.row.optionId} onClick={() => move.mutate({ to: row, from: l.row, minor: l.giveMinor })} aria-label={t('upcoming.cover.moveFrom', { amount: words.money(l.giveMinor), from: l.row.label, to: row.label })}>
-                <AmountText minor={l.giveMinor} currency={currency} size="table" neutral />
+                {l.giveMinor === l.spareMinor ? t('upcoming.cover.all') : <AmountText minor={l.giveMinor} currency={currency} size="table" neutral />}
               </Button>
             }
           />
@@ -75,6 +77,43 @@ export function Cover({ b, short }: { b: BudgetMonth; short: ReturnType<typeof u
       </List>
       <p className="t-meta">{t('upcoming.cover.once', { month: formatMonthName(Number(b.month.slice(5))) })}</p>
     </div>
+  );
+}
+
+/** Lo que aún sale del mes: con qué se llena lo rayado de la barra. */
+export function Due({ b, under = false }: { b: BudgetMonth; under?: boolean }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const today = useToday();
+  const mark = useItemMark();
+  const { rules } = useSpaceProfile();
+  const schedules = useCuadraQuery(queryDefs.schedules(ws)).data;
+  const items = useCuadraQuery(queryDefs.agenda(ws, monthRange(b.month, rules))).data;
+  if (schedules === undefined || items === undefined) return null;
+  const values = new Map(schedules.map((s) => [s.id, s.values]));
+  const due = stillDue(items, schedules, b).slice(0, BIGGEST);
+  if (due.length === 0) return null;
+  return (
+    <section>
+      {under ? <h3>{t('upcoming.budget.due')}</h3> : null}
+      <List label={t('upcoming.budget.due')}>
+        {due.map((i) => {
+          const to = hrefFor({ type: 'schedule', id: i.scheduleId! }, ws);
+          return (
+            <WideRow
+              key={i.key}
+              lead={mark({ ...i, values: values.get(i.scheduleId!) ?? {} })}
+              title={i.description}
+              cells={[{ id: 'date', value: formatShortDate(i.dueDate, today) }]}
+              amount={<FixedAmount minor={i.amountMinor} kind={i.kind} estimate={i.amountIsEstimate} plain />}
+              href={hrefOf(to)}
+              onOpen={() => go(to)}
+            />
+          );
+        })}
+      </List>
+    </section>
   );
 }
 

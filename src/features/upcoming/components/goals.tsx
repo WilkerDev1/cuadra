@@ -4,7 +4,7 @@ import { useToday } from '../../../app/state/day';
 import { monthKey, type GoalView, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { Meter } from '../../../ui';
-import { arrivesAt, shortBy } from '../logic/arrival';
+import { arrivesAt, saidNeed, shortBy } from '../logic/arrival';
 import { progressOf } from '../logic/goal';
 import { useWords } from './words';
 
@@ -17,7 +17,7 @@ function useGoalParts(): (g: GoalView, dated?: boolean) => string[] {
     if (g.remainingMinor === null) return [t('upcoming.goal.free')];
     if (g.remainingMinor === 0) return [t('upcoming.goal.done')];
     const by = g.targetDate === null ? [] : g.state === 'overdue' ? [t('upcoming.goal.late', { date: words.short(g.targetDate) })] : dated ? [t('upcoming.goal.due', { date: words.short(g.targetDate) })] : [];
-    return [t('upcoming.goal.left', { amount: words.money(g.remainingMinor) }), ...by, ...(g.state === 'overdue' || g.monthlyMinor === null ? [] : [dated || g.targetDate === null ? t('upcoming.goal.pace', { amount: words.money(g.monthlyMinor) }) : t('upcoming.pace.need', { date: words.short(g.targetDate), amount: words.money(g.monthlyMinor) })])];
+    return [t('upcoming.goal.left', { amount: words.money(g.remainingMinor) }), ...by, ...(g.state === 'overdue' || g.monthlyMinor === null ? [] : [dated || g.targetDate === null ? t('upcoming.goal.pace', { amount: words.money(saidNeed(g.monthlyMinor)) }) : t('upcoming.pace.need', { date: words.short(g.targetDate), amount: words.money(saidNeed(g.monthlyMinor)) })])];
   };
 }
 
@@ -42,7 +42,8 @@ export function useGoalSays(): (g: GoalView, paceMinor: Minor | null) => GoalSay
     const arrives = paceMinor === null ? null : arrivesAt(g, paceMinor, month);
     const need = shortBy(g, paceMinor, month);
     return [
-      { id: 'when', text: arrives === null ? t('upcoming.goal.left', { amount: words.money(g.remainingMinor) }) : arrives === month ? t('upcoming.pace.now') : t('upcoming.pace.arrives', { month: words.month(arrives) }), warn: false },
+      // Vacío, lo que falta es la meta, que ya se lee arriba.
+      ...(arrives === null && g.savedMinor <= 0 ? [] : [{ id: 'when', text: arrives === null ? t('upcoming.goal.left', { amount: words.money(g.remainingMinor) }) : arrives === month ? t('upcoming.pace.now') : t('upcoming.pace.arrives', { month: words.month(arrives) }), warn: false }]),
       ...(g.state === 'overdue' ? [{ id: 'late', text: t('upcoming.goal.wasFor', { date: words.short(g.targetDate!) }), warn: true }] : need === null ? [] : [{ id: 'need', text: t('upcoming.pace.need', { date: words.short(g.targetDate!), amount: words.money(need) }), warn: paceMinor !== null }]),
     ];
   };

@@ -12,7 +12,7 @@ export function PaceBar({ r }: { r: Pick<BudgetRow, 'amountMinor' | 'usedMinor' 
   return (
     <span className="up-bar" aria-hidden="true" data-over={cap < 1 || undefined} style={{ '--cap': cap } as CSSProperties}>
       <span className="up-bar__track">
-        {parts.map((p) => <i key={`${p.kind}${p.over}`} data-kind={p.kind} data-over={p.over || undefined} data-ahead={p.ahead} style={{ '--from': p.from, '--to': p.to } as CSSProperties} />)}
+        {parts.map((p) => <i key={p.from} data-kind={p.kind} data-over={p.over || undefined} data-ahead={p.ahead} style={{ '--from': p.from, '--to': p.to } as CSSProperties} />)}
       </span>
       {even === null ? null : <b style={{ '--at': even } as CSSProperties} />}
     </span>

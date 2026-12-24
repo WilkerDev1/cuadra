@@ -66,7 +66,7 @@
 /* ---------- Filas con su barra o su tope ---------- */
 .up-gauge { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; gap: var(--s-1); min-inline-size: 0; padding-block-start: var(--s-1); }
 .up-gauge__say { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4); font: var(--type-body-sm); }
-.up-gauge__say > :last-child:not(:first-child) { margin-inline-start: auto; }
+.up-gauge__say > :last-child:not(:first-child, .up-gauge__day) { margin-inline-start: auto; }
 /* Fila con su control debajo, a lo ancho: el nombre y la cifra no compiten con él. */
 .up-under .ui-row { flex-wrap: wrap; }
 .up-under .ui-row__main { flex: 1 0 100%; padding-block-end: 0; }
@@ -245,7 +245,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 /* Queda mucho más de lo que cabe: se pierde por el borde, y no parece que esté a escala. */
 .up-tile[data-free][data-more] { background: linear-gradient(to right, var(--card) 45%, transparent) padding-box; }
 .up-tile[data-cut] { opacity: 0.45; background: repeating-linear-gradient(135deg, var(--tint-soft) 0 6px, transparent 6px 12px) padding-box; }
-@container page (width < 37.5rem) { .up-mosaic { block-size: 19rem; } .up-tile[data-free][data-more] { background: linear-gradient(var(--card) 45%, transparent) padding-box; } }
+@container page (width < 37.5rem) { .up-mosaic { block-size: 17rem; } .up-tile[data-free][data-more] { background: linear-gradient(var(--card) 45%, transparent) padding-box; } }
 
 /* La pregunta */
 .up-ask { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3) var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--tint-soft); color: var(--c-on-surface); animation: up-ask var(--dur-spatial) var(--ease-spatial) backwards; }
@@ -268,8 +268,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 /* ¿Qué cortarías? */
 .up-cut { display: grid; gap: var(--s-4); }
 .up-cut__sum { display: grid; justify-items: start; gap: var(--s-1); margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
-.up-cut__sum .ui-amount { transition: color var(--motion-effects); }
-.up-cut[data-some] .up-cut__sum .ui-amount { color: var(--c-in); }
+.up-cut__sum .ui-amount { color: var(--c-in); }
 .up-cut__list { display: grid; gap: var(--seg-gap); margin: 0; padding: 0; list-style: none; }
 .up-cut__list li { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3); border-radius: var(--seg-inner); background: var(--card); }
 .up-cut__list li:first-child { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
@@ -291,7 +290,10 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 @container page (width < 37.5rem) { .up-gauge__say > :first-child:has(+ .up-gauge__day) { flex-basis: 100%; } }
 /* Hoy, yendo justo. */
 .up-bar > b { position: absolute; inset-block: -0.3125rem; inset-inline-start: calc(100% * var(--at)); inline-size: 4px; translate: -50% 0; border-radius: var(--shape-full); background: var(--c-on-surface); box-shadow: 0 0 0 2px var(--card); }
-.up-gauge__say > .up-gauge__day { margin-inline: 0; color: var(--c-on-surface-variant); }
+.up-gauge__say > .up-gauge__day { color: var(--c-on-surface-variant); }
+/* Con otra pieza más alta al lado, crece la hoja, que sigue rayada, y no el aire de encima del botón. */
+.ui-piece:has(.up-bar) > .ui-piece__main { flex: none; }
+.ui-piece:has(.up-bar) > .ui-piece__draw { flex: 1; }
 .ui-piece .up-bar { --fill: var(--tint); --card: var(--tint-soft); }
 
 .up-race { display: grid; gap: var(--s-4); }

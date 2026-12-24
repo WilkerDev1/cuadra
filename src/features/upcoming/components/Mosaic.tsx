@@ -30,7 +30,7 @@ export interface MosaicProps {
 }
 
 /** Las proporciones de la caja, en ancho y en el teléfono. */
-const ASPECT = { wide: 2.9, narrow: 1.25 } as const;
+const ASPECT = { wide: 2.9, narrow: 1.35 } as const;
 /** Cuántas piezas se distinguen: las demás, juntas. */
 const MOST = { wide: 12, narrow: 8 } as const;
 /** Desde aquí la cifra pide una pieza más ancha. */
@@ -54,7 +54,7 @@ export function Mosaic({ items, inMinor = 0, leftMinor = 0, cut, wide }: MosaicP
   const { tiles, rest, free, more } = useMemo(() => {
     const { shown, rest } = gather(items, (i) => i.monthlyMinor, wide ? MOST.wide : MOST.narrow);
     const sum = (list: readonly MosaicItem[]) => list.reduce((n, i) => n + i.monthlyMinor, 0);
-    const { share, more } = splitMonth(sum(items), inMinor);
+    const { share, more } = splitMonth(sum(items), inMinor, wide ? 'wide' : 'narrow');
     const all: (MosaicItem | null)[] = rest.length === 0 ? shown : [...shown, null];
     const weight = (i: MosaicItem | null) => (i === null ? sum(rest) : i.monthlyMinor);
     // Lo libre, a la derecha; en el teléfono, debajo.

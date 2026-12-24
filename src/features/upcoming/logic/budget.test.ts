@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BudgetMonth, BudgetProposal, BudgetRow, FieldOption } from '../../../core';
-import { barOf, byNeed, dayMarks, lenders, proposedRows, roughly, shareOf, shortOf, spentFilter, toneOf, untouched } from './budget';
+import type { AgendaItem, BudgetMonth, BudgetProposal, BudgetRow, FieldOption } from '../../../core';
+import { aDay, barOf, byNeed, dayMarks, lenders, proposedRows, roughly, shareOf, shortOf, spentFilter, stillDue, toneOf, untouched } from './budget';
 
 const row = (label: string, state: BudgetRow['state'], used: number, committed = 0): BudgetRow => ({ label, state, amountMinor: 1000, usedMinor: used, committedMinor: committed }) as BudgetRow;
 const CAL = { monthStart: 1, weekStart: 1 } as const;
@@ -66,6 +66,17 @@ describe('los días bajo la barra', () => {
   });
 });
 
+describe('lo que falta por salir', () => {
+  const b = { field: { id: 'cat' }, out: { rows: [{ optionId: 'luz' }, { optionId: 'casa' }] } } as unknown as BudgetMonth;
+  const of = (id: string, optionId: string) => ({ id, values: { cat: { type: 'list' as const, optionId } } });
+  const due = (scheduleId: string | null, amountMinor: number, more: Partial<AgendaItem> = {}) => ({ source: 'schedule', kind: 'expense', scheduleId, amountMinor, ...more }) as AgendaItem;
+  it('solo lo de las categorías con tope, de más a menos', () => {
+    const items = [due('a', 50), due('b', 900), due('c', 700), due('a', 60, { kind: 'transfer' }), due('a', 70, { kind: 'income' }), due(null, 80, { source: 'debt' })];
+    expect(stillDue(items, [of('a', 'luz'), of('b', 'casa'), of('c', 'cine')], b).map((i) => i.amountMinor)).toEqual([900, 50]);
+    expect(stillDue(items, [of('a', 'luz')], { ...b, field: null })).toEqual([]);
+  });
+});
+
 describe('la que no va a alcanzar', () => {
   const r = { amountMinor: 100, usedMinor: 90, committedMinor: 0, evenMinor: 60 };
   it('lo que se adelantó al ritmo va aparte; si alcanza, no se señala', () => {
@@ -82,6 +93,10 @@ describe('lo que se calcula a futuro', () => {
     expect([619_917, 1_360_083, 84_530, 7_750, 50, 123_456_789].map((n) => roughly(n, 2))).toEqual([620_000, 1_360_000, 84_500, 7_800, 50, 123_000_000]);
     expect(roughly(6_199, 0)).toBe(6_200);
     expect(roughly(0, 2)).toBe(0);
+  });
+  it('lo que toca al día se redondea hacia abajo: quien se atiene a eso no se pasa', () => {
+    expect([255_250, 7_750, 18_750, 50_000, 101_000_000, 60, 0, -500].map((n) => aDay(n, 2))).toEqual([250_000, 7_700, 18_000, 50_000, 100_000_000, 60, 0, 0]);
+    expect(aDay(2_552, 0)).toBe(2_500);
   });
 });
 

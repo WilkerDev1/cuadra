@@ -26,7 +26,8 @@ export function TryPace({ g, paceMinor, onPace, onPut }: TryPaceProps) {
   if (amounts.length < 2) return null;
   const at = paceMinor === null ? from : Math.max(0, amounts.indexOf(paceMinor));
   const minor = amounts[at]!;
-  const arrives = arrivesAt(g, minor, month);
+  // Sin tocar nada se llega cuando dice su vaso: la cuenta sale de su paso, no del monto redondo que se enseña.
+  const arrives = arrivesAt(g, paceMinor === null ? (g.paceMinor ?? minor) : minor, month);
   const sooner = g.paceMinor === null ? 0 : monthsSooner(arrivesAt(g, g.paceMinor, month), arrives);
   const when = arrives === null ? t('upcoming.pace.never') : arrives === month ? t('upcoming.pace.now') : t('upcoming.pace.arrives', { month: words.month(arrives) });
   return (

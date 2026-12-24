@@ -22,12 +22,12 @@ import { BudgetLine, Cap, CapFigure } from '../components/budget';
 import { BudgetPiece, MoreBudget, StartBudget } from '../components/budgetPieces';
 import { BudgetExport, BudgetTable } from '../components/BudgetTable';
 import { CapSheet, type Asked } from '../components/CapSheet';
-import { Biggest, Cover, useShort } from '../components/Cover';
+import { Biggest, Cover, Due, useShort } from '../components/Cover';
 import { tileLook } from '../components/looks';
 import { MonthTrack } from '../components/PaceBar';
 import { TableToggle, useTableView } from '../components/TableView';
 import { useAmountField, useWords } from '../components/words';
-import { byNeed, proposedRows, roughly, spentFilter, untouched } from '../logic/budget';
+import { aDay, byNeed, proposedRows, roughly, spentFilter, untouched } from '../logic/budget';
 import '../upcoming.css';
 
 /** Con más que estas de entrada, nadie las revisa: las demás salen debajo, sin tope. */
@@ -75,13 +75,18 @@ export function Component() {
   const caps = [...byNeed(out.rows), ...byNeed(b.in.rows)];
   const few = !none && caps.length <= FEW;
   const open = openOf(ws, b, go, rules);
+  // El mes va junto a la cifra que cambia; sin cifra, en la cabecera.
+  const headed = out.rows.length > (few ? 1 : 0);
+  const tools = headed || spent ? {} : { tools: stepper };
+  // De un mes que no ha empezado, lo que ya se sabe que sale.
+  const moved = out.usedMinor !== 0 || out.unbudgetedMinor !== 0;
   const cover = short.length === 0 ? null : <Cover b={b} short={short} />;
   return (
     <div className="up">
-      {none ? header : (
+      {none ? <PageHeader title={t('upcoming.budget')} {...tools} /> : (
         <PageHeader
           title={t('upcoming.budget')}
-          tools={stepper}
+          {...tools}
           actions={
             <>
               {table ? <BudgetExport b={b} rows={caps} /> : null}
@@ -91,20 +96,23 @@ export function Component() {
         />
       )}
       {/* Con un solo tope, lo que queda ya lo dice su pieza. */}
-      {out.rows.length === 0 || (few && out.rows.length === 1) ? null : <Head b={b} past={month < current} />}
+      {headed ? <Head b={b} past={month < current} stepper={stepper} /> : null}
       {spent ? (
-        <section className="up-head__figure" aria-label={t('upcoming.budget')}>
-          <p className="up-head__label">{t(month < current ? 'upcoming.budget.spentWas' : 'upcoming.budget.spent')}</p>
-          <AmountText minor={out.unbudgetedMinor} currency={currency} size="l" neutral animate />
-        </section>
+        <div className="up-sum">
+          <section className="up-head__figure" aria-label={t('upcoming.budget')}>
+            <p className="up-head__label">{t(month < current ? 'upcoming.budget.spentWas' : 'upcoming.budget.spent')}</p>
+            <AmountText minor={out.unbudgetedMinor} currency={currency} size="l" neutral animate />
+          </section>
+          {stepper}
+        </div>
       ) : null}
       {table || none ? null : cover !== null ? (
         <RestPanel title={t('upcoming.cover')} inline="up-part">
           <div className="up-rest">{cover}{beside ? <Biggest b={b} under /> : null}</div>
         </RestPanel>
-      ) : (
-        <RestPanel title={t('upcoming.budget.big')}><Biggest b={b} /></RestPanel>
-      )}
+      ) : moved ? (
+        <RestPanel title={t('upcoming.budget.big')}><div className="up-rest"><Biggest b={b} />{out.committedMinor > 0 ? <Due b={b} under /> : null}</div></RestPanel>
+      ) : out.committedMinor > 0 ? <RestPanel title={t('upcoming.budget.due')}><Due b={b} /></RestPanel> : null}
       {none ? <NoCaps b={b} loose={loose} rest={rest} past={month < current} onAsk={setAsked} /> : null}
       {table && !none ? <BudgetTable b={b} rows={caps} open={open} /> : few ? (
         <>
@@ -127,18 +135,23 @@ export function Component() {
 }
 
 /** Lo que queda y cuánto es al día; la carrera del mes; y en qué acaba a este paso. */
-function Head({ b, past }: { b: BudgetMonth; past: boolean }) {
+function Head({ b, past, stepper }: { b: BudgetMonth; past: boolean; stepper: ReactNode }) {
   const t = useT();
   const words = useWords();
   const currency = useCurrency();
   const { out } = b;
-  const end = out.projectedMinor === null ? null : out.projectedMinor - out.amountMinor;
+  // El último día, lo que queda ya es para hoy y es en lo que acaba: no se dice tres veces.
+  const last = b.daysLeft === 1;
+  const end = last || out.projectedMinor === null ? null : out.projectedMinor - out.amountMinor;
   return (
     <section className="up-race" aria-label={t('upcoming.budget')}>
-      <div className="up-head__figure">
-        <p className="up-head__label">{t(past ? 'upcoming.budget.was' : 'upcoming.budget.remaining')}</p>
-        <AmountText minor={out.remainingMinor} currency={currency} size="l" neutral animate />
-        {out.perDayMinor === null || out.perDayMinor === 0 || out.remainingMinor <= 0 ? null : <p className="up-head__meta">{t('upcoming.budget.perDayLeft', { amount: words.money(out.perDayMinor), n: b.daysLeft })}</p>}
+      <div className="up-sum">
+        <div className="up-head__figure">
+          <p className="up-head__label">{t(out.remainingMinor < 0 ? 'upcoming.budget.passed' : past ? 'upcoming.budget.was' : 'upcoming.budget.remaining')}</p>
+          <AmountText minor={Math.abs(out.remainingMinor)} currency={currency} size="l" neutral animate />
+          {last || out.perDayMinor === null || out.perDayMinor === 0 || out.remainingMinor <= 0 ? null : <p className="up-head__meta">{t('upcoming.budget.perDayLeft', { amount: words.money(aDay(out.perDayMinor, currency.minorDigits)), n: b.daysLeft })}</p>}
+        </div>
+        {stepper}
       </div>
       <div className="up-race__run">
         <p className="up-race__legend">

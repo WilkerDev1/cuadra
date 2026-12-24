@@ -12,6 +12,13 @@ const monthsTo = (from: string, to: string): number => (Number(to.slice(0, 4)) -
 /** Cuántos meses antes se llega; en negativo, después. */
 export const monthsSooner = (before: string | null, after: string | null): number => (before === null || after === null ? 0 : monthsTo(after, before));
 
+/** Tres cifras y lo demás en cero: «5,530», no «5,533.33». Hacia arriba, lo que hace falta para llegar a tiempo. */
+const saidAs = (minor: Minor, round: (n: number) => number = Math.round): Minor => {
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, minor))) - 2);
+  return round(minor / unit) * unit;
+};
+export const saidNeed = (minor: Minor): Minor => saidAs(minor, Math.ceil);
+
 /** Cada cuántos meses va una marca. */
 const STEPS = [1, 2, 3, 6, 12, 24, 60, 120] as const;
 
@@ -61,7 +68,7 @@ export function shortBy(g: Pick<Filling, 'remainingMinor' | 'thisMonthMinor' | '
   const by = g.targetDate?.slice(0, 7);
   if (by === undefined || by < month || (g.remainingMinor ?? 0) <= 0) return null;
   const need = paceToArrive({ remainingMinor: g.remainingMinor!, thisMonthMinor: g.thisMonthMinor, month, by });
-  return monthlyMinor !== null && monthlyMinor >= need ? null : need;
+  return monthlyMinor !== null && monthlyMinor >= need ? null : saidNeed(need);
 }
 
 /** Un monto que se dice: 1, 1.5, 2, 2.5… de su orden. */
@@ -82,7 +89,8 @@ export function tryAmounts(g: Pick<Filling, 'remainingMinor' | 'thisMonthMinor' 
   const left = g.remainingMinor ?? 0;
   if (left <= 0) return { amounts: [], from: 0 };
   const need = shortBy(g, g.paceMinor, month);
-  const base = g.paceMinor ?? need ?? Math.max(1, Math.round(left / FIRST_MONTHS));
+  const year = Math.max(1, left / FIRST_MONTHS);
+  const base = g.paceMinor !== null ? saidAs(g.paceMinor) : need ?? Math.ceil(year / niceStep(year)) * niceStep(year);
   const top = Math.min(left + Math.max(0, g.thisMonthMinor), Math.max(base * TIMES, (need ?? 0) * 1.5));
   const set = new Set<Minor>([Math.min(base, top)]);
   if (need !== null && need <= top) set.add(need);

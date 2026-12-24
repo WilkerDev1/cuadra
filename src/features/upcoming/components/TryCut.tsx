@@ -1,4 +1,4 @@
-// «¿Qué cortarías?»: se apaga lo que sobra y arriba se ve cuánto es al año. No cancela nada con nadie ni cambia ningún fijo.
+// «¿Qué cortarías?»: se apaga lo que sobra y debajo sale cuánto es al año, donde no mueve la lista al aparecer. No cancela nada con nadie ni cambia ningún fijo.
 import type { ReactNode } from 'react';
 import { useCurrency } from '../../../app/data/hooks';
 import type { Id, Minor } from '../../../core';
@@ -19,7 +19,6 @@ export function TryCut({ items, cut, onCut }: { items: readonly CutItem[]; cut: 
   const words = useWords();
   const currency = useCurrency();
   const saved = items.reduce((n, i) => (cut.has(i.id) ? n + i.yearlyMinor : n), 0);
-  const all = items.reduce((n, i) => n + i.yearlyMinor, 0);
   const turn = (id: Id) => (on: boolean) => {
     const next = new Set(cut);
     if (on) next.delete(id);
@@ -27,11 +26,7 @@ export function TryCut({ items, cut, onCut }: { items: readonly CutItem[]; cut: 
     onCut(next);
   };
   return (
-    <div className="up-cut" data-some={saved > 0 || undefined}>
-      <p className="up-cut__sum" aria-live="polite">
-        <span>{t(saved === 0 ? 'upcoming.cut.all' : 'upcoming.cut.saved')}</span>
-        <AmountText minor={saved === 0 ? all : saved} currency={currency} size="l" neutral animate />
-      </p>
+    <div className="up-cut">
       <ul className="up-cut__list" aria-label={t('upcoming.cut')}>
         {items.map((i) => (
           <li key={i.id} data-off={cut.has(i.id) || undefined}>
@@ -40,6 +35,9 @@ export function TryCut({ items, cut, onCut }: { items: readonly CutItem[]; cut: 
           </li>
         ))}
       </ul>
+      <p className="up-cut__sum" aria-live="polite">
+        {saved === 0 ? null : <><span>{t('upcoming.cut.saved')}</span><AmountText minor={saved} currency={currency} size="l" neutral animate /></>}
+      </p>
     </div>
   );
 }
