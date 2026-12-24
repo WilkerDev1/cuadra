@@ -231,7 +231,7 @@ cuadra/
     │   ├── ledger/              # P-05 lista, ficha, dividir, cambiar varios, filtros guardados y lotes
     │   ├── capture/             # P-06 formulario + teclado, P-07 lote (ráfaga o tabla), P-08 transferencia
     │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
-    │   ├── insights/            # P-10 resumen configurable con gráficas
+    │   ├── insights/            # P-10 resumen que se abre por dentro, hasta los movimientos
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
@@ -2974,7 +2974,7 @@ Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&editar=:txId&desde=:txId&monto=   → capture P-06 (hoja, alto completo en móvil)
 /e/:wsId/transferencia?desde=:txId&monto=  → capture P-08 (hoja)
 /e/:wsId/captura                     → capture       P-07 «Captura en lote»: tabla (escritorio) / ráfaga (móvil)
-/e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen configurable (todo el estado en la URL)
+/e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen (todo el estado en la URL: `medida`, `por`, `dentro` = lo que se abrió, `vista=tabla`)
 /e/:wsId/informes                    → reports       P-11 Lista de informes
 /e/:wsId/informes/:id                → reports       Informe generado (`resumido`, `detallado` o id de vista)
 /e/:wsId/libros?libro=&periodo=&comparar= → books    Los libros, sus asientos, el catálogo y la entrega (3.11)
