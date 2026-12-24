@@ -1,0 +1,63 @@
+/* Conexiones con otras IA. El marco y las filas son los de Ajustes; aquí, el icono de cada programa y la hoja. Solo tokens. */
+
+/* ---------- El icono: su ficha se ablanda mientras espera y florece al conectarse ---------- */
+.cx-mark { --size: 2.5rem; position: relative; isolation: isolate; flex: none; display: inline-grid; place-items: center; inline-size: var(--size); block-size: var(--size); color: var(--c-on-surface); transition: color var(--motion-effects); }
+.cx-mark::before {
+  content: ""; position: absolute; z-index: -1; inset: 0;
+  background: var(--c-surface-container-highest); clip-path: var(--morph-square);
+  transition: clip-path var(--motion-spatial), background-color var(--motion-effects);
+}
+.cx-mark svg { inline-size: 50%; block-size: 50%; }
+.cx-mark[data-state] { color: var(--c-on-primary-container); }
+.cx-mark[data-state]::before { background: var(--c-primary-container); }
+.cx-mark[data-state="on"]::before { clip-path: var(--morph-clover); }
+.cx-mark[data-state="waiting"]::before { animation: ui-morph 6.4s var(--ease-spatial) infinite; }
+
+/* ---------- Espacios ---------- */
+.cx-space { display: inline-flex; align-items: center; gap: var(--s-3); min-inline-size: 0; vertical-align: middle; }
+.cx-space__name { min-inline-size: 0; overflow-wrap: anywhere; }
+/* La nota del interruptor, debajo del nombre y no de la inicial */
+.cx-spacerow .ui-switch__desc { padding-inline-start: calc(2rem + var(--s-3)); }
+.cx-stack { display: inline-flex; align-items: center; }
+.cx-stack > .ui-space + .ui-space, .cx-stack__more { margin-inline-start: calc(var(--s-2) * -1); }
+.cx-stack > .ui-space, .cx-stack__more { outline: var(--bw-2) solid var(--card); border-radius: var(--shape-sm); }
+.cx-stack__more { display: inline-grid; place-items: center; min-inline-size: 1.75rem; block-size: 1.75rem; padding-inline: var(--s-1); background: var(--c-surface-container-highest); font: var(--type-label-sm); }
+
+/* ---------- La hoja de conectar ---------- */
+.cx-form, .cx-wait { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); align-content: start; }
+.cx-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+/* Al pasar por encima, el papel del campo se queda debajo */
+.cx-pick .ui-choice:hover { background-color: color-mix(in srgb, currentColor var(--state-hover), var(--field-bg)); }
+.cx-note { margin: 0; padding-inline: var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); text-wrap: pretty; }
+
+.cx-lines { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--shape-lg-inc); overflow: clip; background: var(--c-surface-container-high); }
+.cx-lines__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); padding: var(--s-3) var(--s-4); }
+.cx-lines__where { flex: 1 1 12rem; min-inline-size: 0; font: var(--type-title-sm); text-wrap: pretty; }
+.cx-lines__once { display: block; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.cx-lines__text { margin: 0; padding: var(--s-3) var(--s-4) var(--s-4); background: var(--c-surface-container-highest); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; user-select: text; }
+.cx-path { display: block; font: var(--type-body-sm); color: var(--c-on-surface-variant); overflow-wrap: anywhere; user-select: text; }
+.cx-copy { position: relative; display: inline-flex; }
+.cx-offscreen { position: fixed; inset-block-start: 0; opacity: 0; pointer-events: none; }
+
+/* ---------- La espera ---------- */
+.cx-hero { display: grid; justify-items: center; gap: var(--s-4); padding: var(--s-6) var(--s-4) var(--s-2); text-align: center; }
+.cx-hero__title { margin: 0; font: var(--type-headline-sm-em); text-wrap: balance; }
+.cx-hero[data-on] .cx-mark { animation: cx-arrive var(--motion-spatial) both; }
+.cx-hero[data-on] .cx-hero__title { animation: ui-fade-in var(--motion-effects) both; }
+@keyframes cx-arrive { from { scale: .8; rotate: -30deg; } }
+.cx-saved { margin: 0; display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg-inc); background: var(--c-surface-container-high); }
+.cx-saved dt { font: var(--type-title-sm); }
+.cx-saved dt:not(:first-child) { margin-block-start: var(--s-2); }
+.cx-saved dd { margin: 0; }
+
+/* ---------- Una conexión ---------- */
+.cx-who { display: flex; align-items: center; gap: var(--s-4); }
+.cx-who__state { margin: 0; display: grid; font: var(--type-title-md); min-inline-size: 0; }
+.cx-who__client { font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: anywhere; }
+.cx-total { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-mark[data-state="waiting"]::before { animation: none; }
+  .cx-hero[data-on] .cx-mark { animation: none; }
+}
+@media (forced-colors: active) { .cx-mark { border: 1px solid CanvasText; } }
