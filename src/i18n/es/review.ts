@@ -156,6 +156,7 @@ export default {
   'review.questions.toAnswer': 'por contestar',
   'review.questions.toReview': 'por revisar',
   'review.questions.waiting': 'sin contestar',
+  'review.questions.waitingTitle': 'Sin contestar',
   'review.questions.note': 'Anotar respuesta',
   'review.questions.change': 'Cambiar respuesta',
   'review.questions.replyName': '{action}: {text}',

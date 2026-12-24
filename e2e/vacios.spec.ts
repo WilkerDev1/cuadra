@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { concept, keypad, sheet } from './helpers';
+import { concept, keypad, quickExpense, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -378,11 +378,14 @@ test('una caja nunca contada: lo que dice el libro y el hueco de lo contado llev
   await expect(page).toHaveURL(/\/contar$/);
 });
 
-test('sin un mes terminado, Cierres enseña el que va corriendo y lo que le falta', async ({ page }) => {
+test('sin un mes terminado, Cierres pregunta por el primer movimiento y con él enseña el que va corriendo', async ({ page, mobile }) => {
   const ws = await fresh(page);
   await go(page, `/e/${ws}/cierres`);
   const main = page.getByRole('main');
-  await expect(main.getByText('Movimientos del mes')).toBeVisible();
+  await expect(main.getByRole('heading', { name: '¿Cómo entra el primer movimiento?' })).toBeVisible();
+  await quickExpense(page, ws, mobile, '120', 'Pan');
+  await go(page, `/e/${ws}/cierres`);
+  await expect(main.getByText(/Movimientos del mes/)).toBeVisible();
   await expect(main.getByText(/^Se cierra desde el /)).toBeVisible();
 });
 

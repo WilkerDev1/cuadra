@@ -2356,7 +2356,7 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | `bulk` | `reclassify` cambia un campo en muchos movimientos, por ids o por filtro, en una sola acción de historial. `dryRun` dice cuántos, cuánto suman y cuáles no se pueden y por qué. `revert` devuelve solo lo que nadie tocó después. `similar` encuentra los parecidos al que se acaba de corregir |
 | `reviews` (contador) | `openBook` abre un respaldo de espacio **con sus ids**, su cadena, sus sellos y sus códigos, y lo marca como copia (`review.copy`, un ajuste del espacio que no viaja en los respaldos). Un libro más nuevo sustituye a la copia, con copia automática antes, y vuelve a poner encima lo que no se había devuelto. `draft` enseña lo cambiado y `export` arma el archivo |
 | `reviews` (cliente) | `read` compara el archivo con el libro de hoy sin escribir nada; `apply` aplica lo decidido en una acción `review_apply` |
-| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. No entran en la huella ni impiden cerrar |
+| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. `retract` es el «Deshacer» de la última respuesta: repone la anterior y devuelve a los movimientos lo que se clasificó, salvo lo que ya se haya cambiado después. No entran en la huella ni impiden cerrar |
 | `monthClose` | Agrupa en pasos lo que dice `attention.closing` (§3.10): cuántos faltan y cuánto suman. Avisa; cerrar es `closings.close` |
 | `clients` | La cartera: los libros de clientes por urgencia. Cuenta con `core/clients/pending.ts`, igual que el registro. Las cajas sin contar se dicen, pero no retrasan el paso: para presentar no hacen falta |
 

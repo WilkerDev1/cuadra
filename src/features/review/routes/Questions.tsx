@@ -147,7 +147,8 @@ export function Component() {
         <div ref={keys.ref} className="rev-qgroups">
           {groups.map((g) => {
             if (g.items.length === 0) return null;
-            const label = t(g.id === 'open' ? (asker ? 'review.questions.waiting' : 'review.questions.toAnswer') : asker ? 'review.questions.toReview' : 'review.questions.answeredTitle', { n: g.items.length });
+            // Detrás de la cifra va en minúscula; como título de su grupo, no.
+            const label = t(g.id === 'open' ? (asker ? (g === head ? 'review.questions.waiting' : 'review.questions.waitingTitle') : 'review.questions.toAnswer') : asker ? 'review.questions.toReview' : 'review.questions.answeredTitle', { n: g.items.length });
             const closeAll =
               g.id === 'answered' && g.items.length > 1 ? (
                 <Button size="sm" variant="ghost" loading={close.isPending} onClick={() => closeSome(g.items.map((q) => q.id))}>
