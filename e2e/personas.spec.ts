@@ -340,5 +340,8 @@ test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, co
   await main.getByRole('link', { name: 'San de la oficina' }).click();
   const san = sheet(page, mobile, 'San');
   await expect(san.getByText('Ronda 5 de 10').first()).toBeVisible();
-  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // Sola en el teléfono, la ficha lleva a quién le falta; al lado de la pieza no lo repite y cuenta quién cobró ya.
+  await expect((mobile ? san : main).getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveCount(mobile ? 1 : 0);
+  await expect(san.getByRole('list', { name: 'Ya cobraron' }).getByRole('link')).toHaveCount(4);
 });

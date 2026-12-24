@@ -123,6 +123,7 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   await expect(form.getByRole('textbox', { name: 'De qué es' })).toHaveValue('Préstamo del banco');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('60000');
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.locator('.ui-detail')).toContainText('60,000.00');
   await go(page, `/e/${ws}/deudas`);
   const piece = main.getByRole('article').filter({ hasText: 'Préstamo del banco' });
   await expect(piece).toContainText('60,000.00');
@@ -137,6 +138,7 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   const terms = sheet(page, mobile, 'Poner plazos');
   await terms.getByRole('textbox', { name: 'Cuántos pagos' }).fill('6');
   await terms.getByRole('button', { name: 'Poner plazos', exact: true }).click();
+  await expect(terms).toBeHidden();
   await go(page, `/e/${ws}/deudas`);
   const plans = main.getByRole('list', { name: 'En cuotas' });
   await expect(plans).toContainText('Nevera');
