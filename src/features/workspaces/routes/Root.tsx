@@ -56,6 +56,9 @@ export function Component() {
     );
   }
   if (list.data === undefined || target === null) {
+    // Al abrir la app se sigue viendo la marca de arranque: el esqueleto espera antes de pintarse y dejaba la página en
+    // blanco entre las dos.
+    if (initialEntry) return <BootScreen />;
     return (
       <div className="wsp">
         <Skeleton label={t('workspaces.loading')} />

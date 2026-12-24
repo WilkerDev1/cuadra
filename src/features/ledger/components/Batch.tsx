@@ -56,18 +56,20 @@ export function BatchRow({ batch }: { batch: Batch }) {
   const { summary, voided, gap, meta, currency, name } = useBatch(batch);
   const status = gap ?? (summary?.status === 'balanced' ? <span className="lg-batches__ok">{t('ledger.batches.balanced')}</span> : null);
   return (
-    <ListItem
-      icon={Mark}
-      title={name}
-      name={batch.label}
-      meta={meta.join(' · ')}
-      muted={batch.activeCount === 0}
-      voided={voided}
-      {...(summary?.amount == null ? {} : { trailing: <AmountText minor={summary.amount.minor} currency={currency} size="row" {...(summary.amount.kind === null ? { neutral: true } : { kind: summary.amount.kind })} /> })}
-      {...(status === null ? {} : { trailingMeta: status })}
-      href={hrefOf(to)}
-      onOpen={() => go(to)}
-    />
+    <div role="listitem">
+      <ListItem
+        icon={Mark}
+        title={name}
+        name={batch.label}
+        meta={meta.join(' · ')}
+        muted={batch.activeCount === 0}
+        voided={voided}
+        {...(summary?.amount == null ? {} : { trailing: <AmountText minor={summary.amount.minor} currency={currency} size="row" {...(summary.amount.kind === null ? { neutral: true } : { kind: summary.amount.kind })} /> })}
+        {...(status === null ? {} : { trailingMeta: status })}
+        href={hrefOf(to)}
+        onOpen={() => go(to)}
+      />
+    </div>
   );
 }
 
@@ -168,13 +170,15 @@ export function Unfinished() {
   const sum = 'lines' in draft ? Money.sum(draft.lines.map((l) => l.minor)) : null;
   return (
     <List label={t('ledger.batches.unfinished')}>
-      <ListItem
-        icon={PencilLine}
-        title={t('ledger.batches.unfinished')}
-        meta={t('ledger.batches.unfinishedMeta', { n })}
-        {...(sum === null ? {} : { trailing: <AmountText minor={sum} currency={currency} size="row" kind={draft.kind} /> })}
-        onOpen={() => go(`/e/${ws}/captura`)}
-      />
+      <div role="listitem">
+        <ListItem
+          icon={PencilLine}
+          title={t('ledger.batches.unfinished')}
+          meta={t('ledger.batches.unfinishedMeta', { n })}
+          {...(sum === null ? {} : { trailing: <AmountText minor={sum} currency={currency} size="row" kind={draft.kind} /> })}
+          onOpen={() => go(`/e/${ws}/captura`)}
+        />
+      </div>
     </List>
   );
 }
