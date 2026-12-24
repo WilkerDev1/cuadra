@@ -29,6 +29,33 @@ async function saveForeign(cuadra: Cuadra, voucherId: Id, { foreign, taxId }: Fo
   };
 }
 
+/** Devuelve el número como estaba: en un movimiento vive en su campo; en lo demás, se anula lo que se puso. */
+async function numberUndo(cuadra: Cuadra, target: VoucherTarget, field: Id | undefined, reason: string): Promise<(voucherId: Id) => Promise<unknown>> {
+  if (!('transactionId' in target) || field === undefined) return (id) => cuadra.vouchers.void(id, { reason });
+  const before = (await cuadra.transactions.get(target.transactionId)).values[field] ?? null;
+  return () => cuadra.transactions.update(target.transactionId, { values: { [field]: before } });
+}
+
+/** El comprobante electrónico pone el número y, al movimiento que no llevaba ningún impuesto, los suyos: se quitan los dos. */
+export async function attachEcfUndoable(cuadra: Cuadra, ws: Id, target: VoucherTarget, text: string, field: Id | undefined, reason: string): Promise<Undo> {
+  const number = await numberUndo(cuadra, target, field, reason);
+  const txId = 'transactionId' in target ? target.transactionId : null;
+  const bare = txId !== null && (await cuadra.transactions.get(txId)).taxes.length === 0;
+  const { value } = await cuadra.fiscal.saveEcf(ws, { text, target });
+  const added = bare && (await cuadra.transactions.get(txId!)).taxes.length > 0;
+  return async () => {
+    await number(value.id);
+    if (added) await cuadra.transactions.update(txId!, { taxes: [] });
+  };
+}
+
+/** Deshacer devuelve el número fiscal que la persona tenía, aunque no cumpla la regla: ya estaba así. */
+export async function taxIdUndoable(cuadra: Cuadra, contactId: Id, taxId: string, accept: boolean): Promise<Undo> {
+  const before = (await cuadra.contacts.get(contactId)).taxId;
+  await cuadra.contacts.update(contactId, { taxId }, { acceptTaxId: accept });
+  return () => cuadra.contacts.update(contactId, { taxId: before }, { acceptTaxId: true });
+}
+
 /** «No me toca este mes»: la hoja vacía que no se presenta queda hecha, y se puede deshacer. */
 export function useSkip() {
   const cuadra = useCuadra();
@@ -50,35 +77,22 @@ export function useFixes() {
   const field = (useFields().data ?? []).find((f) => f.role === 'reference' && f.type === 'text' && f.active)?.id;
   return useMemo(() => {
     const reason = t('taxes.undo.reason');
-    const back = async (target: VoucherTarget): Promise<(voucherId: Id) => Promise<unknown>> => {
-      if (!('transactionId' in target) || field === undefined) return (id) => cuadra.vouchers.void(id, { reason });
-      // En un movimiento el número vive en su campo: se devuelve lo que había.
-      const before = (await cuadra.transactions.get(target.transactionId)).values[field] ?? null;
-      return () => cuadra.transactions.update(target.transactionId, { values: { [field]: before } });
-    };
     return {
       attach: (target: VoucherTarget, number: string) =>
         act(async () => {
-          const undo = await back(target);
+          const undo = await numberUndo(cuadra, target, field, reason);
           const { value } = await cuadra.vouchers.attach(target, { number });
           return () => undo(value.id);
         }, { key: 'taxes.toast.voucher' }),
       attachEcf: (target: VoucherTarget, text: string) =>
-        act(async () => {
-          const undo = await back(target);
-          const { value } = await cuadra.fiscal.saveEcf(ws, { text, target });
-          return () => undo(value.id);
-        }, { key: 'taxes.toast.voucher' }),
+        act(async () => attachEcfUndoable(cuadra, ws, target, text, field, reason), { key: 'taxes.toast.voucher' }),
       none: (target: VoucherTarget) =>
         act(async () => {
           const { value } = await cuadra.vouchers.attach(target, { number: null });
           return () => cuadra.vouchers.void(value.id, { reason });
         }, { key: 'taxes.toast.none' }),
       taxId: (contactId: Id, taxId: string, accept: boolean) =>
-        act(async () => {
-          await cuadra.contacts.update(contactId, { taxId }, { acceptTaxId: accept });
-          return () => cuadra.contacts.update(contactId, { taxId: null });
-        }, { key: 'taxes.toast.taxId' }),
+        act(async () => taxIdUndoable(cuadra, contactId, taxId, accept), { key: 'taxes.toast.taxId' }),
       ownTaxId: (taxId: TaxIdValue) =>
         act(async () => {
           await cuadra.fiscal.saveProfile(ws, { taxId });

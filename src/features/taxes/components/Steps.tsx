@@ -54,6 +54,7 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
       <aside ref={steps} className="tx-steps tx-steps--done">
         <p className="tx-alldone"><DoneMark size="3rem" /><strong className="t-title-lg">{f.status === 'not_applicable' ? t('taxes.filed.skipped') : t(f.status === 'filed_zero' ? 'taxes.filed.zeroOn' : 'taxes.filed.on', { date: words.date(f.filedAt) })}</strong></p>
         {f.reference === '' ? null : <p className="num">{t('taxes.filed.reference', { reference: f.reference })}</p>}
+        {o.changes.length === 0 ? null : <Declared o={o} again={() => mark(true)} />}
         <div className="tx-do"><Button fullWidth onClick={() => mark()}>{t('taxes.file.see')}</Button></div>
         {isFileForm(form) && lines ? <Again form={form} month={m.month} /> : null}
       </aside>
@@ -200,6 +201,22 @@ function SheetBlocked({ m, checks }: { m: FiscalMonth; checks: FiscalMonth['vat'
         {fixesOf(m).length === 0 ? null : <Button variant="filled" size="lg" fullWidth onClick={() => go(taxHref(ws, 'arreglar', m.month))}>{t('taxes.fix.go')}</Button>}
       </div>
     </li>
+  );
+}
+
+/** Presentado y sin cambios en su mes, pero hoy saldría otra cifra: la del saldo a favor que viene de antes. */
+function Declared({ o, again }: { o: MonthObligation; again: () => void }) {
+  const t = useT();
+  const words = useTaxWords();
+  // Lo que se declara: el total y el saldo a favor. Lo demás sale de ellos.
+  const said = o.changes.filter((c) => c.figure === 'totalMinor' || c.figure === 'newCreditMinor');
+  return (
+    <div className="tx-changed">
+      <p className="t-title"><TriangleAlert aria-hidden="true" />{t('taxes.declared.title')}</p>
+      <ul>{said.map((c) => <li key={c.figure} className="num">{t(`taxes.declared.${c.figure}`, { before: words.money(c.before), after: words.money(c.after) })}</li>)}</ul>
+      <p>{t('taxes.declared.do')}</p>
+      <Button variant="filled" fullWidth onClick={again}>{t('taxes.file.again')}</Button>
+    </div>
   );
 }
 
