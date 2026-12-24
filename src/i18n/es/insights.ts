@@ -83,7 +83,7 @@ export default {
   'insights.views.title': 'Vistas',
   'insights.views.open': 'Vistas guardadas',
   'insights.views.new': 'Resumen nuevo',
-  'insights.views.empty': 'Guarda un resumen para volver a él en un toque.',
+  'insights.views.empty': 'Ninguna guardada',
   'insights.views.pinned': 'Fijada',
   'insights.views.save': 'Guardar',
   'insights.views.saveChanges': 'Guardar cambios',

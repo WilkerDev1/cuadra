@@ -174,6 +174,8 @@ export default {
   'contacts.account.all': 'Ver toda la cuenta',
   'contacts.account.whole': 'Desde el principio',
   'contacts.account.none': 'Todavía no hay nada en su cuenta',
+  'contacts.statement.ask': '¿Le fías algo?',
+  'contacts.statement.askOwe': '¿Te fiaron algo?',
   'contacts.line.left': 'Queda {amount}',
   'contacts.line.credit': '{amount} a favor',
   'contacts.send': 'Mandar cuenta',

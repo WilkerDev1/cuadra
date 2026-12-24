@@ -202,3 +202,24 @@ describe('la hoja del informe', () => {
     expect(html).toMatch(/Con lo ya fechado\s+RD\$\s*993\.00/);
   });
 });
+
+describe('el papel sin movimientos', () => {
+  const paint = async (opening: number) => {
+    const h = await createTestCuadra();
+    const ws = (await h.cuadra.workspaces.create({ name: 'Casa' })).value;
+    await h.cuadra.accounts.create({ workspaceId: ws.id, name: 'Caja', type: 'cash', opening: { amountMinor: opening, direction: 'in', date: '2026-05-01' } });
+    const doc = await h.cuadra.reports.build(ws.id, h.cuadra.reports.preset('summary', { preset: 'this_month' }));
+    const html = renderToString(createElement(ReportPaper, { doc, title: 'Informe' }));
+    await h.driver.close();
+    return html;
+  };
+
+  it('con cuentas en cero enseña la tabla sin renglones', async () => {
+    expect(await paint(0)).toContain('Sin movimientos');
+  });
+
+  it('un saldo que ya venía sí se cuenta', async () => {
+    expect(await paint(5_000)).not.toContain('Sin movimientos');
+  });
+});
+
