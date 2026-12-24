@@ -231,13 +231,16 @@ export interface ListProps {
   children: ReactNode;
   /** Nombre accesible de la lista. */
   label?: string;
+  /** `group`: un grupo de opciones dentro de un `listbox`. */
+  role?: 'list' | 'group';
+  id?: string;
   className?: string;
 }
 
 /** Lista segmentada: cada hijo es una pieza separada 2 px, con las esquinas de fuera redondas. */
-export function List({ children, label, className }: ListProps) {
+export function List({ children, label, role = 'list', id, className }: ListProps) {
   return (
-    <div role="list" aria-label={label} className={cx('ui-list', className)}>
+    <div role={role} id={id} aria-label={label} className={cx('ui-list', className)}>
       {children}
     </div>
   );
