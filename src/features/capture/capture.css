@@ -70,7 +70,7 @@
 .cap-amount { min-inline-size: 0; }
 .cap-amount .ui-keypad { gap: var(--s-2); flex: 1 0 auto; }
 .cap-amount .ui-keypad__display { min-block-size: 4.5rem; padding-block: 0; flex: 1 0 auto; }
-.cap-amount:has(.cap-start) .ui-keypad__display { min-block-size: 4rem; }
+.cap-amount:has(.cap-start, .cap-sides) .ui-keypad__display { min-block-size: 4rem; }
 
 /* El papel: el concepto en su renglón y debajo, en una fila, con qué, cuándo, la foto y lo demás. */
 .cap-slots { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto auto; gap: var(--seg-gap); }
@@ -235,6 +235,10 @@
   .cap-xfer__mid { grid-column: 1; grid-row: auto; padding-block: var(--s-1); }
 }
 
+/* En Transferencia no hay fichas altas: ese renglón es para el aviso de cómo quedan las cuentas. */
+@media (height >= 52rem) {
+  .cap-paper:has(.cap-sides) ~ .cap-shelf { min-block-size: 10rem; }
+}
 /* En pantallas bajas el estante va en piezas de un renglón. */
 @media (height < 52rem) {
   .cap-entry--keypad .ui-keypad { gap: var(--s-1); }
