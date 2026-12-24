@@ -184,6 +184,25 @@ describe('cifras que se entienden como son', () => {
     expect([said['saldo_final'], valueAt(said, 'ademas_hay_otra_cuenta.saldo_final')]).toEqual(['100.00 DOP', '9000.00 DOP']);
     const invoices = await demos.ask('despacho', 'consultar_personas', { tema: 'facturas', periodo: 'este_mes', persona: 'ferreteria la central' });
     expect([valueAt(invoices, 'periodo.desde'), bare(invoices['persona'])]).toEqual(['2026-06-01', expect.stringContaining('Ferretería')]);
+    const all = await demos.ask('despacho', 'consultar_personas', { tema: 'facturas' });
+    const quotes = table(all, 'facturas').filter((r) => r['documento'] === 'cotización').length;
+    expect(all['nota']).toBe(`Cotizaciones en la lista: ${quotes}. No entran en facturado ni en falta_por_cobrar.`);
+  });
+
+  it('un febrero entero contra el del año pasado cuenta su día 29', async () => {
+    const t = await book();
+    const caja = await t.account('Caja', 'cash');
+    for (const date of ['2024-02-10', '2024-02-29']) await t.cuadra.transactions.create({ accountId: caja, kind: 'income', amountMinor: 100, date, description: 'venta' });
+    const reply = await t.ask('resumir_dinero', { desde: '2025-02-01', hasta: '2025-02-28', comparar: 'año_pasado' });
+    expect([valueAt(reply, 'periodo_anterior.hasta'), valueAt(reply, 'periodo_anterior.entro')]).toEqual(['2024-02-29', '2.00 DOP']);
+    // Un solo día sigue siendo un solo día.
+    const day = await t.ask('resumir_dinero', { desde: '2025-02-28', hasta: '2025-02-28', comparar: 'año_pasado' });
+    expect([valueAt(day, 'periodo_anterior.desde'), valueAt(day, 'periodo_anterior.hasta')]).toEqual(['2024-02-28', '2024-02-28']);
+  });
+
+  it('un monto mal escrito dice cómo se escribe, no solo de monedas', async () => {
+    const t = await book();
+    expect((await t.refused('calcular', { operacion: 'sumar', montos: ['8 mil'] }))['mensaje']).toContain('"1250.00"');
   });
 
   it('otra moneda no se lee como la del libro, ni «1 5» como quince', async () => {
@@ -224,10 +243,11 @@ describe('lo que se guarda y lo que se le puede pedir', () => {
     const t = await book();
     const caja = await t.account('Caja', 'cash');
     for (const date of ['2025-01-03', '2026-06-10']) await t.cuadra.transactions.create({ accountId: caja, kind: 'income', amountMinor: 100, date, description: 'venta' });
-    for (const input of [{ desde: '0001-01-01', hasta: '9999-12-31' }, { desde: '1900-01-01', hasta: '2999-12-31' }]) {
+    // Del primer movimiento al último hay 524 días: ni uno más, aunque el fin que se pide esté a siglos.
+    for (const input of [{ desde: '0001-01-01', hasta: '9999-12-31' }, { desde: '1900-01-01', hasta: '2999-12-31' }, { hasta: '2999-12-31' }, { desde: '0001-01-01', hasta: '2999-12-31' }]) {
       const reply = await t.ask('resumir_dinero', { ...input, agrupar_por: 'dia' });
       const rows = table(reply, 'reparto');
-      expect([reply['entro'], rows.at(-1)!['dia'], rows.length]).toEqual(['2.00 DOP', '2026-06-10', 50]);
+      expect([reply['entro'], rows.at(-1)!['dia'], rows.length, valueAt(reply, 'reparto.total')]).toEqual(['2.00 DOP', '2026-06-10', 50, 524]);
     }
     const empty = await t.ask('resumir_dinero', { desde: '1900-01-01', hasta: '1950-12-31', agrupar_por: 'dia' });
     expect(valueAt(empty, 'reparto.total')).toBe(0);
@@ -293,6 +313,13 @@ describe('para quien no conoce Cuadra', () => {
     expect(by('Otra')['sin_dias_de_corte']).toContain('No tiene puestos');
   });
 
+  it('la tarjeta se busca donde está: la descripción de contexto_del_libro lo dice', async () => {
+    const t = await book();
+    const said = (await t.session.tools()).find((x) => x.name === 'contexto_del_libro')!.description;
+    expect(said).toContain('hasta cuándo se paga');
+    expect(said).not.toContain('No trae movimientos ni deudas.');
+  });
+
   it('dice desde cuándo hay algo anotado y avisa al comparar con un periodo a medias', async () => {
     const t = await book();
     const caja = await t.account('Caja', 'cash');
@@ -316,7 +343,7 @@ describe('para quien no conoce Cuadra', () => {
     await t.cuadra.fields.create({ workspaceId: t.ws, label: 'Persona', type: 'list', role: 'contact' });
     await t.cuadra.fields.create({ workspaceId: t.ws, label: 'Horas', type: 'number' });
     expect((await t.ask('resumir_dinero', { agrupar_por: 'persona' }))['que_es_diferencia']).toContain('No es un saldo');
-    expect((await t.refused('resumir_dinero', { agrupar_por: 'campo', campo: 'Horas' }))['mensaje']).toContain('número');
+    expect((await t.refused('resumir_dinero', { agrupar_por: 'campo', campo: 'Horas' }))['mensaje']).toMatch(/número.*buscar_movimientos/u);
   });
 
   it('una búsqueda sin resultado dice dónde más mirar', async () => {
@@ -331,7 +358,11 @@ describe('para quien no conoce Cuadra', () => {
       expect((await demos.ask('despacho', 'mirar_adelante', { tema }))['sin_impuestos'], tema).toContain('TSS');
       expect((await demos.ask('personal', 'mirar_adelante', { tema }))['sin_impuestos']).toBeUndefined();
     }
-    expect((await demos.ask('despacho', 'consultar_impuestos', {}))['importes']).toContain('TSS');
+    const fiscal = await demos.ask('despacho', 'consultar_impuestos', {});
+    expect(fiscal['importes']).toContain('TSS');
+    // Lo retenido de ITBIS a otros ya está dentro de lo que se paga con el IT-1.
+    expect(valueAt(fiscal, 'itbis.de_donde_sale.mas_lo_que_retuvo_a_otros')).toBe(valueAt(fiscal, 'retuvo_a_otros.itbis'));
+    expect(fiscal['importes']).toContain('ya trae dentro el ITBIS retenido a otros');
     expect((await demos.ask('personal', 'mirar_adelante', { tema: 'hasta_el_cobro' }))['nota']).toContain('ahorros');
   });
 
@@ -342,6 +373,17 @@ describe('para quien no conoce Cuadra', () => {
     await t.cuadra.cash.count({ accountId: caja, countedMinor: 9_965_000 });
     const [count] = (await t.ask('ver_pendientes', { tema: 'cosas_raras' }))['ultimos_conteos_de_caja'] as Row[];
     expect([count!['fecha'], count!['diferencia']]).toEqual([TODAY, '-350.00 DOP']);
+  });
+
+  it('si hay conteos de caja más viejos que los que se enseñan, se dice', async () => {
+    const t = await book();
+    const caja = await t.account('Caja', 'cash', 10_000);
+    const count = () => t.cuadra.cash.count({ accountId: caja, countedMinor: 10_000 });
+    for (let i = 0; i < 12; i++) await count();
+    expect((await t.ask('ver_pendientes', { tema: 'cosas_raras' }))['hay_conteos_mas_viejos']).toBeUndefined();
+    await count();
+    const reply = await t.ask('ver_pendientes', { tema: 'cosas_raras' });
+    expect([(reply['ultimos_conteos_de_caja'] as Row[]).length, reply['hay_conteos_mas_viejos']]).toEqual([12, expect.stringContaining('ver_historial')]);
   });
 
   it('una conciliación a medias dice cuánto falta por cuadrar', async () => {

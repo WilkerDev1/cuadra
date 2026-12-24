@@ -262,7 +262,7 @@ async function invoices(desk: Desk, input: Input): Promise<Result> {
     value: {
       ...(range === null ? {} : { periodo: sayRange(range) }),
       ...(who === null ? {} : { persona: quote(who.name) }),
-      ...(quotes.count === 0 ? {} : { nota: phrase`En la lista hay ${count(quotes.count)} que son cotizaciones: no entran en facturado ni en falta_por_cobrar.` }),
+      ...(quotes.count === 0 ? {} : { nota: phrase`Cotizaciones en la lista: ${count(quotes.count)}. No entran en facturado ni en falta_por_cobrar.` }),
       facturado: desk.money(page.totals.billedMinor),
       impuestos: desk.money(page.totals.taxMinor),
       falta_por_cobrar: desk.money(page.totals.pendingMinor),

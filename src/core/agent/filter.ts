@@ -116,7 +116,7 @@ export function readMoney(desk: Desk, field: Said, said: string, opts: { negativ
   for (const mark of currencyMarks('es-DO', desk.currency)) plain = plain.replace(mark.toLowerCase(), ' ');
   plain = plain.trim();
   if (/[\p{L}\p{Sc}]/u.test(plain)) {
-    throw badInput(field, phrase`${quote(said, 40)} no es un monto en ${quote(code, 10)}, la moneda de este libro. Cuadra no convierte monedas.`);
+    throw badInput(field, phrase`${quote(said, 40)} no es un monto en ${quote(code, 10)}, la moneda de este libro. Escríbelo solo con cifras y punto para los decimales: "1250.00". Cuadra no convierte monedas.`);
   }
   const read = Money.parse(plain, { locale: 'es-DO', currency: desk.currency, allowNegative: opts.negative === true });
   if (!read.ok) throw badInput(field, phrase`${quote(said, 40)} no es un monto. Escríbelo como texto, con punto para los decimales: "1250.00".`);

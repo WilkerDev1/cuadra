@@ -1,3 +1,4 @@
+import { lastYearRange } from '../../books/fiscal';
 import { cashEnd, resolvePeriod } from '../../recipes';
 import { addMonths, diffDays, sameDaysBefore } from '../../dates';
 import { normalizeSearch } from '../../text';
@@ -24,7 +25,7 @@ async function groupBy(desk: Desk, by: Exclude<GroupName, 'gastos_pequeños'>, c
     const field = fields.find((f) => normalizeSearch(f.label) === normalizeSearch(campo));
     if (field === undefined) throw noField(fields, own('campo'), campo);
     if (field.type === 'number') {
-      throw badInput(own('campo'), phrase`${quote(field.label)} es un campo de número y Resumen no agrupa por él: juntaría los que tienen el mismo número, sin sumarlos.`);
+      throw badInput(own('campo'), phrase`${quote(field.label)} es un campo de número y Resumen no agrupa por él: juntaría los que tienen el mismo número, sin sumarlos. Su valor sale en cada movimiento de buscar_movimientos, en campos.`);
     }
     return { by: 'field', fieldId: field.id };
   }
@@ -95,7 +96,8 @@ const MOST = 3700;
  * cuestan. `null`: no hay ninguno, y no hay nada que repartir.
  */
 async function buckets(desk: Desk, filter: TxFilter, unit: keyof typeof UNIT_DAYS, range: DateRangeRead): Promise<TxFilter | null> {
-  if (range.from === null || diffDays(range.from, range.to ?? desk.today) / UNIT_DAYS[unit] <= WIDE) return filter;
+  // Sin principio las cajas ya empiezan en el primer movimiento: ahí solo las dispara un fin que esté muy lejos.
+  if (diffDays(range.from ?? desk.today, range.to ?? desk.today) / UNIT_DAYS[unit] <= WIDE) return filter;
   const [first, last] = await Promise.all([edgeDay(desk, filter, 'asc'), edgeDay(desk, filter, 'desc')]);
   if (first === null || last === null) return null;
   if (diffDays(first, last) / UNIT_DAYS[unit] > MOST) throw badInput(own('agrupar_por'), own('Son demasiados tramos: agrupa por mes o por año, o acorta el periodo.'));
@@ -111,6 +113,13 @@ function latest(groups: readonly SummaryGroup[]): readonly SummaryGroup[] {
 }
 
 const COMPARE = ['periodo_anterior', 'año_pasado'] as const;
+
+/**
+ * Las mismas fechas un año antes, como las compara contabilidad: un febrero entero se lleva su 29. Solo cuando el tramo
+ * empieza el día 1; suelto, el 28 de febrero va contra el 28 y no contra dos días.
+ */
+const yearBefore = (from: IsoDate, end: IsoDate, to: IsoDate): { from: IsoDate; to: IsoDate } =>
+  from.endsWith('-01') ? lastYearRange(from, end, end < to) : { from: addMonths(from, -12), to: addMonths(end, -12) };
 
 export const resumir = defineTool({
   name: 'resumir_dinero',
@@ -145,7 +154,7 @@ export const resumir = defineTool({
     let before: TxFilter | null = null;
     if (comparar !== undefined) {
       if (range.from === null || range.to === null) throw badInput(own('comparar'), own('Para comparar hace falta un periodo con principio y fin.'));
-      const period = comparar === 'año_pasado' ? { from: addMonths(range.from, -12), to: addMonths(counted!, -12) } : sameDaysBefore({ from: range.from, to: range.to }, counted!, clock.rules);
+      const period = comparar === 'año_pasado' ? yearBefore(range.from, counted!, range.to) : sameDaysBefore({ from: range.from, to: range.to }, counted!, clock.rules);
       before = { ...filter, period };
     }
     const spread = by.by === 'period' ? await buckets(desk, filter, by.unit, range) : filter;
