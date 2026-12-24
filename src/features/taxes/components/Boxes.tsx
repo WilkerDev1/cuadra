@@ -66,7 +66,7 @@ function Box({ n, name, to, value, filled, copy, copyName, meta, total = false, 
   // La flecha va pegada a la última palabra: sola en su línea no dice nada.
   const cut = name.lastIndexOf(' ') + 1;
   return (
-    <li className="tx-box" data-filled={filled} data-total={total || undefined}>
+    <li className="tx-box" data-write={copy !== null || undefined} data-total={total || undefined}>
       <span className="tx-box__n num">{n}</span>
       {to === null ? (
         <span className="tx-box__name">{name}</span>
@@ -83,7 +83,7 @@ function Box({ n, name, to, value, filled, copy, copyName, meta, total = false, 
         <>
           {value}
           {copy === null ? null : <CopyButton text={copy} name={copyName ?? name} />}
-          {filled === 'hand' ? null : <span className="visually-hidden">{t('taxes.boxes.computed')}</span>}
+          {filled === 'hand' ? null : <span className="visually-hidden">{t(`taxes.boxes.${filled}`)}</span>}
         </>
       )}
       {meta == null ? null : <span className="tx-box__meta num">{meta}</span>}
@@ -151,7 +151,7 @@ function Paid({ part, m, href }: { part: SheetPart; m: FiscalMonth; href: (box: 
             const column = t(`taxes.column.${b.column!}`);
             const copy = copyOf(filled, b.amountMinor);
             return (
-              <li key={b.column}>
+              <li key={b.column} data-write={copy !== null || undefined}>
                 <span>{column}</span>
                 {amount(b.amountMinor)}
                 {copy === null ? null : <CopyButton text={copy} name={`${name}, ${column}`} />}
@@ -159,7 +159,7 @@ function Paid({ part, m, href }: { part: SheetPart; m: FiscalMonth; href: (box: 
             );
           })}
         </ul>
-        {filled === 'hand' ? null : <span className="visually-hidden">{t('taxes.boxes.computed')}</span>}
+        {filled === 'hand' ? null : <span className="visually-hidden">{t(`taxes.boxes.${filled}`)}</span>}
       </Box>
     );
   };
