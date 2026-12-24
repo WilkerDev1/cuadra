@@ -49,7 +49,7 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
   await row.click();
   await page.getByRole('button', { name: 'Editar', exact: true }).click();
   await choose(page.getByRole('combobox', { name: 'Qué día' }), 'Día 12');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
   await expect(page.getByText(/Cada día 12/).last()).toBeVisible();
   await page.getByRole('button', { name: 'Pausar', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Reanudar', exact: true })).toBeVisible();
@@ -127,7 +127,7 @@ test('apartados: crear uno, meter y sacar', async ({ page, colmado: _ }) => {
   await main.getByRole('link', { name: 'Navidad', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Navidad');
   await page.getByRole('textbox', { name: /^Meta/ }).fill('50000');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Crear apartado', exact: true }).click();
   await main.getByRole('button', { name: 'Apartar para Navidad' }).click();
   await page.getByRole('textbox', { name: 'Cuánto apartas' }).fill('2000');
   await page.keyboard.press('Enter');
@@ -166,7 +166,7 @@ test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado:
   await go(page, `/e/${ws}/por-venir/repartir`);
   const left = page.locator('.up-share__left .ui-amount').first();
   await expect(left).toBeVisible();
-  const field = page.getByRole('group', { name: 'Cuentas de ahorro' }).getByRole('textbox').first();
+  const field = page.getByRole('textbox', { name: 'Ahorros' });
   await field.fill('0');
   const before = minorOf(await left.innerText());
   await field.fill('1500');
