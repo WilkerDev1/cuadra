@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import writeXlsxFile from 'write-excel-file/node';
 import { expect, go, test } from './fixtures';
-import { choose as pick, searchList } from './helpers';
+import { choose as pick, concept, searchList } from './helpers';
 
 /** Día `n` del mes pasado, dd/mm/aaaa. Hoy es el del navegador de las pruebas (zona fija en fixtures.ts). */
 function lastMonth(n: number): string {
@@ -144,7 +144,10 @@ test('un archivo compartido desde otra app llega sin red y sin dejar copia', asy
     // Una frase abre el formulario; una lista, Traer.
     await share({ texto: 'pagué 350 de hielo' }, null);
     await page.goto('/?compartido=1');
-    await expect(page.getByRole('button', { name: /^350: Monto/ })).toBeVisible();
+    const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+    await expect(form.getByText('Leído de tu texto')).toBeVisible();
+    await expect(form.getByRole('status').filter({ hasText: '350.00' }).first()).toBeVisible();
+    await expect(concept(form)).toHaveValue(/hielo/i);
     await share({ texto: 'hielo 300\npan 200\nagua 50' }, null);
     await page.goto('/?compartido=1');
     await expect(page.getByRole('dialog', { name: 'Traer datos' }).getByRole('button', { name: 'Traer 3 movimientos' })).toBeVisible();
