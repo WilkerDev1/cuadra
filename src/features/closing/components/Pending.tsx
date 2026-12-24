@@ -120,6 +120,7 @@ export function Pending({ lines, signals, count, steps }: { lines: readonly Pend
                   rowId={s.key}
                   wrap
                   stacked
+                  long
                   lead={<TintMark {...thingMark('signal')} />}
                   title={w.title}
                   name={w.title}

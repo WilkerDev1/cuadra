@@ -189,7 +189,12 @@ export function Component() {
         </div>
         {closed.length === 0 ? null : (
           <RestPanel title={t('review.questions.closedTitle')} inline="rev-section" fit>
-            <Closed questions={closed} busy={reopen.isPending} onReopen={(id) => reopen.mutate(id)} />
+            <Closed
+              questions={closed}
+              busy={reopen.isPending}
+              // Su botón se va con la fila: el foco sigue a la pregunta hasta donde queda.
+              onReopen={(id) => reopen.mutate(id, { onSuccess: () => (wanted.current = { id, state: 'any' }) })}
+            />
           </RestPanel>
         )}
       </>

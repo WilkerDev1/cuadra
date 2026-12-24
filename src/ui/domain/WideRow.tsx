@@ -19,7 +19,7 @@ export interface RowCell {
   wide?: boolean;
 }
 
-export interface WideRowProps extends Omit<ListItemProps, 'lead' | 'meta' | 'extra' | 'control' | 'stacked' | 'wrap' | 'title' | 'icon' | 'trailing'> {
+export interface WideRowProps extends Omit<ListItemProps, 'lead' | 'meta' | 'extra' | 'control' | 'stacked' | 'long' | 'wrap' | 'title' | 'icon' | 'trailing'> {
   /** Lo que se reconoce sin leer: `PersonMark`, `TintMark`, el logotipo. Obligatorio. */
   lead: ReactNode;
   title: string;
@@ -52,8 +52,9 @@ export function WideRow({ title, name = title, lead, minor, currency, amount, ce
       name={name}
       wrap
       stacked
+      long={long}
       lead={lead}
-      className={cx('ui-row-swipe--wide', `ui-row-swipe--c${cells.length}`, !some && 'ui-row-swipe--bare', long && 'ui-row-swipe--long', className)}
+      className={cx('ui-row-swipe--wide', `ui-row-swipe--c${cells.length}`, !some && 'ui-row-swipe--bare', className)}
       {...(figure === undefined ? {} : { trailing: figure })}
       {...(cells.length === 0
         ? {}

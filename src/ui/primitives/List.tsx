@@ -44,6 +44,8 @@ export interface ListItemProps {
   muted?: boolean;
   /** El título y la segunda línea caben en dos renglones: nombres de persona. Con `control` al lado, siempre: queda poco sitio. */
   wrap?: boolean;
+  /** Con `stacked`, en estrecho el nombre se queda con la línea entera, sin recortar, y la cifra baja junto a su botón. */
+  long?: boolean;
   /** Se puede marcar: `selection.mark(id)` de `useSelection`, con `rowId`. */
   mark?: RowMarkState;
   /** `id` de la fila para la selección y el teclado de la lista (`data-row`). */
@@ -81,7 +83,7 @@ function useListItem(ref: RefObject<HTMLElement | null>) {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`, que la anuncia como su elemento. */
-export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, long = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
   const id = useId();
@@ -152,7 +154,7 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
   return (
     <div
       ref={scroller}
-      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', flow && 'ui-row-swipe--flow', className)}
+      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', long && 'ui-row-swipe--long', flow && 'ui-row-swipe--flow', className)}
       data-voided={voided === true || undefined}
       data-muted={muted === true || undefined}
       data-selected={selected === true || mark?.checked === true || undefined}
