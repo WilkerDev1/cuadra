@@ -106,6 +106,8 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.changes': 'Cambios',
   'export.col.author': 'Hecho con',
   'export.author.unnamed': 'Asistente',
+  'export.author.cli': 'Terminal',
+  'export.author.android': 'Teléfono',
   'export.col.periodOpening': 'Saldo inicial del periodo',
   'export.col.openingsInPeriod': 'Saldos iniciales en el periodo',
   'export.col.transfersIn': 'Transferencias entrantes',
@@ -482,6 +484,13 @@ function changeText(c: AuditEntry['changes'][number]): string {
   return `${c.path}: ${show(c.old)} → ${show(c.new)}`;
 }
 
+/** El programa y, si no fue en la app, por dónde entró. */
+function madeWith({ via, client }: NonNullable<AuditEntry['author']>, t: Translate | undefined): string {
+  if (via !== 'cli' && via !== 'android') return client || label(t, 'export.author.unnamed');
+  const door = label(t, `export.author.${via}`);
+  return client === '' ? door : `${client} (${door.toLowerCase()})`;
+}
+
 /** Historial como hoja. El mensaje se traduce con `t(message, params)` (claves 'audit.*'). */
 export function auditToSheet(
   entries: AuditEntry[],
@@ -511,7 +520,7 @@ export function auditToSheet(
       e.accountId === null ? null : (names.get(e.accountId) ?? e.accountId),
       label(t, e.message, params),
       e.changes.length === 0 ? null : e.changes.map(changeText).join('; '),
-      ...(!assisted ? [] : [e.author === undefined ? null : e.author.client || label(t, 'export.author.unnamed')]),
+      ...(!assisted ? [] : [e.author === undefined ? null : madeWith(e.author, t)]),
     ];
   });
   return { name: ctx.name ?? label(t, 'export.sheet.audit'), columns, rows };

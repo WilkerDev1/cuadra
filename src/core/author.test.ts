@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readMeta, writeMeta } from './author';
+import { auditToSheet } from './export/tabular';
 import { CLAUDE, composeKit, type ComposeKit } from './compose.testkit';
 
 describe('lo que se firma', () => {
@@ -48,6 +49,14 @@ describe('en el historial', () => {
     await k.driver.exec('DROP TRIGGER audit_no_update');
     await k.driver.run('UPDATE audit_log SET meta = NULL WHERE id = ?', [r.entries[0]!.id]);
     expect((await k.cuadra.integrity.verify(k.ws)).ok).toBe(false);
+  });
+
+  it('la hoja exportada dice por dónde entró', async () => {
+    for (const [via, client] of [['mcp', 'Claude'], ['cli', 'Claude Code'], ['android', '']] as const) {
+      await k.cuadra.compose({ via, client, model: null }, (c) => note(c, via), { workspaceId: k.ws, mode: 'commit', expect: null });
+    }
+    const sheet = auditToSheet((await k.cuadra.audit.list(k.ws, { assisted: true })).items);
+    expect(sheet.rows.map((r) => r.at(-1))).toEqual(['Teléfono', 'Claude Code (terminal)', 'Claude']);
   });
 
   it.each(['assistant', 'mcp', 'cli', 'android'] as const)('lo que entra por «%s» se dice, se filtra y viaja en el respaldo', async (via) => {
