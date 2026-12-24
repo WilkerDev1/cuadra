@@ -706,6 +706,16 @@ describe('terminar, reabrir y descartar', () => {
     expect(await codeOf(R().update(v.statement.id, { throughDate: '2027-01-01' }))).toBe('invalid_date');
     expect((await R().markBefore(v.statement.id)).value.ready).toBe(true);
   });
+
+  it('acortar la fecha suelta lo marcado que queda después', async () => {
+    const first = await opening(100_000);
+    const sale = await add('2026-06-28', 5_000, 'Venta');
+    const v = await start({ closingMinor: 105_000, throughDate: '2026-06-30' });
+    await R().mark(v.statement.id, [first, sale]);
+    const s = await R().update(v.statement.id, { throughDate: '2026-06-15' });
+    expect(s.value).toMatchObject({ reconciledMinor: 100_000, differenceMinor: 5_000, ready: false });
+    expect((await R().get(v.statement.id)).marked.map((t) => t.id)).toEqual([first]);
+  });
 });
 
 describe('la casilla «Conciliado» de antes', () => {

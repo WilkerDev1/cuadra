@@ -1106,6 +1106,11 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (patch.throughDate !== undefined) await assertThrough(ctx.tx, core.account.id, next.through, core.lines.at(-1)?.date ?? core.row.from_date, ctx.clock.today());
         await ctx.tx.run('UPDATE statements SET opening_minor = ?, closing_minor = ?, through_date = ?, updated_at = ? WHERE id = ?', [next.opening, next.closing, next.through, nowOf(ctx), id]);
         ctx.touch('statements');
+        // Acortar la fecha suelta lo marcado sin línea que queda después: a esa fecha el banco aún no lo había pasado.
+        if (next.through < core.row.through_date) {
+          await ctx.tx.run('DELETE FROM statement_items WHERE statement_id = ? AND line_id IS NULL AND transaction_id IN (SELECT t.id FROM transactions t WHERE t.account_id = ? AND t.date > ?)', [id, core.account.id, next.through]);
+          ctx.touch('statement_items');
+        }
         return answer(ctx, core);
       }),
 

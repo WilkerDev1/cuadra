@@ -155,8 +155,17 @@ export function useDesk(view: StatementView) {
   const update = (next: Parameters<typeof cuadra.reconciliation.update>[1]): Promise<boolean> =>
     run('all', async () => {
       const { openingMinor, closingMinor, throughDate } = view.statement;
+      // Al acortar la fecha el núcleo suelta lo marcado que queda después: deshacer lo vuelve a marcar.
+      const until = next.throughDate;
+      const dropped = until === undefined ? [] : view.marked.filter((m) => !m.voided && m.date > until).map((m) => m.id);
       settle((await cuadra.reconciliation.update(id, next)).value);
-      remember(async () => settle((await cuadra.reconciliation.update(id, { openingMinor, closingMinor, throughDate })).value), { key: 'reconciliation.toast.updated' });
+      remember(
+        async () => {
+          const back = await cuadra.reconciliation.update(id, { openingMinor, closingMinor, throughDate });
+          settle((dropped.length === 0 ? back : await cuadra.reconciliation.mark(id, dropped)).value);
+        },
+        { key: dropped.length === 0 ? 'reconciliation.toast.updated' : 'reconciliation.toast.updatedUnmarked', params: { count: dropped.length } },
+      );
     });
 
   const finish = (): Promise<boolean> =>

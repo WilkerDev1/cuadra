@@ -88,6 +88,7 @@ export default {
   'reconciliation.toast.released': 'Pareja suelta',
   'reconciliation.toast.marked': '{count, plural, one {# marcado} other {# marcados}}',
   'reconciliation.toast.updated': 'Corregido',
+  'reconciliation.toast.updatedUnmarked': '{count, plural, one {Corregido y # sin marcar} other {Corregido y # sin marcar}}',
   'reconciliation.toast.reopened': 'Conciliación abierta otra vez',
   'reconciliation.toast.finished': 'Conciliación terminada',
   'reconciliation.toast.discarded': 'Conciliación descartada',
