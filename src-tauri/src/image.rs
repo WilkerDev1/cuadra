@@ -80,7 +80,8 @@ impl Image {
         // `immutable`: de solo lectura y sin diario. Con WAL, escribir en dos archivos no sería atómico entre ellos.
         let attached = conn.execute(&format!("ATTACH DATABASE ?1 AS {alias}"), [read_only_uri(&self.path)?]);
         let _ = conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);
-        attached?;
+        // El mensaje de SQLite trae la ruta privada del temporal: no sale de aquí.
+        attached.map_err(|err| DbError { message: "no se pudo abrir la imagen".into(), ..DbError::from(err) })?;
         self.alias = Some(alias.to_string());
         if let Err(err) = check_book(conn, alias) {
             self.detach(conn)?;
@@ -292,6 +293,7 @@ mod tests {
         ] {
             let err = send(&mut open, &tmp, bytes, len).expect_err(what);
             assert!(err.message.contains(says), "{what}: {}", err.message);
+            assert!(!err.message.contains("cuadra-"), "{what} enseña la ruta: {}", err.message);
             open.image_drop().unwrap();
             assert_clean(&open, &tmp);
         }
