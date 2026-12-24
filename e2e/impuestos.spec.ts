@@ -369,7 +369,10 @@ test('lo declarado se ve cuando hoy saldría otra cifra, y volver a marcar empie
   const credit = sheet(page).getByRole('textbox', { name: 'Saldo a favor que declaraste' });
   await expect(credit).toHaveValue(/^5,?000(\.00)?$/);
   await expect(reference).toHaveValue(receipt);
-  await expect(sheet(page).getByText(/^Tu libro da hoy /)).toBeVisible();
+  const todays = minorOf(await sheet(page).getByText(/^Tu libro da hoy /).innerText());
+  await sheet(page).getByRole('button', { name: 'Usar esa cifra' }).click();
+  await expect.poll(async () => Number((await credit.inputValue()).replace(/,/g, '')) * 100).toBe(todays);
+  await credit.fill('5000');
   await reference.fill(`${receipt}-R`);
   await mark();
   await expect(sheet(page).getByRole('button', { name: 'Marcar presentado' })).toHaveCount(0);

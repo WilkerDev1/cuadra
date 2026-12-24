@@ -139,7 +139,7 @@ function Mark({ obligation, period, o, filing, m }: { obligation: ObligationKey;
       {todays ? (
         <div className="tx-today">
           <p className="num">{t('taxes.file.today', { amount: words.money(m.vat.newCreditMinor) })}</p>
-          <Button variant="ghost" size="sm" onClick={() => { setCredit({ minor: m.vat.newCreditMinor, ok: true }); sheet.setDirty(true); }}>{t('taxes.fix.use', { value: words.money(m.vat.newCreditMinor) })}</Button>
+          <Button variant="ghost" size="sm" onClick={() => { setCredit({ minor: m.vat.newCreditMinor, ok: true }); sheet.setDirty(true); }}>{t('taxes.file.useToday')}</Button>
         </div>
       ) : null}
       <p className="tx-note">{t('taxes.file.note')}</p>

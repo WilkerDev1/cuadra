@@ -160,8 +160,8 @@
 .tx-changed p:has(svg), .tx-steps__title { display: flex; gap: var(--s-2); }
 .tx-changed p svg, .tx-steps__title svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); margin-block-start: 0.125rem; }
 .tx-changed ul { margin: 0; padding: 0; list-style: none; }
-.tx-hero__differs { display: flex; align-items: center; gap: var(--s-1); min-block-size: var(--touch); justify-self: start; color: inherit; font-weight: var(--w-medium); }
-.tx-hero__differs svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.tx-hero__differs { display: block; align-content: center; min-block-size: var(--touch); justify-self: start; color: inherit; font-weight: var(--w-medium); }
+.tx-hero__differs svg { display: inline-block; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-inline-start: var(--s-1); vertical-align: text-bottom; }
 .tx-today { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); margin-block-start: calc(var(--s-3) * -1); padding-inline: var(--s-4); }
 .tx-steps > ol { display: grid; gap: var(--s-5); margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .tx-steps > ol > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); counter-increment: step; }
@@ -191,7 +191,7 @@
 .tx-box > .tx-box__n { grid-area: 1 / 1; font: var(--type-label-lg); color: var(--c-on-surface-variant); }
 .tx-box__name { flex: 1; min-inline-size: 0; display: block; align-content: center; min-block-size: var(--touch); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .tx-box > .tx-box__name { grid-area: 1 / 2; }
-.tx-box__end { white-space: nowrap; }
+.tx-end { white-space: nowrap; }
 a.tx-box__name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .tx-box__name svg { display: inline-block; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-inline-start: var(--s-1); vertical-align: text-bottom; color: var(--c-on-surface-variant); }
 .tx-box > .tx-box__meta { grid-area: 2 / 2; margin-block-start: calc(var(--s-2) * -1); padding-block-end: var(--s-2); font: var(--type-body-sm); color: var(--c-on-surface-variant); }

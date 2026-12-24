@@ -73,7 +73,7 @@ function Box({ n, name, to, value, filled, copy, copyName, meta, total = false, 
       ) : (
         <Link className="tx-box__name" to={to} viewTransition>
           {name.slice(0, cut)}
-          <span className="tx-box__end">
+          <span className="tx-end">
             {name.slice(cut)}
             <ChevronRight aria-hidden="true" />
           </span>
@@ -193,7 +193,7 @@ function Ir17Boxes({ sheet, rows, month }: { sheet: Ir17Sheet; rows: readonly Ir
         const name = nameOf('ir17', b, sheet.boxes);
         // En un concepto se escribe el monto imponible; el impuesto que sale, al lado, para comprobarlo.
         const minor = line?.baseMinor ?? b.amountMinor;
-        const meta = line === null ? null : line.rateBp === null ? t('taxes.ir17.withheldOn', { amount: words.money(line.withheldMinor) }) : t('taxes.ir17.baseNote', { amount: words.money(line.taxMinor) });
+        const meta = line === null ? null : line.rateBp === null ? t('taxes.ir17.baseHeld', { amount: words.money(line.withheldMinor) }) : t('taxes.ir17.baseNote', { amount: words.money(line.taxMinor) });
         return (
           <Box key={b.box} n={b.box} name={name} to={minor === 0 && b.amountMinor === 0 ? null : taxHref(ws, `detras/ir17-${b.box}`, month)} value={amount(minor)} filled={filled} copy={copyOf(filled, minor)} meta={meta} {...(line === null ? {} : { copyName: t('taxes.box.base', { name }) })} />
         );

@@ -93,6 +93,7 @@ La pantalla enseña en cada casilla lo que va escrito en ella y solo pone botón
 
 - **A1 a A8.** La Oficina Virtual las llena con el 607, salvo en el RST, con el libro de ventas de una solución fiscal o con e-CF. Cuadra no las pide a quien factura en papel. Con facturación electrónica, mixta o sin contestar, se escriben.
 - **A44.** La llena con el 606.
+- **A34 a A42** (constructoras y comisionistas) no las lleva Cuadra: si tocan, se llenan a mano allí.
 - **A54.** La hoja de cálculo la calcula; el instructivo dice que hay que colocarla y que la Oficina Virtual la comprueba. Se enseña como casilla que se escribe cuando hay ventas gravadas y exentas a la vez, o ITBIS en proporcionalidad.
 
 ## Sin confirmar
