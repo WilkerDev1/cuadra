@@ -11,7 +11,7 @@ import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PageHeader, PeriodPicker } from '../../../ui';
-import { filterChips, isDateLimited, withSearchText } from '../logic/filterChips';
+import { filterChips, isDateLimited, spaceNames, withSearchText } from '../logic/filterChips';
 import { useCurrency, useFilterNames, useLookups } from '../data';
 import { FilterSheet, type FilterSection } from './FilterSheet';
 import { SearchBox } from './SearchBox';
@@ -43,13 +43,13 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sh
   };
   const money = useMoneyFormat();
   const names = useFilterNames(filter);
-  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, today, currency });
-  // El periodo que había antes de que una fecha escrita abriera «Todo»; vale mientras lo buscado sea lo que lo abrió.
   const clock = useSpaceClock();
+  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, today, currency, rules: clock.rules });
+  // El periodo que había antes de que una fecha escrita abriera «Todo»; vale mientras lo buscado sea lo que lo abrió.
   const memo = useRef<{ text: string; before: DateRange | null }>({ text: '', before: null });
   const before = () => (memo.current.text === (filter.text ?? '') ? memo.current.before : null);
   const search = (text: string, how?: { replace?: boolean }) => {
-    const next = withSearchText(filter, text, clock, before());
+    const next = withSearchText(filter, text, clock, before(), spaceNames(accounts, fields));
     memo.current = { text: next.filter.text ?? '', before: next.before };
     setFilter(next.filter, how);
   };

@@ -5,22 +5,24 @@
 // es el de la lista. Lo demás se busca primero por sus nombres y solo entonces se calculan las cifras de lo que se
 // enseña, con las funciones de siempre.
 import { matchesContact, type Searchable } from '../contacts';
-import { addDays } from '../dates';
+import { addDays, type PeriodRules } from '../dates';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
-import { readQuery, withoutPiece, type QueryPiece } from '../search/read';
+import { literalPiece, mayBeName, readQuery, withoutPiece, type QueryPiece } from '../search/read';
 import { compileFilter } from '../sql/filter';
-import { textConditions } from '../sql/text-filter';
-import { normalizeSearch } from '../text';
+import { byCost, namedSql, pieceConditions } from '../sql/text-filter';
+import { escapeLike, normalizeSearch } from '../text';
+import { sameContactSql } from './contact-store';
 import type { InvoiceState } from '../invoice-math';
-import type { AccountType, ContactKind, DebtSide, Direction, Id, InvoiceKind, IsoDate, Minor, TxFilter, TxKind } from '../types';
+import type { AccountType, ContactKind, DebtSide, Direction, Id, InvoiceKind, IsoDate, Minor, ScheduleKind, TxFilter, TxKind } from '../types';
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
 import { spaceMoney } from './balances';
 import { duesOf, loadDebtStatus, loadLedgers } from './debt-store';
 import { loadGoals } from './goals';
 import { listInvoices } from './invoices';
-import { loadSchedules } from './schedule-store';
+import { loadOccurrences, loadSchedules, openOccurrences, rowsOf } from './schedule-store';
+import { spaceClock, withRules } from './space-clock';
 
 /** A igualdad de coincidencia, en este orden. */
 export const SEARCH_KINDS = ['transaction', 'contact', 'account', 'invoice', 'debt', 'san', 'goal', 'schedule', 'category', 'report', 'reconciliation'] as const;
@@ -41,11 +43,13 @@ export type SearchHit = Base &
   (
     | { kind: 'transaction'; txKind: TxKind; direction: Direction; account: string; counterAccount: string | null; category: string | null }
     /** `side`: el lado que se dice, y del que son `amountMinor` y `since`: el que debe; si no, al que se le debe. */
-    | { kind: 'contact'; side: DebtSide | null; owedMinor: Minor; oweMinor: Minor; since: IsoDate | null; contactKind: ContactKind | null }
+    /** `usual`: sin nada pendiente y si casi todo con ella es al contado, hacia dónde va el dinero. */
+    | { kind: 'contact'; side: DebtSide | null; owedMinor: Minor; oweMinor: Minor; since: IsoDate | null; contactKind: ContactKind | null; usual: 'income' | 'expense' | null }
     | { kind: 'account'; accountType: AccountType }
     | { kind: 'invoice'; docKind: InvoiceKind; number: number | null; contact: string | null; invoiceState: InvoiceState; pendingMinor: Minor }
     | { kind: 'debt'; side: DebtSide; overdueMinor: Minor; settled: boolean }
-    | { kind: 'schedule'; txKind: TxKind; subscription: boolean; account: string }
+    /** `date`: la fecha que toca (la primera sin registrar ni omitir). `estimate`: su monto cambia cada vez. */
+    | { kind: 'schedule'; txKind: ScheduleKind; subscription: boolean; account: string; estimate: boolean }
     | { kind: 'goal' }
     | { kind: 'san' }
     | { kind: 'category'; fieldId: Id; field: string }
@@ -58,6 +62,8 @@ export interface SearchGroup {
   /** Todos los que coinciden, no solo los de `hits`. En movimientos, los que contará la lista. */
   total: number;
   hits: SearchHit[];
+  /** De esos, los que van dentro de otra fila: la entrada de una transferencia se cuenta en su salida. */
+  folded?: number;
 }
 
 export interface SearchInput {
@@ -86,17 +92,40 @@ export interface SearchRef {
   id: Id;
 }
 
+/** Una de las veces que algo se llamó igual. */
+export interface Namesake {
+  id: Id;
+  date: IsoDate;
+  seq: number;
+  direction: Direction;
+  description: string;
+  amountMinor: Minor;
+}
+
 export interface SearchService {
   find(workspaceId: Id, input: SearchInput): Promise<SearchResults>;
   /** Unas cosas por su id, como están ahora y en ese orden. Lo que ya no está no sale. */
   lookup(workspaceId: Id, refs: readonly SearchRef[]): Promise<SearchHit[]>;
   /** Las personas y las cuentas que más se mueven en los últimos tres meses. */
   frequent(workspaceId: Id): Promise<SearchHit[]>;
+  /**
+   * Los movimientos que se llaman justo así, alrededor de `day` o los últimos. Para dibujar lo marcado: va por el
+   * principio del texto y por fechas, sin la regla entera de búsqueda, que con un concepto largo recorre todo el libro.
+   */
+  namesakes(workspaceId: Id, input: { name: string; kind: TxKind; day: IsoDate | null }): Promise<Namesake[]>;
 }
 
 export const SEARCH_LIMIT = 8;
 /** Hasta tantas coincidencias, los movimientos se traen de una pasada. */
 const FEW = 1_000;
+/** Cuántos movimientos al contado por cada fiado hacen de alguien «casi todo al contado». */
+const CASH_PER_CREDIT = 4;
+/** Hasta dónde se mira la próxima fecha de un fijo: cabe uno anual. */
+const AHEAD_DAYS = 400;
+/** De quienes se llaman igual: los de antes del día, incluido, y los de después. Y cuántos se miran para hallarlos. */
+const BEFORE = 24;
+const AFTER = 12;
+const LOOKED = 200;
 export const SEARCH_LIMIT_ONE = 50;
 
 /** El filtro de la lista que enseña los movimientos de una búsqueda. */
@@ -106,6 +135,9 @@ export const searchFilter = (text: string): TxFilter => ({ period: { preset: 'al
 const SAID: Record<Exclude<SearchKind, 'transaction'>, string> = {
   contact: 'persona', account: 'cuenta', invoice: 'factura', debt: 'deuda', schedule: 'fijo', goal: 'apartado', san: 'san', category: 'categoria', report: 'vista informe', reconciliation: 'conciliacion',
 };
+
+/** Lo que además se dice de un documento según lo que es (de todos se dice «factura»). */
+const DOCUMENT_SAID: Record<InvoiceKind, string> = { invoice: '', quote: 'cotizacion', credit_note: 'nota de credito' };
 
 /** Una cosa con nombre, antes de calcular sus cifras. */
 interface Named {
@@ -130,7 +162,10 @@ interface Scope {
   workspaceId: Id;
   today: IsoDate;
   minorDigits: number;
+  rules: PeriodRules;
 }
+
+const SAME_CONTACT = sameContactSql('contact');
 
 /** Los nombres fusionados con la opción `o`: siguen valiendo para encontrarla. */
 const MERGED = "(SELECT group_concat(m.label, ' ') FROM field_options m WHERE m.merged_into_id = o.id)";
@@ -140,8 +175,18 @@ export function createSearchService(deps: CoreDeps): SearchService {
 
   const scopeOf = async (tx: SqlExecutor, workspaceId: Id): Promise<Scope> => {
     const row = await tx.get<{ minor_digits: number }>('SELECT minor_digits FROM workspaces WHERE id = :ws', { ws: workspaceId });
-    return { workspaceId, today: clock.today(), minorDigits: Number(row?.minor_digits ?? 2) };
+    const { rules } = await spaceClock(tx, clock, workspaceId);
+    return { workspaceId, today: clock.today(), minorDigits: Number(row?.minor_digits ?? 2), rules };
   };
+
+  /** Lo escrito, en trozos. Si trae un número y es, entero, el nombre de algo, no se parte («Caja 2»). */
+  async function piecesOf(tx: SqlExecutor, scope: Scope, text: string): Promise<QueryPiece[]> {
+    const pieces = readQuery(text, scope.today, scope.rules);
+    if (!mayBeName(pieces)) return pieces;
+    const params: Record<string, string> = { ws: scope.workspaceId };
+    const named = namedSql(text, { ws: ':ws', add: (v) => ((params['name'] = String(v)), ':name') });
+    return (await tx.get<{ yes: number }>(`SELECT ${named} AS yes`, params))?.yes === 1 ? [literalPiece(text)] : pieces;
+  }
 
   // ── Movimientos ────────────────────────────────────────────────────────────────────
 
@@ -162,8 +207,9 @@ export function createSearchService(deps: CoreDeps): SearchService {
 
   const NEWEST = 'ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT :lim';
 
-  async function transactions(tx: SqlExecutor, scope: Scope, text: string, status: 'active' | 'voided', limit: number): Promise<{ total: number; hits: SearchHit[] }> {
-    const { where, params } = compileFilter({ ...searchFilter(text), status }, { workspaceId: scope.workspaceId, clock });
+  /** `pieces`: lo que devolvió `piecesOf`; si aún podría ser un nombre es que ya preguntó y no lo es. */
+  async function transactions(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], status: 'active' | 'voided', limit: number): Promise<{ total: number; folded?: number; hits: SearchHit[] }> {
+    const { where, params } = compileFilter({ ...searchFilter(text), status }, { workspaceId: scope.workspaceId, clock: withRules(clock, scope.rules), unnamed: mayBeName(pieces) });
     // Lo escrito se mira fila por fila: recorrer la tabla entera cuesta la mitad que ir saltando por un índice. Con pocas
     // coincidencias, esa pasada ya las trae todas; con muchas, se cuentan aparte y las primeras salen por el de fechas,
     // que se detiene en cuanto las tiene.
@@ -182,10 +228,25 @@ export function createSearchService(deps: CoreDeps): SearchService {
     );
     // Una transferencia es una fila: la entrada se calla si su salida también sale.
     const out = new Set(rows.filter((r) => r.kind === 'transfer' && r.direction === 'out').map((r) => r.transfer_group_id));
-    return { total, hits: rows.filter((r) => !(r.kind === 'transfer' && r.direction === 'in' && out.has(r.transfer_group_id))).slice(0, limit).map(txHit) };
+    const own = rows.filter((r) => !(r.kind === 'transfer' && r.direction === 'in' && out.has(r.transfer_group_id)));
+    return { total, folded: rows.length - own.length, hits: own.slice(0, limit).map(txHit) };
   }
 
   // ── Lo que tiene nombre ────────────────────────────────────────────────────────────
+
+  /** Lo que más se hace con alguien sin nada pendiente: si casi todo es al contado, eso; si hay mucho fiado, nada. */
+  async function usualWith(tx: SqlExecutor, id: Id): Promise<'income' | 'expense' | null> {
+    const row = await tx.get<{ i: number | null; o: number | null; credit: number }>(
+      `SELECT SUM(t.kind = 'income') AS i, SUM(t.kind = 'expense') AS o,
+         (SELECT COUNT(*) FROM debt_entries c JOIN debts d ON d.id = c.debt_id WHERE d.contact_option_id IN ${SAME_CONTACT} AND c.kind = 'charge' AND c.voided_at IS NULL) AS credit
+       FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
+       WHERE v.value_option_id IN ${SAME_CONTACT} AND t.status = 'active' AND t.kind IN ('income', 'expense')
+         AND NOT EXISTS (SELECT 1 FROM debt_entries p WHERE p.transaction_id = t.id)`,
+      { contact: id },
+    );
+    const [income, out] = [Number(row?.i ?? 0), Number(row?.o ?? 0)];
+    return income + out > 0 && income + out >= CASH_PER_CREDIT * Number(row?.credit ?? 0) ? (income >= out ? 'income' : 'expense') : null;
+  }
 
   async function contacts(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
     const rows = await tx.all<{ id: Id; label: string; legal_name: string | null; tax_id: string | null; phone: string | null; kind: ContactKind | null; off: string | null; merged: string | null }>(
@@ -219,6 +280,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
         return {
           kind: 'contact', id: r.id, title: r.label, date: null, amountMinor: shown?.minor ?? null, state: this.state,
           side, owedMinor: sum.owed.minor, oweMinor: sum.owe.minor, since: shown?.since ?? null, contactKind: r.kind,
+          usual: side === null ? await usualWith(exec, r.id) : null,
         };
       },
     }));
@@ -260,7 +322,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
       kind: 'invoice',
       id: r.id,
       title: r.contact ?? '',
-      also: `${r.number ?? ''} ${r.fiscal ?? ''} ${r.words ?? ''}`,
+      also: `${DOCUMENT_SAID[r.kind]} ${r.number ?? ''} ${r.fiscal ?? ''} ${r.words ?? ''}`,
       codes: [r.number === null ? '' : String(r.number), r.fiscal ?? ''],
       date: r.date,
       amounts: [Number(r.total)],
@@ -310,13 +372,11 @@ export function createSearchService(deps: CoreDeps): SearchService {
     const labels = new Map(
       (await tx.all<{ id: Id; label: string }>('SELECT o.id, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws', { ws: scope.workspaceId })).map((r) => [r.id, r.label]),
     );
+    let dates: ReturnType<typeof loadOccurrences> | null = null;
     return items.map((s) => {
       const subscription = marked.has(s.id);
       const account = names.get(s.accountId) ?? '';
       const values = Object.values(s.values).map((v) => (v.type === 'list' ? (labels.get(v.optionId) ?? '') : v.type === 'text' ? v.value : ''));
-      const hit: SearchHit = {
-        kind: 'schedule', id: s.id, title: s.description, date: null, amountMinor: s.amountMinor, state: 'active', txKind: s.kind, subscription, account,
-      };
       return {
         kind: 'schedule' as const,
         id: s.id,
@@ -325,7 +385,14 @@ export function createSearchService(deps: CoreDeps): SearchService {
         date: null,
         amounts: [s.amountMinor],
         state: 'active' as const,
-        finish: () => hit,
+        async finish(exec) {
+          dates ??= loadOccurrences(exec, { workspaceId: scope.workspaceId });
+          const [due] = openOccurrences(s, rowsOf(await dates, s.id), addDays(scope.today, AHEAD_DAYS));
+          return {
+            kind: 'schedule', id: s.id, title: s.description, date: due?.date ?? null, amountMinor: s.amountMinor, state: 'active', txKind: s.kind, subscription, account,
+            estimate: s.amountIsEstimate,
+          } satisfies SearchHit;
+        },
       };
     });
   }
@@ -416,7 +483,8 @@ export function createSearchService(deps: CoreDeps): SearchService {
     return pieces.every((p) => {
       if (p.type === 'word') {
         const [term] = p.terms as [string];
-        return hay.includes(term) || (thing.person !== undefined && matchesContact(thing.person, term));
+        const found = /^\d{1,2}$/.test(term) ? tokens.some((t) => t.endsWith(term)) : hay.includes(term);
+        return found || (thing.person !== undefined && matchesContact(thing.person, term));
       }
       if (p.type === 'date') return (thing.date !== null && thing.date >= p.from && thing.date <= p.to) || p.terms.every((w) => words.has(w));
       // Un número: el monto de la cosa, o un número suyo entero o por el final.
@@ -455,10 +523,10 @@ export function createSearchService(deps: CoreDeps): SearchService {
     const rank = (a: (typeof found)[number], b: (typeof found)[number]) =>
       b.score - a.score || Number(a.thing.state !== 'active') - Number(b.thing.state !== 'active') || (b.thing.date ?? '').localeCompare(a.thing.date ?? '') || a.thing.title.localeCompare(b.thing.title, 'es');
 
-    let moves = kinds.has('transaction') ? await transactions(tx, scope, text, 'active', limit) : { total: 0, hits: [] };
+    let moves = kinds.has('transaction') ? await transactions(tx, scope, text, pieces, 'active', limit) : { total: 0, hits: [] };
     let chosen = alive;
     if (moves.total === 0 && alive.length === 0) {
-      if (kinds.has('transaction')) moves = await transactions(tx, scope, text, 'voided', limit);
+      if (kinds.has('transaction')) moves = await transactions(tx, scope, text, pieces, 'voided', limit);
       chosen = found;
     }
 
@@ -472,7 +540,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
         const exact = moves.hits.some((h) => normalizeSearch(h.title) === said);
         // Por un monto o una fecha, lo que se busca son movimientos.
         const bare = pieces.every((p) => p.type !== 'word');
-        groups.push({ kind, total: moves.total, hits: moves.hits, score: exact ? 90 : bare ? 70 : 50 });
+        groups.push({ kind, total: moves.total, ...(moves.folded ? { folded: moves.folded } : {}), hits: moves.hits, score: exact ? 90 : bare ? 70 : 50 });
         continue;
       }
       const mine = chosen.filter((f) => f.thing.kind === kind).sort(rank);
@@ -483,29 +551,29 @@ export function createSearchService(deps: CoreDeps): SearchService {
       groups.push({ kind, total: mine.length - (mine.length > 0 && best !== null && best.kind === kind ? 1 : 0), hits, score: shown[0]!.score });
     }
     groups.sort((a, b) => b.score - a.score);
-    return { things, best, groups: groups.map(({ kind, total, hits }) => ({ kind, total, hits })) };
+    return { things, best, groups: groups.map(({ score: _, ...group }) => group) };
   }
 
-  /** Cuántas cosas salen, sin calcular nada más. */
+  /** Cuántas cosas salen, sin calcular nada más. `movements`: si merece la pena mirar el libro. */
   async function count(tx: SqlExecutor, scope: Scope, text: string, things: readonly Named[], movements: boolean): Promise<number> {
-    const pieces = readQuery(text, scope.today);
+    const pieces = await piecesOf(tx, scope, text);
     const own = things.filter((n) => n.state !== 'voided' && matches(n, pieces, scope)).length;
-    const moves = movements ? (await transactions(tx, scope, text, 'active', 0)).total : 0;
+    const moves = movements ? (await transactions(tx, scope, text, pieces, 'active', 0)).total : 0;
     return own + moves;
   }
 
   /**
-   * ¿Algún movimiento cumple todo lo escrito (dos trozos o más) menos uno? Se mira en una pasada antes de probar a
-   * quitarlos de uno en uno: cada prueba recorre el libro, y con dos trozos que no dan nada ninguna va a salir.
+   * ¿Algún movimiento cumple todo lo escrito (dos trozos o más) menos uno? Se mira en una pasada, que para en la primera
+   * que lo cumple, antes de probar a quitarlos de uno en uno: cada prueba recorre el libro.
    */
-  async function nearly(tx: SqlExecutor, scope: Scope, text: string): Promise<boolean> {
+  async function nearly(tx: SqlExecutor, scope: Scope, pieces: readonly QueryPiece[]): Promise<boolean> {
     const params: Record<string, string | number> = { ws: scope.workspaceId };
     const add = (value: string | number): string => {
       const key = `s${Object.keys(params).length}`;
       params[key] = value;
       return `:${key}`;
     };
-    const all = textConditions(text, { t: 't', ws: ':ws', today: scope.today, add });
+    const all = pieceConditions(byCost(pieces), { t: 't', ws: ':ws', today: scope.today, rules: scope.rules, add });
     // Si falla como mucho uno, alguno de los dos primeros se cumple: es lo que descarta casi todas las filas.
     const rest = all.length > 2 ? ` AND ${all.map((c) => `(${c})`).join(' + ')} >= ${all.length - 1}` : '';
     const row = await tx.get<{ one: number }>(
@@ -519,7 +587,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
   async function relaxed(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], things: readonly Named[], input: SearchInput): Promise<SearchResults['without']> {
     if (pieces.length < 2) return null;
     const order = [...pieces.filter((p) => p.type === 'date'), ...pieces.filter((p) => p.type === 'amount'), ...pieces.filter((p) => p.type === 'word').reverse()];
-    const movements = kindsFor(input).has('transaction') && (await nearly(tx, scope, text));
+    const movements = kindsFor(input).has('transaction') && (await nearly(tx, scope, pieces));
     for (const piece of order) {
       const rest = withoutPiece(text, piece);
       const total = await count(tx, scope, rest, things, movements);
@@ -533,7 +601,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
       readTx(deps, async (tx) => {
         const scope = await scopeOf(tx, workspaceId);
         const text = input.text.trim();
-        const pieces = readQuery(text, scope.today);
+        const pieces = await piecesOf(tx, scope, text);
         if (pieces.length === 0) return { text, pieces, best: null, groups: [], without: null, capture: null };
         const { best, groups, things } = await search(tx, scope, text, pieces, input);
         const nothing = best === null && groups.length === 0;
@@ -562,6 +630,28 @@ export function createSearchService(deps: CoreDeps): SearchService {
           else if (thing !== undefined) out.push(await thing.finish(tx));
         }
         return out;
+      }),
+
+    namesakes: (workspaceId, { name, kind, day }) =>
+      readTx(deps, async (tx) => {
+        const said = normalizeSearch(name);
+        if (said === '') return [];
+        const side = async (where: string, order: 'ASC' | 'DESC', limit: number) =>
+          (
+            await tx.all<{ id: Id; date: IsoDate; seq: number; direction: Direction; description: string; amount_minor: number }>(
+              `SELECT id, date, seq, direction, description, amount_minor FROM transactions INDEXED BY tx_ws_date
+               WHERE workspace_id = :ws AND status = 'active' AND kind = :kind AND search_text LIKE :like ESCAPE '\\'${where} ORDER BY date ${order} LIMIT :lim`,
+              { ws: workspaceId, kind, like: `${escapeLike(said)}%`, lim: LOOKED, ...(where === '' ? {} : { day: day! }) },
+            )
+          )
+            .filter((r) => normalizeSearch(r.description) === said)
+            .slice(0, limit)
+            .map((r): Namesake => ({ id: r.id, date: r.date, seq: Number(r.seq), direction: r.direction, description: r.description, amountMinor: Number(r.amount_minor) }));
+        if (day === null) return side('', 'DESC', BEFORE);
+        const before = await side(' AND date <= :day', 'DESC', BEFORE);
+        const after = await side(' AND date >= :day', 'ASC', AFTER);
+        const seen = new Set(before.map((r) => r.id));
+        return [...before, ...after.filter((r) => !seen.has(r.id))];
       }),
 
     frequent: (workspaceId) =>

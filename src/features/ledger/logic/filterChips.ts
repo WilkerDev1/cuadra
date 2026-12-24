@@ -4,8 +4,10 @@
 import {
   FILTER_FLAGS,
   FILTER_LINKS,
+  mayBeName,
   readQuery,
   resolvePeriod,
+  saysName,
   withoutPiece,
   type Account,
   type Clock,
@@ -15,6 +17,7 @@ import {
   type FieldCondition,
   type IsoDate,
   type Minor,
+  type PeriodRules,
   type QueryPiece,
   type TxFilter,
 } from '../../../core';
@@ -40,6 +43,17 @@ export interface ChipsCtx {
   /** Con hoy y la moneda, cada monto o fecha dicho al buscar sale en su propia ficha. */
   today?: IsoDate;
   currency?: Currency;
+  /** Cómo cuenta el espacio sus meses y semanas: «este mes» escrito es el suyo. */
+  rules?: PeriodRules;
+}
+
+/** Los nombres que puede tener algo en este espacio: sus cuentas y las opciones de sus campos (entre ellas, las personas). */
+export const spaceNames = (accounts: readonly Account[], fields: readonly Field[]): string[] => [...accounts.map((a) => a.name), ...fields.flatMap((f) => f.options.map((o) => o.label))];
+
+/** Lo que trae un número y se llama justo así («Caja 2») se busca como nombre: la misma regla que la consulta. */
+function dataPieces(text: string, today: IsoDate, rules: PeriodRules | undefined, names: Iterable<string>): QueryPiece[] {
+  const pieces = readQuery(text, today, rules);
+  return mayBeName(pieces) && saysName(text, names) ? [] : pieces;
 }
 
 /** «Categoría» en medio de una frase; «ITBIS» se queda igual. */
@@ -142,11 +156,11 @@ function withText(filter: TxFilter, text: string): TxFilter {
  * Lo buscado. Lo que se entendió como monto o fecha se ve aparte y se quita solo; las palabras van juntas. Todas las
  * fichas tienen un `id` que empieza por `text`: tocarlas abre el buscador.
  */
-function textChips(filter: TxFilter, { t, today, currency }: ChipsCtx): FilterChip[] {
+function textChips(filter: TxFilter, { t, today, currency, rules, accounts, fields }: ChipsCtx): FilterChip[] {
   const text = filter.text?.trim() ?? '';
   if (text === '') return [];
   const said = (value: string, rest: string): FilterChip => ({ id: 'text', lead: t('ledger.filter.with'), value: `«${value}»`, without: withText(filter, rest) });
-  const pieces = today === undefined || currency === undefined ? [] : readQuery(text, today);
+  const pieces = today === undefined || currency === undefined ? [] : dataPieces(text, today, rules, spaceNames(accounts, fields));
   const data = pieces.filter((p) => p.type !== 'word');
   if (today === undefined || currency === undefined || data.length === 0) return [said(text, '')];
   const words = pieces.filter((p) => p.type === 'word');
@@ -171,9 +185,9 @@ const isAllDates = (period: DateRange | undefined): boolean => period !== undefi
  * Lo escrito en el buscador de la lista, con su periodo. Una fecha dicha que cae fuera del periodo abre «Todo», a la
  * vista en su selector; al quitarla vuelve el periodo de antes (`before`), salvo que quien mira haya puesto otro.
  */
-export function withSearchText(filter: TxFilter, text: string, clock: Clock, before: DateRange | null): { filter: TxFilter; before: DateRange | null } {
+export function withSearchText(filter: TxFilter, text: string, clock: Clock & { rules?: PeriodRules }, before: DateRange | null, names: readonly string[] = []): { filter: TxFilter; before: DateRange | null } {
   const next = withText(filter, text);
-  const dates = (value: string) => readQuery(value, clock.today()).flatMap((p) => (p.type === 'date' ? [p] : []));
+  const dates = (value: string) => dataPieces(value, clock.today(), clock.rules, names).flatMap((p) => (p.type === 'date' ? [p] : []));
   const said = dates(text);
   const key = (list: typeof said) => list.map((p) => `${p.from}/${p.to}`).join();
   // Si la fecha dicha no cambia, el periodo no se toca.

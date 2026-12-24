@@ -324,7 +324,7 @@ describe('planes de consulta y viajes al motor', () => {
   });
 
   it('el buscador: lo escrito se cuenta de una pasada; las primeras salen por la fecha y con los mismos viajes haya lo que haya', async () => {
-    const few = await watch(() => cuadra.search.find(ws, { text: 'venta 5', only: 'transaction' }));
+    const few = await watch(() => cuadra.search.find(ws, { text: 'venta', only: 'transaction' }));
     expect(planOf(few.plans, 'NOT INDEXED WHERE')).toMatch(/SCAN t/);
     // Con pocas coincidencias las filas se piden por su id: no se vuelve a recorrer el libro.
     expect(planOf(few.plans, 'AS category')).not.toMatch(FULL_SCAN);
@@ -338,5 +338,7 @@ describe('planes de consulta y viajes al motor', () => {
     // Una pasada de más para contar, y nada que crezca con lo encontrado.
     expect(many.trips).toBe(few.trips + 1);
     expect(many.trips).toBeLessThanOrEqual(8);
+    // Con un número o una fecha se pregunta antes, una sola vez, si hay algo que se llame así.
+    expect((await watch(() => cuadra.search.find(ws, { text: 'venta 5', only: 'transaction' }))).trips).toBe(few.trips + 1);
   });
 });

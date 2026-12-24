@@ -114,6 +114,95 @@ describe('lo que encuentra cada frase', () => {
   });
 });
 
+describe('lo escrito y los nombres', () => {
+  const count = async (book: Book, text: string) => (await t.cuadra.queries.listTransactions(ws[book], { filter: searchFilter(text) })).totals.count;
+
+  it('un nombre que parece fecha, monto o letra suelta encuentra lo suyo', async () => {
+    const contact = (await t.cuadra.fields.list(ws.iglesia)).find((f) => f.role === 'contact')!;
+    const spend = (accountId: Id, description: string, values = {}) => t.cuadra.transactions.create({ accountId, kind: 'expense', amountMinor: 55_500, date: '2026-02-10', description, values });
+    const account = async (name: string) => (await t.cuadra.accounts.create({ workspaceId: ws.iglesia, name, type: 'cash' })).value.id;
+    const two = await account('Caja 2');
+    for (const label of ['Abril Santos', 'Tienda 24']) {
+      const option = (await t.cuadra.fields.addOption(contact.id, { label })).value;
+      await spend(two, 'Encargo', { [contact.id]: { type: 'list', optionId: option.id } });
+    }
+    await spend(await account('Caja B'), 'Floristería');
+    const julio = (await t.cuadra.fields.addOption(contact.id, { label: 'Julio Peña' })).value;
+    await spend(two, 'Carne', { [contact.id]: { type: 'list', optionId: julio.id } });
+
+    expect(await count('iglesia', 'Abril Santos')).toBe(1);
+    expect(await count('iglesia', 'tienda 24')).toBe(1);
+    // Entero, es el nombre: ni la otra caja ni cualquier «2».
+    expect(await count('iglesia', 'caja 2')).toBe(3);
+    expect(await count('iglesia', 'CAJA B')).toBe(1);
+    expect(await count('iglesia', 'caja 2 encargo')).toBe(2);
+    // Es febrero, no julio: la fecha escrita también es un nombre.
+    expect(await count('iglesia', 'julio carne')).toBe(1);
+    // El «24» de «Tienda 24» cuenta junto a algo más de su nombre, no junto a cualquier palabra.
+    expect(await count('iglesia', 'tienda 24 encargo')).toBe(1);
+    expect(await count('iglesia', 'floristeria 24')).toBe(0);
+    const r = await find('iglesia', 'Caja 2');
+    expect(r.best).toMatchObject({ kind: 'account', title: 'Caja 2' });
+    expect(r.pieces.map((p) => p.type)).toEqual(['word']);
+    expect(r.capture).toBeNull();
+    expect(moves(r)).toHaveLength(3);
+  });
+
+  it('solo signos no es todo el libro, y un texto pegado entero no rompe', async () => {
+    const total = await count('colmado', '');
+    for (const text of ['-', '(', '...', '$', '""']) expect(await count('colmado', text), text).toBeLessThan(total / 2);
+    expect(await count('colmado', '– hielo')).toBe(await count('colmado', 'hielo'));
+    await expect(find('colmado', 'palabra '.repeat(1000))).resolves.toMatchObject({ groups: [] });
+    await expect(find('colmado', 'a'.repeat(5000))).resolves.toMatchObject({ groups: [] });
+  });
+
+  it('una cotización se encuentra diciéndolo', async () => {
+    const r = await find('despacho', 'cotización');
+    expect(group(r, 'invoice')?.total).toBe(2);
+  });
+
+  it('una transferencia sola son dos en la lista y una fila aquí', async () => {
+    const [a, b] = (await t.cuadra.accounts.list(ws.iglesia)).map((x) => x.id);
+    await t.cuadra.transactions.createTransfer({ fromAccountId: a!, toAccountId: b!, amountMinor: 5_000, date: '2026-12-20', description: 'Traspaso Quisqueya' });
+    expect(group(await find('iglesia', 'quisqueya'), 'transaction')).toMatchObject({ total: 2, folded: 1 });
+  });
+
+  it('de una persona sin nada pendiente, lo que más se hace con ella al contado; de un fijo, cuándo toca y si cambia', async () => {
+    const one = async (book: Book, text: string, kind: SearchKind) => {
+      const r = await find(book, text);
+      return r.best?.kind === kind ? r.best : group(r, kind)?.hits[0];
+    };
+    expect(await one('colmado', 'panaderia el buen trigo', 'contact')).toMatchObject({ side: null, usual: 'expense' });
+    expect(await one('colmado', 'doña carmen', 'contact')).toMatchObject({ side: 'owed', usual: null });
+    const water = await one('colmado', 'recogida de basura', 'schedule');
+    expect(water).toMatchObject({ estimate: true, date: expect.stringMatching(/^2026-12-/) });
+  });
+
+  it('«este mes» escrito es el «Este mes» del espacio', async () => {
+    await t.cuadra.settings.setWs(ws.colmado, 'period.monthStart', 15);
+    const period = (await t.cuadra.queries.listTransactions(ws.colmado, { filter: { period: { preset: 'this_month' } } })).totals.count;
+    expect(await count('colmado', 'este mes')).toBe(period);
+    expect(group(await find('colmado', 'este mes'), 'transaction')?.total).toBe(period);
+    await t.cuadra.settings.setWs(ws.colmado, 'period.monthStart', 1);
+  });
+});
+
+describe('las veces que algo se llamó igual', () => {
+  it('solo las que se llaman justo así, de su tipo, alrededor del día o las últimas', async () => {
+    const account = (await t.cuadra.accounts.list(ws.iglesia))[0]!.id;
+    const add = (date: string, description: string, kind: 'income' | 'expense' = 'expense', notes = '') =>
+      t.cuadra.transactions.create({ accountId: account, kind, amountMinor: 100, date, description, notes });
+    await add('2026-01-05', 'Alquiler Mirador');
+    await add('2026-02-05', 'Alquiler Mirador', 'expense', 'pagado tarde');
+    await add('2026-03-05', 'ALQUILER MIRADOR');
+    await add('2026-03-06', 'Alquiler Mirador del norte');
+    await add('2026-03-07', 'Alquiler Mirador', 'income');
+    const days = async (day: string | null) => (await t.cuadra.search.namesakes(ws.iglesia, { name: 'Alquiler Mirador', kind: 'expense', day })).map((r) => r.date).sort();
+    expect(await days(null)).toEqual(['2026-01-05', '2026-02-05', '2026-03-05']);
+    expect(await days('2026-02-05')).toEqual(['2026-01-05', '2026-02-05', '2026-03-05']);
+  });
+});
+
 describe('cuando no hay nada', () => {
   it('ofrece lo mismo sin el trozo que sobra: primero la fecha', async () => {
     const r = await find('colmado', 'hielo año 2019');

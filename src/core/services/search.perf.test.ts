@@ -12,7 +12,7 @@ import { ledgerFixture, prng } from './ledger.fixture';
 
 const N = 50_000;
 const BUDGET_MS = 100;
-const CONCEPTS = ['Luz del local', 'Agua', 'Hielo para la nevera', 'Compra de mercancía', 'Venta de la mañana', 'Venta de la tarde', 'Alquiler', 'Fundas y empaques', 'Combustible', 'Pago a suplidor'];
+const CONCEPTS = ['Luz del local', 'Agua', 'Hielo para la nevera', 'Compra de mercancía', 'Venta de la mañana', 'Venta de la tarde', 'Alquiler', 'Fundas y empaques', 'Combustible', 'Pago a suplidor', 'Compra de pan para reventa — Panadería El Buen Trigo'];
 
 let h: TestCuadra;
 let ws: Id;
@@ -78,11 +78,19 @@ async function time(fn: () => Promise<unknown>): Promise<number> {
 
 describe(`buscar entre ${N} movimientos`, () => {
   it('cada tecla responde en menos de 100 ms', async () => {
-    const typed = ['l', 'lu', 'luz', 'luz e', 'luz enero', '2', '21', '2150', '2,150.50', 'juana', 'juana 500', 'ayer banco', 'B0100000123', 'electricidad mayo', 'zzzz', 'zzzz yyyy 7777'];
+    const typed = ['l', 'lu', 'luz', 'luz e', 'luz enero', '2', '21', '2150', '2,150.50', 'juana', 'juana 500', 'ayer banco', 'julio', 'B0100000123', 'electricidad mayo', 'zzzz', 'zzzz yyyy 7777',
+      'Compra de pan para reventa — Panadería El Buen Trigo 123'];
     const results: Array<[string, number]> = [];
     for (const text of typed) results.push([text, Math.round(await time(() => h.cuadra.search.find(ws, { text })))]);
     console.log(results.map(([t, ms]) => `«${t}» ${ms} ms`).join(' · '));
     for (const [text, ms] of results) expect(ms, `«${text}»`).toBeLessThan(underLoad(BUDGET_MS));
+  }, 60_000);
+
+  it('dibujar lo marcado no vuelve a buscar su concepto entero', async () => {
+    const name = 'Compra de pan para reventa — Panadería El Buen Trigo 123';
+    const ms = Math.round(await time(() => h.cuadra.search.namesakes(ws, { name, kind: 'expense', day: '2026-01-15' })));
+    console.log(`dibujo ${ms} ms`);
+    expect(ms).toBeLessThan(underLoad(BUDGET_MS));
   }, 60_000);
 
   it('la lista de Movimientos, con lo mismo escrito, no se queda atrás', async () => {

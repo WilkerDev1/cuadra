@@ -5,6 +5,7 @@ import { readDecimal, scanAmounts } from '../quicktext/amounts';
 import { scanDates, scanMasks, scanPeriods } from '../quicktext/dates';
 import { fold, overlaps, spanOf } from '../quicktext/text';
 import type { Span } from '../quicktext/types';
+import { CALENDAR, type PeriodRules } from '../dates';
 import { normalizeSearch } from '../text';
 import type { Currency, IsoDate } from '../types';
 
@@ -25,7 +26,16 @@ const ANY_MONEY: Currency = { code: 'XXX', symbol: '$', minorDigits: 2 };
 const FILLERS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'en', 'con', 'por', 'para', 'y', 'al', 'a']);
 /** Lo que solo presenta un número («ncf B0100000123»). */
 const LABELS = new Set(['ncf', 'rnc', 'cedula', 'n.º', 'n°', 'no.', 'num', 'num.', 'numero', '#']);
+/** Tras una de estas, un número suelto («factura 7») es el de un documento, no dinero. */
+const NUMBERED = /(?:(?<![a-z])(?:factura|cotizacion|recibo|nota de credito|ncf|rnc|cedula|num\.?|numero|no\.)|n\.º|n°|#) ?$/;
 const MAX_WHOLE = 1_000_000_000_000;
+/** Lo que envuelve una palabra sin ser parte de ella. */
+const WRAP = '«»"\'“”‘’()[\\]{},;:¿?¡!/…·•‹›–—-';
+const LEAD = new RegExp(`^[.${WRAP}]*`);
+const TAIL = new RegExp(`[${WRAP}]*$`);
+/** Lo que se pega entero (un recibo, un mensaje) no se busca por trozos: SQLite no puede con cientos de condiciones. */
+const MAX_PIECES = 24;
+const MAX_TERM = 100;
 
 /** Un número largo o que empieza por cero es una referencia (un NCF, un RNC), no dinero. */
 const isReference = (token: string): boolean => /^\d+$/.test(token) && (token.length >= 8 || (token.startsWith('0') && token.length > 1));
@@ -36,7 +46,26 @@ function dateTerms(raw: string): string[] {
   return meaningful.length === 0 ? words : meaningful;
 }
 
-export function readQuery(input: string, today: IsoDate): QueryPiece[] {
+/** Todo lo escrito como una sola palabra. */
+export function literalPiece(input: string): QueryPiece {
+  const text = input.normalize('NFC');
+  return { type: 'word', terms: [normalizeSearch(text).slice(0, MAX_TERM)], start: 0, end: text.length, raw: text.trim() };
+}
+
+/** ¿Trae un número o una letra sueltos junto a palabras? Entonces puede ser el nombre de algo («Caja 2», «Caja B»). */
+export const mayBeName = (pieces: readonly QueryPiece[]): boolean =>
+  pieces.some((p) => p.type === 'word' && p.terms[0]!.length > 1) && pieces.some((p) => p.type === 'amount' || (p.type === 'word' && p.terms[0]!.length === 1));
+
+/** ¿Es lo escrito, entero, uno de estos nombres? */
+export function saysName(input: string, names: Iterable<string>): boolean {
+  const said = normalizeSearch(input);
+  if (said === '') return false;
+  for (const name of names) if (normalizeSearch(name) === said) return true;
+  return false;
+}
+
+/** `rules`: cómo cuenta el espacio sus meses y semanas, para que «este mes» sea el suyo. */
+export function readQuery(input: string, today: IsoDate, rules: PeriodRules = CALENDAR): QueryPiece[] {
   const text = input.normalize('NFC');
   const folded = fold(text);
   const all: Span = { start: 0, end: folded.length };
@@ -50,12 +79,13 @@ export function readQuery(input: string, today: IsoDate): QueryPiece[] {
 
   const days = scanDates(folded, text, all, today);
   for (const d of days) if (d.date !== null) add(d, { type: 'date', terms: dateTerms(text.slice(d.start, d.end)), from: d.date, to: d.date });
-  for (const p of scanPeriods(folded, all, today, days)) add(p, { type: 'date', terms: dateTerms(text.slice(p.start, p.end)), from: p.from, to: p.to });
+  for (const p of scanPeriods(folded, all, today, days, rules)) add(p, { type: 'date', terms: dateTerms(text.slice(p.start, p.end)), from: p.from, to: p.to });
 
   const masks: Span[] = [...pieces, ...scanMasks(folded, all)];
   for (const hit of scanAmounts(folded, all, ANY_MONEY, masks)) {
     const token = /\d(?:[\d.,']*\d)?/.exec(folded.slice(hit.start, hit.end))?.[0];
     if (token !== undefined && isReference(token)) continue;
+    if (token !== undefined && /^\d+$/.test(token) && NUMBERED.test(folded.slice(0, folded.indexOf(token, hit.start)))) continue;
     const whole = Math.floor(hit.minor / 100);
     if (whole > MAX_WHOLE) continue;
     const decimal = token === undefined ? null : readDecimal(token, ANY_MONEY.minorDigits);
@@ -65,7 +95,7 @@ export function readQuery(input: string, today: IsoDate): QueryPiece[] {
     // Decimales escritos (o centavos dichos): se busca ese monto exacto.
     const frac = !scaled && decimal !== null && decimal.frac !== '' ? decimal.frac : cents !== 0 ? String(cents).padStart(2, '0') : '';
     const spoken = normalizeSearch(text.slice(hit.start, hit.end));
-    const terms = token === undefined || scaled ? [spoken] : [...new Set([token, token.replace(/[,']/g, '')])];
+    const terms = token === undefined || scaled ? [spoken] : spellings(token, whole, frac);
     add(hit, { type: 'amount', terms, whole, frac });
   }
 
@@ -75,18 +105,28 @@ export function readQuery(input: string, today: IsoDate): QueryPiece[] {
     const span = spanOf(m);
     if (taken.some((p) => overlaps(p, span))) continue;
     // Sin la puntuación que lo envuelve: comillas, comas, paréntesis, una barra a medias.
-    const lead = /^[«»"'“”()[\]{},;:.¿?¡!/-]*/.exec(m[0])![0].length;
-    const tail = /[«»"'“”()[\]{},;:¿?¡!/-]*$/.exec(m[0].slice(lead))![0].length;
+    const lead = LEAD.exec(m[0])![0].length;
+    const tail = TAIL.exec(m[0].slice(lead))![0].length;
     const start = span.start + lead;
     const end = span.end - tail;
     if (end <= start) continue;
     const term = normalizeSearch(text.slice(start, end));
-    if (term !== '' && term !== '$' && term !== 'rd$') words.push({ start, end, term: term.replace(/(?<!^n\.º|^no|^num)\.$/, '') });
+    if (term !== '' && term !== '$' && term !== 'rd$') words.push({ start, end, term: term.replace(/(?<!^n\.º|^no|^num)\.$/, '').slice(0, MAX_TERM) });
   }
   const labelled = words.filter((w, i) => !(LABELS.has(w.term) && /\d/.test(folded.slice(w.end, words[i + 1]?.end ?? folded.length))));
   const meaningful = labelled.filter((w) => !FILLERS.has(w.term));
   for (const w of meaningful.length === 0 && pieces.length === 0 ? labelled : meaningful) add(w, { type: 'word', terms: [w.term] });
+  // Solo signos: se busca eso mismo, no «todo». Lo muy largo, como una sola frase.
+  if (pieces.length === 0 ? normalizeSearch(text) !== '' : pieces.length > MAX_PIECES) return [literalPiece(text)];
   return pieces.sort((a, b) => a.start - b.start);
+}
+
+/** Las formas en que un texto puede traer el mismo número: como se escribió, sin miles y con ellos. */
+function spellings(token: string, whole: number, frac: string): string[] {
+  const plain = String(whole);
+  const grouped = (mark: string): string => plain.replace(/\B(?=(?:\d{3})+$)/g, mark);
+  const tail = frac === '' ? '' : `.${frac}`;
+  return [...new Set([token, `${plain}${tail}`, `${grouped(',')}${tail}`, ...(frac === '' ? [grouped('.')] : [])])];
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

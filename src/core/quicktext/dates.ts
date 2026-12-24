@@ -1,7 +1,7 @@
 // Fechas en español dentro de un texto. Lo que se anota casi siempre ya pasó: sin año, se toma la última vez que
 // ocurrió. También localiza horas y teléfonos, solo para que nadie los lea como montos.
 // La idea de reconocer por patrones y dar a cada hallazgo su trozo del texto es la de chrono-node (MIT); el código es propio.
-import { addDays, addMonths, diffDays, fromIsoDate, isIsoDate } from '../dates';
+import { addDays, addMonths, CALENDAR, diffDays, fromIsoDate, isIsoDate, monthKey, monthRange, shiftMonth, weekRange, type PeriodRules } from '../dates';
 import type { IsoDate } from '../types';
 import { extendBack, overlaps, spanOf } from './text';
 import type { Confidence, Span } from './types';
@@ -166,7 +166,7 @@ const FULL_MONTH = `(${Object.keys(MONTHS).filter((m) => m.length > 3 && m !== '
  * Meses, semanas y años dichos enteros («marzo», «marzo 2025», «el mes pasado»). Solo para buscar: un movimiento se
  * anota en un día, así que `scanDates` no los lee. Un mes sin año es la última vez que empezó.
  */
-export function scanPeriods(folded: string, within: Span, today: IsoDate, taken: readonly Span[] = []): PeriodHit[] {
+export function scanPeriods(folded: string, within: Span, today: IsoDate, taken: readonly Span[] = [], rules: PeriodRules = CALENDAR): PeriodHit[] {
   const text = folded.slice(within.start, within.end);
   const hits: PeriodHit[] = [];
   const each = (re: RegExp, range: (m: RegExpMatchArray) => readonly [IsoDate, IsoDate] | null) => {
@@ -177,30 +177,27 @@ export function scanPeriods(folded: string, within: Span, today: IsoDate, taken:
       hits.push({ ...extendBack(folded, s, LEAD, within.start), from: r[0], to: r[1] });
     }
   };
-  const month = (y: number, m: number): readonly [IsoDate, IsoDate] => {
-    const from = `${y}-${String(m).padStart(2, '0')}-01`;
-    return [from, addDays(addMonths(from, 1), -1)];
-  };
-  const thisYear = Number(today.slice(0, 4));
-  const thisMonth = `${today.slice(0, 7)}-01`;
+  // Meses, años y semanas, como los cuenta el espacio: los mismos de los periodos de la app.
+  const range = (r: { from: IsoDate; to: IsoDate }): readonly [IsoDate, IsoDate] => [r.from, r.to];
+  const key = (y: number, m: number): string => `${y}-${String(m).padStart(2, '0')}`;
+  const month = (y: number, m: number) => range(monthRange(key(y, m), rules));
+  const current = monthKey(today, rules);
+  const thisYear = Number(current.slice(0, 4));
+  const thisMonth = Number(current.slice(5, 7));
 
   each(new RegExp(`(?<![a-z\\d/.-])${MONTH} (?:de |del )?(20\\d{2})(?![\\d.,]*\\d)`, 'g'), (m) => month(Number(m[2]), MONTHS[m[1]!]!));
   each(new RegExp(`(?<![a-z])${FULL_MONTH}(?![a-z])`, 'g'), (m) => {
     const n = MONTHS[m[1]!]!;
-    return month(n <= Number(today.slice(5, 7)) ? thisYear : thisYear - 1, n);
+    return month(n <= thisMonth ? thisYear : thisYear - 1, n);
   });
-  each(/(?<![a-z])este mes(?![a-z])/g, () => month(thisYear, Number(today.slice(5, 7))));
-  each(/(?<![a-z])(?:el )?mes (?:pasado|anterior)(?![a-z])/g, () => {
-    const from = addMonths(thisMonth, -1);
-    return month(Number(from.slice(0, 4)), Number(from.slice(5, 7)));
-  });
-  const whole = (y: number): readonly [IsoDate, IsoDate] => [`${y}-01-01`, `${y}-12-31`];
+  each(/(?<![a-z])este mes(?![a-z])/g, () => month(thisYear, thisMonth));
+  each(/(?<![a-z])(?:el )?mes (?:pasado|anterior)(?![a-z])/g, () => range(monthRange(shiftMonth(current, -1), rules)));
+  const whole = (y: number): readonly [IsoDate, IsoDate] => [month(y, 1)[0], month(y, 12)[1]];
   each(/(?<![a-z])este ano(?![a-z])/g, () => whole(thisYear));
   each(/(?<![a-z])(?:el )?ano (?:pasado|anterior)(?![a-z])/g, () => whole(thisYear - 1));
   each(/(?<![a-z])ano (20\d{2})(?!\d)/g, (m) => whole(Number(m[1])));
-  const monday = addDays(today, -((fromIsoDate(today).getDay() + 6) % 7));
-  each(/(?<![a-z])esta semana(?![a-z])/g, () => [monday, addDays(monday, 6)]);
-  each(/(?<![a-z])(?:la )?semana (?:pasada|anterior)(?![a-z])/g, () => [addDays(monday, -7), addDays(monday, -1)]);
+  each(/(?<![a-z])esta semana(?![a-z])/g, () => range(weekRange(today, rules)));
+  each(/(?<![a-z])(?:la )?semana (?:pasada|anterior)(?![a-z])/g, () => range(weekRange(addDays(today, -7), rules)));
   return hits.sort((a, b) => a.start - b.start);
 }
 

@@ -214,6 +214,21 @@ describe('filterChips', () => {
     expect(filterChips({ text: '2150', incomplete: true }, { ...base, ...read })[0]!.without).toEqual({ incomplete: true });
   });
 
+  it('las fichas cuentan como la consulta: el mes del espacio, y un nombre con número es un nombre', () => {
+    const read = { today: '2026-12-22', currency: { code: 'DOP', symbol: 'RD$', minorDigits: 2 as const } };
+    expect(phrase({ text: 'este mes' }, read)).toBe('en diciembre 2026');
+    // Con el mes empezando el 15, «este mes» es del 15 al 14: se dice como rango.
+    expect(phrase({ text: 'este mes' }, { ...read, rules: { monthStart: 15, weekStart: 1 } })).toBe('15 dic 2026 – 14 ene 2027');
+    const account = { id: 'a4', name: 'Caja 2' } as never;
+    expect(phrase({ text: 'caja 2' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2»');
+    expect(phrase({ text: 'caja 2' }, read)).toBe('con «caja» · de RD$2');
+    // Ni abre «Todo» por lo que solo parece una fecha.
+    const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };
+    const month: TxFilter = { period: { preset: 'this_month' } };
+    expect(withSearchText(month, 'obra enero 2025', clock, null).filter.period).toEqual({ preset: 'all' });
+    expect(withSearchText(month, 'obra 2025', clock, null, ['Obra 2025']).filter.period).toEqual({ preset: 'this_month' });
+  });
+
   it('una fecha dicha fuera del periodo abre todas las fechas, y al quitarla vuelve', () => {
     const month: TxFilter = { period: { preset: 'this_month' } };
     const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };

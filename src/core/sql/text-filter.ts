@@ -1,9 +1,11 @@
 // El texto de un filtro, en SQL. Es la única regla de «qué coincide con lo escrito»: la usan la lista de Movimientos,
 // los informes, las acciones en bloque y el buscador, así que lo que sale en uno sale en los otros.
 // Cada trozo acota; cada uno se busca en la descripción y las notas, la cuenta, las opciones de los campos (categorías,
-// personas y sus datos), los campos de texto y los comprobantes, o por lo que dice (monto o fecha).
-import { readQuery, type QueryPiece } from '../search/read';
-import { escapeLike } from '../text';
+// personas y sus datos), los campos de texto y los comprobantes, o por lo que dice (monto o fecha). Lo que se lee como
+// fecha o monto puede ser parte de un nombre («Julio Peña», «Caja 2»): también se mira en ellos, por palabras enteras.
+import type { PeriodRules } from '../dates';
+import { mayBeName, readQuery, type QueryPiece } from '../search/read';
+import { normalizeSearch } from '../text';
 import type { IsoDate } from '../types';
 
 export interface TextSql {
@@ -12,43 +14,92 @@ export interface TextSql {
   /** Marcador del espacio (':f0'). */
   ws: string;
   today: IsoDate;
+  /** Cómo cuenta el espacio sus meses y semanas. */
+  rules?: PeriodRules | undefined;
   /** Registra un parámetro y devuelve su marcador. */
   add(value: string | number): string;
+  /** Ya se miró: nada se llama como todo lo escrito, y la consulta no vuelve a preguntarlo. */
+  unnamed?: boolean | undefined;
 }
 
 const CLASSES: Record<string, string> = { a: 'aAáÁàÀäÄâÂ', e: 'eEéÉèÈëËêÊ', i: 'iIíÍìÌïÏîÎ', o: 'oOóÓòÒöÖôÔ', u: 'uUúÚùÙüÜûÛ', n: 'nNñÑ', c: 'cCçÇ' };
 
 const literal = (ch: string): string => (ch === '*' || ch === '?' || ch === '[' ? `[${ch}]` : ch);
 
-/** Patrón GLOB que encuentra `term` (ya sin tildes y en minúsculas) con o sin tildes y mayúsculas. */
-function anyAccent(term: string): string {
-  return `*${[...term].map((ch) => (CLASSES[ch] !== undefined ? `[${CLASSES[ch]}]` : /[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : literal(ch))).join('')}*`;
-}
+/** Patrón GLOB de `term` (ya sin tildes y en minúsculas), con o sin tildes y mayúsculas. */
+const accented = (term: string): string =>
+  [...term].map((ch) => (CLASSES[ch] !== undefined ? `[${CLASSES[ch]}]` : /[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : literal(ch))).join('');
+
+/** Lo que no es parte de una palabra. */
+const EDGE = `[^0-9${Object.values(CLASSES).join('')}bBdDfFgGhHjJkKlLmMpPqQrRsStTvVwWxXyYzZ]`;
 
 /** Sin las tildes sueltas, por si el nombre llegó descompuesto (NFD). */
 const bare = (column: string): string => `replace(replace(replace(replace(${column}, char(768), ''), char(769), ''), char(771), ''), char(776), '')`;
 
-/** `names`: se busca también en los nombres (la cuenta, las opciones y las personas). */
-function wordSql(term: string, { t, ws, add }: TextSql, names: boolean): string[] {
-  const like = `${t}.search_text LIKE ${add(`%${escapeLike(term)}%`)} ESCAPE '\\'`;
-  // Una sola letra está en casi todos los nombres: no dice nada y obliga a mirar medio libro.
-  if (term.length < 2) return [like];
-  const glob = add(anyAccent(term));
-  const has = (column: string) => `${bare(column)} GLOB ${glob}`;
+/** Cómo se compara un nombre: la condición sobre su columna. */
+type Has = (column: string) => string;
+
+const inside = (term: string, { add }: TextSql): Has => {
+  const glob = add(`*${accented(term)}*`);
+  return (column) => `${bare(column)} GLOB ${glob}`;
+};
+
+/** Con todas estas palabras, enteras: «julio» no encuentra «Julián». */
+const whole = (words: readonly string[], { add }: TextSql): Has => {
+  const globs = words.map((w) => ({
+    glob: add(`*${EDGE}${accented(w)}${EDGE}*`),
+    // Un número no lleva tildes ni mayúsculas: `instr` descarta casi todos los nombres sin mirar el patrón.
+    digits: /^\d+$/.test(w) ? add(w) : null,
+  }));
+  return (column) => globs.map(({ glob, digits }) => `${digits === null ? '' : `instr(${column}, ${digits}) > 0 AND `}' ' || ${bare(column)} || ' ' GLOB ${glob}`).join(' AND ');
+};
+
+/** Los movimientos de una cuenta, una opción o una persona cuyo nombre cumple `has`. `tax`: el final de un documento. */
+function namesSql(has: Has, { t, ws }: TextSql, tax: string | null = null): string[] {
+  const contact = `SELECT k.option_id FROM contacts k WHERE k.workspace_id = ${ws} AND (${has('k.legal_name')}${tax === null ? '' : ` OR replace(replace(k.tax_id, '-', ''), ' ', '') LIKE ${tax}`})`;
+  const options = `SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id LEFT JOIN field_options c ON c.id = o.merged_into_id
+    WHERE f.workspace_id = ${ws} AND ((${has('o.label')}) OR (${has('c.label')}) OR o.id IN (${contact}))
+    UNION SELECT m.merged_into_id FROM field_options m JOIN fields g ON g.id = m.field_id WHERE g.workspace_id = ${ws} AND m.merged_into_id IS NOT NULL AND (${has('m.label')})`;
+  return [
+    `${t}.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = ${ws} AND (${has('a.name')}))`,
+    `${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.value_option_id IN (${options}))`,
+  ];
+}
+
+/** ¿Hay alguna cuenta, opción o persona con un nombre así? SQLite lo mira una vez por consulta, no en cada fila. */
+const anyNamed = (has: Has, ws: string): string => `EXISTS (SELECT 1 FROM accounts a WHERE a.workspace_id = ${ws} AND (${has('a.name')})
+    UNION ALL SELECT 1 FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ${ws} AND (${has('o.label')})
+    UNION ALL SELECT 1 FROM contacts k WHERE k.workspace_id = ${ws} AND (${has('k.legal_name')}))`;
+
+/**
+ * Lo que se lee como fecha, monto o letra, como parte de un nombre: casi nunca lo es, y entonces no cuesta nada.
+ * `beside`: el nombre lleva además alguna de estas palabras («Caja 2», no el «Cliente 2» de «juana 2»).
+ */
+const partOfName = (words: readonly string[], sql: TextSql, beside: readonly string[] = []): string => {
+  const all = whole(words, sql);
+  const near = beside.map((w) => inside(w, sql));
+  const has: Has = near.length === 0 ? all : (column) => `${all(column)} AND (${near.map((n) => n(column)).join(' OR ')})`;
+  return `(${anyNamed(has, sql.ws)} AND (${namesSql(has, sql).join(' OR ')}))`;
+};
+
+/** En el concepto y las notas. Ya están en minúsculas y sin tildes, como lo buscado: `instr` basta y cuesta menos que `LIKE`. */
+const written = (term: string, { t, add }: TextSql): string => `instr(${t}.search_text, ${add(term)}) > 0`;
+
+/**
+ * `names`: se busca también dentro de los nombres (la cuenta, las opciones y las personas). `beside`: las demás palabras
+ * escritas.
+ */
+function wordSql(term: string, sql: TextSql, names: boolean, beside: readonly string[] = []): string[] {
+  const { t, ws, add } = sql;
+  const text = written(term, sql);
+  // Una sola letra está dentro de casi todos los nombres: en ellos solo cuenta suelta y junto a lo demás («Caja B»).
+  if (term.length < 2) return names && beside.length > 0 ? [text, partOfName([term], sql, beside)] : [text];
+  const has = inside(term, sql);
   const number = term.replace(/[-\s]/g, '');
   // Un número de documento, entero o por el final.
   const ending = /^[a-z]{0,3}\d{3,}$/.test(number) ? add(`%${number}`) : null;
-  const out = [like];
-  if (names) {
-    const contact = `SELECT k.option_id FROM contacts k WHERE k.workspace_id = ${ws} AND (${has('k.legal_name')}${ending === null ? '' : ` OR replace(replace(k.tax_id, '-', ''), ' ', '') LIKE ${ending}`})`;
-    const options = `SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id LEFT JOIN field_options c ON c.id = o.merged_into_id
-      WHERE f.workspace_id = ${ws} AND (${has('o.label')} OR ${has('c.label')} OR o.id IN (${contact}))
-      UNION SELECT m.merged_into_id FROM field_options m JOIN fields g ON g.id = m.field_id WHERE g.workspace_id = ${ws} AND m.merged_into_id IS NOT NULL AND ${has('m.label')}`;
-    out.push(
-      `${t}.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = ${ws} AND ${has('a.name')})`,
-      `${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.value_option_id IN (${options}))`,
-    );
-  }
+  const out = [text];
+  if (names) out.push(...namesSql(has, sql, ending));
   out.push(`${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v
     WHERE v.field_id IN (SELECT f.id FROM fields f WHERE f.workspace_id = ${ws} AND f.type = 'text') AND v.value_text IS NOT NULL AND ${has('v.value_text')})`);
   if (ending !== null) {
@@ -66,22 +117,59 @@ function amountSql(piece: Extract<QueryPiece, { type: 'amount' }>, { t, ws, add 
   return `${t}.amount_minor = ${whole} + ${add(Number(piece.frac))} * ${scale} / ${add(10 ** piece.frac.length)}`;
 }
 
-function dateSql(piece: Extract<QueryPiece, { type: 'date' }>, { t, add }: TextSql): string[] {
-  // Por sus palabras, enteras: «mayo» no encuentra «Mayorista».
-  const words = piece.terms.map((w) => `' ' || ${t}.search_text || ' ' GLOB ${add(`*[^a-z0-9]${[...w].map(literal).join('')}[^a-z0-9]*`)}`);
-  return [`${t}.date BETWEEN ${add(piece.from)} AND ${add(piece.to)}`, `(${words.join(' AND ')})`];
+function dateSql(piece: Extract<QueryPiece, { type: 'date' }>, sql: TextSql): string[] {
+  const { t, add } = sql;
+  // Por sus palabras, enteras: «mayo» no encuentra «Mayorista». `instr` descarta antes casi todas las filas.
+  const words = piece.terms.map((w) => `instr(${t}.search_text, ${add(w)}) > 0 AND ' ' || ${t}.search_text || ' ' GLOB ${add(`*[^a-z0-9]${[...w].map(literal).join('')}[^a-z0-9]*`)}`);
+  return [`${t}.date BETWEEN ${add(piece.from)} AND ${add(piece.to)}`, `(${words.join(' AND ')})`, partOfName(piece.terms, sql)];
 }
 
-function pieceSql(piece: QueryPiece, sql: TextSql): string {
+/** `beside`: las palabras escritas; con ellas, un número puede ser parte de un nombre («Mil Sabores», «Caja 2 gastos»). */
+function pieceSql(piece: QueryPiece, sql: TextSql, beside: readonly string[]): string {
   if (piece.type === 'date') return `(${dateSql(piece, sql).join(' OR ')})`;
-  // Un número no se busca en los nombres: solo en lo escrito, las referencias y los comprobantes.
-  if (piece.type === 'amount') return `(${[amountSql(piece, sql), ...piece.terms.flatMap((term) => wordSql(term, sql, false))].join(' OR ')})`;
-  return `(${piece.terms.flatMap((term) => wordSql(term, sql, true)).join(' OR ')})`;
+  if (piece.type === 'amount') {
+    // Un número no se busca dentro de los nombres («500» no es «Cliente 1500»): en ellos, entero. Con separador de miles
+    // solo se escribe en los textos: las referencias y los comprobantes van sin él.
+    const plain = piece.terms.find((term) => /^\d+(\.\d+)?$/.test(term)) ?? piece.terms[0]!;
+    const grouped = piece.terms.filter((term) => term !== plain).map((term) => written(term, sql));
+    const name = beside.length === 0 ? [] : [partOfName([piece.terms[0]!], sql, beside)];
+    return `(${[amountSql(piece, sql), ...wordSql(plain, sql, false), ...grouped, ...name].join(' OR ')})`;
+  }
+  return `(${piece.terms.flatMap((term) => wordSql(term, sql, true, beside)).join(' OR ')})`;
 }
+
+/** El nombre entero, escrito así. */
+const exactly = (text: string, { add }: Pick<TextSql, 'add'>): Has => {
+  const glob = add(accented(normalizeSearch(text)));
+  return (column) => `${bare(column)} GLOB ${glob}`;
+};
+
+/** ¿Hay una cuenta, una opción o una persona que se llame exactamente así? Devuelve una condición de SQL. */
+export const namedSql = (text: string, sql: Pick<TextSql, 'ws' | 'add'>): string => anyNamed(exactly(text, sql), sql.ws);
 
 /** Lo que antes descarta una fila, primero: comparar una fecha o un monto no cuesta nada; mirar nombres, sí. */
 const COST: Record<QueryPiece['type'], number> = { date: 0, amount: 1, word: 2 };
 
-/** Una condición por trozo de lo escrito. */
-export const textConditions = (text: string, sql: TextSql): string[] =>
-  [...readQuery(text, sql.today)].sort((a, b) => COST[a.type] - COST[b.type]).map((piece) => pieceSql(piece, sql));
+export const byCost = (pieces: readonly QueryPiece[]): QueryPiece[] => [...pieces].sort((a, b) => COST[a.type] - COST[b.type]);
+
+/** Las condiciones de estos trozos, una por trozo y en su orden. */
+export const pieceConditions = (pieces: readonly QueryPiece[], sql: TextSql): string[] => {
+  const words = mayBeName(pieces) ? pieces.flatMap((p) => (p.type === 'word' && p.terms[0]!.length > 1 ? [p.terms[0]!] : [])) : [];
+  return pieces.map((piece) => pieceSql(piece, sql, words));
+};
+
+/**
+ * Las condiciones de lo escrito: una por trozo. Si trae un número y es, entero, el nombre de algo, una sola: «Caja 2» es
+ * esa caja y no «caja» con un dos en cualquier parte.
+ */
+export function textConditions(text: string, sql: TextSql): string[] {
+  const pieces = byCost(readQuery(text, sql.today, sql.rules));
+  const conditions = pieceConditions(pieces, sql);
+  if (sql.unnamed === true || !mayBeName(pieces)) return conditions;
+  const is = exactly(text, sql);
+  const own = [...namesSql(is, sql), written(normalizeSearch(text), sql)];
+  const named = anyNamed(is, sql.ws);
+  // Una condición por lado y no un CASE: dentro de él SQLite mira todas en cada fila, aunque la primera ya la descarte.
+  // La del nombre va detrás: lo que un trozo ya descartó no la mira.
+  return [...conditions.map((c) => `(${named} OR ${c})`), `(NOT ${named} OR ${own.join(' OR ')})`];
+}

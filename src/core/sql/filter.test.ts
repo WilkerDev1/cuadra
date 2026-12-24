@@ -199,7 +199,7 @@ describe('compileFilter', () => {
     expect(c.where).not.toMatch(/x'|1=1|--|(?<![a-z])t\./);
     expect(Object.keys(c.params).every((k) => k.startsWith('q'))).toBe(true);
     expect(c.params).toMatchObject({ q0: WS, q1: 'active', q2: CAJA });
-    expect(Object.values(c.params)).toEqual(expect.arrayContaining(['%x%', '%or%']));
+    expect(Object.values(c.params)).toEqual(expect.arrayContaining(["x' or 1=1 --", 'or']));
     expect(() => compileFilter({}, { workspaceId: WS, clock: h.clock, alias: 't; DROP TABLE x' })).toThrow(RangeError);
   });
 });

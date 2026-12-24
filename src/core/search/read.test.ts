@@ -28,7 +28,21 @@ describe('readQuery: palabras', () => {
     ['00012345', ['word:00012345']],
     ['131234567', ['word:131234567']],
     ['ncf', ['word:ncf']],
-    ['factura n.º 12', ['word:factura', 'amount:12']],
+    ['factura n.º 12', ['word:factura', 'word:12']],
+    // Tras el nombre de un documento, un número suelto es el suyo; con moneda o separadores, dinero.
+    ['factura 7', ['word:factura', 'word:7']],
+    ['cotización 12', ['word:cotizacion', 'word:12']],
+    ['nota de crédito 3', ['word:nota', 'word:credito', 'word:3']],
+    ['factura RD$500', ['word:factura', 'amount:500']],
+    ['factura 1,500', ['word:factura', 'amount:1500']],
+    // La puntuación suelta no es una palabra que haya que encontrar.
+    ['– luz · agua …', ['word:luz', 'word:agua']],
+    // Solo signos es eso, no «todo».
+    ['-', ['word:-']],
+    ['(', ['word:(']],
+    ['...', ['word:...']],
+    ['$', ['word:$']],
+    ['««', ['word:««']],
   ])('%s', (text, expected) => expect(read(text)).toEqual(expected));
 });
 
@@ -48,8 +62,12 @@ describe('readQuery: montos', () => {
   ])('%s', (text, expected) => expect(read(text)).toEqual(expected));
 
   it('un monto vale también por su texto, con y sin separadores', () => {
-    const [p] = readQuery('2,150', TODAY);
-    expect(p!.terms).toEqual(['2,150', '2150']);
+    const terms = (text: string) => [...readQuery(text, TODAY)[0]!.terms].sort();
+    // Escrito de una forma, se encuentra escrito de cualquiera.
+    expect(terms('2,150')).toEqual(['2,150', '2.150', '2150']);
+    expect(terms('2150')).toEqual(terms('2,150'));
+    expect(terms('2.150')).toEqual(terms('2,150'));
+    expect(terms('2,150.50')).toEqual(['2,150.50', '2150.50']);
     expect(readQuery('2 mil', TODAY)[0]!.terms).toEqual(['2 mil']);
   });
 });
@@ -88,7 +106,23 @@ describe('readQuery: fechas', () => {
   });
 });
 
+describe('readQuery: el calendario del espacio', () => {
+  it.each<[string, string]>([
+    ['este mes', 'date:2026-12-15..2027-01-14'],
+    ['el mes pasado', 'date:2026-11-15..2026-12-14'],
+    ['diciembre', 'date:2026-12-15..2027-01-14'],
+    ['este año', 'date:2026-01-15..2027-01-14'],
+    ['esta semana', 'date:2026-12-20..2026-12-26'],
+    ['la semana pasada', 'date:2026-12-13..2026-12-19'],
+  ])('%s', (text, expected) => expect(readQuery(text, TODAY, { monthStart: 15, weekStart: 7 }).map(line)).toEqual([expected]));
+});
+
 describe('readQuery: trozos', () => {
+  it('un texto pegado entero es una sola frase, sin reventar', () => {
+    expect(readQuery('palabra '.repeat(1000), TODAY)).toHaveLength(1);
+    expect(readQuery('a'.repeat(5000), TODAY)[0]!.terms[0]!.length).toBeLessThanOrEqual(100);
+  });
+
   it('cada trozo señala su sitio en lo escrito y se puede quitar', () => {
     const text = 'Luz  enero 2,150';
     const pieces = readQuery(text, TODAY);

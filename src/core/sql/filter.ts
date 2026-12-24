@@ -24,6 +24,8 @@ export interface CompileFilterContext {
   alias?: string;
   /** Prefijo de los nombres de parámetro (por defecto 'f'), para combinar dos filtros en una consulta. */
   paramPrefix?: string;
+  /** El buscador ya miró que nada se llama como lo escrito entero (`textConditions`). */
+  unnamed?: boolean;
 }
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -187,7 +189,7 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
   if (filter.amount?.max !== undefined) where.push(`${t}.amount_minor <= ${p.add(filter.amount.max)}`);
 
   if (filter.text !== undefined && filter.text.trim() !== '') {
-    where.push(...textConditions(filter.text, { t, ws, today: ctx.clock.today(), add: (v) => p.add(v) }));
+    where.push(...textConditions(filter.text, { t, ws, today: ctx.clock.today(), rules: ctx.clock.rules, add: (v) => p.add(v), unnamed: ctx.unnamed }));
   }
   if (filter.batchId !== undefined) where.push(`${t}.id IN (${batchRowsSql(p.add(filter.batchId))})`);
   where.push(...linkConditions(filter, t, ws, p));
