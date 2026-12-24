@@ -171,6 +171,13 @@ describe('planes de consulta y viajes al motor', () => {
     expect(n).toBeLessThanOrEqual(20);
   });
 
+  it('lo que se propone al anotar se lee una vez, en pocos viajes y sin recorrer el libro', async () => {
+    const { trips: n, plans } = await watch(() => cuadra.transactions.fillContext(ws));
+    for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    // Las mismas lecturas haya los movimientos que haya (con 50 000, unas décimas de segundo, fuera de la escritura).
+    expect(n).toBeLessThanOrEqual(12);
+  });
+
   it('los libros: cada pasada empieza por su índice y ninguna recorre movimientos, impuestos ni valores enteros', async () => {
     // Con de todo, para que no se salte ninguna pasada: impuestos, deudas, facturas, arqueos y asientos.
     const { books, debts, fields, cash: counts } = cuadra;

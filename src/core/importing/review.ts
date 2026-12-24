@@ -160,11 +160,16 @@ export function withTaxes(r: ImportPreviewRow, defaults: TaxDefaults, fields: re
   const optionOf = (v: RowValue | null) => (v !== null && 'value' in v && v.value.type === 'list' ? v.value.optionId : null);
   const category = found('category');
   const contact = found('contact');
+  const reference = fields.find((f) => f.role === 'reference');
+  const voucher = reference === undefined ? null : valueOf(r, reference.id);
   // Una transferencia o un saldo inicial no llevan; una categoría recién creada, todavía tampoco.
   const none = r.transfer !== null || r.opening !== null || r.status === 'opening_suspect' || draft.amountMinor === 0 || category?.from === 'new';
   const ids = none
     ? []
-    : usualTaxes(defaults, { direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(category), contactId: contact?.from === 'alike' ? null : optionOf(contact) });
+    : usualTaxes(defaults, {
+        direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(category), contactId: contact?.from === 'alike' ? null : optionOf(contact),
+        voucher: voucher !== null && 'value' in voucher && voucher.value.type === 'text' ? voucher.value.value : null,
+      });
   if (ids.length === 0) return r.filled == null ? r : { ...r, filled: { ...r.filled, taxIds: null } };
   const filled = r.filled ?? { kind: null, accountId: null, values: {}, taxIds: null, concept: null, last: null };
   return { ...r, filled: { ...filled, taxIds: { value: ids, source: 'default', confidence: category?.from === 'alike' ? 'low' : 'medium', why: 'usual_tax' } } };

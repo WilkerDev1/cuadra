@@ -27,7 +27,7 @@ import type { Reading } from '../logic/quick';
 import { pdfLines } from '../logic/receipt';
 import { repeatName, repeatedRows } from '../logic/repeat';
 import { proposedRows } from '../logic/proposed';
-import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, type SheetRow } from '../logic/sheet';
+import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, usualFor, type SheetRow } from '../logic/sheet';
 import { isTable, pasteTable } from '../logic/table';
 import { DropZones } from './DropZones';
 import { GapCard } from './GapCard';
@@ -139,7 +139,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, asked = null, 
   useEffect(() => {
     if (asked === null || !sheet.ready) return;
     if (sheet.now().rows.some((r) => r.proposal === asked.proposal.id)) return;
-    const rows = proposedRows(asked.proposal.id, asked.things, sheet.line, sheet.makeId);
+    const rows = proposedRows(asked, sheet.line, sheet.makeId);
     sheet.add(rows);
     setFresh(new Set(rows.map((r) => r.id)));
   }, [asked, sheet.ready]);
@@ -148,8 +148,10 @@ export function Many({ drafts, accountId, kind, incoming, onRead, asked = null, 
     const before = new Set(data.rows.map((r) => r.id));
     const table = at === null && !isTable(pasted) ? null : pasteTable(data.rows, pasted, at, { fields: sheet.fields, locale: sheet.locale, minorDigits: sheet.currency.minorDigits, kind: data.kind, money: sheet.money, makeId: sheet.makeId });
     if (table === null) return void read(pasted).then(takeText);
-    sheet.change((d) => ({ ...d, rows: table }));
-    setFresh(new Set(table.filter((r) => !before.has(r.id)).map((r) => r.id)));
+    // A lo que trae la tabla, lo habitual en lo que no dice, como al traer el archivo.
+    const filled = table.map((r) => (data.rows.includes(r) ? r : usualFor(r, sheet.line)));
+    sheet.change((d) => ({ ...d, rows: filled }));
+    setFresh(new Set(filled.filter((r) => !before.has(r.id)).map((r) => r.id)));
   };
   const putPaper = (words: string, name: string) => papers.put([{ id: crypto.randomUUID(), name, text: words.slice(0, MAX_TEXT) }]);
   /** Un papel de texto. Con la hoja vacía salen de él las filas; si ya las hay, es solo para mirar. */

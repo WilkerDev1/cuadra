@@ -117,8 +117,10 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [], start, 
   const money = useMoneyFormat();
   const currency = useCurrency();
   const sheet = useSheet();
-  const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
-  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
+  const all = useAccounts();
+  const accounts = (all.data ?? []).filter((a) => isOpenAccount(a));
+  const usualQuery = useCuadraQuery(queryDefs.captureDefaults(ws));
+  const defaults = usualQuery.data;
   const [picked, setPicked] = useState<Id | null>(start?.accountId ?? null);
   const [date, setDate] = useState(start?.date ?? today);
   const [note, setNote] = useState('');
@@ -143,6 +145,8 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [], start, 
       },
     },
   );
+  // Sin la cuenta de siempre puesta, un Enter rápido cobraba en otra.
+  if (all.isPending || usualQuery.isPending) return <Skeleton rows={4} />;
   if (accounts.length === 0) return <EmptyState message={t('contacts.noAccount')} />;
   const loan = subject.type === 'debt' && (side === 'owe' || subject.debt.scheduleIds.length > 0);
   const extras: Extra[] = [

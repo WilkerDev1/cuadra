@@ -32,8 +32,10 @@ function Form({ d }: { d: DebtDetail }) {
   const sheet = useSheet();
   const money = useMoneyFormat();
   const currency = useCurrency();
-  const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
-  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
+  const all = useAccounts();
+  const accounts = (all.data ?? []).filter((a) => isOpenAccount(a));
+  const usualQuery = useCuadraQuery(queryDefs.captureDefaults(ws));
+  const defaults = usualQuery.data;
   const [count, setCount] = useState('3');
   const [every, setEvery] = useState<PlanEvery>('fortnight');
   const [start, setStart] = useState<string | null>(null);
@@ -48,6 +50,8 @@ function Form({ d }: { d: DebtDetail }) {
     (c) => c.schedules.create({ workspaceId: ws, kind: debtMovementKind(d.side, 'payment'), accountId: accountId!, amountMinor: eachMinor, description: d.name, debtId: d.id, mode: 'confirm', rule: planRule(every, from, n) }),
     { successToast: { key: 'debts.toast.planned', params: { n, amount: money(eachMinor) } }, undo: (c, s) => c.schedules.end(s.id) },
   );
+  // Sin la cuenta de siempre puesta, un Enter rápido dejaba los pagos en otra.
+  if (all.isPending || usualQuery.isPending) return <Skeleton rows={4} />;
   if (accounts.length === 0) return <EmptyState message={t('contacts.noAccount')} />;
   const submit = (e: FormEvent) => {
     e.preventDefault();

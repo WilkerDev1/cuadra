@@ -26,12 +26,12 @@ import { isPhoto } from '../../../app/state/sharedText';
 import { backWithEcf, knownPath } from '../../../app/record/ecfPhoto';
 import { useBackMovement } from '../../../app/record/useBackMovement';
 import { isPdf } from '../../../app/record/pdfPaper';
-import { computeTaxes, electronicExempts, formatTaxId, isDomainError, isOpenAccount, paperFits, type Cuadra, type NewAttachment, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { computeTaxes, formatTaxId, isDomainError, isOpenAccount, paperFits, type Cuadra, type NewAttachment, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { ACCOUNT_ICON, Button, ButtonGroup, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
 import { haptic } from '../../../ui/haptics';
-import { useCurrency, useFillContext, useClearToasts, useKeypadMode, useRequiredFields, useSignedAmount, useSoftWarnings, useSuggestions, useToday, useWhenReady } from '../hooks';
+import { useCurrency, useFillContext, useClearToasts, useKeypadMode, useRequiredFields, useSaidConcept, useSignedAmount, useSoftWarnings, useSuggestions, useToday, useWhenReady } from '../hooks';
 import {
   buildPatch,
   buildTxDraft,
@@ -50,7 +50,7 @@ import {
 } from '../logic/entry';
 import { exprFromMinor } from '../logic/amount';
 import { fillInvoice, invoiceDateField, invoiceMarks, NO_MARKS, newContactName, paperApplies, paperClosed, paperTaxes, withPaperTaxes, type PaperPart } from '../logic/invoice';
-import { propose, type ProposedPart } from '../logic/propose';
+import { movesUnseen, propose, type ProposedPart } from '../logic/propose';
 import { fillEntry, unfill, type QuickPart, type Reading } from '../logic/quick';
 import { AmountEntry } from './AmountEntry';
 import { DateGroup } from './DateGroup';
@@ -174,21 +174,18 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
   const day = said.date === '' ? today : said.date;
   const fill = useFillContext(quick !== undefined);
   const ctx = fill.ctx;
-  // Con un comprobante electrónico escrito, la retención de siempre del 30 % ya no se propone (Norma 02-26).
   const referenceId = fields.find((f) => f.role === 'reference')?.id;
   const contactId = fields.find((f) => f.role === 'contact')?.id;
   const typed = referenceId === undefined ? undefined : said.values[referenceId];
   const voucher = typed?.type === 'text' ? typed.value : '';
   const allTaxes = useCuadraQuery({ ...queryDefs.allTaxes(ws), enabled: taxesOn }).data;
-  const unwanted = useMemo(
-    () => (electronicExempts(voucher.trim().toUpperCase(), day) ? new Set((allTaxes ?? []).filter((x) => x.key === 'ret_itbis_30').map((x) => x.id)) : undefined),
-    [allTaxes, voucher, day],
+  const concept = useSaidConcept(said.description);
+  const proposing = useMemo(
+    () => ({ ctx: quick === undefined ? undefined : ctx, fields: lines === null ? fields : fields.filter((f) => f.id !== category?.id), accountSaid, declined, taxes: taxesOn }),
+    [ctx, quick, fields, lines, category, accountSaid, declined, taxesOn],
   );
-  const proposal = useMemo(
-    () => propose({ ...said, date: day }, { ctx: quick === undefined ? undefined : ctx, fields: lines === null ? fields : fields.filter((f) => f.id !== category?.id), accountSaid, declined, taxes: taxesOn, ...(unwanted === undefined ? {} : { drop: unwanted }) }),
-    [said, day, ctx, quick, fields, lines, category, accountSaid, declined, taxesOn, unwanted],
-  );
-  const state: EntryState = { ...proposal.state, date: said.date };
+  const proposal = useMemo(() => propose({ ...said, date: day, description: concept.concept }, proposing), [said, day, concept.concept, proposing]);
+  const state: EntryState = { ...proposal.state, date: said.date, description: said.description };
   const word = tGlobal(`ui.kind.${state.kind}`);
 
   // Editar y cambiar de tipo: el formulario del tipo original dice qué valores dejan de aplicar (se vacían al guardar).
@@ -329,6 +326,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
       const after = r === null || draft === undefined ? before : fillEntry(before, draft, r.fields, currency.minorDigits);
       filledBy.current = r === null ? null : { before, after };
       setReading(r);
+      concept.settle();
       if (after.accountId !== before.accountId) setAccountSaid(true);
       setSaid(after);
       setMinor(minorOf(after.expr));
@@ -337,7 +335,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
       setPanel(null);
       setShelf('category');
     },
-    [currency.minorDigits, minorOf],
+    [currency.minorDigits, minorOf, concept.settle],
   );
   // ── Factura electrónica leída de su foto ──
   /** El formulario antes y después de leerla: al quitar la foto se va con ella lo que puso. */
@@ -573,10 +571,20 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
     await backWithEcf(c, id, read, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: proposal.parts.includes('taxes') && (state.taxes ?? []).length > 0 });
   };
 
-  const later = useWhenReady(!waiting, (another: boolean) => {
+  // Se guarda con el concepto ya dicho: lo que propone entra igual que si se hubiera esperado.
+  const held = waiting || concept.typing;
+  const later = useWhenReady(!held, (another: boolean) => {
     if (minor !== null) void save(minor, another);
   });
-  const submit = (amount: Minor, another: boolean) => (waiting ? later.ask(another) : void save(amount, another));
+  const submit = (amount: Minor, another: boolean) => {
+    if (concept.typing) {
+      concept.settle();
+      // Salvo que traiga otra cuenta o un impuesto: eso se enseña primero.
+      if (movesUnseen(propose({ ...said, date: day }, proposing), proposal)) return;
+    }
+    if (held) later.ask(another);
+    else void save(amount, another);
+  };
   const busy = create.isPending || createSplit.isPending || createWithPaper.isPending || update.isPending || tax.busy || later.waiting;
 
   const kindOptions: GroupOption<SegValue>[] = [
@@ -790,6 +798,15 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
     />
   );
   const notes = <NotesField value={state.notes} onChange={(text) => patch({ notes: text })} />;
+  /** Escribiendo, se espera a que termine; elegido de la lista, ya está dicho. */
+  const writeConcept = (text: string) => {
+    concept.type();
+    patch({ description: text });
+  };
+  const pickConcept = (text: string) => {
+    concept.settle();
+    patch({ description: text });
+  };
   const list = proposal.parts.map((p) => (p === 'account' ? accountName(state.accountId) : p === 'taxes' ? tGlobal('common.tax.label') : valueText(p.slice('field:'.length)).value)).filter((x) => x !== '');
   const usualLine =
     list.length === 0 ? null : (
@@ -847,7 +864,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
           }
           fields={
             <>
-              <DescriptionInput value={state.description} onChange={(text) => patch({ description: text })} onPick={(picked) => patch({ description: picked.description })} kind={state.kind} aside={mark('description')} />
+              <DescriptionInput value={state.description} onChange={writeConcept} onPick={(picked) => pickConcept(picked.description)} kind={state.kind} aside={mark('description')} />
               {category === undefined || lines !== null ? null : (
                 <Field
                   label={category.label}
@@ -942,7 +959,8 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
         often={often}
         fields={fields}
         onPick={(s) => {
-          patch({ description: s.description, expr: exprFromMinor(s.usualMinor, currency.minorDigits) });
+          pickConcept(s.description);
+          patch({ expr: exprFromMinor(s.usualMinor, currency.minorDigits) });
           setMinor(s.usualMinor);
         }}
       />
@@ -983,7 +1001,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
         suggestions={before}
         fields={fields}
         onPick={(s) => {
-          patch({ description: s.description });
+          pickConcept(s.description);
           back();
         }}
       />
@@ -1080,12 +1098,13 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
                   value={state.description}
                   autoComplete="off"
                   enterKeyHint="done"
-                  onChange={(e) => patch({ description: e.currentTarget.value })}
+                  onChange={(e) => writeConcept(e.currentTarget.value)}
                   onFocus={() => setShelf('concept')}
                   onBlur={() => setShelf((now) => (now === 'concept' ? 'category' : now))}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
                     e.preventDefault();
+                    concept.settle();
                     back();
                   }}
                 />

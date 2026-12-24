@@ -126,8 +126,11 @@ export interface CaptureSheetDraft {
   mode: PaperMode;
   /** Lo que se repite en todas, por campo. */
   values: Record<Id, string>;
-  /** `proposal`: la propuesta de una IA de la que salió; al guardar la fila se quita. */
-  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[]; proposal?: Id }>;
+  /**
+   * `declined`: campos cuya propuesta se quitó en esa fila y no vuelve. `proposal`: la propuesta de una IA de la que salió;
+   * al guardar la fila se quita.
+   */
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; declined?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[]; proposal?: Id }>;
   /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
   papers: Array<{ id: string; name: string; text?: string }>;
   /** El lote que ya se guardó a medias: lo que queda se le añade. */
@@ -241,7 +244,7 @@ const isSheetDraft = (v: unknown): boolean =>
   (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') && (v['batchId'] === undefined || typeof v['batchId'] === 'string') &&
     isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], ...PAPER_MODES) && isTexts(v['values']) &&
     Array.isArray(v['rows']) && v['rows'].length <= MAX_DRAFT &&
-    v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line'])) && (r['paper'] === undefined || typeof r['paper'] === 'string')) &&
+    v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['declined'] === undefined || isStringArray(r['declined'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line'])) && (r['paper'] === undefined || typeof r['paper'] === 'string')) &&
     Array.isArray(v['papers']) && v['papers'].length <= 50 &&
     v['papers'].every((p) => isRecord(p) && typeof p['id'] === 'string' && typeof p['name'] === 'string' && (p['text'] === undefined || typeof p['text'] === 'string')));
 const isDrafts = (v: unknown): v is CaptureDrafts =>

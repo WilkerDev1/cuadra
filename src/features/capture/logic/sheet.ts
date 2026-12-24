@@ -2,14 +2,14 @@
 // (cuenta, fecha, lo que se quiera) se dice una vez para todas y la fila lo hereda mientras no diga otra cosa. Las filas
 // guardan texto, como se escribió; aquí se interpreta. Puro.
 import {
-  parseQuickText, type AccountWithBalance, type CreateManyDraft, type Currency, type Field, type FieldOption, type FieldValue, type FieldValues, type FillContext, type Id, type IsoDate, type Minor,
+  autofill, parseQuickText, taxesOf, type AccountWithBalance, type CreateManyDraft, type Currency, type Field, type FieldOption, type FieldValue, type FieldValues, type FillContext, type Id, type IsoDate, type Minor,
   type QuickDoubt, type QuickDraft, type QuickKind, type QuickTextContext, type TaxInput,
 } from '../../../core';
 import { normalizeSearch } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
 import { isoToDmy, parseLooseDate } from './dates';
 import { resolveDescription } from './entry';
-import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, fieldValue, isRowBlank, resolveChoice, type CellIssue, type EvalContext, type GridChoice, type GridRow } from './grid';
+import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, fieldValue, isRowBlank, resolveChoice, resolveOption, type CellIssue, type EvalContext, type GridChoice, type GridRow } from './grid';
 import { fitsKind, valueFits, type Reading } from './quick';
 
 export const COL_KIND = 'kind';
@@ -22,6 +22,8 @@ type NamedAccount = Pick<AccountWithBalance, 'id' | 'name'>;
 export interface SheetRow extends GridRow {
   /** Columnas que puso la costumbre: se notan y se quitan. */
   usual?: readonly string[];
+  /** Campos cuya propuesta se quitó en esta fila: no vuelve. */
+  declined?: readonly string[];
   /** El monto es una propuesta: no suma ni se guarda hasta que se confirma. */
   ask?: true;
   /** De qué renglón de qué texto salió: solo si de verdad se leyó de ahí. */
@@ -32,7 +34,7 @@ export interface SheetRow extends GridRow {
   amounts?: readonly Minor[];
   /** El recibo de esta fila. */
   photo?: string;
-  /** Los impuestos de la fila del lote que se repite. */
+  /** Los impuestos que dijo la persona, o los de la fila que se repite. Sin ellos, se proponen los de siempre. */
   taxes?: readonly TaxInput[];
   /** La propuesta de una IA de la que salió. */
   proposal?: Id;
@@ -50,6 +52,8 @@ export interface SheetContext extends EvalContext {
   accounts: readonly NamedAccount[];
   fields: readonly ListField[];
   shared: Shared;
+  /** Para proponer impuestos; sin él (o en un espacio sin impuestos) no se propone ninguno. */
+  taxes?: FillContext['taxes'];
   /** «Entrada», «Salida»: el concepto de una fila que solo lleva monto. */
   kindWord: (kind: QuickKind) => string;
   transferWord: (from: string, to: string) => string;
@@ -85,6 +89,8 @@ export interface SheetResult {
   date: IsoDate;
   description: string;
   values: FieldValues;
+  /** Los que se van a guardar: los dichos o los de siempre. Se ven en la fila, donde se quitan. */
+  taxes?: readonly TaxInput[];
   /** Qué dice por su cuenta, que no sea lo de todas. */
   own: { date: boolean; account: boolean };
   /** Lista para guardar. */
@@ -160,14 +166,16 @@ export function readRow(row: SheetRow, ctx: SheetContext): SheetResult {
   const blank = isBlank(row);
   const state = blank ? 'blank' : issues.some((i) => !LACKS.has(i.issue)) ? 'bad' : issues.length > 0 ? 'lacks' : row.ask === true ? 'ask' : 'ok';
   const common = { amountMinor: minor ?? 0, date, description };
+  const usualTaxes = kind === 'transfer' || blank || row.taxes !== undefined ? [] : taxesOf({ fields: ctx.fields, ...(ctx.taxes === undefined ? {} : { taxes: ctx.taxes }) }, kind, date, values);
+  const taxes = kind === 'transfer' ? undefined : (row.taxes ?? (usualTaxes.length === 0 ? undefined : usualTaxes.map((taxId) => ({ taxId }))));
   const draft: CreateManyDraft | null =
     state !== 'ok' || minor === null
       ? null
       : kind === 'transfer'
         ? { kind, fromAccountId: accountId, toAccountId: toId!, ...common }
-        : { kind, accountId, ...common, ...(Object.keys(values).length === 0 ? {} : { values }), ...(row.taxes === undefined ? {} : { taxes: row.taxes }) };
+        : { kind, accountId, ...common, ...(Object.keys(values).length === 0 ? {} : { values }), ...(taxes === undefined ? {} : { taxes }) };
   return {
-    id: row.id, state, issues: blank ? [] : issues, kind, minor, accountId, toId, date, description, values, draft,
+    id: row.id, state, issues: blank ? [] : issues, kind, minor, accountId, toId, date, description, values, draft, ...(taxes === undefined ? {} : { taxes }),
     own: { date: date !== shared.date, account: accountId !== shared.accountId },
   };
 }
@@ -185,6 +193,8 @@ export interface LineContext {
   fill: FillContext | undefined;
   /** La cuenta de todas. */
   accountId: Id;
+  /** Lo dicho para todas, por campo: la costumbre no lo pisa. */
+  shared?: Readonly<Record<Id, string>>;
   /** El tipo que está elegido, para lo que la frase no dice. */
   kind: QuickKind;
   /** Lo acaba de elegir la persona: manda sobre la costumbre y sobre lo que suele querer decir la palabra. */
@@ -243,7 +253,8 @@ export function cellsOf(d: QuickDraft, ctx: LineContext): Cells {
   if (kind !== 'transfer')
     for (const f of ctx.fields) {
       const v = d.values[f.id];
-      if (v !== undefined && valueFits(ctx.fields, f.id, v.value, kind)) put(f.id, v, () => cellOf(f, v.value, ctx.yes, ctx.no));
+      if (v === undefined || (v.source === 'history' && (ctx.shared?.[f.id] ?? '') !== '')) continue;
+      if (valueFits(ctx.fields, f.id, v.value, kind)) put(f.id, v, () => cellOf(f, v.value, ctx.yes, ctx.no));
     }
   return {
     cells,
@@ -300,26 +311,53 @@ export function aboutAll(reading: Reading, ctx: Pick<SheetContext, 'locale' | 'm
   };
 }
 
-/** Lo escrito en el concepto, puesto cada cosa en su celda. Lo que la fila ya tenía dicho no se toca. */
+/**
+ * Lo escrito en el concepto, puesto cada cosa en su celda. Lo que la fila ya tenía dicho no se toca; lo que había puesto
+ * la costumbre sigue al concepto, salvo lo que la persona quitó.
+ */
 export function spread(row: SheetRow, ctx: LineContext): SheetRow {
   const typed = row.cells[COL_DESCRIPTION] ?? '';
   if (typed.trim() === '') return row;
   const kind = row.cells[COL_KIND];
   const read = readLine(typed, { ...ctx, ...(KINDS.has(kind ?? '') ? { kind: kind as QuickKind } : {}) })[0];
   if (read === undefined) return row;
-  const free = (key: string) => (row.cells[key] ?? '').trim() === '' || key === COL_DESCRIPTION || key === COL_KIND;
-  const cells = { ...row.cells };
+  const { usual: before, ...kept } = row;
+  const cells: Record<string, string> = { ...row.cells };
+  for (const key of before ?? []) delete cells[key];
+  const own = { ...cells };
+  const free = (key: string) => key === COL_DESCRIPTION || key === COL_KIND || ((own[key] ?? '').trim() === '' && row.declined?.includes(key) !== true);
   for (const [key, value] of Object.entries(read.cells)) if (free(key)) cells[key] = value;
   // Con el monto ya puesto, el número del concepto es suyo: «Factura 1234».
   if (!free(COL_AMOUNT)) cells[COL_DESCRIPTION] = typed.trim();
   const { usual, check, amounts, doubts } = read;
   return {
-    ...row, cells,
+    ...kept, cells,
     ...(usual === undefined ? {} : { usual: usual.filter(free) }),
     ...(check === undefined ? {} : { check: check.filter(free) }),
     ...(amounts === undefined || !free(COL_AMOUNT) ? {} : { amounts }),
     ...(doubts === undefined ? {} : { doubts }),
   };
+}
+
+/** A una fila que llega de una tabla, lo habitual con su concepto en lo que no trae: lo mismo que al traer el archivo. */
+export function usualFor(row: SheetRow, ctx: LineContext): SheetRow {
+  const kind = row.cells[COL_KIND];
+  const concept = (row.cells[COL_DESCRIPTION] ?? '').trim();
+  if (ctx.fill === undefined || concept === '' || (kind !== 'income' && kind !== 'expense')) return row;
+  const said = Object.fromEntries(ctx.fields.flatMap((f) => {
+    const option = f.type === 'list' ? resolveOption(row.cells[f.id] ?? '', f.options) : undefined;
+    return option === undefined ? [] : [[f.id, { type: 'list' as const, optionId: option.id }]];
+  }));
+  const fill = autofill({ kind, accountId: ctx.accountId, amountMinor: null, date: null, description: concept, values: said }, ctx.fill);
+  const cells: Record<string, string> = { ...row.cells };
+  const usual = [...(row.usual ?? [])];
+  for (const f of ctx.fields) {
+    const v = fill.values[f.id];
+    if (v === undefined || v.source === 'said' || (cells[f.id] ?? '').trim() !== '' || (ctx.shared?.[f.id] ?? '') !== '' || row.declined?.includes(f.id) === true) continue;
+    cells[f.id] = cellOf(f, v.value, ctx.yes, ctx.no);
+    usual.push(f.id);
+  }
+  return usual.length === 0 ? row : { ...row, cells, usual };
 }
 
 /** Un dato que varias filas llevan igual (el método de pago): se dice una vez y no en cada una. */
@@ -341,13 +379,19 @@ export function commonOf(rows: readonly SheetRow[], fields: readonly ListField[]
 
 // ── Cambiar ──────────────────────────────────────────────────────────────────────────
 
+/** Lo que no es un campo del libro: vaciarlo no es rechazar una propuesta. */
+const OWN_COLUMNS: ReadonlySet<string> = new Set([COL_KIND, COL_ACCOUNT, COL_AMOUNT, COL_DATE, COL_DESCRIPTION]);
+
 /** Escribe una celda. Lo que era costumbre, dudoso o propuesta deja de serlo: ahora lo dice la persona. */
 export function writeCell(row: SheetRow, key: string, value: string): SheetRow {
-  const { usual, check, ask, ...rest } = row;
+  const { usual, check, ask, declined, ...rest } = row;
   const without = (list: readonly string[] | undefined) => list?.filter((k) => k !== key) ?? [];
   const [u, c] = [without(usual), without(check)];
+  // Vaciar un dato es decir que no: lo habitual no lo vuelve a poner en esta fila.
+  const gone = value === '' && (row.cells[key] ?? '') !== '' && !OWN_COLUMNS.has(key) ? [...without(declined), key] : declined;
   return {
     ...rest, cells: { ...row.cells, [key]: value },
+    ...(gone === undefined ? {} : { declined: gone }),
     ...(u.length === 0 ? {} : { usual: u }),
     ...(c.length === 0 ? {} : { check: c }),
     ...(ask === true && key !== COL_AMOUNT ? { ask } : {}),

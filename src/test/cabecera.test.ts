@@ -157,9 +157,7 @@ describe('cabecera estable', () => {
   });
 
   /** Las que aún la mueven. La lista es exacta: al arreglar una, se quita de aquí. */
-  const PENDING = [
-    'features/ledger/routes/Movements.tsx Component',
-  ];
+  const PENDING: string[] = [];
 
   it('en todo src/features se queda donde está', () => {
     const files = [...tsxUnder(join(SRC, 'features')), ...tsxUnder(join(SRC, 'app'))];

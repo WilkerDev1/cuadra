@@ -10,7 +10,7 @@ import { formatSlotDay } from '../components/Paper';
 import { categoryField } from '../logic/entry';
 import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';
 import { fitsKind } from '../logic/quick';
-import { tidyAmount, type SheetResult, type SheetRow } from '../logic/sheet';
+import { spread, tidyAmount, type SheetResult, type SheetRow } from '../logic/sheet';
 import type { PickWhat } from './PickSheet';
 import { RowTaxes } from './RowTaxes';
 import type { ManySheet } from './useManySheet';
@@ -31,6 +31,15 @@ export function LineEditor({ sheet, row, result, n, note, onPick, onDone, onNext
   const root = useRef<HTMLDivElement>(null);
   const { kind } = result;
   const { accounts, today, locale, currency, money } = sheet;
+  /** El concepto tal como estaba al entrar: si al salir es otro, ya está dicho y se reparte, como en la tabla. */
+  const written = useRef('');
+  const settle = () => {
+    const now = sheet.peek(row.id);
+    if (now === undefined || (now.cells[COL_DESCRIPTION] ?? '') === written.current) return;
+    const next = spread(now, sheet.line);
+    written.current = next.cells[COL_DESCRIPTION] ?? '';
+    sheet.edit(row.id, () => next, { quiet: true });
+  };
   useEffect(() => {
     const want = (row.cells[COL_AMOUNT] ?? '').trim() === '' ? '[data-e="amount"]' : '[data-e="text"]';
     const el = root.current?.querySelector<HTMLInputElement>(want);
@@ -57,6 +66,7 @@ export function LineEditor({ sheet, row, result, n, note, onPick, onDone, onNext
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
+          settle();
           onDone();
         }
       }}
@@ -82,7 +92,11 @@ export function LineEditor({ sheet, row, result, n, note, onPick, onDone, onNext
           enterKeyHint="next"
           placeholder={kind === 'transfer' ? result.description : t('description.label')}
           value={row.cells[COL_DESCRIPTION] ?? ''}
-          onFocus={sheet.mark}
+          onFocus={(e) => {
+            sheet.mark();
+            written.current = e.currentTarget.value;
+          }}
+          onBlur={settle}
           onChange={(e) => sheet.writeCell(row.id, COL_DESCRIPTION, e.currentTarget.value, { quiet: true })}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) root.current?.querySelector<HTMLInputElement>('[data-e="amount"]')?.focus();

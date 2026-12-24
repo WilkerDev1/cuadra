@@ -365,6 +365,7 @@ export {
 export {
   autofill,
   matchExpected,
+  taxesOf,
   type ExpectedMatch,
   type FillContext,
   type Filled,
