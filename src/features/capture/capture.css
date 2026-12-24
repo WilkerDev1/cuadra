@@ -84,6 +84,23 @@
   .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
   .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
 }
+/* En un teléfono bajo, con un aviso o con algo que el papel no trae, las categorías se ven sin deslizar: cede el aire y la
+   cifra baja un tamaño. Con aviso, lo que falta lo señala «Más» en ámbar en lugar de ocupar su renglón; sin aviso, solo en
+   los más bajos. */
+@media (height < 48rem) {
+  .cap-entry--keypad:has(.cap-photo__note, .cap-photo__lacks) { --fig-hero: 2.5rem; padding-block-start: 0; }
+  .cap-entry--keypad:has(.cap-photo__note) .cap-photo { gap: var(--s-1); }
+  .cap-entry.cap-entry--keypad:has(.cap-photo__note, .cap-photo__lacks) .ui-keypad__keys { padding-block-start: 0; }
+  .cap-entry--keypad:has(.cap-photo__note) .cap-photo__lacks { display: none; }
+  .cap-entry--keypad:has(.cap-photo__note):has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child,
+  .cap-entry--keypad:has(.cap-photo__note):has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child > svg { color: var(--c-warn); }
+}
+@media (height < 45rem) {
+  .cap-entry--keypad .cap-photo__lacks { display: none; }
+  .cap-entry--keypad:has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child,
+  .cap-entry--keypad:has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child > svg { color: var(--c-warn); }
+  .cap-entry.cap-entry--keypad:has(.cap-photo__note, .cap-photo__lacks) .ui-keypad__actions { padding-block-end: var(--s-2); }
+}
 /* En uno estrecho, «Leído de tu factura» sigue en un renglón. */
 @media (width < 23rem) {
   .cap-photo .cap-read { gap: var(--s-1); }
