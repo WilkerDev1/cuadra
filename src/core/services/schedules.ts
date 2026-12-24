@@ -948,7 +948,10 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     const now = ctx.clock.now().toISOString();
     const created = say.message === 'audit.schedule.undo_create';
     const pausedAt = past.lines.find((l) => l.path === 'paused_at')?.old as string | undefined;
-    const endedAt = created ? endedBeforeStart(s) : (past.lines.find((l) => l.path === 'ended_at')?.old as string | undefined);
+    const rows = rowsOf(await loadOccurrences(ctx.tx, { scheduleId: s.id }), s.id);
+    // Recién creado y sin nada anotado queda como si no hubiera existido; con algo anotado, existió y solo termina.
+    const unused = ![...rows.values()].some((r) => r.status === 'posted');
+    const endedAt = created ? (unused ? endedBeforeStart(s) : undefined) : (past.lines.find((l) => l.path === 'ended_at')?.old as string | undefined);
     if (s.endedAt !== null || (pausedAt !== undefined && s.pausedAt !== null)) return { done: [], failed: [] };
     const [column, old, value] = pausedAt === undefined ? (['ended_at', s.endedAt, endedAt ?? now] as const) : (['paused_at', s.pausedAt, pausedAt] as const);
     await ctx.tx.run(`UPDATE schedules SET ${column} = ?, updated_at = ? WHERE id = ?`, [value, now, s.id]);
@@ -960,7 +963,6 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       ctx.touch('subscriptions');
       changes.push({ entityId: s.id, ...(created ? { path: 'subscription', old: true, new: false } : { path: 'cancelled_on', old: null, new: cancelledOn }) });
     }
-    const rows = rowsOf(await loadOccurrences(ctx.tx, { scheduleId: s.id }), s.id);
     const done = past.lines
       .filter((l) => l.path.startsWith('occurrence:') && l.new === 'skipped')
       .map((l) => ({ scheduleId: s.id, dueDate: l.path.slice('occurrence:'.length) }))
