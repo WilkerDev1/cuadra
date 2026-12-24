@@ -27,6 +27,7 @@
 .cx-form, .cx-wait { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); align-content: start; }
 .cx-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
 .cx-note { margin: 0; padding-inline: var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); text-wrap: pretty; }
+.cx-plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 
 .cx-lines { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--shape-lg-inc); overflow: clip; background: var(--c-surface-container-high); }
 .cx-lines__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); padding: var(--s-3) var(--s-4); }
@@ -53,6 +54,8 @@
 .cx-who__state { margin: 0; display: grid; font: var(--type-title-md); min-inline-size: 0; }
 .cx-who__client { font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: anywhere; }
 .cx-total { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.cx-unpasted { display: grid; justify-items: start; gap: var(--s-3); padding: var(--s-4); border-radius: var(--shape-lg-inc); background: var(--c-surface-container-high); }
+.cx-unpasted > p { margin: 0; font: var(--type-body-md); text-wrap: pretty; }
 
 @media (prefers-reduced-motion: reduce) {
   @keyframes cx-arrive {}

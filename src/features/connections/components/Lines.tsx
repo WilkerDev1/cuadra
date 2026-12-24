@@ -22,7 +22,7 @@ function copyByHand(text: string, near: Element): boolean {
 const SHOWN_MS = 2000;
 
 /** Copiar, con la respuesta en el propio botón: el icono y la palabra. */
-export function CopyButton({ text, variant = 'secondary' }: { text: string; variant?: 'secondary' | 'primary' }) {
+export function CopyButton({ text, variant = 'secondary', onCopied }: { text: string; variant?: 'secondary' | 'primary'; onCopied?: () => void }) {
   const t = useT();
   const [did, setDid] = useState<'copied' | 'copyFailed' | null>(null);
   const timer = useRef(0);
@@ -37,6 +37,7 @@ export function CopyButton({ text, variant = 'secondary' }: { text: string; vari
     }
     window.clearTimeout(timer.current);
     setDid(ok ? 'copied' : 'copyFailed');
+    if (ok) onCopied?.();
     timer.current = window.setTimeout(() => setDid(null), SHOWN_MS);
   };
   return (

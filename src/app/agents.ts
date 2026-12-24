@@ -10,7 +10,7 @@ import { profileOf } from './data/spaceProfile';
 import { features as collected } from './registry/collect';
 import { resolveTo } from './registry/links';
 import { withModules } from './registry/modules';
-import { selectNav } from './registry/select';
+import { selectDestinations, selectNav } from './registry/select';
 import type { FeatureModule } from './registry/types';
 
 const HOME = 'inicio';
@@ -19,10 +19,16 @@ const HOME = 'inicio';
 export function createOpenScreen(cuadra: Cuadra, router: () => Pick<DataRouter, 'navigate' | 'state'>, features: readonly FeatureModule[] = collected): OpenScreen {
   return async (space, asked) => {
     const { modules } = profileOf(await cuadra.workspaces.get(space), cuadra.templates.list(), await cuadra.settings.allWs(space));
-    const screens = selectNav(withModules(features, modules)).map((s) => ({ name: s.to === '' ? HOME : s.to, label: t(s.labelKey), to: s.to }));
+    const here = withModules(features, modules);
+    const screens = selectNav(here).map((s) => ({ name: s.to === '' ? HOME : s.to, label: t(s.labelKey), to: s.to }));
     const plain = (text: string) => normalizeSearch(text).replace(/[\s-]+/g, ' ');
     const wanted = plain(asked);
-    const found = screens.find((s) => plain(s.name) === wanted) ?? screens.find((s) => plain(s.label) === wanted);
+    // También por el nombre que se lee en la barra («Análisis», «Control»): abre su primera pantalla.
+    const section = (): (typeof screens)[number] | undefined => {
+      const d = selectDestinations(here).find((x) => plain(t(x.labelKey)) === wanted);
+      return d === undefined ? undefined : { name: d.landing.to, label: t(d.labelKey), to: d.landing.to };
+    };
+    const found = screens.find((s) => plain(s.name) === wanted) ?? screens.find((s) => plain(s.label) === wanted) ?? section();
     if (found === undefined) return { ok: false, why: 'unknown', names: screens.map((s) => s.name) };
     const to = resolveTo('workspace', found.to, space);
     await router().navigate(to);

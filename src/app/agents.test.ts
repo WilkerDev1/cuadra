@@ -4,6 +4,7 @@ import type { AgentLink, Id } from '../core';
 import { createTestCuadra, type TestCuadra } from '../test/harness';
 import { createOpenScreen, serveAgents } from './agents';
 import { features } from './registry/collect';
+import { selectDestinations } from './registry/select';
 
 let h: TestCuadra;
 let casa: Id;
@@ -25,6 +26,17 @@ describe('abrir una pantalla desde fuera', () => {
     const router = routerAt('/');
     expect(await createOpenScreen(h.cuadra, () => router, features)(casa, asked)).toMatchObject({ ok: true });
     expect(router.state.location.pathname).toBe(`/e/${casa}${to}`);
+  });
+
+  it.each([
+    ['Análisis', 'analysis'],
+    ['control', 'control'],
+    ['Cuentas', 'accounts'],
+  ])('un nombre de la barra, «%s», lleva a su primera pantalla', async (asked, id) => {
+    const router = routerAt('/');
+    const { landing } = selectDestinations(features).find((d) => d.id === id)!;
+    expect(await createOpenScreen(h.cuadra, () => router, features)(casa, asked)).toMatchObject({ ok: true });
+    expect(router.state.location.pathname).toBe(`/e/${casa}/${landing.to}`);
   });
 
   it('una que no hay dice cuáles sí, sin las de módulos apagados', async () => {

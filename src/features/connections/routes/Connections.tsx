@@ -83,7 +83,8 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
     c.removedAt !== null ? t('connections.state.removed', { when: when(c.removedAt) })
     : c.seenAt !== null ? t('connections.state.on', { when: when(c.seenAt) })
     : c.program === TERMINAL ? t('connections.state.unused')
-    : t(c.program === 'claude' || c.program === 'chatgpt' || c.program === 'antigravity' ? 'connections.state.restart' : 'connections.state.waiting', { name: c.name });
+    : c.written ? t('connections.state.restart', { name: c.name })
+    : t('connections.state.paste');
   return (
     <ListItem
       lead={<ProgramMark program={c.program} state={c.removedAt !== null ? undefined : c.seenAt === null ? 'waiting' : 'on'} />}

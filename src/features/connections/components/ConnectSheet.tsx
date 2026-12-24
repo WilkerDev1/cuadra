@@ -7,7 +7,7 @@ import { usePushToast, useWorkspaces } from '../../../app/data/hooks';
 import { useSettingsSpace } from '../../../app/settings';
 import type { AgentProgram, AgentTerminal, AgentWritten, Connection } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Checkbox, Field, FieldGroup, FieldNote, Input, Sheet, SheetSave } from '../../../ui';
+import { Button, Checkbox, Disclosure, Field, FieldGroup, FieldNote, Input, Sheet, SheetSave } from '../../../ui';
 import { useConnections } from '../data';
 import { connectKey, cover, linesOf, OTHER, SAMPLE_KEY, wayOf } from '../logic';
 import { CopyButton, Lines, Path } from './Lines';
@@ -19,19 +19,35 @@ export interface Here {
   terminal: AgentTerminal;
 }
 /** Lo que pasó al conectar. La clave vive aquí, mientras la hoja está abierta, y en ningún otro sitio. */
-interface Made {
+export interface Made {
   connection: Connection;
   done: { kind: 'written'; file: string; backup: string | null } | { kind: 'paste'; lines: string; why: string | null } | { kind: 'terminal'; command: string };
 }
 
-export function ConnectSheet({ program, here, open, onClose }: { program: string; here: Here; open: boolean; onClose: () => void }) {
+/** `start`: empieza en la espera, con líneas nuevas para una conexión que ya existe. */
+export function ConnectSheet({ program, here, start, open, onClose }: { program: string; here?: Here; start?: Made; open: boolean; onClose: () => void }) {
   const t = useT();
-  const [made, setMade] = useState<Made | null>(null);
+  const [made, setMade] = useState<Made | null>(start ?? null);
+  const [copied, setCopied] = useState(false);
+  const connections = useConnections().data;
+  const on = made !== null && connections?.some((c) => c.id === made.connection.id && c.seenAt !== null) === true;
   const name = t(`connections.program.${program}`);
   const title = made !== null ? made.connection.name : t(connectKey(program), { name });
   return (
-    <Sheet open={open} onClose={onClose} title={title} step={made === null ? 'choose' : 'wait'}>
-      {made === null ? <Choose program={program} name={program === OTHER ? '' : name} here={here} onMade={setMade} /> : <Wait made={made} onClose={onClose} />}
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      step={made === null ? 'choose' : 'wait'}
+      // Las líneas llevan la única copia de la clave: cerrar sin haberlas copiado se pregunta.
+      dirty={made?.done.kind === 'paste' && !copied && !on}
+      unsaved={{ title: t('connections.unsaved.title'), body: t('connections.unsaved.body'), discard: t('connections.unsaved.discard'), keep: t('connections.unsaved.keep') }}
+    >
+      {made !== null ? (
+        <Wait made={made} on={on} onCopied={() => setCopied(true)} onClose={onClose} />
+      ) : here === undefined ? null : (
+        <Choose program={program} name={program === OTHER ? '' : name} here={here} onMade={setMade} />
+      )}
     </Sheet>
   );
 }
@@ -41,13 +57,15 @@ function Choose({ program, name: given, here, onMade }: { program: string; name:
   const cuadra = useCuadra();
   const toast = usePushToast();
   const spaces = useWorkspaces().data ?? [];
-  const current = useSettingsSpace()?.id ?? spaces[0]?.id;
+  const inUse = useSettingsSpace()?.id;
+  // Solo se marca lo que se ve: con el espacio en uso archivado no hay ninguno marcado, y se elige.
+  const current = inUse === undefined ? spaces[0]?.id : spaces.find((s) => s.id === inUse)?.id;
   const [picked, setPicked] = useState<readonly string[] | null>(null);
   const [name, setName] = useState(given);
   const [missing, setMissing] = useState<'name' | 'spaces' | null>(null);
   const [busy, setBusy] = useState(false);
   const way = wayOf(program, here.programs, here.terminal);
-  const chosen = picked ?? (current === undefined ? [] : [current]);
+  const chosen = (picked ?? (current === undefined ? [] : [current])).filter((id) => spaces.some((s) => s.id === id));
 
   const connect = async () => {
     if (busy) return;
@@ -58,7 +76,9 @@ function Choose({ program, name: given, here, onMade }: { program: string; name:
     try {
       const { connection, key } = await cuadra.connections.add({ program, name, spaces: chosen });
       half = connection.id;
-      onMade({ connection, done: await place(program, key, way.kind) });
+      const done = await place(program, key, way.kind);
+      if (done.kind !== 'paste') await cuadra.connections.markWritten(connection.id);
+      onMade({ connection, done });
     } catch (error) {
       // Sin nadie que tenga su clave, esa conexión no sirve.
       if (half !== null) await cuadra.connections.remove(half).catch(() => undefined);
@@ -67,6 +87,7 @@ function Choose({ program, name: given, here, onMade }: { program: string; name:
     }
   };
 
+  const lines = () => cover(linesOf(program, here.programs), SAMPLE_KEY);
   return (
     <form
       className="cx-form"
@@ -100,13 +121,34 @@ function Choose({ program, name: given, here, onMade }: { program: string; name:
         {missing === 'spaces' ? <FieldNote>{t('connections.sheet.spacesMissing')}</FieldNote> : null}
         <p className="cx-note">{t('connections.sheet.leaves')}</p>
       </div>
-      {way.kind === 'write' ? (
-        <Lines where={<Where label={t('connections.sheet.adds')} paths={[way.file]} />}>{cover(linesOf(program, here.programs), SAMPLE_KEY)}</Lines>
-      ) : way.kind === 'terminal' ? (
-        <Lines where={<Where label={t('connections.sheet.writes')} paths={way.files} />} />
-      ) : (
-        <Lines where={t(way.why === 'by_hand' ? 'connections.sheet.paste' : `connections.refused.${way.why}`)}>{cover(linesOf(program, here.programs), SAMPLE_KEY)}</Lines>
-      )}
+      {/* Lo que se escribe, plegado: quien quiera verlo lo ve. Lo que no se va a tocar, a la vista. */}
+      <div className="cx-plan">
+        {way.kind === 'write' ? (
+          <Disclosure label={t('connections.sheet.adds', { file: way.file.split(/[/\\]/).at(-1)! })}>
+            <Lines where={<Paths paths={[way.file]} />}>{lines()}</Lines>
+          </Disclosure>
+        ) : way.kind === 'terminal' ? (
+          <>
+            {here.terminal.state === 'taken' ? <p className="cx-note">{t('connections.sheet.commandTaken')}</p> : null}
+            {here.terminal.kept.length === 0 ? null : (
+              <div className="cx-note">
+                {t('connections.sheet.noteKept')}
+                <Paths paths={here.terminal.kept} />
+              </div>
+            )}
+            <Disclosure label={t('connections.sheet.writes')} aside={way.files.length}>
+              <Lines where={<Paths paths={way.files} />} />
+            </Disclosure>
+          </>
+        ) : (
+          <>
+            {way.why === 'by_hand' ? null : <p className="cx-note">{t(`connections.refused.${way.why}`)}</p>}
+            <Disclosure label={t('connections.sheet.paste')}>
+              <Lines where={t(`connections.program.${program}`)}>{lines()}</Lines>
+            </Disclosure>
+          </>
+        )}
+      </div>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" loading={busy}>
           {t(way.kind === 'paste' ? 'connections.sheet.create' : 'connections.connect')}
@@ -116,9 +158,8 @@ function Choose({ program, name: given, here, onMade }: { program: string; name:
   );
 }
 
-const Where = ({ label, paths }: { label: string; paths: readonly string[] }) => (
+const Paths = ({ paths }: { paths: readonly string[] }) => (
   <>
-    {label}
     {paths.map((path) => (
       <span key={path} className="cx-path">
         <Path path={path} />
@@ -140,10 +181,9 @@ async function place(program: string, key: string, kind: ReturnType<typeof wayOf
   return { kind: 'paste', lines: linesOf(program, (await link.look(key)).programs), why };
 }
 
-function Wait({ made: { connection, done }, onClose }: { made: Made; onClose: () => void }) {
+function Wait({ made: { connection, done }, on, onCopied, onClose }: { made: Made; on: boolean; onCopied: () => void; onClose: () => void }) {
   const t = useT();
   const { program, name } = connection;
-  const on = useConnections().data?.some((c) => c.id === connection.id && c.seenAt !== null) === true;
   const byHand = program === 'claude_code' || program === 't3code' ? program : 'other';
   const todo = done.kind === 'written' ? t('connections.wait.restart', { name }) : done.kind === 'terminal' ? t('connections.wait.terminal') : t(`connections.wait.${byHand}`, { name });
   return (
@@ -162,7 +202,7 @@ function Wait({ made: { connection, done }, onClose }: { made: Made; onClose: ()
               {on ? null : <span className="cx-lines__once">{t(program === 'claude_code' ? 'connections.wait.keyInHistory' : 'connections.wait.keyOnce')}</span>}
             </>
           }
-          action={on ? undefined : <CopyButton text={done.lines.trimEnd()} variant="primary" />}
+          action={on ? undefined : <CopyButton text={done.lines.trimEnd()} variant="primary" onCopied={onCopied} />}
         >
           {on ? cover(done.lines, /cuadra_[\w-]{43}/.exec(done.lines)?.[0] ?? '') : done.lines.trimEnd()}
         </Lines>
@@ -188,4 +228,3 @@ function Wait({ made: { connection, done }, onClose }: { made: Made; onClose: ()
     </div>
   );
 }
-

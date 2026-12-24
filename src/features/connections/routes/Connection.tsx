@@ -14,16 +14,15 @@ import { useT } from '../../../i18n';
 import { formatDayHeader, getLocale } from '../../../i18n/format';
 import { Button, Dialog, EmptyState, List, ListGroup, ListItem, setNavDirection, Skeleton, SpaceMark } from '../../../ui';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { ConnectSheet, type Made } from '../components/ConnectSheet';
 import { ProgramMark } from '../components/ProgramMark';
 import { SpaceName } from '../components/SpaceName';
 import { useAgo } from '../components/useAgo';
 import { useConnections, useOutgoing } from '../data';
-import { byDay, TERMINAL } from '../logic';
+import { byDay, linesOf, TERMINAL } from '../logic';
 import '../connections.css';
 
 const HOME = '/conexiones';
-/** Los que Cuadra escribió en su archivo: solo de esos puede quitar la entrada. */
-const WRITTEN = ['claude', 'chatgpt', 'antigravity'];
 
 export function Component() {
   const t = useT();
@@ -51,6 +50,7 @@ export function Component() {
           {c.client === null ? null : <span className="cx-who__client">{c.client}</span>}
         </p>
       </div>
+      {live && c.seenAt === null && !c.written && c.program !== TERMINAL ? <Unpasted connection={c} /> : null}
       <Spaces connection={c} live={live} />
       <Out connection={c} />
     </SettingsPage>
@@ -103,6 +103,37 @@ function Spaces({ connection: c, live }: { connection: Connection; live: boolean
   );
 }
 
+/** Lo que queda cuando las líneas se perdieron antes de pegarlas: otras, con una clave nueva. */
+function Unpasted({ connection: c }: { connection: Connection }) {
+  const t = useT();
+  const cuadra = useCuadra();
+  const toast = usePushToast();
+  const [asked, setAsked] = useState<{ made: Made; open: boolean; n: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const renew = async () => {
+    setBusy(true);
+    try {
+      const key = await cuadra.connections.renewKey(c.id);
+      const lines = linesOf(c.program, (await agentLink()!.look(key)).programs);
+      setAsked((a) => ({ made: { connection: c, done: { kind: 'paste', lines, why: null } }, open: true, n: (a?.n ?? 0) + 1 }));
+    } catch (error) {
+      toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="cx-unpasted">
+      <p>{t('connections.detail.unpasted')}</p>
+      <Button loading={busy} onClick={() => void renew()}>
+        {t('connections.detail.newLines')}
+      </Button>
+      {asked === null ? null : (
+        <ConnectSheet key={asked.n} program={c.program} start={asked.made} open={asked.open} onClose={() => setAsked((a) => a && { ...a, open: false })} />
+      )}
+    </div>
+  );
+}
+
 const TITLES = new Map(TOOLS.map((tool) => [tool.name, tool.title] as const));
 const OWN = { estado: 'connections.detail.status', abrir: 'connections.detail.open' } as Record<string, string>;
 
@@ -121,7 +152,7 @@ function Out({ connection: c }: { connection: Connection }) {
         <h2 id="cx-out" className="ajgroup__title">
           {t('connections.detail.out')}
         </h2>
-        {c.total.calls === 0 ? null : <span className="cx-total num">{t('connections.detail.total', { rows: c.total.rows, calls: c.total.calls })}</span>}
+        {c.total.calls === 0 ? null : <span className="cx-total num">{t(c.total.rows === 0 ? 'connections.detail.calls' : 'connections.detail.total', { rows: c.total.rows, calls: c.total.calls })}</span>}
       </div>
       {out.length === 0 ? (
         <EmptyState variant="no-results" rows={2} message={t('connections.detail.nothing')} />
@@ -134,7 +165,7 @@ function Out({ connection: c }: { connection: Connection }) {
                   key={`${o.at}-${i}`}
                   title={nameOf(o)}
                   meta={[placeOf(o), o.face === 'cli' && c.program !== TERMINAL ? t('connections.detail.byTerminal') : null].filter((x) => x !== null).join(' · ')}
-                  trailing={<span className="num">{t('connections.detail.rows', { n: o.rows })}</span>}
+                  trailing={<span className="num">{o.rows > 0 ? t('connections.detail.rows', { n: o.rows }) : t(o.failed === true ? 'connections.detail.noData' : 'connections.detail.onlyResult')}</span>}
                   trailingMeta={clock.format(new Date(o.at))}
                 />
               ))}
@@ -153,7 +184,6 @@ function Remove({ connection: c }: { connection: Connection }) {
   const cuadra = useCuadra();
   const toast = usePushToast();
   const [asking, setAsking] = useState(false);
-  const written = WRITTEN.includes(c.program) || c.program === TERMINAL;
   const remove = async () => {
     try {
       // Primero se corta; el archivo del programa va después, y si no se deja, la clave ya no vale.
@@ -163,7 +193,8 @@ function Remove({ connection: c }: { connection: Connection }) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
       return;
     }
-    const cleaned = await clean(c.program).catch(() => false);
+    // Donde Cuadra no escribió nada no hay nada que quitar.
+    const cleaned = !c.written || (await clean(c.program).catch(() => false));
     toast({ message: cleaned ? 'connections.remove.done' : 'connections.remove.left', params: { name: c.name }, ...(cleaned ? {} : { tone: 'warn' as const }) });
     setNavDirection('back', 'x');
     go(HOME, { replace: true });
@@ -177,7 +208,7 @@ function Remove({ connection: c }: { connection: Connection }) {
         open={asking}
         variant="destructive"
         title={t('connections.remove.title', { name: c.name })}
-        description={t(written ? 'connections.remove.body' : 'connections.remove.bodyByHand', { name: c.name })}
+        description={t(c.written ? 'connections.remove.body' : 'connections.remove.bodyByHand', { name: c.name })}
         confirmLabel={t('connections.remove')}
         onClose={() => setAsking(false)}
         onConfirm={() => void remove()}
@@ -190,7 +221,7 @@ function Remove({ connection: c }: { connection: Connection }) {
 async function clean(program: string): Promise<boolean> {
   const link = agentLink();
   if (link === null) return true;
-  if (program === TERMINAL) await link.disconnectTerminal();
-  else if (WRITTEN.includes(program)) return !('refused' in (await link.disconnect(program)));
+  if (program !== TERMINAL) return !('refused' in (await link.disconnect(program)));
+  await link.disconnectTerminal();
   return true;
 }
