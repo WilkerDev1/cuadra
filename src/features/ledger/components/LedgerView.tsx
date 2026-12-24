@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Id, TransactionRow, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useInfiniteTransactions, useWorkspaceId } from '../../../app/data/hooks';
+import { useWorkspaceId } from '../../../app/data/hooks';
 import { useMomentIn } from '../../../app/moments';
 import { useOpenDetail } from '../../../app/registry/inspector';
 import { useGo } from '../../../app/registry/navigation';
@@ -15,7 +15,7 @@ import { useT } from '../../../i18n';
 import { Banner, Button, Skeleton } from '../../../ui';
 import { useCurrency, useLookups } from '../data';
 import { collapseTransfers, groupByDay, inARow, withParts, type LedgerItem } from '../logic/days';
-import { byDays, ORDERS, type Order } from '../logic/order';
+import { byDays, type Order } from '../logic/order';
 import { within, type Stretch } from '../logic/rhythm';
 import { rowItems } from '../logic/select';
 import { EmptyLedger } from './EmptyLedger';
@@ -27,9 +27,9 @@ import { ListTools } from './ListTools';
 import { useMarked } from './Marked';
 import type { RowCtx } from './rowParts';
 import { useVoid } from './useVoid';
+import { useLedgerRows } from './useLedgerRows';
 import { WhatFor } from './WhatFor';
 
-export const PAGE = 200;
 /** Desde cuántos rem cabe la tabla, y la fecha en el margen. */
 const TABLE_MIN = 40;
 const ASIDE_MIN = 40;
@@ -88,7 +88,7 @@ export function LedgerView({ filter: whole, filtered, onClearFilters, onAllDates
   const size = useBreakpoint();
   const wide = asTable && atLeast(size, 'expanded') && width >= TABLE_MIN;
   const filter = useMemo(() => within(whole, stretch), [whole, stretch]);
-  const query = useInfiniteTransactions(filter, { limit: PAGE, sort: ORDERS[order] });
+  const query = useLedgerRows(filter, order);
   const { askVoid, voidDialog } = useVoid();
   const beside = useOpenDetail() !== null;
 

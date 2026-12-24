@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCheck, Layers, List as ListIcon, Table2 } from 'lucide-react';
 import type { DateRange, TransactionRow, TxFilter } from '../../../core';
 import { ExportButton } from '../../../app/data/ExportButton';
-import { useInfiniteTransactions, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { normalizeFilter } from '../../../app/data/txFilterUrl';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -16,9 +16,11 @@ import { Banner, FEW, IconButton, Menu, PageHeader } from '../../../ui';
 import { FilterBar, Filters } from '../components/FilterBar';
 import type { FilterSection } from '../components/FilterSheet';
 import { StartLedger } from '../components/Leaf';
-import { LedgerView, PAGE } from '../components/LedgerView';
+import { LedgerView } from '../components/LedgerView';
+import { useLedgerRows } from '../components/useLedgerRows';
 import { useExportSource, useUrlFilter } from '../data';
 import { filterChips } from '../logic/filterChips';
+import type { Order } from '../logic/order';
 import { within } from '../logic/rhythm';
 import '../ledger.css';
 
@@ -52,7 +54,7 @@ export function Component() {
   const filtered =
     filterChips(filter, { accounts: [], fields: [], money: String, date: String, t }).length > 0 ||
     JSON.stringify(filter.period) !== JSON.stringify(DEFAULT_PERIOD);
-  const leaf = useLeaf(filter, filtered);
+  const leaf = useLeaf(within(filter, stretch), order, filtered);
   const batches = { id: 'batches', label: t('ledger.batches.title'), icon: Layers, onSelect: () => go(`/e/${ws}/lotes`) };
   if (leaf != null)
     return (
@@ -109,9 +111,9 @@ export function Component() {
 const EVERYTHING: TxFilter = { period: { preset: 'all' }, status: 'all' };
 
 /** Los del libro entero cuando caben en una hoja, ninguno incluido. `null` si son más; `undefined` mientras no se sabe. */
-function useLeaf(filter: TxFilter, filtered: boolean): readonly TransactionRow[] | null | undefined {
+function useLeaf(filter: TxFilter, order: Order, filtered: boolean): readonly TransactionRow[] | null | undefined {
   // La misma consulta que la lista: si ya trae de sobra, no hay que esperar a la otra.
-  const here = useInfiniteTransactions(filter, { limit: PAGE }).data?.pages[0]?.items.length ?? 0;
+  const here = useLedgerRows(filter, order).data?.pages[0]?.items.length ?? 0;
   const all = useCuadraQuery(queryDefs.transactions(useWorkspaceId(), EVERYTHING, { limit: FEW + 1 })).data;
   // A quien no se le invita a anotar, la lista de siempre.
   const can = useCanStart();
