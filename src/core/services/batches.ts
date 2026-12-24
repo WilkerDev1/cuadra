@@ -13,6 +13,7 @@ import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { papersOf } from './batch-paper';
+import { recurringBatches, repeatBatch, type BatchRepeat, type RecurringBatch } from './batch-repeat';
 import { previewBatch, saveBatch, type BatchInput, type BatchPreview, type BatchSaveResult } from './batch-save';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
@@ -70,6 +71,10 @@ export interface BatchesService {
   save(input: BatchInput): Promise<Mutation<BatchSaveResult>>;
   /** Lo que pasaría al guardar, sin escribir: la suma del papel, el estado de cada fila, si cuadra y por qué no. */
   preview(input: BatchInput): Promise<BatchPreview>;
+  /** Repetir un lote: sus filas con lo que sigue valiendo y los montos como propuesta. `date`: con qué fecha se guardaría. */
+  repeat(batchId: Id, opts?: { date?: IsoDate }): Promise<BatchRepeat>;
+  /** Qué lotes ofrecer repetir: los anotados a mano que se repiten por su nombre. */
+  recurring(workspaceId: Id, opts?: { limit?: number }): Promise<RecurringBatch[]>;
   list(workspaceId: Id, opts?: { source?: Batch['source']; limit?: number }): Promise<Batch[]>;
   get(id: Id): Promise<Batch>;
   /** Anula todos los activos del lote (marca voided_with_batch=1). Una sola acción de historial. */
@@ -254,6 +259,9 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         validCount: p.counts.ready,
       };
     },
+
+    repeat: (batchId, opts) => repeatBatch(deps, batchId, opts),
+    recurring: (workspaceId, opts) => recurringBatches(deps, workspaceId, opts),
 
     async list(workspaceId, opts = {}) {
       const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 100), 1), 1000);

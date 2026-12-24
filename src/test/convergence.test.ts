@@ -55,7 +55,6 @@ describe('funciones', () => {
     attachments: ['counts'],
     attention: ['closing'],
     backup: ['copyBefore', 'read'],
-    batches: ['preview'],
     books: ['fiscalYear'],
     cards: ['list'],
     cash: ['last'],

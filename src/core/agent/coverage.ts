@@ -120,6 +120,8 @@ export const COVERAGE = {
     previewCapture: escribe('anotar_movimientos'),
     save: escribe('anotar_movimientos'),
     preview: escribe('anotar_movimientos'),
+    repeat: escribe('anotar_movimientos'),
+    recurring: escribe('anotar_movimientos'),
     list: fuera('El lote en que entró un movimiento sale en su detalle.'),
     get: fuera('El lote en que entró un movimiento sale en su detalle.'),
     void: escribe('corregir_movimientos'),
