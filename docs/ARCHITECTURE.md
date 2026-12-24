@@ -31,7 +31,7 @@
                 │   node/  node:sqlite (solo pruebas)                      │
                 │   tauri/ invoke → rusqlite (escritorio y Android)       │
                 └──────────────────────────────────────────────────────────┘
-  Rust          src-tauri: cáscara fina, 8 comandos db_* + guardar
+  Rust          src-tauri: cáscara fina, 8 comandos db_* + guardar + el puente con otras IA (3.20)
 ```
 
 Un solo dialecto SQL (SQLite ≥ 3.45, en la práctica 3.54.1 en WASM y en Node 26). El núcleo escribe ese SQL una vez y los tres adaptadores lo ejecutan sin traducir.
@@ -84,7 +84,7 @@ cuadra/
     │   ├── gate.ts              # el driver de fuera: si `compose` se cuelga, lo que esperaba turno no se hace (3.18)
     │   ├── undo.ts              # la inversa de cada acción del historial, y deshacer un grupo (3.18)
     │   ├── author.ts            # con quién se hizo: lo que va en `audit_log.meta`
-    │   ├── agent/               # las herramientas del asistente (3.19)
+    │   ├── agent/               # las herramientas del asistente (3.19) y la puerta de las IA de fuera (3.20)
     │   │   ├── coverage.ts      # qué se hace con cada método de Cuadra; no compila si falta uno
     │   │   ├── session.ts       # quien las corre: valida, recorta y convierte los fallos en algo corregible
     │   │   ├── out.ts, schema.ts, refs.ts, filter.ts   # lo que sale, lo que entra, las referencias y el filtro
@@ -2445,6 +2445,39 @@ await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, sh
 
 **Tiempos.** El tope es de 300 ms de procesador en calma con 50 000 movimientos (`agent.perf.test.ts`). Casi todas quedan muy por debajo; las que leen el libro entero, cerca. Las cifras están en [RENDIMIENTO.md](RENDIMIENTO.md).
 
+### 3.20 Conexiones con otras IA (0.2)
+
+Un programa de fuera (Claude, ChatGPT, Antigravity, Claude Code, T3 Code o un agente con terminal) pregunta por el libro abierto en la app de escritorio y recibe lo mismo que daría 3.19. Solo lee. En Android y en el navegador no existe: `hasAgentLink()` es falso y la sección de Ajustes no sale.
+
+```
+programa de IA ─stdio─▶ cuadra mcp ┐                                   ┌ clave → conexión → bloqueo → permiso
+terminal ─────────────▶ cuadra ver ┴─ enlace local ─▶ cuadra-app ─canal─▶ gateway.ts ─▶ sesión de 3.19 ─▶ apuntar ─▶ contestar
+```
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| El ayudante `cuadra` | `src-tauri/puente` | Las dos caras. No abre el libro ni sabe de herramientas: pide el catálogo a la app y, si está cerrada, usa el `catalogo.json` con que se compiló |
+| El enlace | `puente/src/{client,server,place}.rs` | Una línea JSON de ida y una de vuelta. Socket Unix en `<datos>/puente/` (carpeta 0700, socket 0600, mismo usuario comprobado en los dos lados) o tubería de Windows que rechaza a otros equipos. Sin puerto TCP |
+| La cáscara | `src-tauri/src/bridge.rs` | Pasa la línea a la página, espera y escribe en los archivos de los programas |
+| La puerta | `core/agent/gateway.ts` | Decide todo: es la única que mira la clave, el bloqueo, el permiso y los espacios, y la única tabla de códigos de salida |
+| Las conexiones | `core/services/connections.ts` | Quién puede leer, qué espacios y qué salió |
+
+- **Nada sale sin apuntarse.** El orden no se cambia: contestar por dentro, apuntarlo, volver a mirar el bloqueo, entregar. Si no se puede apuntar, o entre medias se quitó la conexión o el espacio, no sale.
+- **El bloqueo se mira en cada llamada** (`auth.status()`), no al conectar. Bloqueada o prestada, la respuesta es la misma siempre y no lleva ni el nombre de un espacio. Un espacio que no está permitido no se distingue de uno que no existe.
+- **Una clave por conexión.** Se enseña al conectar y después solo queda su huella (SHA-256). Quitarla la deja apuntada con su fecha: el programa recibe «se quitó» y no reintenta. Va en `settings` con `scope_id = ''` y claves `sys.connections*`: es del aparato, no viaja en un respaldo ni la toca una restauración.
+- **«Qué salió»** guarda la herramienta, el espacio, cuántas filas y cuándo, nunca lo que decía: las últimas 300 por conexión y el total de siempre.
+- **El permiso es un tipo** (`GRANTS`), y `GRANT_RISKS` dice qué riesgo de herramienta cabe en cada uno. Hoy solo hay `read`.
+- **Sin temporizadores ni pintado** en el camino de la respuesta: con la ventana minimizada el sistema los frena. Los tiempos los lleva la cáscara: 10 s para que la página diga que lo tiene (si no, está dormida) y 45 s para contestar.
+- **La app no escucha hasta que hace falta:** solo si alguna vez hubo una conexión, o al hacer la primera.
+
+**La terminal.** `estado`, `ver [herramienta]`, `abrir <pantalla>` y `ayuda`, en palabras o con `--json`. La clave sale de `CUADRA_CLAVE` o de `<datos>/puente/terminal.clave` (0600). Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 cerrada · 4 bloqueada o prestada · 5 sin permiso · 6 propuesta · 7 no existe · 8 cambió; 6 y 8 son de escribir y hoy no salen.
+
+**Los archivos de los programas.** `programs.rs` sabe dónde guarda cada uno su configuración, en JSON o en TOML, y escribe solo la entrada `cuadra`: deja una copia del anterior al lado, lo escribe aparte y lo cambia de una vez. Conserva lo demás byte a byte. Si el archivo no se entiende, ya tiene otra entrada `cuadra`, no se deja escribir o cambió mientras tanto, no se toca, y la hoja enseña las líneas para copiarlas. A Claude Code y T3 Code se les da siempre el texto: su configuración es suya.
+
+**Los binarios.** El paquete lleva dos: `cuadra-app` (la ventana) y `cuadra` (el ayudante). En AppImage la ruta cambia en cada arranque y en Windows un programa abierto impediría actualizar: ahí se usa una copia en `<datos>/puente/bin`, que se pone al día al arrancar. «Conectar la terminal» deja un enlace en `~/.local/bin` y una skill corta para los agentes, que no nombra herramientas: manda a `cuadra ver`.
+
+**Pruebas.** `gateway.test.ts` y `connections.test.ts` (núcleo), `wire.test.ts`, `agentLink.test.ts` y `app/agents.test.ts` (la app), `puente/tests/` (archivos raros, enlace y las dos caras con un cliente de `rmcp`) y `e2e/conexiones.spec.ts`, que hace de cáscara con un SQLite de verdad (`e2e/escritorio.ts`).
+
 ## 4. Invariantes y pruebas (tests-first)
 
 Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `createTestCuadra()` (node:sqlite en memoria, reloj fijo `2026-06-15`). Los nombres son los textos exactos del `it(...)`.
@@ -3082,7 +3115,7 @@ Documentación (README, LICENSES con atribuciones), GitHub Pages (`base: './'`),
 
 ### 7.3 Qué va en Tauri (escritorio y Android)
 
-Solo lo que el navegador del sistema no da: SQLite nativo, el diálogo «Guardar como» y lo propio de cada plataforma. Qué está probado y cómo se compila: [PLATAFORMAS.md](PLATAFORMAS.md).
+Solo lo que el navegador del sistema no da: SQLite nativo, el diálogo «Guardar como», el puente con otras IA y lo propio de cada plataforma. El binario de la ventana es `cuadra-app`; `cuadra` es el ayudante (3.20). Qué está probado y cómo se compila: [PLATAFORMAS.md](PLATAFORMAS.md).
 
 ```
 src-tauri/
@@ -3092,10 +3125,13 @@ src-tauri/
 ├── build.rs                 # declara los comandos: cada uno necesita permiso
 ├── capabilities/            # default (db_*, save_*), desktop (tema de la ventana), android (Atrás y salir)
 ├── icons/android-src/       # capas del icono adaptable; `pnpm tauri icon` genera los mipmap
+├── puente/                  # crate cuadra-puente: el ayudante, el enlace y los archivos de los programas (3.20)
 ├── gen/android/             # proyecto de Gradle, versionado (manifest, MainActivity.kt, firma)
 └── src/
     ├── main.rs              # llama a cuadra_lib::run()
     ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
+    ├── bridge.rs            # el lado de la app del puente con otras IA (3.20); solo escritorio
+    ├── bin/cuadra.rs        # el ayudante: llama a cuadra_puente
     └── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
 ```
 

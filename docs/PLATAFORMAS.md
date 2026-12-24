@@ -106,7 +106,7 @@ Arch:
 sudo pacman -S --needed base-devel webkit2gtk-4.1 openssl librsvg patchelf
 ```
 
-Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra`.
+Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra-app`.
 
 ### macOS
 

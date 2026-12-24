@@ -8,7 +8,7 @@ rust-version = "1.90"
 publish = false
 
 [dependencies]
-# Fija: la forma de `tools/list` la prueba tests/caras.rs con esta versión.
+# Fija: la forma de `tools/list` la prueba tests/enlace.rs con esta versión.
 rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-io"] }
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: el esquema de cada herramienta sale con sus datos en el orden en que se escribieron.
