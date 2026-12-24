@@ -35,15 +35,16 @@
 /* Dos iguales: uno bajo el otro donde no caben, y lado a lado como dos recibos donde sí. */
 .sig-pair { container: sig-pair / inline-size; min-inline-size: 0; max-inline-size: 34rem; }
 .sig-pair__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
-.sig-pair__side { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'seq amount' 'date amount'; align-items: center; column-gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--shape-md); background: color-mix(in srgb, var(--c-on-surface) 7%, transparent); color: inherit; text-decoration: none; min-inline-size: 0; font: var(--type-title-md); }
-.sig-pair__side small { grid-area: seq; color: var(--c-on-surface-variant); font: var(--type-label-md); }
-.sig-pair__side b { grid-area: date; font: var(--type-title-md); }
-.sig-pair__side .ui-amount { grid-area: amount; justify-self: end; }
+.sig-pair__side { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--shape-md); background: color-mix(in srgb, var(--c-on-surface) 7%, transparent); color: inherit; text-decoration: none; min-inline-size: 0; font: var(--type-title-md); }
+.sig-pair__id { display: grid; }
+.sig-pair__side small { color: var(--c-on-surface-variant); font: var(--type-label-md); }
+.sig-pair__side b { font: var(--type-title-md); }
+.sig-pair__side .ui-amount { margin-inline-start: auto; }
 .sig-pair__eq { display: none; align-self: center; color: var(--c-on-surface-variant); font: var(--type-headline-md); }
 @container sig-pair (width >= 30rem) {
   .sig-pair__row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: var(--s-2); }
-  .sig-pair__side { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'seq' 'date' 'amount'; row-gap: var(--s-1); }
-  .sig-pair__side .ui-amount { justify-self: start; }
+  .sig-pair__side { flex-direction: column; align-items: flex-start; row-gap: var(--s-1); }
+  .sig-pair__side .ui-amount { margin-inline-start: 0; }
   .sig-pair__eq { display: block; }
 }
 

@@ -8,7 +8,7 @@ import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, tap } from '../../../ui';
-import { isDated } from '../logic';
+import { drawnTwice, isDated } from '../logic';
 import { Drawing } from './Drawing';
 
 export function SignalCard({ s, selected, onOk }: { s: Signal; selected: boolean; onOk: (s: Signal) => void }) {
@@ -34,12 +34,12 @@ export function SignalCard({ s, selected, onOk }: { s: Signal; selected: boolean
           </span>
         ) : null}
         <p className="sig-card__rule">
-          {words.rule} · {formatShortDate(s.date, today)}
+          {drawnTwice(s) ? words.rule : `${words.rule} · ${formatShortDate(s.date, today)}`}
         </p>
       </header>
       <Drawing s={s} />
       <footer className="sig-card__foot">
-        <p>{words.why}</p>
+        {drawnTwice(s) ? null : <p>{words.why}</p>}
         <Button variant="secondary" data-accept="" aria-label={t('signals.okName', { name: words.title })} onClick={() => onOk(s)}>
           {t('signals.ok')}
         </Button>

@@ -38,7 +38,8 @@ export function Component() {
     once(`${ws}:${data.checkedAt}`, () => {
       // Lo que encuentra queda apuntado: de ahí salen el aviso de Inicio y el de arriba.
       void cuadra.settings.setWs(ws, 'integrity.last', { checkedAt: data.checkedAt, problemCount: data.problemCount }).catch(() => undefined);
-      if (data.ok) playMoment(bookVerified(ws));
+      // El sello lo enseña esta pantalla, que además lo dice en grande: si no llega a tiempo, no hace falta un aviso encima.
+      if (data.ok) playMoment(bookVerified(ws), () => undefined);
     });
   }, [cuadra, ws, data]);
 

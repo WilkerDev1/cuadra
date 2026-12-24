@@ -24,3 +24,6 @@ export function barWidths(a: number, b: number): [number, number] {
 
 // Donde el dibujo son dos fechas no enseña cuánto: la cifra se pone aparte. En los demás ya la dibuja.
 export const isDated = (rule: Signal['rule']): boolean => rule === 'late_void' || rule === 'backdated' || rule === 'changed_after_count';
+
+/** Dos iguales con los dos delante: el dibujo ya dice cuál es el otro y de cuándo, y no se repite en palabras. */
+export const drawnTwice = (s: Pick<Signal, 'rule' | 'facts'>): boolean => s.rule === 'duplicate' && s.facts['batchCount'] === undefined;

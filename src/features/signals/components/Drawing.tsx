@@ -60,8 +60,10 @@ function Pair({ s }: { s: Signal }) {
     const to = hrefFor({ type: 'movement', id }, ws);
     return (
       <a className="sig-pair__side ui-state" href={hrefOf(to)} onClick={tap(() => go(to))}>
-        <small>{t('signals.seq', { seq })}</small>
-        <b>{formatShortDate(date, today)}</b>
+        <span className="sig-pair__id">
+          <small>{t('signals.seq', { seq })}</small>
+          <b>{formatShortDate(date, today)}</b>
+        </span>
         <AmountText minor={Number(f['amountMinor'])} currency={currency} neutral />
       </a>
     );

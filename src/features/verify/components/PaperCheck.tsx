@@ -67,7 +67,7 @@ export function PaperCheck({ ws, fingerprint }: { ws: Id; fingerprint: string | 
 /** El sello cae una vez cuando coincide delante de la persona. */
 function Matched({ code, title, meta }: { code: string; title: string; meta?: string }) {
   const stamp = useMoment('book_verified', code);
-  useEffect(() => once(`code:${code}`, () => playMoment(bookVerified(code))), [code]);
+  useEffect(() => once(`code:${code}`, () => playMoment(bookVerified(code), () => undefined)), [code]);
   return (
     <div className="vfy-verdict" data-kind="match">
       <StampSlot state={stamp} size="3.5rem" />

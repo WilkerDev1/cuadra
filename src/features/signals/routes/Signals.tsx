@@ -95,7 +95,7 @@ export function Component() {
         </>
       )}
       {done.length === 0 ? null : (
-        <RestPanel title={t('signals.done')} inline="sig-done">
+        <RestPanel title={t('signals.done')} inline="sig-done" fit>
           <Done signals={done} current={current} />
         </RestPanel>
       )}

@@ -16,7 +16,7 @@ import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Detail, DetailData, Field, Input, Skeleton, TintMark, type DetailAction, type DetailRow } from '../../../ui';
 import { Drawing } from '../components/Drawing';
 import { signalDefs } from '../data';
-import { countIdOf, isDated } from '../logic';
+import { countIdOf, drawnTwice, isDated } from '../logic';
 import '../signals.css';
 
 export function Component() {
@@ -66,7 +66,7 @@ export function Component() {
       kind={w.rule}
       title={w.title}
       {...(isDated(s.rule) ? { amount: <AmountText minor={w.minor} currency={currency} size="l" neutral /> } : {})}
-      meta={w.why}
+      {...(drawnTwice(s) ? {} : { meta: w.why })}
       actions={actions}
       media={
         <div className="sig-detail">
