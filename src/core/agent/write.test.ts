@@ -1,76 +1,15 @@
 // Lo que las herramientas de escribir tienen que demostrar (IA-ESCRIBIR.md 4A), por la puerta de verdad: ensayar no deja
 // nada, aceptar deja lo ensayado, deshacer devuelve saldos e informes, y lo que decide es lo que se escribió. Nombres,
 // RNC y teléfonos inventados.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentGate, agentSession } from '../../app/data/agent';
-import { composeKit, dump, money, type ComposeKit } from '../compose.testkit';
-import type { Grant } from '../services/connections';
-import type { Id } from '../types';
-import { EXIT, type Gate, type GateAnswer, type GateRequest, type OpenScreen } from './gateway';
+import { describe, expect, it } from 'vitest';
+import { agentSession } from '../../app/data/agent';
+import { money } from '../compose.testkit';
+import { EXIT } from './gateway';
 import type { Json } from './session.testkit';
 import type { Door } from './write';
+import { accept, book, call, clean, connect, enteredGroup, gate, k, movements, old, openScreen, read, refOf, still, useWriteKit } from './write.testkit';
 
-const openScreen = vi.fn<OpenScreen>();
-let k: ComposeKit;
-let gate: Gate;
-let faults: unknown[];
-/** Un gasto que ya estaba antes de que nadie pidiera nada. */
-let old: Id;
-
-beforeEach(async () => {
-  k = await composeKit();
-  old = (await k.cuadra.transactions.create({
-    accountId: k.acc['caja']!, kind: 'expense', amountMinor: 40_000, date: '2026-06-18', description: 'Fundas plásticas',
-    values: { [k.categoryField]: { type: 'list', optionId: k.cat['mercancia']! } },
-  })).value.id;
-  // El reloj de las pruebas está quieto: sin esto, lo de antes tendría la misma hora que el primer ensayo.
-  k.clock.advance(60_000);
-  faults = [];
-  gate = agentGate({ cuadra: k.cuadra, clock: k.clock, openScreen, onFault: (e) => faults.push(e) });
-  openScreen.mockReset().mockResolvedValue({ ok: true, name: 'Facturas' });
-});
-afterEach(async () => {
-  await k.driver.close();
-  expect(faults).toEqual([]);
-});
-
-/** Con su tope puesto: este libro tiene tan poco anotado que aún no se sabe qué monto es normal en él. */
-const connect = async (grant: Grant, spaces: readonly Id[] = [k.ws]) => {
-  const added = await k.cuadra.connections.add({ program: 'claude', name: 'Claude', spaces, grant });
-  await k.cuadra.connections.setLimit(added.connection.id, k.ws, 100_000_00);
-  return added;
-};
-type Mode = 'see' | 'rehearse' | 'do';
-const call = (key: string, tool: string, input: unknown, mode: Mode = 'do', more: { seen?: string; face?: GateRequest['face'] } = {}): Promise<GateAnswer> =>
-  gate.answer({ key, face: more.face ?? 'mcp', client: 'prueba 1', ask: { do: 'call', tool, input, mode, ...(more.seen === undefined ? {} : { seen: more.seen }) } });
-const read = (a: GateAnswer): Json => JSON.parse(a.text) as Json;
-/** La base entera, menos lo que la puerta apunta de cada llamada (qué salió y cuándo llamó). */
-const book = async () => {
-  const all = await dump(k.driver);
-  all['settings'] = all['settings']!.filter((r) => !String((r as { key: string }).key).startsWith('sys.connections'));
-  return all;
-};
-const movements = async (): Promise<number> => Number((await k.driver.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions'))!.n);
-const clean = async () => expect(await k.cuadra.integrity.verify(k.ws)).toMatchObject({ ok: true, problems: [] });
-/** La referencia con la que esa conexión conoce un movimiento, buscándolo como lo buscaría ella. */
-const refOf = async (key: string, text: string, space?: string): Promise<string> =>
-  /mov_[a-z2-9]{4}_\d+/.exec((await call(key, 'buscar_movimientos', { texto: text, ...(space === undefined ? {} : { espacio: space }) }, 'see')).text)![0];
-
-/** El último grupo que entró solo, sacado de la tabla de propuestas. */
-const enteredGroup = async (): Promise<Id> =>
-  (await k.driver.get<{ group_id: Id }>("SELECT group_id FROM agent_proposals WHERE status = 'entered' ORDER BY rowid DESC LIMIT 1"))!.group_id;
-/** La persona acepta lo único que espera, como lo hará la tarjeta: mirar y aceptar con la huella de lo mirado. */
-async function accept(): Promise<Id> {
-  const waiting = await k.cuadra.agentProposals.list(k.ws);
-  expect(waiting).toHaveLength(1);
-  const ids = waiting.map((p) => p.id);
-  const review = await k.cuadra.agentProposals.review(ids);
-  if (review.status !== 'ready') throw new Error(review.status);
-  const done = await k.cuadra.agentProposals.accept(ids, review.print);
-  if (done.status !== 'accepted') throw new Error(done.status);
-  expect((await k.cuadra.agentProposals.accept(ids, review.print)).status).toBe('already');
-  return done.group;
-}
+useWriteKit();
 
 interface Case {
   name: string;
@@ -161,16 +100,6 @@ describe('cada herramienta, con permiso de anotar', () => {
     expect((await call(key, 'abrir_en_pantalla', { pantalla: 'nada' }, 'see')).code).toBe(EXIT.missing);
   });
 });
-
-/** Ni el dinero ni las filas se mueven: solo puede haber nacido una tarjeta. */
-const still = async () => {
-  const [sums, tables] = [await money(k), await book()];
-  return async () => {
-    expect(await money(k)).toEqual(sums);
-    const now = await book();
-    for (const name of Object.keys(tables)) if (name !== 'agent_proposals') expect(now[name], name).toEqual(tables[name]);
-  };
-};
 
 describe('lo que no entra solo', () => {
   it.each(CASES)('con Proponer, $tool ($name) espera', async (c) => {
