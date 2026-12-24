@@ -8,7 +8,7 @@ import { addDays, isIsoDate, monthKey, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { closedThrough } from '../integrity/period';
 import { checkTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
-import { obligationsOfMonth, readAbroad } from '../clients/pending';
+import { obligationsOfMonth, readAbroad, readWithheld } from '../clients/pending';
 import { shiftMonth } from '../fiscal/do/holidays';
 import { closingOf, exemptionsFor, type Exemption, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile, FiscalYearEnd, ProfileQuestion } from '../fiscal/do/types';
@@ -199,7 +199,8 @@ export async function wouldFile(tx: SqlExecutor, workspaceId: Id, input: FiscalP
   const blank = NEW(await yearEndFromBooks(tx, workspaceId));
   const profile = apply(versionOf(history, month) ?? history[0] ?? blank, input, blank);
   const abroadMonths = (await readAbroad(tx, [workspaceId], month)).get(workspaceId)!;
-  return { obligations: obligationsOfMonth({ profileAt: () => ({ ...profile, abroadMonths }) }, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
+  const withheldMonths = (await readWithheld(tx, [workspaceId], month, (_, m) => m === month)).get(workspaceId)!;
+  return { obligations: obligationsOfMonth({ profileAt: () => ({ ...profile, abroadMonths, withheldMonths }) }, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
 }
 
 /** Lo que se corrige aunque haya meses cerrados: no cambia lo que se declaró en ellos. */

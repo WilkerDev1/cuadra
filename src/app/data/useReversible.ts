@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { t, type TranslateParams } from '../../i18n';
 import { useUiStore } from '../state/uiStore';
-import { errorMessage } from './errorMessage';
+import { errorToast } from './errorMessage';
 
 export type Undo = () => Promise<unknown>;
 
@@ -12,7 +12,7 @@ export function useReversible(): (act: () => Promise<Undo>, toast?: { key: strin
   return useCallback(
     async (act, toast) => {
       const warn = (error: unknown) => {
-        pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+        pushToast(errorToast(error, t));
       };
       try {
         const undo = await act();

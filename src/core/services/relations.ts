@@ -49,6 +49,8 @@ export interface Lock {
   code: ErrorCode;
   /** Quién lo impide, para abrirlo desde el aviso. */
   ref: EntityRef | null;
+  /** El mes cerrado en que se declara su comprobante, cuando lo que impide es eso y no su fecha. */
+  paperMonth?: string;
 }
 
 export interface Relations {
@@ -213,7 +215,8 @@ const kinOf = (r: Row): Kin => ({
 
 /** Quién lo impide, según lo que dice el error de la guarda. */
 function blockerOf(e: DomainError, closing: Row | undefined): EntityRef | null {
-  const { statementId, debtId } = (e.details ?? {}) as { statementId?: Id; debtId?: Id };
+  const { statementId, debtId, transactionId } = (e.details ?? {}) as { statementId?: Id; debtId?: Id; transactionId?: Id };
+  if (e.code === 'movement_moved') return { type: 'movement', id: transactionId! };
   if (e.code === 'period_closed') return closing === undefined ? null : { type: 'closing', id: closing.id };
   if (statementId !== undefined) return { type: 'statement', id: statementId };
   return debtId === undefined ? null : { type: 'debt', id: debtId };
@@ -229,7 +232,8 @@ function locksOf(self: Kin, legs: readonly Kin[], links: ReadonlyMap<Id, Movemen
       return [];
     } catch (e) {
       if (!isDomainError(e)) throw e;
-      return [{ op, code: e.code, ref: blockerOf(e, closing) }];
+      const paper = e.details?.['reason'] === 'paper' ? { paperMonth: e.details['month'] as string } : {};
+      return [{ op, code: e.code, ref: blockerOf(e, closing), ...paper }];
     }
   };
   if (self.status === 'voided') {

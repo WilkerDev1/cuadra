@@ -47,7 +47,7 @@ async function planTaxes(tx: SqlExecutor, ws: WorkspaceContext, units: readonly 
   const plan: Omit<TaxPlan, 'result'> = { rows: [], effects: [] };
   const state = (r: Row, x: readonly TaxAmount[]) => {
     const amountMinor = Number(r.amount_minor);
-    return { id: r.id, direction: r.direction, amountMinor, date: r.date, status: r.status, withheldMinor: readBreakdown(amountMinor, x, ws.taxes).withheldMinor };
+    return { id: r.id, direction: r.direction, amountMinor, date: r.date, status: r.status, taxes: x, withheldMinor: readBreakdown(amountMinor, x, ws.taxes).withheldMinor };
   };
   /** Un movimiento entero: si una de sus partes no puede, no cambia ninguna. */
   const outcome = (u: Unit): BulkSkipReason | 'unchanged' | TaxPlan => {
@@ -72,7 +72,8 @@ async function planTaxes(tx: SqlExecutor, ws: WorkspaceContext, units: readonly 
       const effects = rulesFor(links, u.rows.map((r) => ({ before: state(r, taxes.get(r.id) ?? []), after: state(r, by.get(r.id)?.after ?? taxes.get(r.id) ?? []) })), ws.closedThrough);
       return { result: sums.result(), rows, effects };
     } catch (error) {
-      if (error instanceof DomainError && error.code === 'debt_settled') return 'debt_settled';
+      // `period_closed` aquí es el del mes en que se declara su comprobante.
+      if (error instanceof DomainError && (error.code === 'debt_settled' || error.code === 'period_closed')) return error.code;
       throw error;
     }
   };

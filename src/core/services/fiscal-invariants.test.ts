@@ -23,8 +23,9 @@ const BEFORE = '2025-12';
 const STEPS = 34;
 const SEEDS = process.env['SEMILLAS'] === undefined ? [1, 2, 3, 4, 5, 6, 7, 8] : Array.from({ length: Number(process.env['SEMILLAS']) }, (_, i) => i + Number(process.env['DESDE'] ?? 100));
 /** Lo que a una operación al azar se le puede contestar que no. */
-// Lo que se tiene que negar: anular una factura cobrada, o el cargo de una factura emitida, y cambiar de cuenta un dividido.
-const REFUSED = ['period_closed', 'invalid_date', 'closing_date_invalid', 'already_voided', 'invoice_has_payments', 'invoice_issued', 'split_mismatch'];
+// Lo que se tiene que negar: anular una factura cobrada, o el cargo de una factura emitida, cambiar de cuenta un dividido y
+// devolver uno que pasó a otra cuenta y sigue vivo allí.
+const REFUSED = ['period_closed', 'invalid_date', 'closing_date_invalid', 'already_voided', 'invoice_has_payments', 'invoice_issued', 'split_mismatch', 'movement_moved'];
 /** Lo que de un papel es de una de sus mitades. */
 type Own = Pick<Voucher, 'tipMinor' | 'vatToCostMinor' | 'otherTaxesMinor'>;
 const ownOf = (v: Own): Own => ({ tipMinor: v.tipMinor, vatToCostMinor: v.vatToCostMinor, otherTaxesMinor: v.otherTaxesMinor });
@@ -50,8 +51,8 @@ class Book {
   /** De cada papel unido, qué puso cada mitad; y las mitades que volvieron a ir por su cuenta. */
   readonly joined: Array<{ paper: Id; halves: Array<{ tx: Id; own: Own }> }> = [];
   readonly alone: Array<{ tx: Id; own: Own }> = [];
-  /** El que sustituyó a cada uno que cambió de cuenta. */
-  readonly moved = new Map<Id, Id>();
+  /** Los que son el mismo en otra cuenta: de cada grupo, como mucho uno vivo. */
+  readonly families: Set<Id>[] = [];
   /** De los papeles que se arman a sabiendas: monto e ITBIS que el 606 tiene que decir de ellos, se repitan las veces que se repitan. */
   readonly known = new Map<string, [netMinor: Minor, vatMinor: Minor]>();
   /** Desde cuándo declara y con qué saldo empezó, tal como se dijo la última vez. */
@@ -194,9 +195,13 @@ class Book {
     },
     restaurar: async () => {
       const id = await this.any('voided');
-      if (id === undefined) return;
-      await this.c.transactions.restore(id);
-      if (this.moved.has(id)) await this.twice(id);
+      if (id !== undefined) await this.restore(id);
+    },
+    // Lo que más se prueba de eso: el que se fue, con el suyo vivo o ya anulado.
+    restaurarMovido: async () => {
+      if (this.families.length === 0) return;
+      const gone = await this.k.driver.all<{ id: Id }>("SELECT id FROM transactions WHERE status = 'voided' AND id IN (SELECT value FROM json_each(?)) ORDER BY date, seq, id", [JSON.stringify([...this.rng.pick(this.families)])]);
+      if (gone.length > 0) await this.restore(this.rng.pick(gone).id);
     },
     lote: async () => {
       const ids = [...new Set([await this.any('active'), await this.any('active'), ...(this.joined.length === 0 ? [] : [this.rng.pick(this.rng.pick(this.joined).halves).tx])])].filter((x) => x !== undefined);
@@ -204,12 +209,42 @@ class Book {
       const m = await this.c.bulk.move({ workspaceId: this.k.ws, select: { ids }, change: { op: 'void' }, dryRun: false });
       if (m.auditActionId !== null && this.rng.chance(0.5)) await this.c.bulk.revert(m.auditActionId);
     },
+    cuentaEnLote: async () => {
+      const ids = [...new Set([await this.any('active'), await this.any('active')])].filter((x) => x !== undefined);
+      if (ids.length === 0) return;
+      const to = this.rng.pick([this.k.acc['banco']!, this.k.acc['caja']!]);
+      const m = await this.c.bulk.move({ workspaceId: this.k.ws, select: { ids }, change: { op: 'account', accountId: to }, dryRun: false });
+      if (m.auditActionId === null) return;
+      await this.follow(m.auditActionId);
+      if (this.rng.chance(0.4)) {
+        const back = await this.c.bulk.revert(m.auditActionId);
+        if (back.auditActionId !== null) await this.follow(back.auditActionId);
+      }
+    },
+    /** La factura es de un mes y se anota en el pago de después: con el suyo cerrado, ese pago no la cambia. */
+    papelTarde: async () => {
+      const date = this.date();
+      const id = await this.k.buy(this.rng.int(1_000, 900_000), { who: await this.supplier(), date, category: 'contador', taxes: this.rng.pick([['itbis_18'], ['itbis_18', 'ret_itbis_30']]) });
+      await this.c.vouchers.attach({ transactionId: id }, { number: this.number('B01'), docDate: addDays(date, -this.rng.int(5, 60)) });
+      this.plain.push(id);
+      this.late.push(id);
+    },
+    tocarTarde: async () => {
+      if (this.late.length === 0) return;
+      const id = this.rng.pick(this.late);
+      const t = await this.c.transactions.get(id);
+      await this.rng.pick([
+        () => this.c.transactions.void(id, 'Prueba'),
+        () => this.c.transactions.update(id, { amountMinor: t.amountMinor + 100 }),
+        () => this.c.transactions.update(id, { taxes: [] }),
+        () => (t.status === 'voided' ? this.restore(id) : this.c.transactions.void(id, 'Prueba')),
+      ])();
+    },
     cambiarCuenta: async () => {
       const id = await this.any('active');
       if (id === undefined) return;
       const from = (await this.c.transactions.get(id)).accountId;
-      const moved = (await this.c.transactions.moveToAccount(id, from === this.k.acc['banco'] ? this.k.acc['caja']! : this.k.acc['banco']!)).value.id;
-      this.renamed(id, moved);
+      this.renamed(id, (await this.c.transactions.moveToAccount(id, from === this.k.acc['banco'] ? this.k.acc['caja']! : this.k.acc['banco']!)).value.id);
     },
     cambiarFecha: async () => {
       const id = await this.any('active');
@@ -219,11 +254,13 @@ class Book {
     renumerar: async () => {
       if (this.joined.length === 0) return;
       const i = this.rng.int(0, this.joined.length - 1);
-      const { halves } = this.joined[i]!;
+      const { paper, halves } = this.joined[i]!;
       const half = this.rng.pick(halves);
+      // Anulado entero con su motivo, sus importes se fueron con él: con otro número no vuelven.
+      const gone = (await this.c.vouchers.get(paper)).voidedAt !== null;
       await this.c.transactions.update(half.tx, { values: { [this.k.field.reference]: { type: 'text', value: this.number('B01') } } });
       this.joined.splice(i, 1);
-      this.alone.push(...halves);
+      if (!gone) this.alone.push(...halves);
     },
     // Con un RNC la casilla de lo retenido entero la dice quien declara: las tres, y la del 16 %.
     casilla: async () => {
@@ -241,10 +278,10 @@ class Book {
         values: { [this.k.field.contact]: { type: 'list', optionId: who }, [this.k.field.reference]: { type: 'text', value: this.number('B01') } },
       });
     },
+    // El que sea: de un movimiento o de un cargo. Los propios se anulan desde su factura.
     anularPapel: async () => {
-      if (this.plain.length === 0) return;
-      const v = await this.voucherOf(this.rng.pick(this.plain));
-      if (v !== undefined) await this.c.vouchers.void(v.id, { reason: 'Prueba' });
+      const rows = await this.k.driver.all<{ id: Id }>("SELECT id FROM vouchers WHERE workspace_id = ? AND side = 'received' AND voided_at IS NULL ORDER BY doc_date, number, id", [this.k.ws]);
+      if (rows.length > 0) await this.c.vouchers.void(this.rng.pick(rows).id, { reason: 'Prueba' });
     },
     anularCargo: async () => {
       const rows = await this.k.driver.all<{ id: Id }>("SELECT e.id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE d.workspace_id = ? AND e.kind = 'charge' AND e.voided_at IS NULL ORDER BY e.id", [this.k.ws]);
@@ -323,20 +360,35 @@ class Book {
     return rows.length === 0 ? undefined : this.rng.pick(rows).id;
   }
 
+  /** Las compras cuyo comprobante es de antes de su pago. */
+  readonly late: Id[] = [];
+
   /** El que cambió de cuenta es otro movimiento: lo que se seguía, se sigue con él. */
   private renamed(from: Id, to: Id): void {
-    this.moved.set(from, to);
-    for (const list of [this.plain, this.foreignCash]) for (const [i, id] of list.entries()) if (id === from) list[i] = to;
-    for (const h of [...this.joined.flatMap((j) => j.halves), ...this.alone]) if (h.tx === from) h.tx = to;
+    let family = this.families.find((f) => f.has(from));
+    if (family === undefined) this.families.push((family = new Set([from])));
+    family.add(to);
+    this.current(to, [from]);
   }
 
-  /** Devuelto el que ya cambió de cuenta, esa compra está dos veces en el libro: de su papel ya no se sabe qué decir. */
-  private async twice(id: Id): Promise<void> {
-    for (const v of await this.c.vouchers.list(this.k.ws, { target: { transactionId: id } })) if (v.number !== null) this.known.delete(v.number);
-    let last = id;
-    while (this.moved.has(last)) last = this.moved.get(last)!;
-    for (let i = this.joined.length - 1; i >= 0; i -= 1) if (this.joined[i]!.halves.some((h) => h.tx === last)) this.joined.splice(i, 1);
-    for (let i = this.alone.length - 1; i >= 0; i -= 1) if (this.alone[i]!.tx === last) this.alone.splice(i, 1);
+  private current(id: Id, others: readonly Id[]): void {
+    const old = new Set(others);
+    for (const list of [this.plain, this.foreignCash, this.late]) for (const [i, x] of list.entries()) if (old.has(x)) list[i] = id;
+    for (const h of [...this.joined.flatMap((j) => j.halves), ...this.alone]) if (old.has(h.tx)) h.tx = id;
+  }
+
+  /** Devolver: si vuelve uno que se había ido (su sustituto estaba anulado), lo que se seguía vuelve con él. */
+  private async restore(id: Id): Promise<void> {
+    await this.c.transactions.restore(id);
+    const family = this.families.find((f) => f.has(id));
+    if (family !== undefined) this.current(id, [...family]);
+  }
+
+  /** Un pase en bloque, leído de su historial: cada anulado con el suyo de la otra cuenta, por su orden. */
+  private async follow(actionId: Id): Promise<void> {
+    const lines = await this.k.driver.all<{ entity_id: Id; path: string }>("SELECT entity_id, path FROM audit_log_changes WHERE action_id = ? AND path IN ('status', '*') ORDER BY ord", [actionId]);
+    const left = lines.filter((l) => l.path === 'status').map((l) => l.entity_id);
+    for (const [i, to] of lines.filter((l) => l.path === '*').map((l) => l.entity_id).entries()) this.renamed(left[i]!, to);
   }
 
   /** Una compra a crédito pagada en partes. Con `fixed`, en dos meses distintos: al exterior, o a una persona. */
@@ -401,16 +453,49 @@ class Book {
     await this.checkClosed('el principio, con enero cerrado');
     await c.closings.reopen((await c.closings.current(k.ws))!.id, 'Prueba');
     this.closed = [];
+
+    const refused = async (what: Promise<unknown>, code: string, where: string) => {
+      await expect(what, where).rejects.toSatisfy((e) => isDomainError(e) && e.code === code);
+    };
+    // Una persona física que no es único dueño retiene: ese mes pide el IR-17.
+    const month = this.rng.pick(MONTHS.slice(5, 7));
+    await profile({ person: 'natural', soleProprietor: false }, `${month}-01`);
+    this.plain.push(await k.buy(this.rng.int(10_000, 900_000), { who: await this.supplier('cedula'), date: `${month}-12`, voucher: this.number('B01'), category: 'contador', taxes: ['itbis_18', feesOn(`${month}-12`)[0]] }));
+    await profile({ person: 'company' }, `${shiftMonth(month, 1)}-01`);
+
+    // Uno que pasó a otra cuenta no vuelve con el nuevo vivo; con él anulado, sí, y entonces no vuelve el nuevo.
+    const old = await k.buy(this.rng.int(10_000, 900_000), { who: await this.supplier(), date: this.date(), voucher: this.number('B01') });
+    const now = (await c.transactions.moveToAccount(old, k.acc['caja']!)).value.id;
+    this.renamed(old, now);
+    await refused(c.transactions.restore(old), 'movement_moved', 'devolver el que se pasó');
+    await c.transactions.void(now, 'Prueba');
+    await this.restore(old);
+    await refused(c.transactions.restore(now), 'movement_moved', 'devolver el que lo sustituyó');
+
+    // La factura es de enero y se pagó en marzo: con enero cerrado, ni el pago ni el comprobante lo mueven.
+    const late = await k.buy(this.rng.int(10_000, 900_000), { who: await this.supplier(), date: '2026-03-05', category: 'contador' });
+    const { value: paper } = await c.vouchers.attach({ transactionId: late }, { number: this.number('B01'), docDate: '2026-01-25' });
+    this.late.push(late);
+    await c.closings.close(k.ws, { throughDate: '2026-01-31' });
+    this.closed = await this.readClosed();
+    await refused(c.transactions.void(late, 'Prueba'), 'period_closed', 'anular el pago');
+    await refused(c.transactions.update(late, { amountMinor: 1_234 }), 'period_closed', 'cambiar su monto');
+    await refused(c.vouchers.void(paper.id, { reason: 'Prueba' }), 'period_closed', 'anular su comprobante');
+    await this.checkClosed('el papel tardío, con enero cerrado');
+    await c.closings.reopen((await c.closings.current(k.ws))!.id, 'Prueba');
+    this.closed = [];
   }
 
   /** Lo que decían los meses cerrados. Solo lo mueven estas, y se vuelve a leer después de cada una. */
   private closed: unknown[] = [];
-  // Anular un comprobante con su motivo se admite con el mes cerrado: también lo mueve.
-  private static readonly MOVES: readonly string[] = ['cerrar', 'reabrir', 'tarjeta', 'presentar', 'quitar', 'anularPapel'];
+  private static readonly MOVES: readonly string[] = ['cerrar', 'reabrir', 'tarjeta', 'presentar', 'quitar'];
   private async readClosed(): Promise<unknown[]> {
     const through = (await this.c.closings.current(this.k.ws))?.throughDate ?? '';
     const months = await Promise.all(MONTHS.filter((m) => monthRange(m).to <= through).map((m) => this.c.fiscal.month(this.k.ws, m)));
-    return months.map(({ month, vat, withheld }) => ({ month, applies: vat.applies, boxes: vat.sheet.boxes.map((x) => [x.box, x.amountMinor]), held: [withheld.made.vatMinor, withheld.made.isrMinor] }));
+    return Promise.all(months.map(async ({ month, vat, withheld }) => ({
+      month, applies: vat.applies, boxes: vat.sheet.boxes.map((x) => [x.box, x.amountMinor]), held: [withheld.made.vatMinor, withheld.made.isrMinor],
+      f606: (await this.c.fiscal.preview(this.k.ws, '606', month)).lines.map((l) => l.columns.join('|')).sort(),
+    })));
   }
   async checkClosed(where: string): Promise<void> { expect(await this.readClosed(), `${where}: lo cerrado no se mueve`).toEqual(this.closed); }
 
@@ -477,9 +562,9 @@ async function checkMonth(b: Book, month: string, held: readonly Held[], declare
   const behind = sum(mine.filter((h) => h.vat && h.paper).map((h) => (h.amountMinor * 10_000) / h.rateBp));
   const inBoxes = sum(['39', '40', '42', '43', '44', '47'].map((x) => boxOf(m, x))) * 0.18 + sum(['45', '48'].map((x) => boxOf(m, x))) * 0.16;
   expect(Math.abs(inBoxes - behind), `${where}: base de lo retenido`).toBeLessThanOrEqual(cents);
-  // Si un negocio retuvo renta, ese mes toca el IR-17.
+  // Si en el mes se retuvo renta, ese mes toca el IR-17: lo haya retenido quien lo haya retenido.
   const p = m.profile;
-  if (p !== null && p.regime !== 'none' && (p.person === 'company' || p.soleProprietor === true) && (p.since ?? month) <= month && total(false) > 0) expect(m.obligations.map((o) => o.key), `${where}: toca el IR-17`).toContain('ir17');
+  if (p !== null && (p.since ?? month) <= month && total(false) > 0) expect(m.obligations.map((o) => o.key), `${where}: toca el IR-17`).toContain('ir17');
 
   // El ISR también.
   const ir17 = pack.ir17?.lines ?? [];
@@ -590,8 +675,9 @@ async function check(b: Book, where: string): Promise<FiscalMonth[]> {
   }
   // Lo que declaró cada mes de una compra pagada en partes es la compra, ni más ni menos.
   for (const p of b.parts) {
-    // Con el cargo anulado ya no hay compra que declarar: lo que retuvieron sus pagos se entrega sin comprobante.
+    // Con el cargo o su comprobante anulados ya no hay compra que declarar: lo que retuvieron sus pagos se entrega sin él.
     if (await b.k.driver.get("SELECT 1 FROM debt_entries WHERE debt_id = ? AND kind = 'charge' AND voided_at IS NOT NULL", [p.debtId])) continue;
+    if ((await b.k.driver.get('SELECT 1 FROM vouchers WHERE workspace_id = ? AND number = ? AND voided_at IS NULL', [b.k.ws, p.voucher])) === undefined) continue;
     const paid = await b.k.driver.get<{ vat: number; isr: number; base: number }>(
       `SELECT COALESCE(SUM(CASE WHEN x.key LIKE 'ret_itbis%' THEN tt.amount_minor END), 0) AS vat, COALESCE(SUM(CASE WHEN x.key LIKE 'ret_isr%' THEN tt.amount_minor END), 0) AS isr,
          COALESCE(SUM(CASE WHEN x.key LIKE 'ret_isr%' THEN tt.base_minor END), 0) AS base
@@ -599,6 +685,7 @@ async function check(b: Book, where: string): Promise<FiscalMonth[]> {
     expect(declared.get(p.voucher), `${where}: ${p.voucher} por partes`).toEqual({ vatMinor: Number(paid!.vat), isrMinor: Number(paid!.isr), presumedMinor: p.abroad ? Number(paid!.base) : 0 });
   }
   await checkJoined(b, where);
+  await checkFamilies(b, where);
   await checkCredit(b, [await b.c.fiscal.month(b.k.ws, BEFORE), ...months], where);
   await checkPending(b, months, where);
   return months;
@@ -610,12 +697,21 @@ async function checkJoined(b: Book, where: string): Promise<void> {
   const active = new Set(rows.map((r) => r.id));
   for (const { paper, halves } of b.joined) {
     const v = await b.c.vouchers.get(paper);
+    // Anulado entero con su motivo, ya no dice nada de sus mitades.
+    if (v.voidedAt !== null) continue;
     expect(ownOf(v), `${where}: el papel unido ${v.number}`).toEqual(addUp(halves.filter((h) => active.has(h.tx)).map((h) => h.own)));
   }
   for (const h of b.alone) {
     const v = active.has(h.tx) ? await b.voucherOf(h.tx) : undefined;
     if (v !== undefined) expect(ownOf(v), `${where}: la mitad que se fue (${v.number})`).toEqual(h.own);
   }
+}
+
+/** El que pasó a otra cuenta y el que lo sustituye no cuentan a la vez. */
+async function checkFamilies(b: Book, where: string): Promise<void> {
+  const rows = await b.k.driver.all<{ id: Id }>("SELECT id FROM transactions WHERE workspace_id = ? AND status = 'active'", [b.k.ws]);
+  const active = new Set(rows.map((r) => r.id));
+  for (const family of b.families) expect([...family].filter((id) => active.has(id)).length, `${where}: el mismo, dos veces`).toBeLessThanOrEqual(1);
 }
 
 /** Los libros y Impuestos cuentan lo mismo, mes a mes y en el año. */

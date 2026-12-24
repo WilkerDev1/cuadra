@@ -69,6 +69,45 @@ describe('el cliente abre la devolución', () => {
     expect(await balance(client())).toEqual(await balance(office()));
   });
 
+  it('lo que el contador pasó a otra cuenta llega enlazado: el primero no vuelve con el nuevo vivo', async () => {
+    const now = (await office().transactions.moveToAccount(b.tx.raro, b.cash)).value.id;
+    const seen = await b.giveBack();
+    await client().reviews.apply(seen.file);
+    expect(await codeOf(client().transactions.restore(b.tx.raro))).toBe('movement_moved');
+    await client().transactions.void(now, 'No era');
+    await client().transactions.restore(b.tx.raro);
+    expect(await codeOf(client().transactions.restore(now))).toBe('movement_moved');
+    await both();
+  });
+
+  it('un pase a un movimiento de otro libro no se enlaza, ni lo delata', async () => {
+    const c = client();
+    const casa = (await c.workspaces.create({ name: 'Casa', currency: { code: 'DOP', minorDigits: 2 } })).value.id;
+    const own = (await c.accounts.create({ workspaceId: casa, name: 'Ahorro secreto', type: 'bank' })).value.id;
+    const alien = (await c.transactions.create({ accountId: own, kind: 'income', amountMinor: 5_000, date: '2026-06-10', description: 'Mío' })).value.id;
+    await office().transactions.void(b.tx.raro, 'Repetido');
+    await office().transactions.void(b.tx.agua, 'No era');
+    const { file } = await b.giveBack();
+    const to: Record<string, string> = { [b.tx.raro]: alien, [b.tx.agua]: `${alien.slice(0, -4)}0000` };
+    await c.reviews.apply({ ...file, ops: file.ops.map((o) => (o.op === 'void' ? { ...o, movedTo: to[o.transactionId]! } : o)) });
+    expect(await countRows(b.client.driver, 'audit_log_changes', "path IN ('moved_to', 'moved_from')")).toBe(0);
+    for (const id of [b.tx.raro, b.tx.agua]) {
+      await c.transactions.restore(id);
+      expect((await c.transactions.get(id)).status).toBe('active');
+    }
+    expect(await c.transactions.history(alien)).toHaveLength(1);
+    await both();
+  });
+
+  it('si del pase solo acepta la anulación, el primero vuelve', async () => {
+    await office().transactions.moveToAccount(b.tx.raro, b.cash);
+    const seen = await b.giveBack();
+    await client().reviews.apply(seen.file, { reject: [seen.proposals.find((p) => p.op === 'add')!.index] });
+    await client().transactions.restore(b.tx.raro);
+    expect((await client().transactions.get(b.tx.raro)).status).toBe('active');
+    await both();
+  });
+
   it('una a una: lo rechazado no entra y queda contado', async () => {
     await classify(b.tx.luz, 'Luz');
     await classify(b.tx.agua, 'Agua');
