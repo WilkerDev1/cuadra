@@ -9,7 +9,6 @@ import type { SchedulePatch, ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Skeleton } from '../../../ui';
 import { FixedForm } from '../components/FixedForm';
-import { useAmountField } from '../components/words';
 import { draftOfSchedule, patchInput, undoPatch } from '../logic/form';
 import '../upcoming.css';
 
@@ -25,8 +24,7 @@ export function Component() {
 
 function Form({ schedule: s }: { schedule: ScheduleView }) {
   const sheet = useSheet();
-  const { text } = useAmountField();
-  const initial = draftOfSchedule(s, text);
+  const initial = draftOfSchedule(s);
   const save = useCuadraMutation(
     async (c, patch: SchedulePatch) => {
       const m = await c.schedules.update(s.id, patch);

@@ -5,7 +5,7 @@ import { draftOf, emptyRule, ruleErrors, ruleOf, rulePatch, type RuleDraft, type
 export interface FixedDraft {
   kind: ScheduleKind;
   name: string;
-  amount: string;
+  amount: Minor | null;
   /** El monto cambia cada vez: el escrito es una idea. */
   estimate: boolean;
   rule: RuleDraft;
@@ -61,7 +61,7 @@ export function askOf(q: URLSearchParams): FixedAsk {
 export const emptyFixed = (today: IsoDate, ask: FixedAsk = {}): FixedDraft => ({
   kind: ask.kind ?? 'expense',
   name: ask.name ?? '',
-  amount: '',
+  amount: null,
   estimate: false,
   rule: emptyRule(today, ask.kind === 'income' ? 'half' : 'month'),
   accountId: null,
@@ -74,13 +74,11 @@ export const emptyFixed = (today: IsoDate, ask: FixedAsk = {}): FixedDraft => ({
   trial: false,
 });
 
-type Money = (minor: Minor) => string;
-
-export function draftOfSchedule(s: Pick<ScheduleView, 'kind' | 'description' | 'amountMinor' | 'amountIsEstimate' | 'rule' | 'next' | 'accountId' | 'toAccountId' | 'values' | 'debtId' | 'mode' | 'notes'>, text: Money): FixedDraft {
+export function draftOfSchedule(s: Pick<ScheduleView, 'kind' | 'description' | 'amountMinor' | 'amountIsEstimate' | 'rule' | 'next' | 'accountId' | 'toAccountId' | 'values' | 'debtId' | 'mode' | 'notes'>): FixedDraft {
   return {
     kind: s.kind,
     name: s.description,
-    amount: text(s.amountMinor),
+    amount: s.amountMinor || null,
     estimate: s.amountIsEstimate,
     rule: draftOf(s.rule, s.next?.dueDate ?? s.rule.startDate),
     accountId: s.accountId,
@@ -95,12 +93,12 @@ export function draftOfSchedule(s: Pick<ScheduleView, 'kind' | 'description' | '
 }
 
 /** Lo que se repite en el libro, ya escrito en el formulario para retocarlo. */
-export function draftOfIdea(idea: Pick<ScheduleSuggestion, 'draft' | 'subscription'>, today: IsoDate, text: Money): FixedDraft {
+export function draftOfIdea(idea: Pick<ScheduleSuggestion, 'draft' | 'subscription'>, today: IsoDate): FixedDraft {
   const d = idea.draft;
   const rule = { every: 1, days: null, weekend: 'keep', endDate: null, maxTimes: null, ...d.rule } as ScheduleView['rule'];
   return {
     ...emptyFixed(today, { kind: d.kind, name: d.description }),
-    amount: text(d.amountMinor),
+    amount: d.amountMinor || null,
     estimate: d.amountIsEstimate ?? false,
     rule: draftOf(rule, rule.startDate),
     accountId: d.accountId,
@@ -110,11 +108,11 @@ export function draftOfIdea(idea: Pick<ScheduleSuggestion, 'draft' | 'subscripti
   };
 }
 
-/** `minor`: el monto ya leído, o `null` si no es un monto. En el orden en que se ven en pantalla. */
-export function fixedErrors(d: FixedDraft, minor: Minor | null, today: IsoDate): FixedError[] {
+/** En el orden en que se ven en pantalla. */
+export function fixedErrors(d: FixedDraft, today: IsoDate): FixedError[] {
   return [
     ...(d.name.trim() === '' ? (['name'] as const) : []),
-    ...(minor === null ? (['amount'] as const) : []),
+    ...(d.amount === null || d.amount <= 0 ? (['amount'] as const) : []),
     ...ruleErrors(d.rule, today),
     ...(d.accountId === null ? (['account'] as const) : []),
     ...(d.kind === 'transfer' && (d.toAccountId === null || d.toAccountId === d.accountId) ? (['toAccount'] as const) : []),

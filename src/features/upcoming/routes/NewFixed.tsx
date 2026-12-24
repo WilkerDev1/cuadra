@@ -10,7 +10,6 @@ import { Skeleton } from '../../../ui';
 import { FixedForm } from '../components/FixedForm';
 import type { Made } from '../components/answers';
 import { useIdeas } from '../components/Ideas';
-import { useAmountField } from '../components/words';
 import { askOf, createInput, draftOfIdea, emptyFixed, type FixedDraft } from '../logic/form';
 import '../upcoming.css';
 
@@ -18,7 +17,6 @@ export function Component() {
   const ws = useWorkspaceId();
   const sheet = useSheet();
   const today = useToday();
-  const { text } = useAmountField();
   const [params] = useSearchParams();
   const ask = askOf(params);
   const ideas = useIdeas();
@@ -40,7 +38,7 @@ export function Component() {
   const idea = ideas.data?.find((i) => i.key === ask.idea);
   return (
     <FixedForm
-      initial={idea === undefined ? emptyFixed(today, ask) : draftOfIdea(idea, today, text)}
+      initial={idea === undefined ? emptyFixed(today, ask) : draftOfIdea(idea, today)}
       saving={create.isPending}
       onSave={(draft, minor) =>
         create.mutate(

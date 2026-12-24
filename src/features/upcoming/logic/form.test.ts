@@ -3,7 +3,6 @@ import type { ScheduleView } from '../../../core';
 import { askOf, createInput, draftOfIdea, draftOfSchedule, emptyFixed, fixedErrors, newFixedPath, patchInput, undoPatch } from './form';
 
 const TODAY = '2026-06-10';
-const text = (minor: number) => (minor / 100).toFixed(2);
 const RENT = {
   id: 's1', workspaceId: 'w', kind: 'expense', description: 'Alquiler', amountMinor: 1_500_000, amountIsEstimate: false, accountId: 'banco', toAccountId: null, debtId: null,
   mode: 'confirm', notes: '', values: { cat: { type: 'list', optionId: 'casa' } }, next: { date: '2026-06-30', dueDate: '2026-06-30' },
@@ -12,13 +11,13 @@ const RENT = {
 
 describe('lo que falta', () => {
   it('un fijo vacío pide nombre, monto y cuenta, en ese orden', () => {
-    expect(fixedErrors(emptyFixed(TODAY), null, TODAY)).toEqual(['name', 'amount', 'account']);
+    expect(fixedErrors(emptyFixed(TODAY), TODAY)).toEqual(['name', 'amount', 'account']);
   });
   it('entre cuentas, las dos y distintas', () => {
-    const d = { ...emptyFixed(TODAY, { kind: 'transfer', name: 'Ahorro' }), accountId: 'a' };
-    expect(fixedErrors(d, 100, TODAY)).toEqual(['toAccount']);
-    expect(fixedErrors({ ...d, toAccountId: 'a' }, 100, TODAY)).toEqual(['toAccount']);
-    expect(fixedErrors({ ...d, toAccountId: 'b' }, 100, TODAY)).toEqual([]);
+    const d = { ...emptyFixed(TODAY, { kind: 'transfer', name: 'Ahorro' }), accountId: 'a', amount: 100 };
+    expect(fixedErrors(d, TODAY)).toEqual(['toAccount']);
+    expect(fixedErrors({ ...d, toAccountId: 'a' }, TODAY)).toEqual(['toAccount']);
+    expect(fixedErrors({ ...d, toAccountId: 'b' }, TODAY)).toEqual([]);
   });
 });
 
@@ -46,12 +45,12 @@ describe('crear', () => {
   });
   it('lo que se vio repetido llega escrito', () => {
     const idea = { subscription: true, draft: { workspaceId: 'w', kind: 'expense' as const, accountId: 'tarjeta', amountMinor: 49_900, description: 'Netflix', rule: { freq: 'month' as const, startDate: '2026-06-22', days: [22] } } };
-    expect(draftOfIdea(idea, TODAY, text)).toMatchObject({ name: 'Netflix', amount: '499.00', accountId: 'tarjeta', subscription: true, rule: { cadence: 'month', day: 22 } });
+    expect(draftOfIdea(idea, TODAY)).toMatchObject({ name: 'Netflix', amount: 49_900, accountId: 'tarjeta', subscription: true, rule: { cadence: 'month', day: 22 } });
   });
 });
 
 describe('editar', () => {
-  const before = draftOfSchedule(RENT, text);
+  const before = draftOfSchedule(RENT);
   it('sin tocar nada no cambia nada', () => {
     expect(patchInput(RENT, before, before, RENT.amountMinor)).toEqual({});
   });

@@ -1,5 +1,6 @@
 // Crear y editar un fijo. El mismo para una suscripción: solo añade si está a prueba.
 import { useState, type FormEvent } from 'react';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -9,11 +10,12 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { COMMON_SERVICES, isOpenAccount, nextOccurrence, type AccountWithBalance, type FieldValue, type Id, type Minor, type ScheduleKind, type ScheduleRule, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, Chip, DateField, Disclosure, Field, FieldInput, Input, Select, SheetSave, Skeleton, Switch, Textarea } from '../../../ui';
+import { Button, ButtonGroup, Checkbox, ctrlEnterSaves, DateField, Disclosure, Field, FieldGroup, FieldInput, focusFirstInvalid, Input, PickGrid, Select, SheetSave, Skeleton, Textarea } from '../../../ui';
 import { COMMON, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
 import { ruleErrors, ruleOf, type RuleDraft } from '../logic/rule';
 import { RuleEditor } from './RuleEditor';
-import { useAmountField, useWords } from './words';
+import { FIXED_LOOK } from './looks';
+import { useWords } from './words';
 
 const KINDS: readonly ScheduleKind[] = ['expense', 'income', 'transfer'];
 const MAX_NAME = 80;
@@ -40,7 +42,6 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const today = useToday();
   const sheet = useSheet();
   const words = useWords();
-  const amount = useAmountField();
   const canSubscribe = useModule('subscriptions') && original === undefined;
   const [d, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
@@ -51,8 +52,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const open = accounts.filter(isOpenAccount);
   const usual = [d.subscription ? open.find((a) => a.type === 'card')?.id : undefined, ...recent].find((id) => open.some((a) => a.id === id)) ?? open[0]?.id ?? null;
   const draft: FixedDraft = { ...d, accountId: d.accountId ?? usual };
-  const minor = amount.read(draft.amount);
-  const errors = new Set<FixedError>(tried ? fixedErrors(draft, minor, today) : []);
+  const errors = new Set<FixedError>(tried ? fixedErrors(draft, today) : []);
   const set = (patch: Partial<FixedDraft>) => {
     setDraft((now) => ({ ...now, ...patch }));
     sheet.setDirty(true);
@@ -66,20 +66,28 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const fields = draft.kind === 'transfer' ? [] : (schema.data?.fields ?? []).filter((f) => f.active);
   const category = fields.find((f) => f.role === 'category' && f.type === 'list');
   const others = fields.filter((f) => f !== category);
-  const names = draft.name !== '' || original !== undefined ? [] : draft.subscription ? COMMON_SERVICES.slice(0, 8).map((s) => s.name) : COMMON.filter((c) => c.kind === draft.kind).map((c) => t(`upcoming.start.${c.key}`));
+  // Al crear, los de siempre, con el mismo icono que cuando no hay ninguno; con menos de tres no hay entre qué escoger.
+  const usualNames =
+    original !== undefined
+      ? []
+      : draft.subscription
+        ? COMMON_SERVICES.slice(0, 6).map((s) => ({ value: s.name, label: s.name }))
+        : COMMON.filter((c) => c.kind === draft.kind).map((c) => ({
+            value: t(`upcoming.start.${c.key}`),
+            label: t(`upcoming.start.${c.key}`),
+            icon: FIXED_LOOK[c.key].icon,
+            mark: `var(--tint-${FIXED_LOOK[c.key].tint})`,
+          }));
 
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTried(true);
-    const found = fixedErrors(draft, minor, today);
-    if (found.length === 0 && minor !== null) return onSave(draft, minor);
-    // El foco va al primer campo por contestar.
-    const form = e.currentTarget;
-    requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"], .ui-field--invalid :is(input, select, button)')?.focus());
+    if (fixedErrors(draft, today).length === 0 && draft.amount !== null) return onSave(draft, draft.amount);
+    focusFirstInvalid(e.currentTarget);
   };
 
   return (
-    <form className="up-form" onSubmit={save} noValidate>
+    <form className="up-form" onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate>
       {original === undefined ? (
         <ButtonGroup
           fullWidth
@@ -89,51 +97,49 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
           options={KINDS.map((k) => ({ value: k, label: t(`upcoming.kind.${k}`) }))}
         />
       ) : null}
-      <Field label={t('upcoming.form.name')} {...bad('name')}>
-        <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" enterKeyHint="next" />
-      </Field>
-      {names.length === 0 ? null : (
-        <div className="up-chips">
-          {names.map((name) => (
-            <Chip key={name} onClick={() => set({ name })}>
-              {name}
-            </Chip>
-          ))}
-        </div>
-      )}
-      <Field label={t(draft.estimate ? 'upcoming.form.amountAbout' : 'upcoming.form.amount')} {...bad('amount')}>
-        <Input inputMode="decimal" className="num" prefix={amount.prefix} value={draft.amount} onChange={(e) => set({ amount: e.currentTarget.value })} autoComplete="off" enterKeyHint="next" />
-      </Field>
-      <Switch label={t('upcoming.form.estimate')} checked={draft.estimate} onChange={(estimate) => set({ estimate })} />
+      <FieldGroup>
+        <Field label={t('upcoming.form.name')} {...bad('name')}>
+          <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" enterKeyHint="next" />
+        </Field>
+        {usualNames.length < 3 ? null : (
+          <PickGrid label={t('upcoming.form.usual')} options={usualNames} value={usualNames.some((n) => n.value === draft.name) ? draft.name : null} onChange={(name) => set({ name: name ?? '' })} />
+        )}
+        <Field lead label={t(draft.estimate ? 'upcoming.form.amountAbout' : 'upcoming.form.amount')} {...bad('amount')}>
+          <MoneyInput value={draft.amount} onChange={(amount) => set({ amount })} enterKeyHint="next" />
+        </Field>
+        <Checkbox label={t('upcoming.form.estimate')} checked={draft.estimate} onChange={(estimate) => set({ estimate })} />
+      </FieldGroup>
       <RuleEditor value={draft.rule} onChange={(rule) => set({ rule })} today={today} errors={errors} says={sayRule(draft.rule, original, today, (rule, date) => t('upcoming.form.says', { rule: words.rule(rule), date: words.long(date) }))} />
-      <Field label={t(`upcoming.form.account.${draft.kind}`)} {...bad('account')}>
-        <AccountPicker accounts={accounts} value={draft.accountId} onChange={(accountId) => set({ accountId })} />
-      </Field>
-      {draft.kind === 'transfer' ? (
-        <Field label={t('upcoming.form.toAccount')} {...bad('toAccount')}>
-          <AccountPicker accounts={accounts.filter((a) => a.id !== draft.accountId)} value={draft.toAccountId} onChange={(toAccountId) => set({ toAccountId })} />
+      <FieldGroup>
+        <Field label={t(`upcoming.form.account.${draft.kind}`)} {...bad('account')} half={draft.kind === 'transfer' || category !== undefined ? 'wide' : false}>
+          <AccountPicker accounts={accounts} value={draft.accountId} onChange={(accountId) => set({ accountId })} />
         </Field>
-      ) : null}
-      {category === undefined ? null : (
-        <Field label={category.label}>
-          <OptionPicker
-            field={category}
-            kinds={[draft.kind as 'income' | 'expense']}
-            value={optionOf(draft.values[category.id])}
-            onChange={(optionId) => setValue(category.id, { type: 'list', optionId })}
-            onClear={() => setValue(category.id, undefined)}
-          />
-        </Field>
-      )}
-      {draft.estimate ? null : <Switch label={t('upcoming.form.auto')} checked={draft.auto} onChange={(auto) => set({ auto })} />}
-      {canSubscribe && draft.kind === 'expense' ? <Switch label={t('upcoming.form.subscription')} checked={draft.subscription} onChange={(subscription) => set({ subscription })} /> : null}
-      {canSubscribe && draft.subscription ? <Switch label={t('upcoming.form.trial')} checked={draft.trial} onChange={(trial) => set({ trial })} /> : null}
+        {draft.kind === 'transfer' ? (
+          <Field label={t('upcoming.form.toAccount')} {...bad('toAccount')} half="wide">
+            <AccountPicker accounts={accounts.filter((a) => a.id !== draft.accountId)} value={draft.toAccountId} onChange={(toAccountId) => set({ toAccountId })} />
+          </Field>
+        ) : null}
+        {category === undefined ? null : (
+          <Field label={category.label} half="wide">
+            <OptionPicker
+              field={category}
+              kinds={[draft.kind as 'income' | 'expense']}
+              value={optionOf(draft.values[category.id])}
+              onChange={(optionId) => setValue(category.id, { type: 'list', optionId })}
+              onClear={() => setValue(category.id, undefined)}
+            />
+          </Field>
+        )}
+        {draft.estimate ? null : <Checkbox label={t('upcoming.form.auto')} checked={draft.auto} onChange={(auto) => set({ auto })} />}
+        {canSubscribe && draft.kind === 'expense' ? <Checkbox label={t('upcoming.form.subscription')} checked={draft.subscription} onChange={(subscription) => set({ subscription })} /> : null}
+        {canSubscribe && draft.subscription ? <Checkbox label={t('upcoming.form.trial')} checked={draft.trial} onChange={(trial) => set({ trial })} /> : null}
+      </FieldGroup>
       <Disclosure label={t('upcoming.form.more')} open={errors.has('endDate') || errors.has('times')} key={errors.has('endDate') || errors.has('times') ? 'open' : 'rest'}>
-        <div className="up-form up-form--in">
+        <FieldGroup>
           <Ends value={draft.rule} onChange={(rule) => set({ rule })} errors={errors} today={today} />
           {draft.kind === 'transfer' || debts.length + (draft.debtId === null ? 0 : 1) === 0 ? null : (
             <Field label={t('upcoming.form.debt')}>
-              <Select value={draft.debtId ?? ''} onChange={(id) => set({ debtId: id === '' ? null : id })} placeholder={t('upcoming.form.debt.none')} options={debts.map((x) => ({ value: x.id, label: x.name }))} />
+              <Select value={draft.debtId ?? ''} onChange={(id) => set({ debtId: id === '' ? null : id })} options={[{ value: '', label: t('upcoming.form.debt.none') }, ...debts.map((x) => ({ value: x.id, label: x.name }))]} />
             </Field>
           )}
           {others.map((f) =>
@@ -148,11 +154,11 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
           <Field label={t('upcoming.form.notes')}>
             <Textarea rows={2} value={draft.notes} onChange={(e) => set({ notes: e.currentTarget.value })} />
           </Field>
-        </div>
+        </FieldGroup>
       </Disclosure>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={saving}>
-          {t('upcoming.form.save')}
+          {t(original !== undefined ? 'upcoming.form.save' : draft.subscription ? 'upcoming.form.createSub' : 'upcoming.form.create')}
         </Button>
       </SheetSave>
     </form>
@@ -175,10 +181,10 @@ function Ends({ value, onChange, errors, today }: { value: RuleDraft; onChange: 
   const set = (patch: Partial<RuleDraft>) => onChange({ ...value, ...patch });
   return (
     <>
-      <Field label={t('upcoming.form.weekend')}>
+      <Field label={t('upcoming.form.weekend')} half="wide">
         <Select value={value.weekend} onChange={(v) => set({ weekend: v as RuleDraft['weekend'] })} options={(['keep', 'before', 'after'] as const).map((w) => ({ value: w, label: t(`upcoming.weekend.${w}`) }))} />
       </Field>
-      <Field label={t('upcoming.form.ends')}>
+      <Field label={t('upcoming.form.ends')} half="wide">
         <Select value={value.ends} onChange={(v) => set({ ends: v as RuleDraft['ends'] })} options={(['never', 'date', 'times'] as const).map((w) => ({ value: w, label: t(`upcoming.form.ends.${w}`) }))} />
       </Field>
       {value.ends === 'date' ? (
