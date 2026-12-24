@@ -2425,18 +2425,20 @@ await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, sh
 | `buscar_movimientos` | La lista con cualquier filtro, o todo lo de uno |
 | `resumir_dinero` | Lo que entró y salió, repartido y comparado |
 | `mirar_adelante` | Próximos pagos, fijos, proyección, presupuesto, apartados y suscripciones |
-| `ver_pendientes` | Pendientes, cierre del mes, preguntas del contador y señales |
+| `ver_pendientes` | Pendientes, cierre del mes, preguntas del contador, señales y conteos de caja |
 | `consultar_personas` | Quién debe, fichas, estados de cuenta, deudas, facturas y sanes |
 | `consultar_impuestos` | El mes fiscal, lo que falta, comprobantes y tasas. Con el módulo |
 | `consultar_contabilidad` | Los estados, el mayor y la revisión. Con el módulo |
 | `ver_historial` | Qué cambió y quién lo hizo |
 | `calcular` | Cuentas exactas, para que el modelo no las haga de cabeza |
 
-- **Ninguna suma por su cuenta.** Cada una llama a la consulta que ya pinta la pantalla. `screens.test.ts` compara las dos en los libros de ejemplo y en dos generados.
+- **Ninguna suma por su cuenta.** Cada una llama a la consulta que ya pinta la pantalla. `screens.test.ts` compara las dos en los libros de ejemplo y en dos generados. Cuando hay que separar algo, la regla es la de la pantalla: lo que «sale» en los próximos días es lo de «Hasta que cobres» (`leavesSpendable`, `core/payday.ts`), una nota de crédito resta y solo una factura está «por cobrar».
+- **Lo que se entiende cuenta tanto como la cifra** (`answers.test.ts`, una prueba por cada vez que una respuesta se leyó mal). Lo que queda fuera de una cifra se dice al lado: cuentas archivadas, fechas futuras, saldo a favor, impuestos que la agenda no lleva, un periodo de comparación a medias. Los nombres van desde quien lleva el libro (`me_debe`, `le_debo`).
+- **Bloqueada o prestada no sale nada.** La sesión mira `auth.status()` en cada llamada, antes de tocar un libro; quien la monta no puede olvidarlo.
 - **`coverage.ts` decide cada método** de cada servicio: lo lee tal herramienta, lo escribirá tal otra, lo hace la persona en su pantalla, o queda fuera y por qué. Un método nuevo sin decidir no compila. De ahí sale `ReadCuadra`, que en ejecución tampoco tiene más que lo de leer.
 - **Lo que escribió una persona es un dato.** Sale entre `⟦ ⟧`, y la respuesta avisa de que no se obedece. No depende de acordarse: `out.ts` no deja compilar un texto ni un número sin procedencia. El dinero va como «1250.00 DOP», nunca en centavos.
-- **Referencias, no ids.** `mov_3` vale en su libro y en su sesión. Un id de verdad, o una referencia de otra conversación, no existe. `spaces()` se pregunta en cada llamada: quitar un libro vale desde la siguiente.
-- **Topes.** 50 filas y 20 000 caracteres. Lo que no cabe se dice, con el total de todo lo encontrado; las listas largas siguen con `continuar`.
+- **Referencias, no ids.** `mov_3` vale en su libro y en su sesión, y un id de verdad no existe. Cada sesión numera desde 1: una referencia traída de otra conversación no existe solo si esta aún no dio ese número, así que quien guarde un hilo ha de guardar también su sesión (pendiente antes de escribir). `spaces()` se pregunta en cada llamada: quitar un libro vale desde la siguiente.
+- **Topes.** De entrada, 200 letras por texto, 200 elementos por lista y fechas de 1900 a 2999 (antes o después, en un periodo, es «sin principio» o «sin fin»). De salida, 50 filas y 20 000 caracteres. Lo que no cabe se dice, con el total de todo lo encontrado; las listas largas siguen con `continuar`.
 - **Los errores se pueden corregir.** Dicen qué campo, qué se esperaba y qué hay. Un fallo del programa solo dice que falló y va a `onFault`.
 - **Archivado:** se lee y se dice. **Módulo apagado:** la herramienta no se ofrece y, si se pide, dice dónde se enciende.
 - **`show`** es para la pantalla y lleva ids de verdad: no se le da al modelo.

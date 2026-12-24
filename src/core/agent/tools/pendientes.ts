@@ -1,10 +1,11 @@
 import { monthRange } from '../../dates';
-import type { AttentionItem, AttentionKind, SignalRule } from '../../types';
+import type { AttentionItem, AttentionKind, IsoDate, SignalRule } from '../../types';
 import type { CloseStepKey } from '../../services/month-close';
-import { waitingCount } from '../../services/attention';
+import { attentionSide, waitingCount } from '../../services/attention';
+import type { StatementView } from '../../services/reconciliation';
 import { questionState } from '../../services/questions';
 import { readMonth } from '../filter';
-import { count, day, dayOr, moment, own, period, phrase, quote, quoteOr, rows, wordOf, type OutObject } from '../out';
+import { count, day, dayOr, moment, own, period, phrase, quote, quoteOr, rows, wordOf, type OutObject, type Said } from '../out';
 import { object, oneOf, text } from '../schema';
 import { badInput, defineTool, type Desk } from '../tool';
 import { entityRef } from './movements';
@@ -56,8 +57,10 @@ const STEPS: Record<CloseStepKey, string> = {
   taxes: 'declarar a impuestos',
 };
 
-function itemRow(desk: Desk, i: AttentionItem): OutObject {
+function itemRow(desk: Desk, i: AttentionItem, statements: ReadonlyMap<string, StatementView>): OutObject {
   const f = i.facts;
+  const side = attentionSide(i);
+  const statement = i.ref?.type === 'statement' ? statements.get(i.ref.id) : undefined;
   const name = [f['name'], f['description'], f['label']].find((v): v is string => typeof v === 'string' && v !== '');
   const rule = i.kind === 'signal' && typeof f['rule'] === 'string' ? (f['rule'] as SignalRule) : null;
   // De una declaración sin el día confirmado se dice el mes, como en la pantalla.
@@ -67,7 +70,14 @@ function itemRow(desk: Desk, i: AttentionItem): OutObject {
     nombre: quoteOr(name),
     ...(i.kind === 'filing_due' ? { declaracion: phrase`${wordOf(FILING_NAMES, String(f['obligation']) as keyof typeof FILING_NAMES)} de ${period(String(f['period']))}` } : {}),
     ...(i.kind === 'period_open' ? { mes: period(String(f['month'])) } : {}),
-    ...(i.kind === 'debt_due' ? { sentido: f['side'] === 'owe' ? own('la debe la persona') : own('se la deben a la persona') } : {}),
+    ...(side === null ? {} : { sentido: side === 'in' ? own('es dinero por cobrar') : own('es dinero por pagar') }),
+    ...(statement === undefined ? {} : {
+      saldo_segun_el_banco: desk.money(statement.closingMinor),
+      ya_conciliado: desk.money(statement.reconciledMinor),
+      diferencia_por_cuadrar: desk.money(statement.differenceMinor),
+      lineas_del_banco_sin_resolver: count(statement.pendingLines),
+      estado_de_cuenta_hasta: day(statement.statement.throughDate),
+    }),
     ...(i.count === 1 ? {} : { cuantos: count(i.count) }),
     monto: desk.moneyOr(i.amountMinor),
     ...(vague ? { vence_en: period(i.date!.slice(0, 7)), dia_sin_confirmar: true } : { fecha: dayOr(i.date) }),
@@ -78,9 +88,20 @@ function itemRow(desk: Desk, i: AttentionItem): OutObject {
   };
 }
 
+/** El fin del mes que se pide o, si ese mes no se puede mirar, por qué. */
+async function asked(desk: Desk, mes: string): Promise<{ to: IsoDate } | { why: Said }> {
+  const { to } = monthRange(readMonth(own('mes'), mes), await desk.rules());
+  if (to > desk.today) return { why: phrase`Ese mes aún no termina: se podrá cerrar el ${day(to)}. Sin decir mes se mira el que toca cerrar.` };
+  const closed = await desk.cuadra.closings.current(desk.ws);
+  if (closed !== null && to <= closed.throughDate) return { why: phrase`Ese mes ya está cerrado: el libro está cerrado hasta el ${day(closed.throughDate)}.` };
+  return { to };
+}
+
 async function closing(desk: Desk, mes: string | undefined): Promise<OutObject> {
   const { cuadra, ws } = desk;
-  const suggested = mes === undefined ? (await cuadra.closings.suggest(ws)).throughDate : monthRange(readMonth(own('mes'), mes), await desk.rules()).to;
+  const picked = mes === undefined ? null : await asked(desk, mes);
+  if (picked !== null && 'why' in picked) return { cierre: picked.why };
+  const suggested = picked === null ? (await cuadra.closings.suggest(ws)).throughDate : picked.to;
   if (suggested === null) return { cierre: own('No hay ningún mes por cerrar.') };
   const review = await cuadra.monthClose.review(ws, suggested);
   return {
@@ -118,8 +139,11 @@ async function questions(desk: Desk): Promise<OutObject> {
   };
 }
 
+/** Los conteos de caja que se enseñan: los últimos, hayan cuadrado o no. */
+const COUNTS = 12;
+
 async function signals(desk: Desk): Promise<OutObject> {
-  const list = await desk.cuadra.signals.list(desk.ws);
+  const [list, counts] = await Promise.all([desk.cuadra.signals.list(desk.ws), desk.cuadra.cash.list(desk.ws, { limit: COUNTS })]);
   const accounts = new Map((await desk.accounts()).map((a) => [a.id, a.name]));
   return {
     raro_sin_revisar: rows(
@@ -133,7 +157,20 @@ async function signals(desk: Desk): Promise<OutObject> {
         movimiento: desk.refOr('movimiento', s.transactionId),
       })),
     ),
-    nota: own('Son avisos, no acusaciones: puede haber una explicación normal.'),
+    // Un faltante pequeño no es «raro», pero «¿cuadró la caja?» se pregunta igual.
+    ultimos_conteos_de_caja:
+      counts.length === 0
+        ? own('No hay ningún conteo de caja anotado.')
+        : counts.map((c) => ({
+            fecha: day(c.date),
+            caja: quote(accounts.get(c.accountId) ?? ''),
+            segun_el_libro: desk.money(c.expectedMinor),
+            contado: desk.money(c.countedMinor),
+            diferencia: desk.money(c.differenceMinor),
+            nota: quoteOr(c.note === '' ? null : c.note),
+            movimiento_anotado: desk.refOr('movimiento', c.adjustmentTransactionId),
+          })),
+    nota: own('Son avisos, no acusaciones: puede haber una explicación normal. En un conteo, diferencia positiva es que sobra y negativa que falta.'),
   };
 }
 
@@ -142,9 +179,9 @@ export const pendientes = defineTool({
   name: 'ver_pendientes',
   title: 'Ver pendientes',
   description:
-    'Lo que alguien tiene que atender o revisar en este libro: cobros y pagos vencidos, fijos sin anotar, cuentas en negativo, posibles duplicados, preguntas del contador, declaraciones que vencen y qué falta para cerrar el mes. Es la misma lista de pendientes que ve la persona. Úsala para «qué tengo pendiente», «hay algo raro», «qué me falta para cerrar mayo». Para la agenda completa de pagos y cobros futuros usa mirar_adelante; para todo lo que debe una persona, consultar_personas.',
+    'Lo que alguien tiene que atender o revisar en este libro: cobros y pagos vencidos, fijos sin anotar, cuentas en negativo, posibles duplicados, preguntas del contador, declaraciones que vencen y qué falta para cerrar el mes. Es la misma lista de pendientes que ve la persona. Úsala para «qué tengo pendiente», «hay algo raro», «cuadró la caja», «qué me falta para cerrar mayo». Para la agenda completa de pagos y cobros futuros usa mirar_adelante; para todo lo que debe una persona, consultar_personas.',
   input: object({
-    tema: oneOf(TOPICS, 'Por defecto, todo. cierre_del_mes: los pasos que faltan. preguntas_del_contador: lo que preguntó quien lleva la contabilidad, y lo contestado. cosas_raras: movimientos o conteos que conviene mirar.'),
+    tema: oneOf(TOPICS, 'Por defecto, todo. cierre_del_mes: los pasos que faltan. preguntas_del_contador: lo que preguntó quien lleva la contabilidad, y lo contestado. cosas_raras: movimientos que conviene mirar y los últimos conteos de caja con su diferencia.'),
     mes: text('Con cierre_del_mes: el mes, AAAA-MM. Por defecto, el que toca cerrar.'),
   }),
   risk: 'read',
@@ -155,11 +192,14 @@ export const pendientes = defineTool({
     if (input.tema === 'cosas_raras') return { value: await signals(desk) };
     const items = await desk.cuadra.attention.list(desk.ws, { snoozed: true });
     const live = items.filter((i) => i.snoozedUntil === undefined);
+    // Cuánto falta por cuadrar no viene en el aviso: se lee de la conciliación a medias.
+    const open = await Promise.all(items.flatMap((i) => (i.kind === 'statement_open' && typeof i.facts['accountId'] === 'string' ? [desk.cuadra.reconciliation.current(i.facts['accountId'])] : [])));
+    const statements = new Map(open.flatMap((s) => (s === null ? [] : [[s.statement.id, s] as const])));
     return {
       value: {
         por_atender_ahora: count(waitingCount(live)),
-        pendientes: rows(live.map((i) => itemRow(desk, i))),
-        ...(live.length === items.length ? {} : { pospuestos: rows(items.filter((i) => i.snoozedUntil !== undefined).map((i) => itemRow(desk, i))) }),
+        pendientes: rows(live.map((i) => itemRow(desk, i, statements))),
+        ...(live.length === items.length ? {} : { pospuestos: rows(items.filter((i) => i.snoozedUntil !== undefined).map((i) => itemRow(desk, i, statements))) }),
         ...(desk.archived ? { nota: own('Un libro archivado no tiene pendientes.') } : {}),
       },
     };

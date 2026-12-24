@@ -24,7 +24,8 @@ export function closingOn(month: string, day: number): IsoDate {
 }
 const monthAfter = (month: string, n: number): string => monthKey(addMonths(`${month}-01`, n));
 
-function dueOf(terms: CardTerms, closedOn: IsoDate): IsoDate {
+/** Hasta cuándo se paga lo que se cortó el día `closedOn`. */
+export function dueOf(terms: CardTerms, closedOn: IsoDate): IsoDate {
   const month = monthKey(closedOn);
   if (terms.dueDay <= terms.closingDay) return closingOn(monthAfter(month, 1), terms.dueDay);
   const due = closingOn(month, terms.dueDay);

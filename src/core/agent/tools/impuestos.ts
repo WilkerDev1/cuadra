@@ -1,5 +1,6 @@
 import type { FiscalIssueCode, FiscalMonth, ObligationState } from '../../services/fiscal-month';
 import type { Obligation } from '../../fiscal/do/obligations';
+import { isCreditNote } from '../../fiscal/voucher';
 import { readDay, readMonth } from '../filter';
 import { count, day, dayOr, own, period, quote, quoteOr, rate, rows, wordOf, type OutObject } from '../out';
 import { object, oneOf, text } from '../schema';
@@ -76,6 +77,7 @@ async function month(desk: Desk, key: string): Promise<OutObject> {
     ),
     cosas_por_arreglar: count(fixes(m).length + (lacksTaxId(m) ? 1 : 0)),
     lo_proximo_que_vence: next === null ? own('nada') : { que: wordOf(FILING_NAMES, next.key), de: period(next.period), ...due(next) },
+    importes: own('El del IT-1 es itbis.a_pagar; lo retenido a otros está en retuvo_a_otros. La app no calcula cuánto se paga de TSS: solo cuándo vence.'),
     nota: own('Son cuentas hechas con lo anotado en el libro. No se declara nada desde aquí.'),
   };
 }
@@ -98,26 +100,38 @@ async function toFix(desk: Desk, key: string): Promise<OutObject> {
   };
 }
 
+/**
+ * Una nota de crédito resta, como en la pantalla. Y lo que se informó en un mes anterior vuelve en este solo por lo que se
+ * retuvo: su ITBIS ya se contó, así que no va en la misma lista, donde alguien lo sumaría otra vez.
+ */
 async function vouchers(desk: Desk, key: string): Promise<OutObject> {
   const list = await desk.cuadra.fiscal.documents(desk.ws, key);
-  const side = (which: 'sale' | 'purchase') =>
-    rows(
-      list
-        .filter((d) => d.side === which)
-        .map((d) => ({
-          fecha: day(d.date),
-          comprobante: d.number === null ? own('no tiene') : quote(d.number),
-          persona: quoteOr(d.contact?.name),
-          de: quoteOr(d.description),
-          sin_impuestos: desk.money(d.baseMinor),
-          itbis: desk.money(d.vatMinor),
-          ...(d.vatWithheldMinor === 0 ? {} : { itbis_retenido: desk.money(d.vatWithheldMinor) }),
-          ...(d.isrWithheldMinor === 0 ? {} : { renta_retenida: desk.money(d.isrWithheldMinor) }),
-          total: desk.money(d.totalMinor),
-          ref: entityRef(desk, d.ref),
-        })),
-    );
-  return { mes: period(key), ventas: side('sale'), compras: side('purchase') };
+  const row = (d: (typeof list)[number]): OutObject => {
+    const note = isCreditNote(d.number);
+    const money = (minor: number) => desk.money(note ? -minor : minor);
+    const again = d.reportMonth < key;
+    return {
+      fecha: day(d.date),
+      comprobante: d.number === null ? own('no tiene') : quote(d.number),
+      ...(note ? { es: own('nota de crédito: resta') } : {}),
+      persona: quoteOr(d.contact?.name),
+      de: quoteOr(d.description),
+      ...(again ? { ya_informado_en: period(d.reportMonth) } : { sin_impuestos: money(d.baseMinor), itbis: money(d.vatMinor) }),
+      ...(d.reportMonth > key ? { se_informa_en: period(d.reportMonth) } : {}),
+      ...(d.vatWithheldMinor === 0 ? {} : { itbis_retenido: money(d.vatWithheldMinor) }),
+      ...(d.isrWithheldMinor === 0 ? {} : { renta_retenida: money(d.isrWithheldMinor) }),
+      total: money(d.totalMinor),
+      ref: entityRef(desk, d.ref),
+    };
+  };
+  const side = (which: 'sale' | 'purchase') => rows(list.filter((d) => d.side === which && d.reportMonth >= key).map(row));
+  const again = list.filter((d) => d.reportMonth < key);
+  return {
+    mes: period(key),
+    ventas: side('sale'),
+    compras: side('purchase'),
+    ...(again.length === 0 ? {} : { de_meses_anteriores_solo_por_la_retencion: rows(again.map(row)) }),
+  };
 }
 
 async function rates(desk: Desk, date: string | undefined): Promise<OutObject> {
@@ -136,7 +150,7 @@ export const impuestos = defineTool({
   name: 'consultar_impuestos',
   title: 'Consultar impuestos',
   description:
-    'Los impuestos de un negocio en República Dominicana según lo anotado: cuánto ITBIS (el impuesto a las ventas, 18 %) toca pagar un mes y de dónde sale, qué hay que declarar a la DGII (la oficina de impuestos) y cuándo vence, qué comprobantes están mal y qué tasas se usan. No presenta ni paga nada. Para calcular el impuesto de un monto suelto usa calcular.',
+    'Los impuestos de un negocio en República Dominicana según lo anotado: cuánto ITBIS (el impuesto a las ventas, 18 %) toca pagar un mes y de dónde sale, qué hay que declarar a la DGII (la oficina de impuestos), cuándo vence y si ya se presentó, qué comprobantes están mal y qué tasas se usan. No presenta ni paga nada. Para calcular el impuesto de un monto suelto usa calcular.',
   input: object({
     tema: oneOf(TOPICS, 'mes: ITBIS, retenciones y qué declarar. por_arreglar: comprobantes con problemas. comprobantes: ventas y compras del mes con su impuesto. tasas: los impuestos del libro. Por defecto, mes.'),
     mes: text('AAAA-MM. Por defecto, el mes que toca declarar ahora, que suele ser el pasado.'),

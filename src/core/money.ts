@@ -107,6 +107,13 @@ interface Unsigned {
   negative: boolean;
 }
 
+/** Las formas de escribir esa moneda junto a un monto: su símbolo, los de Intl, el nombre y el código. Lo más largo primero. */
+export function currencyMarks(locale: string, currency: Currency): string[] {
+  return [currency.symbol, ...intlSymbols(locale, currency.code), currency.code]
+    .filter((t): t is string => t !== undefined && t !== '')
+    .sort((a, b) => b.length - a.length);
+}
+
 /** Quita moneda y espacios, detecta el signo y valida la forma. No aplica allowNegative ni MAX. */
 function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned, MoneyParseError> {
   const { group, decimal } = separatorsFor(opts.locale);
@@ -114,10 +121,7 @@ function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned,
   let s = normalizeSpaces(input);
 
   // Moneda: símbolo configurado, símbolos de Intl, código ISO y cualquier signo de moneda suelto.
-  const tokens = [opts.currency.symbol, ...intlSymbols(opts.locale, opts.currency.code), opts.currency.code]
-    .filter((t): t is string => t !== undefined && t !== '')
-    .sort((a, b) => b.length - a.length);
-  for (const token of tokens) s = s.replace(new RegExp(escapeRegExp(token), 'gi'), ' ');
+  for (const token of currencyMarks(opts.locale, opts.currency)) s = s.replace(new RegExp(escapeRegExp(token), 'gi'), ' ');
   s = s.replace(/\p{Sc}/gu, ' ');
 
   // Los espacios solo se toleran como separador de grupo (fr-FR) o alrededor; se quitan.

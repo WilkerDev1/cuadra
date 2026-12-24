@@ -31,7 +31,8 @@ const MAX_PARTS = 50;
 /** «12.5» como fracción exacta. Hasta seis decimales: con un flotante se perdería un centavo. */
 function readRatio(said: string | undefined): { num: number; den: number; said: Said } {
   if (said === undefined) throw badInput(own('numero'), own('Falta numero.'));
-  const m = /^(\d{1,9})(?:\.(\d{1,6}))?$/.exec(said.replace(/[%\s]/g, ''));
+  // Solo el % del final: «1 5» no es quince.
+  const m = /^(\d{1,9})(?:\.(\d{1,6}))?$/.exec(said.trim().replace(/\s*%$/, ''));
   if (m === null) throw badInput(own('numero'), phrase`${quote(said, 40)} no sirve aquí. Escribe un número positivo, por ejemplo "18" o "2.5".`);
   const den = 10 ** (m[2] ?? '').length;
   return { num: Number(m[1]) * den + Number(m[2] ?? 0), den, said: quote(said, 40) };

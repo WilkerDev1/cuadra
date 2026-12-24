@@ -5,7 +5,7 @@ import type { Clock } from '../ports';
 import type { PlanModule } from '../profile';
 import { rulesOf, withRules, type SpaceClock } from '../services/space-clock';
 import type { ReadCuadra } from './coverage';
-import { money, phrase, wordOf, type OutObject, type Said } from './out';
+import { money, own, phrase, wordOf, type OutObject, type Said } from './out';
 import { RefBook, type RefKind } from './refs';
 import type { InputOf, ObjectSchema } from './schema';
 
@@ -56,6 +56,8 @@ export interface AgentTool<I extends ObjectSchema = ObjectSchema, N extends stri
   readonly modules?: readonly ModuleId[];
   /** Vale sin decir de qué libro cuando hay varios. */
   readonly anySpace?: boolean;
+  /** Pasa a la forma de hoy una entrada que antes valía, antes de validarla. */
+  readonly adapt?: (input: Readonly<Record<string, unknown>>) => Record<string, unknown>;
   run(desk: Desk, input: InputOf<I>): Promise<{ value: OutObject; show?: readonly Piece[] }>;
 }
 export const defineTool = <const I extends ObjectSchema, const N extends string>(tool: AgentTool<I, N>): AgentTool<I, N> => tool;
@@ -71,6 +73,19 @@ const MODULE_NAMES: Record<ModuleId, string> = {
   san: 'San',
 };
 export const moduleName = (id: ModuleId): Said => wordOf(MODULE_NAMES, id);
+
+/** Lo que sí se puede contestar sin el módulo, para que no se quede en «no hay cifras» si las hay en otro sitio. */
+const INSTEAD: Partial<Record<ModuleId, string>> = {
+  books: 'Lo que entró y salió está en resumir_dinero; es dinero movido, no la ganancia contable, y hay que decirlo.',
+  invoices: 'Lo fiado y lo que deben está en consultar_personas, temas personas y deudas.',
+  taxes: 'Poner o quitar el ITBIS a un monto lo hace calcular.',
+};
+/** Un tema de un módulo apagado: se dice cuál es y quién lo enciende, y no se inventa una cifra. */
+export const moduleOff = (id: ModuleId): ToolFault =>
+  new ToolFault(
+    'modulo_apagado',
+    phrase`Este libro no usa el módulo ${moduleName(id)}. Lo enciende la persona en Ajustes, Módulos. De ese módulo no hay cifras.${id in INSTEAD ? phrase` ${wordOf(INSTEAD as Record<ModuleId, string>, id)}` : own('')}`,
+  );
 
 /** La mesa de una llamada: un libro, sus ayudas y lo que ya se leyó de él. No guarda nada entre llamadas, salvo las referencias. */
 export class Desk {
@@ -128,10 +143,7 @@ export class Desk {
   refOr(kind: RefKind, id: Id | null | undefined): Said | undefined {
     return id === null || id === undefined ? undefined : this.ref(kind, id);
   }
-  /** Un tema de un módulo apagado: se dice cuál es y quién lo enciende, y no se inventa una cifra. */
   needs(id: ModuleId): void {
-    if (!this.modules.has(id)) {
-      throw new ToolFault('modulo_apagado', phrase`Este libro no usa el módulo ${moduleName(id)}. Lo enciende la persona en Ajustes, Módulos. No hay cifras que dar de esto.`);
-    }
+    if (!this.modules.has(id)) throw moduleOff(id);
   }
 }

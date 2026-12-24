@@ -40,7 +40,7 @@ describe('las mismas cifras, sumadas a mano en la base', () => {
   const MAY = "t.date BETWEEN '2026-05-01' AND '2026-05-31'";
   const YEAR = "t.date BETWEEN '2026-01-01' AND '2026-06-15'";
   const byHand: [id: string, path: string, sql: string][] = [
-    ['me-debe-carmen', 'le_debe_a_la_persona', owed('owed', "AND d.name LIKE 'Doña Carmen%'")],
+    ['me-debe-carmen', 'me_debe', owed('owed', "AND d.name LIKE 'Doña Carmen%'")],
     ['me-deben-total', 'en_todo_el_libro.me_deben', owed('owed')],
     ['a-quien-debo', 'en_todo_el_libro.debo', owed('owe')],
     ['quien-no-ha-pagado', 'total', owed('owed')],

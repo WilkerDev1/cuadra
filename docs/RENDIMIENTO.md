@@ -98,11 +98,13 @@ El despacho de ejemplo con 50 000 movimientos más en tres años (`src/core/agen
 | Contexto, por venir, presupuesto, pendientes, historial del mes | 8 a 40 |
 | Buscar, sin filtro / por texto / por monto | 38 / 61 / 186 |
 | Resumir este mes / este año comparado / todo por categoría / todo por persona | 9 / 105 / 255 / 267 |
-| Gastos pequeños de doce meses | 299 |
+| Gastos pequeños de doce meses | 142 |
 | Personas / una ficha | 39 / 66 |
 | El mes fiscal | 49 |
 | Resultados / balance comparado / balanza de todo / revisión de todo | 40 / 96 / 210 / 228 |
 | Cierre del mes / señales de todo el libro | 299 / 291 |
+
+Los gastos pequeños pasaron de 210–240 a 115–140 ms (mismo equipo, con menos carga que la de la tabla): la mayor parte era decir de qué grupo es cada concepto, probando 150 frases por palabra. El cierre y las señales, en ese equipo, quedan en 205–275 ms. Lo que pesa son dos lecturas del libro entero: ordenar para hallar duplicados y juntar los montos por categoría. No se vio un plan mejor sin otro índice, que se pagaría en cada alta.
 
 Las señales y el cierre pasaban de 550 ms. Buscar duplicados en todo el libro abría cada movimiento; ahora lo que no está dividido sale del índice (de 322 a 184 ms, medidas seguidas).
 

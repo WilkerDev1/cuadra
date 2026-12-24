@@ -2,11 +2,11 @@ import type { AuditAction, AuditEntry, EntityRef } from '../../types';
 import type { AuditFilter } from '../../services/audit';
 import { clamp, PERIOD_PROPERTIES, rangeOf, readPeriod, sayRange, type PeriodInput } from '../filter';
 import { refFault, roleField } from '../names';
-import { count, moment, own, phrase, quote, rows, unquote, wordOf, type OutObject, type Said } from '../out';
+import { count, day, moment, own, phrase, quote, rows, unquote, wordOf, type OutObject, type Said } from '../out';
 import { flag, integer, listOf, object, oneOf, text } from '../schema';
 import { REF_NAMES, type RefKind } from '../refs';
 import { badInput, defineTool, ToolFault, type Desk } from '../tool';
-import { entityRef } from './movements';
+import { entityRef, kindWord } from './movements';
 import { pageThatFits } from './page';
 
 const ACTIONS = {
@@ -40,6 +40,18 @@ const VIA: Record<NonNullable<AuditEntry['author']>['via'], string> = {
   android: 'el teléfono',
 };
 const MAX_LINES = 12;
+const MAX_BATCHES = 5;
+const BATCH_LINES = 5;
+
+/** Qué llevaba un lote: el historial solo dice cuántos fueron. */
+async function batchContents(desk: Desk, batchId: string): Promise<OutObject> {
+  const found = await desk.cuadra.queries.listTransactions(desk.ws, { filter: { period: { preset: 'all' }, batchId, status: 'all' }, sort: { by: 'date', dir: 'asc' }, limit: BATCH_LINES });
+  const rest = found.totals.count - found.items.length;
+  return {
+    movimientos: found.items.map((m) => ({ ref: desk.ref('movimiento', m.id), fecha: day(m.date), tipo: kindWord(m), monto: desk.money(m.amountMinor), concepto: quote(m.description), ...(m.status === 'voided' ? { anulado: true } : {}) })),
+    ...(rest > 0 ? { mas_movimientos: count(rest) } : {}),
+  };
+}
 
 async function entryRows(desk: Desk, entries: readonly AuditEntry[]): Promise<OutObject[]> {
   const [fields, accounts] = await Promise.all([desk.fields(), desk.accounts()]);
@@ -53,9 +65,12 @@ async function entryRows(desk: Desk, entries: readonly AuditEntry[]): Promise<Ou
     const type = LINKS[entityType];
     return type === undefined ? undefined : entityRef(desk, { type, id } as EntityRef);
   };
+  const batches = entries.filter((e) => e.entityType === 'batch' && e.entityId !== null).slice(0, MAX_BATCHES);
+  const contents = new Map(await Promise.all(batches.map(async (e) => [e.id, await batchContents(desk, e.entityId!)] as const)));
   return entries.map((e) => {
     const { did, lines } = desk.phrases.change(e, { currency: desk.currency, fields, accounts });
     return {
+      ...contents.get(e.id),
       cuando: moment(e.at),
       que: quote(did, 300),
       ...(lines.length === 0 ? {} : { cambios: lines.slice(0, MAX_LINES).map((l) => ({ dato: quote(l.label), antes: value(l.old), ahora: value(l.new) })) }),
