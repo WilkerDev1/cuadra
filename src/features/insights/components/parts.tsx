@@ -66,6 +66,9 @@ export function useSaidExact(measure: Measure): (value: number) => string {
   return (value) => (measure === 'count' ? new Intl.NumberFormat(getLocale()).format(value) : money(value).replace(symbol, '').trim());
 }
 
+/** Desde aquí el nombre no cabe en dos renglones con la comparación a su lado. */
+const LONG_NAME = 32;
+
 export interface PartRowProps {
   label: string;
   mark?: ReactNode;
@@ -85,7 +88,7 @@ export function PartRow({ label, mark, value, measure, diff = null, inactive = f
   const t = useT();
   const up = (diff ?? 0) > 0;
   return (
-    <button type="button" className={cx('ins-row', inactive && 'is-inactive', strong && 'is-strong')} onClick={onOpen}>
+    <button type="button" className={cx('ins-row', inactive && 'is-inactive', strong && 'is-strong')} data-long={label.length > LONG_NAME || undefined} onClick={onOpen}>
       {bar === undefined ? null : <span className="ins-row__bar" aria-hidden="true" data-down={value < 0 || undefined} style={{ '--w': `${bar * 100}%` } as CSSProperties} />}
       {mark === undefined ? null : <span className="ins-row__mark">{mark}</span>}
       <span className="ins-row__name">

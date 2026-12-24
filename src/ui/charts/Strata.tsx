@@ -202,7 +202,7 @@ export function River({ sources, values, layers, row, label, onSource, sourceLab
   };
   const from = stack(sources.map((s) => s.value));
   const to = stack(values);
-  const names = settleRows(from.map((s) => s.at), 44, height);
+  const names = settleRows(from.map((s) => s.at), 56, height);
   const centers = settleRows(to.map((s) => s.at), size.row, height);
   const ends = landing(centers, to.map((s) => s.h), height);
   const Bank = onSource === undefined ? 'div' : 'button';

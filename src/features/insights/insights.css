@@ -92,8 +92,14 @@ button.ins-row:active { border-radius: var(--shape-xl); }
   .ins-row__value { grid-auto-flow: column; align-items: center; gap: var(--s-2); }
   .ins-row__value small { order: -1; font: var(--type-label-md); }
   .ins-row__value > .ui-amount { min-inline-size: 6.5rem; justify-content: flex-end; text-align: end; }
+  /* Con un nombre largo, la comparación baja bajo la cifra y su ancho es para el nombre. */
+  .ins-row[data-long] .ins-row__value { grid-auto-flow: row; gap: 0; justify-items: end; }
+  .ins-row[data-long] .ins-row__value small { order: 0; }
 }
-.ins-source { font: var(--type-label-md); color: var(--c-on-surface-variant); max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Un nombre largo va más pequeño y en tres renglones apretados, que es lo que mide la fila. */
+.ins-row[data-long] .ins-row__name { font: var(--type-body-sm-em); line-height: 1rem; }
+.ins-row[data-long] .ins-row__name > span { -webkit-line-clamp: 3; }
+.ins-source { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-inline-size: 100%; overflow: hidden; overflow-wrap: break-word; hyphens: auto; text-align: end; font: var(--type-label-md); color: var(--c-on-surface-variant); }
 
 /* El dibujo y, al lado, su lista */
 .ins-beside { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: start; }
