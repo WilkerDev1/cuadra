@@ -6,7 +6,7 @@ import { formatShortDate } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { AmountText, CategoryMark, IconButton, KindBadge, cx } from '../../../ui';
 import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';
-import { cellOf, isBlank, readRow, type SheetResult, type SheetRow } from '../logic/sheet';
+import { COL_KIND, cellOf, isBlank, readRow, type SheetResult, type SheetRow } from '../logic/sheet';
 import { ReceiptMark } from './ReceiptMark';
 import type { ManySheet } from './useManySheet';
 
@@ -17,10 +17,13 @@ export function useRowNote(sheet: ManySheet, repeated: ReadonlyMap<string, strin
     const issue = result.issues.find((i) => i.issue !== 'required') ?? result.issues[0];
     if (issue !== undefined) {
       const field = sheet.fields.find((f) => f.id === issue.col);
+      if (issue.issue === 'amount_missing' && row.doubts?.includes('foreign_currency') === true) return { text: t('text.foreign', { currency: sheet.currency.code }), bad: false };
       return { text: issue.issue === 'required' && field !== undefined ? t('many.needs', { name: field.label }) : t(`grid.issue.${issue.issue}`), bad: result.state === 'bad' };
     }
     const same = repeated.get(row.id);
-    return same === undefined ? null : { text: same, bad: false };
+    if (same !== undefined) return { text: same, bad: false };
+    if (row.check?.includes(COL_KIND) === true) return { text: t('many.checkKind'), bad: false };
+    return row.doubts?.includes('several_dates') === true ? { text: t('text.severalDates'), bad: false } : null;
   };
 }
 

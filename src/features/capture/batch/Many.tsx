@@ -271,6 +271,8 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
 
   const marked = selection.ids;
   const rowMenu = (id: string): MenuItem[] => [
+    // Un renglón con varios montos: cuál es lo dice la persona.
+    ...((data.rows.find((r) => r.id === id && (r.cells[COL_AMOUNT] ?? '') === '')?.amounts ?? []).map((m) => ({ id: `use${m}`, label: t('review.pickAmount', { amount: sheet.money(m) }), onSelect: () => sheet.writeCell(id, COL_AMOUNT, sheet.money(m)) }))),
     { id: 'dup', label: t('many.duplicateRow'), icon: Copy, onSelect: () => sheet.duplicate([id]) },
     { id: 'up', label: t('many.up'), onSelect: () => sheet.move(id, -1) },
     { id: 'down', label: t('many.down'), onSelect: () => sheet.move(id, 1) },

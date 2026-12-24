@@ -266,7 +266,12 @@ export function readLine(text: string, ctx: LineContext): Cells[] {
 /** Las filas de un texto pegado, cada una con el renglón del que salió. */
 export function rowsOf(reading: Reading, ctx: LineContext, makeId: () => string, paper?: string, drafts: readonly QuickDraft[] = reading.result.drafts): SheetRow[] {
   const { text } = reading.result;
-  return drafts.map((d) => ({ id: makeId(), ...cellsOf(d, ctx), line: text.slice(0, d.span.start).split('\n').length - 1, ...(paper === undefined ? {} : { paper }) }));
+  return drafts.map((d) => {
+    const cells = cellsOf(d, ctx);
+    // En una lista ajena, lo que no dice si entra o sale se pone como las demás, pero se avisa.
+    const check = d.kind === null && cells.cells[COL_KIND] !== 'transfer' ? { check: [...(cells.check ?? []), COL_KIND] } : {};
+    return { id: makeId(), ...cells, ...check, line: text.slice(0, d.span.start).split('\n').length - 1, ...(paper === undefined ? {} : { paper }) };
+  });
 }
 
 /** Lo que un texto dice de todo él y no es una fila: lo que suma («Total 7,500») y su título con la fecha («Cierre 23 dic»). */
@@ -351,7 +356,9 @@ export function writeKind(row: SheetRow, kind: QuickKind, fields: readonly ListF
     if ((cells[f.id] ?? '') === '') continue;
     if (kind === 'transfer' || !fitsKind(f, kind) || fieldValue(narrow(f, kind), cells[f.id]!, ctx) === 'bad') delete cells[f.id];
   }
-  return { ...row, cells };
+  const { check: _, ...said } = row;
+  const check = row.check?.filter((k) => k !== COL_KIND) ?? [];
+  return { ...said, cells, ...(check.length === 0 ? {} : { check }) };
 }
 
 /** El texto del monto tal como queda al salir de la celda: «4600» → «4,600.00». Lo que no se entiende, igual. */

@@ -301,6 +301,7 @@ export default {
   'capture.many.drop.paper': 'Es el papel',
   'capture.many.text.truncated': 'El texto era muy largo: faltan sus últimos renglones.',
   'capture.many.text.declined': '{n, plural, one {Hay # operación rechazada: no se puso.} other {Hay # operaciones rechazadas: no se pusieron.}}',
+  'capture.many.checkKind': '¿Entra o sale? El texto no lo dice.',
   'capture.many.columns': 'Columnas',
   'capture.many.shortcuts': 'Atajos',
   'capture.many.key.next': 'Siguiente fila',

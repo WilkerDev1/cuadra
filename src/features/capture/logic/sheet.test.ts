@@ -212,3 +212,11 @@ describe('lo que no vale en una fila', () => {
     expect(rowsOf(reading, line, () => 'x', 'papel').map((r) => [r.line, r.paper])).toEqual([[0, 'papel'], [2, 'papel']]);
   });
 });
+
+it('en una lista, lo que no dice si entra o sale se avisa hasta que se elige el tipo', () => {
+  const reading = { result: parseQuickText('pagué 1,200 de internet\nzunchos 45', { today: TODAY, currency: { code: 'DOP', minorDigits: 2 }, accounts, fields, suggestions: [] }), fields };
+  const [paid, unsaid] = rowsOf(reading, line, () => 'x');
+  expect(paid?.check).toBeUndefined();
+  expect(unsaid?.check).toEqual([COL_KIND]);
+  expect(writeKind(unsaid!, 'expense', fields, ctx).check).toBeUndefined();
+});
