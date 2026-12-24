@@ -4,7 +4,7 @@ import { autofill, type FillContext, type FillResult } from '../../autofill';
 import type { TaxInput } from '../../tax-math';
 import type { Field, FieldValue, FieldValues, Id } from '../../types';
 import { pick, roleField } from '../names';
-import { count, fixed, own, phrase, quote, type Said } from '../out';
+import { argument, count, own, phrase, quote, type Said } from '../out';
 import type { Step } from '../plan';
 import { flag, listOf, object, oneOf, text, type InputOf } from '../schema';
 import { badInput, defineWrite, type Desk, type Planned } from '../tool';
@@ -124,7 +124,7 @@ async function one(desk: Desk, book: Book, m: Movement, at: (field: string) => S
   if (categoryField === undefined) throw badInput(at('partes'), own('Este libro no tiene categorías: anótalo en una sola.'));
   delete values[categoryField.id];
   const split = parts.map((part, i) => {
-    const where = (field: string): Said => phrase`${at('partes')}[${count(i)}].${fixed(field)}`;
+    const where = (field: string): Said => phrase`${at('partes')}[${count(i)}].${argument(field)}`;
     const picked = part.categoria === undefined || clean(part.categoria) === '' ? null : pick(desk, 'categoria', where('categoria'), categories, part.categoria);
     const name = clean(part.concepto);
     if (picked === null) unsure.push(phrase`${quote(description)}: una parte queda sin categoría.`);

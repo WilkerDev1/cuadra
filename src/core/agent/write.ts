@@ -1,13 +1,13 @@
 // Lo que pasa cuando una IA llama a una herramienta de escribir, igual para todas las puertas: se ensaya, `decide.ts` dice
 // si entra solo o espera en una tarjeta, y se contesta lo que quedó. La herramienta solo dijo qué llamadas hacer
 // (`plan.ts`). La misma llamada con los mismos datos en diez minutos no se repite.
-import type { Also, BalanceChange, Composition, WrittenMovement } from '../compose';
-import type { Cuadra } from '../index';
+import type { Also, BalanceChange, Compose, Composition, WrittenMovement } from '../compose';
+import type { Services } from '../index';
 import { sha256Hex } from '../sha256';
 import type { Actor, AuditEntry, Id, Minor, Warning } from '../types';
-import { previewOf, type AgentProposalStatus, type NewAgentProposal } from '../services/proposals';
+import { previewOf, type AgentProposalsService, type AgentProposalStatus, type NewAgentProposal } from '../services/proposals';
 import { decide, HOUR, type Level, type Permit, type Verdict, type Why } from './decide';
-import { count, fixed, joined, own, phrase, quote, wordOf, type OutObject, type Said } from './out';
+import { count, fingerprint, joined, own, phrase, quote, storedReply, wordOf, type OutObject, type Said } from './out';
 import { runPlan, type Plan } from './plan';
 import { ToolFault, type Desk, type Piece, type Planned, type WritingTool } from './tool';
 
@@ -22,6 +22,12 @@ export interface Door {
   limit(space: Id): Promise<Minor | undefined>;
   /** Ya entró en la conversación un documento o un texto que la persona no escribió. */
   afterDocument?: boolean;
+}
+
+/** Lo único de Cuadra que hace falta para escribir: ensayar y guardar, y apuntar lo propuesto. */
+export interface Writer {
+  compose: Compose<Services>;
+  agentProposals: AgentProposalsService;
 }
 
 export type Outcome = 'entered' | 'proposed' | 'changed' | 'rehearsed';
@@ -103,20 +109,20 @@ function refuse(verdict: Verdict): ToolFault {
 
 /** La respuesta de antes, con lo que ha pasado desde entonces. */
 function again(prior: { status: AgentProposalStatus; reply: string; undone: boolean }): Written {
-  const before = prior.reply === '' ? {} : (JSON.parse(prior.reply) as OutObject);
+  const before = storedReply(prior.reply);
   const entered = !prior.undone && (prior.status === 'entered' || prior.status === 'accepted');
-  const since = prior.undone
-    ? ' Después se deshizo: ahora no está anotado.'
+  const since: Said = prior.undone
+    ? own(' Después se deshizo: ahora no está anotado.')
     : prior.status === 'accepted'
-      ? ' La persona la aceptó: ya está anotado.'
+      ? own(' La persona la aceptó: ya está anotado.')
       : prior.status === 'discarded'
-        ? ' La persona la descartó: no está anotado.'
+        ? own(' La persona la descartó: no está anotado.')
         : prior.status === 'expired'
-          ? ' Caducó sin aceptarse: no está anotado.'
-          : '';
+          ? own(' Caducó sin aceptarse: no está anotado.')
+          : own('');
   return {
     value: {
-      ya_estaba: fixed(`Es la misma llamada de hace menos de diez minutos: no se anotó otra vez.${since} Si es otro de verdad, repítela con repetir: true.`),
+      ya_estaba: phrase`Es la misma llamada de hace menos de diez minutos: no se anotó otra vez.${since} Si es otro de verdad, repítela con repetir: true.`,
       ...before,
     },
     outcome: entered ? 'entered' : 'proposed',
@@ -125,7 +131,7 @@ function again(prior: { status: AgentProposalStatus; reply: string; undone: bool
 }
 
 export async function writeCall(o: {
-  cuadra: Cuadra;
+  cuadra: Writer;
   desk: Desk;
   tool: WritingTool;
   input: Readonly<Record<string, unknown>>;
@@ -171,7 +177,7 @@ export async function writeCall(o: {
 
   let shown = await rehearse();
   if (o.seen !== undefined && o.seen !== shown.content) {
-    return { value: { estado: own('Cambió desde que se vio: no se guardó nada. Mira lo que saldría ahora y vuelve a pedirlo.'), ...(await describe(desk, shown, planned)), visto: fixed(shown.content) }, outcome: 'changed', show: [] };
+    return { value: { estado: own('Cambió desde que se vio: no se guardó nada. Mira lo que saldría ahora y vuelve a pedirlo.'), ...(await describe(desk, shown, planned)), visto: fingerprint(shown.content) }, outcome: 'changed', show: [] };
   }
   let verdict = decide(await permit(), shown);
 
@@ -180,7 +186,7 @@ export async function writeCall(o: {
       verdict.go === 'enter' ? own('Si se hace ahora, entra solo y queda anotado.')
       : verdict.go === 'card' ? phrase`Si se hace ahora, queda en propuesta y no se anota: ${reasons(verdict.why)}.`
       : phrase`No se puede hacer por aquí: ${reasons(verdict.why)}.`;
-    return { value: { estado: phrase`Ensayo: no se guardó nada. ${would}`, ...(await describe(desk, shown, planned)), visto: fixed(shown.content) }, outcome: 'rehearsed', show: [] };
+    return { value: { estado: phrase`Ensayo: no se guardó nada. ${would}`, ...(await describe(desk, shown, planned)), visto: fingerprint(shown.content) }, outcome: 'rehearsed', show: [] };
   }
 
   const answer = async (id: Id, value: OutObject, outcome: Outcome, show: readonly Piece[] = []): Promise<Written> => {

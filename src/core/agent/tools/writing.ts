@@ -4,7 +4,7 @@ import type { AccountWithBalance, Field, FieldValue, FieldValues, Id, Minor } fr
 import { editDistance, normalizeSearch } from '../../text';
 import { readDay, readMoney } from '../filter';
 import { optionsOf, pick, roleField, type Named } from '../names';
-import { count, fixed, joined, own, phrase, quote, unquote, type Said } from '../out';
+import { argument, count, joined, own, phrase, quote, unquote, type Said } from '../out';
 import { CONTACT_FIELD, fromStep, type Step } from '../plan';
 import { flag, listOf, object, text } from '../schema';
 import { badInput, ToolFault, type Desk } from '../tool';
@@ -16,7 +16,7 @@ export const CUSTOM_FIELDS = listOf(
 );
 
 /** «movimientos[2].monto» cuando hay varios; «monto» cuando hay uno. */
-export const atItem = (list: string, many: boolean, index: number) => (field: string): Said => (many ? phrase`${fixed(list)}[${count(index)}].${fixed(field)}` : fixed(field));
+export const atItem = (list: string, many: boolean, index: number) => (field: string): Said => (many ? phrase`${argument(list)}[${count(index)}].${argument(field)}` : argument(field));
 
 export function readAmount(desk: Desk, field: Said, said: string): Minor {
   const minor = readMoney(desk, field, said);
