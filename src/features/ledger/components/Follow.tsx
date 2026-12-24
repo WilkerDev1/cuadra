@@ -2,9 +2,8 @@
 import { MessageCircleQuestion } from 'lucide-react';
 import type { Transaction } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { queryDefs } from '../../../app/data/queryDefs';
+import { useAsks } from '../../../app/data/useAsks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
@@ -28,13 +27,6 @@ export function Similar({ tx }: { tx: Transaction }) {
       {t('ledger.similar', { n, name: others.label, value: option })}
     </Button>
   );
-}
-
-/** ¿Se pregunta aquí? Donde alguien revisa el libro: las copias y los negocios que declaran. */
-export function useAsks(): boolean {
-  const copy = useCuadraQuery(queryDefs.bookCopy(useWorkspaceId())).data;
-  const declares = useModule('taxes');
-  return declares || (copy !== undefined && copy !== null);
 }
 
 /** Lo preguntado sobre este movimiento, y preguntar. */

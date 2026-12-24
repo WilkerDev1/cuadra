@@ -9,6 +9,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useAsks } from '../../../app/data/useAsks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { RestPanel } from '../../../app/registry/inspector';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
@@ -38,6 +39,7 @@ export function Component() {
   const copy = useCuadraQuery(queryDefs.bookCopy(ws));
   const toast = usePushToast();
   const go = useGo();
+  const asks = useAsks();
   const compact = useBreakpoint() === 'compact';
   const [search] = useSearchParams();
   const asked = search.get('pregunta');
@@ -139,7 +141,9 @@ export function Component() {
   } else if (query.data === undefined || copy.data === undefined || !book.ready) {
     body = <Skeleton rows={5} />;
   } else if (all.length === 0) {
-    body = <EmptyState message={t('review.questions.none')} action={<Button variant="filled" onClick={() => go(`/e/${ws}/movimientos`)}>{t('review.questions.pickMovement')}</Button>} />;
+    // Donde no se pregunta, ofrecerlo llevaría a una lista sin ese botón.
+    const pick = <Button variant="filled" onClick={() => go(`/e/${ws}/movimientos`)}>{t('review.questions.pickMovement')}</Button>;
+    body = <EmptyState message={t('review.questions.none')} {...(asks ? { action: pick } : {})} />;
   } else {
     body = (
       <>
