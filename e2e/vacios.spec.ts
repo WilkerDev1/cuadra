@@ -265,3 +265,37 @@ test('un libro sin nada dice cómo se llena', async ({ page }) => {
   await main.getByRole('link', { name: 'Anotar algo' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
 });
+
+test('una caja nunca contada: lo que dice el libro y el hueco de lo contado llevan a contar', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/cuentas`);
+  const main = page.getByRole('main');
+  await main.getByRole('link', { name: 'Efectivo', exact: true }).click();
+  await page.waitForURL(/\/cuentas\/[^/?]+$/);
+  await page.goto(`${page.url()}/comprobaciones`);
+  const panel = sheet(page, mobile, 'Conteos y conciliaciones');
+  await expect(page.getByRole('heading', { name: '¿Cuánto hay en la caja?' })).toBeVisible();
+  await panel.getByRole('link', { name: 'Contar', exact: true }).click();
+  await expect(page).toHaveURL(/\/contar$/);
+});
+
+test('sin un mes terminado, Cierres enseña el que va corriendo y lo que le falta', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/cierres`);
+  const main = page.getByRole('main');
+  await expect(main.getByText('Movimientos del mes')).toBeVisible();
+  await expect(main.getByText(/^Se cierra desde el /)).toBeVisible();
+});
+
+test('el estado de cuenta de quien no tiene nada es su papel en blanco, y de ahí se fía', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  await page.goto(`${page.url()}/estado`);
+  await expect(page.getByRole('heading', { name: '¿Le fías algo?' })).toBeVisible();
+  await page.getByRole('link', { name: 'Fiar', exact: true }).last().click();
+  await expect(page).toHaveURL(/personas\/fiar\?persona=/);
+});
