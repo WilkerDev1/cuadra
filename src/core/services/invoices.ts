@@ -133,6 +133,8 @@ export interface InvoiceFilter {
   to?: IsoDate;
   /** Nombre, número, comprobante o lo que dicen sus líneas. Sin acentos. */
   text?: string;
+  /** Su número o su comprobante, entero: el 12 no trae el 120. */
+  code?: string;
   limit?: number;
   offset?: number;
 }
@@ -313,6 +315,7 @@ export async function listInvoices(tx: SqlExecutor, workspaceId: Id, filter: Inv
        ${filter.kinds === undefined ? '' : 'AND i.kind IN (SELECT value FROM json_each(:kinds))'}
        ${filter.contactId === undefined ? '' : `AND i.contact_option_id IN ${sameContactSql('contact')}`}
        ${filter.from === undefined ? '' : 'AND i.issue_date >= :from'} ${filter.to === undefined ? '' : 'AND i.issue_date <= :to'}
+       ${filter.code === undefined ? '' : 'AND (i.fiscal_number = :code OR CAST(i.number AS TEXT) = :digits)'}
      ORDER BY i.status <> 'draft', i.issue_date DESC, i.number DESC, i.created_at DESC, i.id DESC`,
     {
       ws: workspaceId,
@@ -320,6 +323,7 @@ export async function listInvoices(tx: SqlExecutor, workspaceId: Id, filter: Inv
       ...(filter.contactId === undefined ? {} : { contact: filter.contactId }),
       ...(filter.from === undefined ? {} : { from: filter.from }),
       ...(filter.to === undefined ? {} : { to: filter.to }),
+      ...(filter.code === undefined ? {} : { code: filter.code.trim().toUpperCase(), digits: filter.code.replace(/\D/g, '') }),
     },
   );
   const issued = rows.some((r) => r.status === 'issued' && r.debt_id !== null);
