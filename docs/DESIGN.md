@@ -153,7 +153,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
 | Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
-| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y su tabla (`ProjectionTable`) va debajo, en la página |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y sus números los da la pantalla como tabla (`?vista=tabla`) |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
@@ -222,7 +222,7 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 
 **Agenda y Proyección no se repiten.** La Agenda dice qué sale, qué día y si ya se pagó; la Proyección, hasta dónde baja el saldo y qué pasaría si se mueve algo. El camino del saldo solo se dibuja en Proyección, y la losa de Por venir es la suya. «Saldo» es lo que hay en total al acabar un día; «Te queda», lo que se puede gastar hasta cobrar: es de Inicio y de «Hasta que cobres», y la Agenda solo enlaza ahí. La cifra de la Agenda es la suma de las filas que se ven debajo.
 
-**Fila ancha.** `WideRow` es la fila de toda lista que se mira en ancho. `lead` es obligatorio: se reconoce sin leer (`PersonMark`, `TintMark`, el logotipo). `cells`, hasta tres datos, los mismos y en el mismo orden en todas las filas: en el teléfono van bajo el nombre y con sitio cada uno en su columna. Un dato que falta se pasa vacío y guarda su sitio; con `wide`, en el teléfono no sale. `minor`, su cifra; `action`, un solo botón, el de casi siempre. El nombre no se corta en ancho y, con letra grande o siete cifras, se queda con la línea entera y la cifra baja. No se ponen dos `WideRow` con formas distintas en la misma lista.
+**Fila ancha.** `WideRow` es la fila de toda lista que se mira en ancho. `lead` es obligatorio: se reconoce sin leer (`PersonMark`, `TintMark`, el logotipo). `cells`, hasta tres datos, los mismos y en el mismo orden en todas las filas: en el teléfono van bajo el nombre y con sitio cada uno en su columna. Un dato que falta se pasa vacío y guarda su sitio; con `wide`, en el teléfono no sale. `minor`, su cifra, o `amount` si va con signo o con «aprox.»; `action`, un solo botón, el de casi siempre. El nombre no se corta en ancho y, con letra grande o siete cifras, se queda con la línea entera y la cifra baja. Lo que el nombre lleva entre paréntesis al final cede primero, y entero. No se ponen dos `WideRow` con formas distintas en la misma lista.
 
 **Lista y ficha a la vez.** Desde 1280 px la ficha se abre al lado. Sin nada elegido, ese sitio es de `RestPanel` (`app/registry/inspector`): lo que toca hoy en esa pantalla, nunca una explicación ni un hueco. Se aparta solo cuando se abre una ficha y no existe en pantallas menores: lo que dice tiene que estar también en la lista.
 

@@ -9,7 +9,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { addDays, type ForecastItem, type IsoDate, type NotedDate, type PaydayView, type SettledItem } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatRelativeDay, formatWeekdayOf } from '../../../i18n/format';
-import { AmountText, Button, cx, List, ListItem } from '../../../ui';
+import { Button, List, WideRow } from '../../../ui';
 import { bulkOf, groupAgenda, refKey, refOf, type AgendaGroup } from '../logic/agenda';
 import type { AgendaDay } from '../logic/days';
 import { AgendaRow } from './AgendaRow';
@@ -140,13 +140,13 @@ export function SettledRow({ item, dated = true }: { item: SettledItem; dated?: 
   const to = hrefFor({ type: 'movement', id: item.transactionId }, ws);
   const word = t(item.san === true ? 'upcoming.done.put' : `upcoming.done.${item.kind}`);
   return (
-    <ListItem
-      className={cx('ui-row-swipe--wide', 'ui-row-swipe--c1', 'up-settled')}
-      wrap
+    <WideRow
+      className="up-settled"
       lead={mark(item)}
       title={item.description}
-      meta={<span className="ui-row__cell"><Check aria-hidden="true" />{dated ? `${word} · ${words.short(item.date)}` : word}</span>}
-      trailing={<AmountText minor={item.amountMinor} currency={currency} neutral />}
+      cells={[{ id: 'done', value: <><Check aria-hidden="true" />{dated ? `${word} · ${words.short(item.date)}` : word}</> }]}
+      minor={item.amountMinor}
+      currency={currency}
       href={hrefOf(to)}
       onOpen={() => go(to)}
     />
