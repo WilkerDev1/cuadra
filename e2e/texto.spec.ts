@@ -1,8 +1,8 @@
-// Captura por texto: una frase rellena el formulario, varias filas se revisan antes de guardar, y lo compartido desde
+// Captura por texto: una frase rellena el formulario, varias filas caen en «Anotar varios», y lo compartido desde
 // otra app llega aunque haya que desbloquear. Los textos son ejemplos inventados.
 import type { Locator, Page } from '@playwright/test';
 import { expect, go, test, wsFromUrl } from './fixtures';
-import { balanceOf, concept, enablePassword, expectBalance, PASSWORD, sheet } from './helpers';
+import { balanceOf, chooseItem, concept, enablePassword, expectBalance, PASSWORD, sheet } from './helpers';
 
 /** Pegar de verdad: el navegador dispara `paste` y luego `input`. */
 async function paste(page: Page, field: Locator, text: string): Promise<void> {
@@ -65,27 +65,57 @@ test('releer un texto corregido y quitar lo leído', async ({ page, colmado, mob
 
 test('varias filas se revisan y se guardan juntas', async ({ page, colmado, mobile }) => {
   const before = await balanceOf(page, colmado, 'Banco');
+  const cash = await balanceOf(page, colmado, 'Caja');
   await go(page, `/e/${colmado}/nuevo?modo=texto`);
   const form = sheet(page, mobile, 'Nuevo movimiento');
   await paste(page, form.getByRole('textbox', { name: 'Escribe o pega' }), 'pagué 1,200 de internet con Banco\nvendí 900 con Banco\nZunchos E2E 45');
-  const main = page.getByRole('main');
-  await expect(main.getByRole('heading', { level: 1, name: 'Revisar antes de guardar' })).toBeVisible();
+  const main = page.getByRole('dialog', { name: 'Anotar varios' });
+  await expect(main.getByRole('heading', { level: 1, name: 'Anotar varios' })).toBeAttached();
   expect(page.url()).not.toContain('internet');
-  // «Zunchos 45» no dice si entra o sale: no se guarda hasta decirlo.
-  await expect(main.getByRole('button', { name: 'Anotar 2 movimientos' })).toBeVisible();
+  // «Zunchos 45» no dice si entra o sale: se avisa en su renglón, pero ya no impide guardar.
+  const unsure = main.locator(mobile ? '.bt-line' : 'tr[data-row]').filter({ hasText: '¿Entra o sale? El texto no lo dice.' });
+  await expect(unsure).toHaveCount(1);
+  await expect(page.locator('[data-save]')).toHaveText('Anotar los 3');
   if (mobile) {
-    await main.getByRole('button', { name: /Zunchos/ }).first().click();
-    const row = page.getByRole('dialog', { name: 'Fila 3' });
-    await expect(row.getByText('Falta el tipo.')).toBeVisible();
+    await expect(unsure).toContainText('Zunchos');
+    await unsure.locator('.bt-line__open').click();
+    const row = main.getByRole('group', { name: 'Fila 3' });
     await row.getByRole('radio', { name: 'Salida' }).click();
     await row.getByRole('button', { name: 'Listo' }).click();
     await expect(row).toBeHidden();
   } else {
-    await main.getByRole('textbox', { name: 'Tipo, fila 3' }).fill('Salida');
+    await expect(unsure.getByRole('textbox', { name: 'Concepto, fila 3' })).toHaveValue(/Zunchos/);
+    await main.getByRole('button', { name: /^Tipo de Zunchos/ }).click();
+    await chooseItem(page, 'Salida');
   }
-  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
-  await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
+  // Dicho el tipo, el aviso se va.
+  await expect(main.getByText('¿Entra o sale? El texto no lo dice.')).toHaveCount(0);
+  await page.locator('[data-save]').click();
+  await expect(main.getByRole('region', { name: 'Anotado' })).toContainText('3 anotados');
   await expectBalance(page, colmado, 'Banco', before - 120_000 + 90_000);
+  await expectBalance(page, colmado, 'Caja', cash - 4_500);
+});
+
+test('de varias filas, la que el libro no admite se queda con su motivo y las demás se anotan', async ({ page, colmado, mobile }) => {
+  const before = await balanceOf(page, colmado, 'Banco');
+  await go(page, `/e/${colmado}/cierres`);
+  await page.getByRole('main').getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(page.getByRole('dialog', { name: /^¿Cerrar / })).toBeHidden();
+  await go(page, `/e/${colmado}/nuevo?modo=texto`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  // La segunda fila cae en el periodo cerrado, y eso solo se sabe al escribirla.
+  await paste(page, form.getByRole('textbox', { name: 'Escribe o pega' }), 'pagué 100 de Zunchos E2E con Banco\n5/1/2020 pagué 200 de Clavos E2E con Banco');
+  const main = page.getByRole('dialog', { name: 'Anotar varios' });
+  const why = main.getByText('Esa fecha está en un periodo cerrado.');
+  await expect(why).toBeVisible();
+  await expect(page.locator('[data-save]')).toHaveText('Anotar 1 de 2');
+  await page.locator('[data-save]').click();
+  await expect(page.getByText('Guardado 1 movimiento')).toBeVisible();
+  // La otra sigue en la hoja, con su motivo: el botón ya no ofrece anotarla.
+  await expect(why).toBeVisible();
+  await expect(page.locator('[data-save]')).toHaveText('Completar la fila');
+  await expectBalance(page, colmado, 'Banco', before - 10_000);
 });
 
 test('una transferencia pasa a su formulario', async ({ page, colmado, mobile }) => {

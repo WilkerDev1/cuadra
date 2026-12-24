@@ -1,0 +1,316 @@
+/* «Anotar varios»: la hoja. Ocupa la pantalla entera; solo la lista (o la tabla) y el papel se desplazan por dentro. */
+.ui-sheet__body:has(> .bt), .ui-sheet__body:has(.bt) { padding: 0; overflow: hidden; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.ui-sheet__body :has(> .bt) { min-block-size: 0; block-size: 100%; }
+.bt {
+  --line: color-mix(in srgb, var(--c-outline-variant) 55%, transparent);
+  --bt-stamp: 3.5rem;
+  position: relative; block-size: 100%; min-block-size: 0; display: flex; flex-direction: column; container: hoja / size; background: var(--page); color: var(--c-on-surface);
+}
+.ui-sheet:has(.bt) { --sheet-bg: var(--page); background: var(--page); }
+
+/* La barra */
+.bt-bar { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.bt-bar__title { flex: 1 1 auto; min-inline-size: 0; font: var(--type-title-lg-em); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bt-bar__end { flex: none; display: flex; align-items: center; gap: var(--s-1); margin-inline-start: auto; }
+.bt-bar .bt-shared { flex: 1 1 auto; margin-inline-start: var(--s-3); padding: 0; }
+.bt-bar:has(.bt-shared) .bt-bar__title { flex: 0 1 auto; }
+.bt-paperbtn { display: inline-flex; align-items: center; gap: var(--s-2); min-block-size: 3rem; padding-inline: var(--s-3); border: 0; border-radius: var(--shape-full); background: none; color: var(--c-primary); font: var(--type-label-lg-em); cursor: pointer; }
+.bt-paperbtn svg { inline-size: 1.25rem; block-size: 1.25rem; }
+.bt-paperbtn.has-paper { background: var(--c-surface-container-high); color: var(--c-on-surface); padding-inline-start: var(--s-2); }
+.bt-paperbtn[aria-pressed="true"] { background: var(--c-secondary-container); color: var(--c-on-secondary-container); border-radius: var(--shape-lg); }
+.bt-paperbtn img { inline-size: 2rem; block-size: 2rem; object-fit: cover; object-position: top; border-radius: var(--shape-sm); }
+/* En los teléfonos más estrechos el título va en una línea: la miniatura ya dice que hay papel. */
+@media (width < 24rem) {
+  .bt-bar__title { font: var(--type-title-md-em); }
+  .bt-paperbtn.has-paper { padding-inline: var(--s-2); }
+  .bt-paperbtn.has-paper span { display: none; }
+}
+
+/* Lo que vale para todas */
+.bt-shared { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); }
+.bt-shared__label { font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.bt-slot, .bt-slot--own > button { display: inline-flex; align-items: center; gap: var(--s-2); min-inline-size: 0; border: 0; color: inherit; font: var(--type-label-lg-em); text-align: start; cursor: pointer; }
+.bt-slot { scroll-margin: var(--s-3); position: relative; min-block-size: 2.5rem; max-inline-size: 100%; padding-inline: var(--s-3); border-radius: var(--shape-lg-inc); background: var(--c-surface-container-high); }
+.bt-slot--own { gap: 0; padding: 0; }
+.bt-slot--own > button:first-child { min-block-size: 2.5rem; padding-inline: var(--s-3); border-radius: inherit; background: none; }
+.bt-slot--own > button:first-child:not(:last-child) { padding-inline-end: var(--s-1); }
+/* 48 px para el dedo, aunque se vea de 40. */
+.bt-slot:not(.bt-slot--own)::after, .bt-slot--own > button:first-child::after { content: ''; position: absolute; inset: -0.25rem 0; }
+.bt-slot > svg, .bt-slot > button > svg { flex: none; inline-size: 1.125rem; block-size: 1.125rem; color: var(--c-on-surface-variant); }
+.bt-slot span { overflow-wrap: anywhere; }
+.bt-slot[data-empty] { background: none; box-shadow: inset 0 0 0 1px var(--c-outline-variant); color: var(--c-on-surface-variant); }
+.bt-slot[data-lacks] { background: var(--c-warn-container); color: var(--c-on-warn-container); box-shadow: none; }
+.bt-slot[data-lacks] svg { color: inherit; }
+
+/* La cifra */
+.bt-gap { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-4); margin: 0 var(--gutter) var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--c-forest); color: var(--c-on-forest); }
+.bt-gap__main { display: grid; gap: 0.125rem; min-inline-size: 0; }
+.bt-gap__label { font: var(--type-title-md); color: var(--c-on-forest-variant); }
+.bt-gap.is-square .bt-gap__label { font: var(--type-title-lg-em); color: var(--c-on-forest); }
+.bt-gap.is-square { justify-content: flex-start; --bt-stamp: 3rem; }
+.bt-gap.is-square .bt-gap__fig .ui-amount { font-size: 1.75rem; line-height: 2.25rem; }
+.bt-gap.is-square .bt-gap__facts { margin-inline-start: auto; }
+.bt-gap__fig .ui-amount { font-size: 2.125rem; line-height: 2.5rem; }
+.bt-gap__left { font: var(--type-label-md); color: var(--c-on-forest-variant); }
+.bt-gap__facts { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; align-items: flex-end; }
+.bt-gap__facts > div { display: grid; justify-items: end; }
+.bt-gap__facts :is(dt, label) { font: var(--type-label-sm); color: var(--c-on-forest-variant); }
+.bt-gap__facts dd { margin: 0; font: var(--type-title-sm); display: flex; align-items: center; min-block-size: 2rem; }
+.bt-gap__why { position: relative; min-block-size: 2rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--c-on-forest-variant); text-underline-offset: 0.25em; cursor: pointer; }
+.bt-gap__why::after { content: ''; position: absolute; inset: -0.5rem; }
+/* La única explicación de que no cuadre, dentro de la misma tarjeta, con su arreglo al lado. */
+.bt-hint { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-inline-size: 0; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-forest-high); }
+.bt-hint p { margin: 0; min-inline-size: 0; font: var(--type-body-md); overflow-wrap: anywhere; }
+.bt-hint .ui-btn { flex: none; background-color: var(--c-on-forest); color: var(--c-forest); }
+.bt-paper { display: grid; justify-items: end; position: relative; }
+/* El campo del papel va sin la caja de los demás: su fondo le ganaba a este y salía un marco claro alrededor. */
+.bt-paper .ui-input:not([data-bare]), .bt-paper .ui-input:not([data-bare]):has(> [data-control]:focus-visible) { --in-h: 2rem; gap: var(--s-1); padding: 0; border-radius: 0; background: none; color: var(--c-on-forest); }
+.bt-paper .ui-input::before, .bt-paper .ui-input::after { content: none; }
+.bt-paper .ui-input__control { inline-size: auto; field-sizing: content; max-inline-size: 9rem; min-inline-size: 6rem; block-size: 2rem; min-block-size: 0; padding: 0 var(--s-2); border: 0; border-radius: var(--shape-sm); background: var(--c-forest-high); color: inherit; font: var(--type-title-sm); text-align: end; font-variant-numeric: var(--num); }
+.bt-paper .ui-input__control::placeholder { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+.bt-paper .ui-input__control:focus-visible { outline: 2px solid var(--c-highlight); outline-offset: 1px; }
+.bt-paper__bad { font: var(--type-label-sm); color: var(--c-highlight); }
+.bt-paper--big { flex: 1; justify-items: stretch; }
+.bt-paper--big label { font: var(--type-title-md); color: var(--c-on-forest-variant); }
+.bt-paper--big .ui-input:not([data-bare]) { --in-h: 3rem; }
+.bt-paper--big .ui-input__prefix { font: var(--type-display-sm-em); color: var(--c-on-forest-variant); }
+.bt-paper--big .ui-input__control { flex: 1; field-sizing: fixed; inline-size: 100%; max-inline-size: none; min-inline-size: 0; block-size: 3rem; padding: 0; border-radius: 0; background: none; font: var(--type-display-sm-em); text-align: start; }
+.bt-paper--big .ui-input__control::placeholder { color: var(--c-on-forest-variant); text-decoration: none; }
+.bt-paper--big .ui-input__control:focus-visible { outline: none; box-shadow: inset 0 -3px var(--c-highlight); }
+.bt-gap--slim .bt-gap__facts { flex-direction: row; gap: var(--s-3); }
+.bt-gap--slim { --bt-stamp: 2.5rem; padding-block: var(--s-2); margin-block-end: var(--s-2); }
+.bt-gap--slim .bt-gap__fig .ui-amount { font-size: 1.625rem; line-height: 2rem; }
+.bt-gap--slim .bt-gap__label { font: var(--type-label-lg); }
+
+/* Con nueve cifras no caben al lado: van debajo, en una línea. */
+.bt--slim .bt-gap[data-long] .bt-gap__facts { flex: 1 0 100%; flex-direction: row; justify-content: space-between; margin: 0; }
+.bt--slim .bt-gap[data-long] .bt-gap__facts > div:first-child:not(:last-child) { justify-items: start; }
+
+/* La lista: el papel rayado donde se escribe */
+.bt-list { flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain; margin-inline: var(--gutter); border-radius: var(--shape-xl) var(--shape-xl) 0 0; background: var(--card); }
+.bt-lines { list-style: none; margin: 0; padding: 0; border-block-start: 1px solid var(--line); }
+.bt-line { position: relative; display: flex; align-items: center; border-block-end: 1px solid var(--line); }
+.bt-line__open { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--s-2); min-block-size: 3.5rem; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+button.bt-line__open { cursor: pointer; }
+.bt-line > .ui-iconbtn { flex: none; margin-inline-end: var(--s-2); }
+/* La fila que trae impuestos: sus botones debajo, alineados con el concepto. */
+.bt-line:has(> .rec-taxes) { flex-wrap: wrap; }
+.bt-line > .rec-taxes { flex: 1 0 100%; padding: 0 var(--s-3) var(--s-2) 5.5rem; }
+/* Sobre el papel de la lista y de la tabla, el que se quita necesita fondo para seguir viéndose como botón. */
+.bt .rec-taxes .ui-chip--choice[aria-pressed="false"] { background-color: var(--c-surface-container-high); color: var(--c-on-surface-variant); }
+.bt-line__n { flex: none; inline-size: 1.25rem; font: var(--type-label-md); color: var(--c-on-surface-variant); text-align: end; }
+.bt-line__text { margin-inline-start: var(--s-1); flex: 1; min-inline-size: 0; display: grid; gap: 0.125rem; }
+.bt-line__text b { font: var(--type-title-sm); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.bt-line__text small { font: var(--type-body-sm); color: var(--c-on-surface-variant); text-wrap: pretty; overflow-wrap: anywhere; }
+.bt-line__text small > svg { inline-size: 0.875rem; block-size: 0.875rem; margin-inline-start: var(--s-1); vertical-align: -0.125em; }
+.bt-line .bt-line__note, .bt-line__note { display: flex; align-items: flex-start; gap: var(--s-1); margin: 0; font: var(--type-body-sm-em); color: var(--c-on-warn-container); }
+.bt-line__text .bt-line__note > svg, .bt-line__note svg { flex: none; inline-size: 1rem; block-size: 1rem; margin: 0.0625rem 0 0; }
+.bt-line__note[data-bad] { color: var(--c-error); }
+.bt-line__amount { flex: none; font: var(--type-title-sm); }
+.bt-line__none { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+/* Una sola raya de puntos: el subrayado del texto se repetía por cada trozo de la cifra y se montaba. */
+.bt-line__amount.is-ask .ui-amount { color: var(--c-on-surface-variant); border-block-end: 2px dotted currentColor; }
+.bt-line.is-now { background: color-mix(in srgb, var(--c-secondary-container) 45%, transparent); }
+.bt-line.is-marked { background: var(--c-secondary-container); }
+.bt-line.is-hint, .bt-table tr.is-hint { background: var(--c-warn-container); }
+.bt-line.is-hint :is(b, small, .ui-amount, .bt-line__n), .bt-table tr.is-hint :is(textarea, .num, .ui-amount) { color: var(--c-on-warn-container); }
+.bt-line__mark { flex: none; display: grid; place-items: center; inline-size: 1.5rem; color: var(--c-primary); }
+.bt-lines__common button { display: inline-flex; align-items: center; gap: var(--s-2); min-block-size: 3rem; padding-inline: var(--s-4); border: 0; border-radius: var(--shape-full); background: none; color: var(--c-on-surface-variant); font: var(--type-label-md); cursor: pointer; }
+.bt-lines__common svg { inline-size: 1rem; block-size: 1rem; }
+.bt-lines__end { block-size: var(--s-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .bt-line.is-fresh, .bt-table tr.is-fresh { animation: bt-in 900ms var(--ease-effects); }
+}
+@keyframes bt-in { from { background: var(--c-secondary-container); } }
+
+/* Una fila abierta */
+.bt-edit { flex: 1; min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3); background: var(--c-surface-container); scroll-margin: var(--s-3); }
+.bt-edit__kind { display: flex; align-items: center; gap: var(--s-2); }
+.bt-edit__kind .ui-group { flex: 1; min-inline-size: 0; inline-size: auto; }
+.bt-edit__kind .ui-group__opt { padding-inline: var(--s-2); }
+.bt-edit__main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 38%); gap: var(--s-2); }
+.bt-edit__main .num .ui-input__control { text-align: end; }
+.bt-edit__slots { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.bt-edit__foot { display: flex; align-items: center; gap: var(--s-1); }
+.bt-edit__foot .ui-btn { margin-inline-start: auto; }
+.bt-plain { display: grid; gap: var(--s-4); }
+
+/* Donde se escribe */
+.bt-dock { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); padding: var(--s-3) var(--gutter) var(--s-3); background: var(--c-surface-container); }
+.bt-write { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); border-radius: var(--shape-full); background: var(--card); box-shadow: inset 0 0 0 1px var(--c-outline-variant); }
+.bt-write:focus-within { box-shadow: inset 0 0 0 2px var(--c-primary); }
+.bt-write__field { flex: 1; min-inline-size: 0; min-block-size: 3rem; padding-inline: var(--s-4) var(--s-1); border: 0; background: none; color: inherit; font: var(--type-body-lg); }
+.bt-write__field:focus { outline: none; }
+.bt-write__field::placeholder { color: var(--c-on-surface-variant); }
+.bt-keys { --key-h: 2.75rem; }
+.bt-keys .ui-keypad { gap: var(--s-2); }
+.bt-keys .ui-keypad__display { min-block-size: 0; padding-block: 0; }
+.bt-keys .ui-keypad__expr:empty, .bt-keys .ui-keypad__msg:empty { display: none; }
+.bt-save { display: grid; gap: var(--s-2); }
+.bt-after { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+
+/* En el teléfono y la tableta el aviso («Guardados 6») va encima de donde se escribe: arriba tapaba la cifra. Donde no
+   hay anclas se queda arriba, como en cualquier hoja. */
+@supports (position-area: block-start) {
+  .bt--slim > .bt-dock { anchor-name: --bt-dock; }
+  dialog.ui-sheet[open]:has(.bt--slim > .bt-dock) > .ui-toasts { position-anchor: --bt-dock; inset-block: auto anchor(top); margin-block-end: var(--s-2); }
+}
+
+/* Empezar con algo hecho */
+.bt-ways { padding: var(--s-2) 0; }
+.bt-ways h2 { margin: var(--s-3) var(--s-4) var(--s-1); font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.bt-ways ul { list-style: none; margin: 0; padding: 0; }
+.bt-way { display: flex; align-items: center; gap: var(--s-3); inline-size: 100%; min-block-size: 4rem; padding: var(--s-2) var(--s-4); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.bt-way__icon { flex: none; display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: var(--shape-md); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.bt-way svg { inline-size: 1.25rem; block-size: 1.25rem; }
+.bt-way__text { flex: 1; display: grid; }
+.bt-way__text b { font: var(--type-title-sm); font-size: 0.9375rem; }
+.bt-way__text small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.bt-paste { display: grid; grid-template-rows: 1fr auto; gap: var(--s-3); block-size: 100%; }
+.bt-paste textarea { min-block-size: 14rem; padding: var(--s-4); border: 1px solid var(--c-outline-variant); border-radius: var(--shape-lg); background: var(--card); color: inherit; font: var(--type-body-lg); resize: none; }
+
+/* De qué es */
+.bt-parts { display: grid; gap: var(--s-3); }
+.bt-parts h3 { display: flex; justify-content: space-between; margin: 0; padding: var(--s-1) var(--s-3); font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.bt-parts ul { list-style: none; margin: 0; padding: 0; }
+.bt-parts li button { display: flex; align-items: center; gap: var(--s-3); inline-size: 100%; min-block-size: 3rem; padding: var(--s-1) var(--s-3); border: 0; border-radius: var(--shape-md); background: none; color: inherit; font: var(--type-body-md); text-align: start; cursor: pointer; }
+.bt-parts li button > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.bt-parts li .ui-amount { font: var(--type-title-sm); }
+.bt-parts li .ui-kind { inline-size: 1.75rem; justify-content: center; }
+.bt-parts [data-away] { opacity: 0.6; }
+.bt-parts__mode { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; border-block-start: 1px solid var(--line); font: var(--type-label-md); color: var(--c-on-surface-variant); }
+
+/* El papel */
+.bt-view { position: relative; overflow: hidden; min-block-size: 0; border-radius: var(--shape-xl); background: var(--c-surface-container-highest); display: grid; }
+.bt-photo { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; border-radius: inherit; }
+.bt-photo.is-held { cursor: grabbing; }
+.bt-photo:focus-visible { outline: 3px solid var(--c-primary); outline-offset: -3px; }
+.bt-photo img { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; max-inline-size: none; opacity: 0; user-select: none; -webkit-user-drag: none; }
+.bt-photo img[data-ready] { opacity: 1; }
+.bt-view__tools { position: absolute; inset-block-end: var(--s-2); inset-inline-end: var(--s-2); display: flex; gap: var(--s-1); }
+.bt-view__tools:not([data-awake]) { opacity: 0; }
+.bt-view:is(:focus-within, :has(.bt-photo:focus-visible)) .bt-view__tools { opacity: 1; }
+@media (hover: hover) { .bt-view:hover .bt-view__tools { opacity: 1; } }
+@media (hover: none) { .bt-view:not(:focus-within) .bt-view__tools:not([data-awake]) { pointer-events: none; } }
+.bt-view__top { position: absolute; inset-block-start: var(--s-2); inset-inline-end: var(--s-2); display: flex; gap: var(--s-1); }
+.bt-view__pages { display: flex; align-items: center; border-radius: var(--shape-full); background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-label-md-em); }
+.bt-view__lost { place-self: center; display: grid; justify-items: center; gap: var(--s-2); color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.bt-text { margin: 0; padding: var(--s-3) var(--s-12) var(--s-3) var(--s-3); list-style: none; overflow: auto; background: var(--card); font: var(--type-body-md); }
+.bt-text li { white-space: pre-wrap; padding: 0.125rem var(--s-2); border-radius: var(--shape-xs); overflow-wrap: anywhere; color: var(--c-on-surface-variant); }
+.bt-text li[data-used] { color: var(--c-on-surface); }
+.bt-text li[data-on] { background: var(--c-highlight); color: var(--c-on-highlight); }
+.bt-text button { inline-size: 100%; min-block-size: 1.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+
+/* Teléfono y tableta: una columna; el papel arriba, sin tapar la fila que se escribe. */
+.bt--slim > .bt-view { flex: none; block-size: 15rem; margin: 0 var(--gutter) var(--s-2); }
+@container hoja (height < 46rem) { .bt--slim > .bt-view { block-size: 11rem; } }
+/* Con el teclado abierto no hay sitio: el papel se encoge, y guardar y lo de todas esperan. */
+@container hoja (height < 34rem) {
+  .bt--slim > .bt-view { block-size: 7rem; }
+  .bt--slim > .bt-view .bt-view__tools { display: none; }
+  .bt--slim .bt-dock > .bt-save { display: none; }
+  .bt--slim .bt-dock { padding-block: var(--s-2); }
+  .bt--slim .bt-gap { --bt-stamp: 2.5rem; padding-block: var(--s-2); margin-block-end: var(--s-2); }
+  .bt--slim .bt-gap__fig .ui-amount { font-size: 1.625rem; line-height: 2rem; }
+  .bt--slim .bt-gap__label { font: var(--type-label-lg); }
+  .bt--slim .bt-shared:not(:only-child) { display: none; }
+}
+.bt[data-keys] .bt-dock > .bt-save { display: none; }
+
+/* Escritorio: la hoja y, a su lado, la cifra con la suma o el papel. */
+.bt--wide { padding: 0 var(--s-6) var(--s-6); }
+.bt--wide { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--side); gap: var(--s-5); }
+.bt--wide .bt-gap { margin: 0; padding: var(--s-5) var(--s-6); }
+.bt-side { position: relative; display: flex; flex-direction: column; gap: var(--s-4); min-block-size: 0; min-inline-size: 0; }
+.bt-side__mid { flex: 1; min-block-size: 0; overflow: auto; display: grid; align-content: start; }
+.bt-side__mid > :is(.bt-parts, .bt-ways) { padding: var(--s-2); border-radius: var(--shape-xl); background: var(--card); }
+.bt[data-paper] .bt-side__mid { overflow: hidden; align-content: stretch; }
+.bt--wide .bt-gap:not(.bt-gap--slim, .is-square) { display: grid; gap: var(--s-3); }
+.bt--wide .bt-gap:not(.bt-gap--slim) .bt-gap__fig .ui-amount { font-size: 2.75rem; line-height: 3.25rem; }
+.bt--wide .bt-gap:not(.bt-gap--slim, .is-square) .bt-gap__facts { flex-direction: row; align-items: flex-start; gap: var(--s-8); }
+.bt--wide .bt-gap:not(.bt-gap--slim, .is-square) :is(.bt-gap__facts > div, .bt-gap__facts .bt-paper) { justify-items: start; }
+.bt--wide .bt-gap:not(.bt-gap--slim, .is-square) .bt-paper:not(.bt-paper--big) .ui-input__control { text-align: start; }
+.bt-shortcuts { margin: 0; display: grid; gap: var(--s-2); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.bt-shortcuts div { display: grid; grid-template-columns: 7rem 1fr; align-items: center; }
+.bt-shortcuts dt { display: flex; gap: var(--s-1); }
+.bt-shortcuts dd { margin: 0; }
+.bt-shortcuts kbd { padding: 0.125rem 0.375rem; border-radius: var(--shape-xs); background: var(--c-surface-container-highest); color: var(--c-on-surface); font: var(--type-label-sm-em); }
+.bt-split { position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--s-5)); inline-size: var(--s-5); cursor: col-resize; touch-action: none; display: grid; place-items: center; }
+.bt-split::before { content: ''; inline-size: 0.25rem; block-size: 3rem; border-radius: var(--shape-full); background: var(--c-outline-variant); transition: background var(--motion-effects-fast), block-size var(--motion-spatial-fast); }
+.bt-split:is(:hover, :focus-visible, :active)::before { background: var(--c-primary); block-size: 5rem; }
+.bt-split:focus-visible { outline: none; }
+
+@supports not (field-sizing: content) { .bt-paper:not(.bt-paper--big) .ui-input__control { inline-size: 8rem; } }
+
+/* La tabla */
+.bt-ledger { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; border-radius: var(--shape-xl); background: var(--card); overflow: hidden; }
+.bt-ledger__scroll { flex: 1; min-block-size: 0; overflow: auto; display: flex; flex-direction: column; }
+.bt-table { inline-size: 100%; table-layout: fixed; border-collapse: collapse; flex: none; }
+.bt-table thead th { position: sticky; inset-block-start: 0; z-index: 1; block-size: 2.75rem; padding-inline: var(--s-2); background: var(--card); box-shadow: inset 0 -1px var(--line); font: var(--type-label-md); color: var(--c-on-surface-variant); text-align: start; }
+.bt-table thead th.is-money { text-align: end; }
+.bt-table tbody tr { block-size: 3.25rem; border-block-end: 1px solid var(--line); }
+.bt-table td, .bt-table tbody th { padding: 0; vertical-align: middle; }
+.bt-td-n { font: var(--type-label-md); color: var(--c-on-surface-variant); text-align: center; position: relative; }
+.bt-td-n .ui-mark { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; }
+.bt-table tr:is(:hover, .is-marked) .bt-td-n .ui-mark, .bt-ledger[data-picking] .bt-td-n .ui-mark, .bt-td-n .ui-mark:focus-within { opacity: 1; }
+.bt-table tr:is(:hover, .is-marked) .bt-td-n:has(.ui-mark) .num, .bt-ledger[data-picking] .bt-td-n:has(.ui-mark) .num { opacity: 0; }
+.bt-kind[data-idle] .ui-kind { color: var(--c-outline); }
+.bt-kind { display: grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; padding: 0; border: 0; border-radius: var(--shape-md); background: none; cursor: pointer; }
+.bt-cell { position: relative; display: flex; align-items: center; gap: var(--s-2); padding-inline: var(--s-2); }
+.bt-cell textarea { flex: 1; min-inline-size: 0; inline-size: 100%; field-sizing: content; min-block-size: 2.25rem; max-block-size: 7rem; padding: 0.5rem 0; border: 0; background: none; color: inherit; font: var(--type-body-md); line-height: 1.25rem; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+.bt-cell textarea:focus { outline: none; }
+.bt-cell textarea[data-col="description"] { font: var(--type-title-sm); }
+.bt-cell textarea::placeholder { color: var(--c-on-surface-variant); font-weight: var(--w-regular); opacity: 1; }
+.bt-td.is-money textarea { text-align: end; font-variant-numeric: var(--num); }
+.bt-td:focus-within { box-shadow: inset 0 0 0 2px var(--c-primary); border-radius: var(--shape-sm); }
+.bt-td.is-usual textarea { color: var(--c-on-surface-variant); }
+.bt-td.is-bad { background: var(--c-warn-container); color: var(--c-on-warn-container); }
+.bt-td.is-lacks { box-shadow: inset 0 -2px var(--c-warn); }
+.bt-td.is-ask textarea { color: var(--c-on-surface-variant); text-decoration: underline dotted 2px; text-underline-offset: 0.3em; }
+.bt-cell__pick { position: absolute; inset-inline-end: 0; inset-block-start: 50%; translate: 0 -50%; background: var(--card); flex: none; display: grid; place-items: center; inline-size: 1.5rem; block-size: 2.25rem; padding: 0; border: 0; border-radius: var(--shape-sm); color: var(--c-on-surface-variant); opacity: 0; cursor: pointer; }
+.bt-cell__pick svg { inline-size: 1rem; }
+.bt-td:is(:hover, :focus-within) .bt-cell__pick { opacity: 1; }
+.bt-td .bt-line__note { padding: 0 var(--s-2) var(--s-2); }
+.bt-td > .rec-taxes { padding: 0 var(--s-2) var(--s-2); }
+.bt-td-more { text-align: center; white-space: nowrap; }
+.bt-td-more > * { opacity: 0; }
+.bt-table tr:is(:hover, :focus-within) .bt-td-more > *, .bt-td-more > .ui-iconbtn--secondary { opacity: 1; }
+.bt-table tr.is-on, .bt-table tr.is-next { background: color-mix(in srgb, var(--c-secondary-container) 40%, transparent); }
+.bt-table tr.is-next:not(.is-on) { background: none; }
+.bt-table tr.is-marked { background: var(--c-secondary-container); }
+.bt-ledger__blank { flex: 1; background: repeating-linear-gradient(transparent 0 calc(3.25rem - 1px), var(--line) calc(3.25rem - 1px) 3.25rem); cursor: text; }
+.bt-ledger__foot { position: sticky; inset-block-end: 0; z-index: 1; flex: none; display: grid; align-items: center; margin: 0; min-block-size: 3.5rem; background: var(--c-surface-container-low); border-block-start: 1px solid var(--line); font: var(--type-title-sm); }
+.bt-ledger__foot > div { padding-inline: var(--s-2); text-align: end; }
+.bt-ledger__foot > .bt-ledger__sum { padding-inline-start: var(--s-6); text-align: start; }
+.bt-ledger__foot dd { margin: 0; }
+.bt--wide .bt-gap.is-square .bt-gap__fig .ui-amount { font-size: 2rem; line-height: 2.5rem; }
+.bt--wide.is-saved { grid-template: auto minmax(0, 1fr) auto / minmax(0, 52rem); justify-content: center; }
+.bt--wide.is-saved .bt-list { margin: 0; align-self: start; max-block-size: 100%; border-radius: var(--shape-xl); }
+.bt.is-saved .bt-dock { background: none; padding-inline: var(--gutter); }
+.bt--wide.is-saved .bt-dock { padding-inline: 0; }
+.bt-undo { margin-inline-start: auto; }
+
+/* La foto de una fila, en el sitio de su categoría */
+.bt-receipt { flex: none; inline-size: 2.5rem; block-size: 2.5rem; border-radius: var(--shape-md); overflow: hidden; background: var(--c-surface-container-highest); }
+.bt-receipt[data-small] { inline-size: 1.75rem; block-size: 1.75rem; border-radius: var(--shape-sm); }
+.bt-receipt img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+
+/* Arrastrar encima */
+.bt-drops { position: absolute; inset: 0; z-index: 3; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); padding: var(--s-6); background: color-mix(in srgb, var(--page) 88%, transparent); }
+.bt-drop { display: grid; place-content: center; justify-items: center; gap: var(--s-3); border: 2px dashed var(--c-outline); border-radius: var(--shape-xl); background: var(--card); font: var(--type-title-lg); }
+.bt-drop > * { pointer-events: none; }
+.bt-drop svg { inline-size: 2rem; block-size: 2rem; color: var(--c-primary); }
+.bt-drop[data-over] { border: 2px solid var(--c-primary); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+
+/* Tableta con sitio: el papel va al lado y la hoja no pierde alto. */
+@media (width >= 48rem) {
+  .bt--slim[data-paper] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 42%); }
+  .bt--slim[data-paper] > .bt-view { grid-area: 1 / 2 / -1 / 3; block-size: auto; margin: 0 var(--gutter) var(--gutter) 0; }
+  .bt--slim[data-paper] > .bt-gap { grid-area: 1 / 1; }
+  .bt--slim[data-paper] > .bt-list { grid-area: 2 / 1; }
+  .bt--slim[data-paper] > .bt-dock { grid-area: 3 / 1; }
+}
+
+/* Con filas marcadas, sus acciones van en el sitio de escribir y no tapan ninguna. */
+.bt .ui-selbar { position: static; animation: none; justify-items: stretch; }
+.bt--wide .ui-selbar { flex: none; justify-items: center; padding: var(--s-2); border-block-start: 1px solid var(--line); background: var(--c-surface-container-low); }

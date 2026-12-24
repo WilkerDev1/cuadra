@@ -28,6 +28,8 @@ Abre el movimiento, pulsa **Anular** y, si quieres, escribe el motivo. Queda tac
 
 ## Muchos a la vez
 
-En **Captura en lote** anotas varios seguidos. En el computador es una tabla donde también puedes pegar filas desde Excel.
+En **Anotar varios** hay una sola hoja. Escribe una fila como `hielo 350` y sigue con la siguiente. También puedes pegar una lista o filas de Excel, o elegir fotos de recibos: una fila por foto.
 
-Si tienes la suma del papel, escríbela en **Total de control**: Cuadra te dice cuánto falta o sobra. El lote guardado se puede anular entero desde **Lotes**.
+Si tienes un papel, ponlo al lado con **Papel** y escóndelo con el mismo botón. Si escribes cuánto suma, Cuadra te dice cuánto falta o sobra. No hace falta que cuadre para anotar.
+
+Lo que guardas queda como un lote, que se puede anular entero desde **Lotes**.

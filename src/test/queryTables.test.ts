@@ -383,7 +383,16 @@ function casesFor(): Cases {
       optionCounts: each((w) => captureDefs.optionCounts(w.id, field(w, 'category').id, 'expense')),
       duplicate: each((w) => w.txs.filter((_, i) => i < 8).map((id) => def(['capture.duplicate', w.id, id], captureDefs.duplicate(w.id, id).tables, (c) => captureDefs.duplicate(w.id, id).fn(c).catch(() => null)))),
       reviewCheck: each((w) => captureDefs.reviewCheck(w.id, [draft(w), null])),
-      preview: each((w) => captureDefs.preview(w.id, { workspaceId: w.id, accountId: w.accounts[0]!.id, kind: 'expense', date: TODAY, rows: [{ amount: '10', description: 'Gasto de ejemplo' }] })),
+      // Uno nuevo, y completar cada lote que haya (los de un extracto no se completan ni se repiten: dan error).
+      batchPreview: each((w) =>
+        [undefined, ...w.batches].map((batchId) => {
+          const d = captureDefs.batchPreview(w.id, { workspaceId: w.id, accountId: w.accounts[0]!.id, kind: 'expense', date: TODAY, ...(batchId === undefined ? {} : { batchId }), rows: [{ amount: '10', description: 'Gasto de ejemplo' }] });
+          return def(['capture.batchPreview', w.id, batchId ?? null], d.tables, (c) => d.fn(c).catch(() => null));
+        }),
+      ),
+      batch: each((w) => w.batches.map((id) => captureDefs.batch(w.id, id))),
+      batchRepeat: each((w) => w.batches.map((id) => def(['capture.batchRepeat', w.id, id], captureDefs.batchRepeat(w.id, id, TODAY).tables, (c) => captureDefs.batchRepeat(w.id, id, TODAY).fn(c).catch(() => null)))),
+      batchRecurring: each((w) => captureDefs.batchRecurring(w.id)),
     },
     settingsDefs: {
       optionUses: each((w) => w.fields.map((f) => settingsDefs.optionUses(w.id, f.id))),

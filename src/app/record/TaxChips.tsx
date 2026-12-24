@@ -24,6 +24,8 @@ export interface TaxChipsProps {
   voucher?: string;
   /** El monto se está escribiendo ahora: «Esconder montos» no lo tapa. */
   reveal?: boolean;
+  /** Para la fila de una tabla: solo estos botones, con el rótulo sin verse y sin las cuentas. */
+  only?: readonly Id[];
 }
 
 /** Los que hoy se pueden poner en ese movimiento, más los que ya lleva. */
@@ -32,7 +34,7 @@ export function offered(taxes: readonly Tax[], kind: 'income' | 'expense', date:
   return taxes.filter((x) => chosen.includes(x.id) || (x.active && (x.appliesTo === 'both' || x.appliesTo === side) && (x.from === null || date >= x.from) && (x.to === null || date <= x.to)));
 }
 
-export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, aside, voucher = '', reveal = false }: TaxChipsProps) {
+export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, aside, voucher = '', reveal = false, only }: TaxChipsProps) {
   const t = useT('common');
   const money = useMoneyFormat({ reveal });
   const all = useCuadraQuery(queryDefs.allTaxes(useWorkspaceId())).data;
@@ -46,13 +48,13 @@ export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, hel
     }
   }, [all, amountMinor, saved, taxIds]);
   const number = voucher.trim().toUpperCase();
-  const shown = offered(all ?? [], kind, date, taxIds).filter((x) => taxIds.includes(x.id) || isOfferedWith(x.key, number));
+  const shown = offered(all ?? [], kind, date, only ?? taxIds).filter((x) => (only === undefined ? taxIds.includes(x.id) || isOfferedWith(x.key, number) : only.includes(x.id)));
   if (shown.length === 0) return null;
   // Se avisa y no se frena: quien retuvo de verdad tiene que poder anotarlo.
   const exempt = kind === 'expense' && electronicExempts(number, date) && shown.some((x) => x.key === 'ret_itbis_30' && taxIds.includes(x.id));
   return (
     <fieldset className="rec-taxes">
-      <legend>
+      <legend className={only === undefined ? undefined : 'visually-hidden'}>
         {t('tax.label')} {aside}
       </legend>
       <div className="rec-taxes__chips">
@@ -64,7 +66,7 @@ export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, hel
       </div>
       {help === undefined ? null : <p className="rec-taxes__note">{help}</p>}
       <p className="rec-taxes__note" role="status" data-warn={lines === null || undefined}>
-        {lines === null ? t('tax.tooMuch') : lines.map((l) => t('tax.line', { name: shown.find((x) => x.id === l.taxId)?.name ?? '', amount: money(l.amountMinor) })).join(' · ')}
+        {lines === null ? t('tax.tooMuch') : only !== undefined ? null : lines.map((l) => t('tax.line', { name: shown.find((x) => x.id === l.taxId)?.name ?? '', amount: money(l.amountMinor) })).join(' · ')}
       </p>
       {exempt ? (
         <p className="rec-taxes__note" role="status" data-warn>

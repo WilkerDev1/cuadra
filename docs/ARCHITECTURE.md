@@ -105,7 +105,7 @@ cuadra/
     │   │   ├── workspaces.ts
     │   │   ├── accounts.ts
     │   │   ├── transactions.ts  # create/update/void/restore/duplicate/transfer/opening/createMany
-    │   │   ├── batches.ts       # captura en tabla, total de control, anular lote
+    │   │   ├── batches.ts       # anotar varios, total de control, anular lote
     │   │   ├── validation.ts    # validaciones duras y suaves
     │   │   ├── fields.ts        # campos y opciones (desactivar, fusionar)
     │   │   ├── queries.ts       # listado, totales, saldos, resumen, inicio
@@ -229,7 +229,7 @@ cuadra/
     │   ├── home/                # P-03 inicio (pinta las HomeCards del registro)
     │   ├── accounts/            # P-04 cuentas: lista, orden, archivo, la página de cada una y contar la caja
     │   ├── ledger/              # P-05 lista, ficha, dividir, cambiar varios, filtros guardados y lotes
-    │   ├── capture/             # P-06 formulario + teclado, P-07 lote (ráfaga o tabla), P-08 transferencia
+    │   ├── capture/             # P-06 formulario + teclado, P-07 anotar varios, P-08 transferencia
     │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
     │   ├── insights/            # P-10 resumen configurable con gráficas
     │   ├── reports/             # P-11 informes + exportación
@@ -1119,11 +1119,19 @@ export type CaptureResult =
   | { status: 'nothing_to_save'; rowErrors: Array<{ index: number; error: ErrorCode | MoneyParseError }> };
 
 export interface BatchesService {
-  /** F-44/45/46: valida por fila; filas vacías se ignoran; total de control sobre filas válidas. */
+  /** F-44/45/46: filas de una sola clase y cuenta. Es un caso de `save` (ver «El papel de un lote»). */
   capture(input: CaptureInput): Promise<CaptureResult>;
-  /** Calcula suma/diferencia sin guardar (para el pie de la tabla en vivo). */
+  /** Es `preview` para las filas de `capture` (el pie de la tabla en vivo). */
   previewCapture(input: CaptureInput): Promise<{ sumMinor: Minor; differenceMinor: Minor | null;
     rowErrors: Array<{ index: number; error: string }>; validCount: number }>;
+  /** Filas de cualquier clase y cuenta; `batchId` completa un lote. Guarda lo que está bien y devuelve lo demás. */
+  save(input: BatchInput): Promise<Mutation<BatchSaveResult>>;
+  /** Lo que pasaría al guardar, sin escribir. */
+  preview(input: BatchInput): Promise<BatchPreview>;
+  /** Repetir: las filas que siguen valiendo, con el monto como propuesta. */
+  repeat(batchId: Id, opts?: { date?: IsoDate }): Promise<BatchRepeat>;
+  /** Los lotes anotados a mano que se repiten por su nombre. */
+  recurring(workspaceId: Id, opts?: { limit?: number }): Promise<RecurringBatch[]>;
   list(workspaceId: Id, opts?: { source?: Batch['source']; limit?: number }): Promise<Batch[]>;
   get(id: Id): Promise<Batch>;
   /** Anula todos los activos del lote (marca voided_with_batch=1). Una sola acción de historial. */
@@ -1618,6 +1626,14 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Lotes.** `Batch.restorableCount` cuenta las filas anuladas con el lote (`voided_with_batch = 1`). «Restaurar lote» se ofrece mientras sea mayor que 0, aunque haya filas activas. `batches.restore` devuelve `restoredCount` en movimientos lógicos (una transferencia cuenta 1), así que con transferencias los dos números pueden no coincidir.
 
+**El papel de un lote.** Una sola cuenta dice lo que suma (`core/paper-sum.ts`, `paperSum`): la usan la vista previa, el guardado, `batches.list/get` (`Batch.paper`), los avisos, la ficha, las pantallas y `createMany`. Nadie más suma un lote. El papel se lee desde sus cuentas: la de arriba o, si no la hay, las de sus entradas y salidas; una entrada suma, una salida resta, una transferencia cuenta con su signo en esas cuentas y entre dos de ellas no cambia nada. Si todo es de un lado, la cifra es esa suma; con mezcla, entradas menos salidas; sin cuenta y solo con transferencias, lo que se pasó. `mode` (`net` | `in` | `out`) elige mirar solo un lado. Una compra dividida suma por sus partes; la propina y el ITBIS van dentro del monto; con retención cuenta lo que se movió; el 0.15 % del banco se anota en el lote y queda fuera; un monto en otra moneda no se entiende y es un error de fila.
+
+Lo que hay que recordar va en `batches.meta.control` (`services/batch-paper.ts`), sin migración: `mode`, `negative` (la columna guarda el total sin signo), `accepted` (las sumas con las que se aceptó que no cuadraba) y `aside`. Un lote anterior, con total y sin `meta.control`, suma sin signo, como se comprobó al guardarlo, y si se aceptó vale la suma que anotó su entrada del historial. Un descuadre aceptado calla en Inicio y Pendientes mientras la suma sea una de las aceptadas; la ficha lo sigue diciendo, y si algo cambia después (una fila anulada o corregida) vuelve a avisar.
+
+**Guardar un lote** (`services/batch-save.ts`) es `batches.save`; `capture` es un caso suyo y comparte `insertBatch` con `createMany`, que sigue siendo todo o nada. Lo que está bien entra en una transacción con una acción; lo demás vuelve con su fila y su motivo, también lo que solo se sabe al escribir. El total de un lote nuevo se compara con todo lo que se quiere guardar; si no cuadra ni así y no se aceptó, no se guarda nada (`control_mismatch`). Con filas fuera, el descuadre no queda aceptado. Completar (`batchId`) añade al mismo lote con su total y su modo (mensaje `audit.batch.append`); si el lote se quedó sin movimientos, nace otro igual. Deshacer lo añadido anula solo eso, y deshacer el guardado original no se lleva lo añadido. Con `draft`, lo guardado sale del borrador en la misma transacción. «Cuadra» (`BatchPreview.squared`) exige total, suma igual y ninguna fila a medias, con error ni propuesta; `hint` dice la única explicación del descuadre (cifras cambiadas de sitio, fila repetida o signo al revés), y calla si hay dos.
+
+**Repetir** (`services/batch-repeat.ts`): los movimientos vivos en el orden en que se escribieron, una transferencia una vez y las partes de una compra sueltas; sin comprobante, notas, fechas, total ni 0.15 %. Lo archivado, desactivado o fuera de fecha no se arrastra y se dice; lo fusionado pasa a la opción de ahora. `recurring` agrupa los lotes a mano por su nombre sin fecha ni número (`batchNameStem`) y ofrece los que hay al menos dos veces.
+
 **Traer datos (0.2).** `features/import` es una sola pantalla. `source.ts` reconoce el archivo por su contenido y da una tabla o un texto; `importCsv.preview` propone; `core/importing/review.ts` guarda las decisiones de la persona como una lista y las repite sobre cada lectura, así que cambiar de hoja, de columna o de cuenta no pierde lo contestado. Un archivo del banco se lee según la cuenta (lo conciliado, el signo de una tarjeta): al cambiarla se vuelve a abrir (`reread`), sus filas siguen en el mismo puesto y lo puesto a mano se conserva, salvo lo que ya no le vale a la fila (una categoría de entradas en una salida, un «está bien» sobre otro lado). `DOUBTS` es el orden en que se pregunta, y una respuesta vale para las filas iguales (`equalRows`). Se importa con un solo `commit`, así que «Deshacer» es `batches.void`, que también devuelve las deudas a su saldo. Si se marcó un fijo como pagado, antes va `schedules.undo`: anular el movimiento no vuelve a pedir la fecha.
 
 **Entró o salió, al traer.** Lo decide `directionOf` (`core/importing/direction.ts`), que dice además si es seguro; lo dudoso sale con `unclear_kind`. El signo normal de una columna Débito o Crédito es el de la mayoría de sus movimientos; en una tarjeta, una columna de montos con la mayoría en positivo es de cargos (lo positivo sale, lo negativo es un abono); «Todos salen» o «Todos entran» dicho por la persona (`mode: 'one_side'`) no mira signos ni mayorías, aunque una marca escrita en la fila sigue valiendo. Sin signos en los montos, basta que la columna Tipo reconozca algo para que decida y lo demás se pregunte; «Contado» dice cómo se pagó, no el lado. Lo que la columna Estado dice anulado, rechazado o pendiente no entra. Un archivo del banco de una tarjeta no se voltea solo por su saldo si la mayoría de las líneas ya vienen en negativo. El lado que solo sale de una costumbre de confianza baja (el concepto con otras cifras, o uno parecido) se propone y se pregunta, salvo que las palabras de la línea digan lo mismo. La moneda declarada (columna, monto, cabecera o archivo del banco) distinta de la del libro deja la fila fuera (`foreign_currency`). La vista previa lleva `taxDefaults`: la revisión recalcula `filled.taxIds` al corregir y `commit` guarda solo eso. Los impuestos van con su categoría: si solo se parece se proponen con ella, también `low`, y entran si ella entra (aceptada, corregida o en `alike`); la pantalla cuenta solo las que van a guardarlos (`taxedOf`).
@@ -1751,7 +1767,7 @@ export interface AttentionService {
 | `duplicate` | Misma cuenta, sentido y monto, con descripción parecida y a 3 días o menos | `otherId`, `otherSeq`, `otherDate`, `days` |
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
 
-**Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
+**Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, Anotar varios, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
 
 **Lo pendiente.** `services/attention.ts` es el único sitio que decide qué está atrasado, descuadrado o por revisar. Inicio, las insignias y los avisos leen `list`; la hoja de cierre, `closing`. Cada línea trae `kind`, `facts` para componer el texto, `ref` y `destination` para el enlace, `count`, `amountMinor` (lo que falta o lo que está en juego), `date` (la más atrasada) y una `key` que no cambia mientras el asunto sea el mismo. `urgency` dice cuánto apura, y solo `now` cuenta en la insignia.
 
@@ -2898,20 +2914,20 @@ Ejemplo de descriptor (lo único que una feature expone):
 
 ```ts
 // src/features/capture/index.ts
-import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Rows3 } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, ListPlus } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 export const feature: FeatureModule = {
   id: 'capture',
   routes: [
     { path: 'nuevo', scope: 'workspace', presentation: 'sheet', lazy: () => import('./routes/QuickEntry') },
-    { path: 'captura', scope: 'workspace', lazy: () => import('./routes/TableCapture') },
+    { path: 'captura', scope: 'workspace', lazy: () => import('./routes/Many') },
     { path: 'transferencia', scope: 'workspace', presentation: 'sheet', lazy: () => import('./routes/Transfer') },
   ],
   quickActions: [
     { id: 'in', labelKey: 'capture.in', icon: ArrowDownLeft, tone: 'in', to: 'nuevo?tipo=entrada', order: 1, shortcut: 'e' },
     { id: 'out', labelKey: 'capture.out', icon: ArrowUpRight, tone: 'out', to: 'nuevo?tipo=salida', order: 2, shortcut: 's' },
     { id: 'transfer', labelKey: 'capture.transfer', icon: ArrowLeftRight, tone: 'neutral', to: 'transferencia', order: 3, shortcut: 't' },
-    { id: 'table', labelKey: 'capture.table', icon: Rows3, tone: 'neutral', to: 'captura', order: 4 },
+    { id: 'burst', labelKey: 'capture.quick.burst', icon: ListPlus, tone: 'neutral', to: 'captura', order: 5 },
   ],
 };
 ```
@@ -2977,7 +2993,7 @@ Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/lotes/:batchId              → ledger        Movimientos de un lote + anular/restaurar lote
 /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&editar=:txId&desde=:txId&monto=   → capture P-06 (hoja, alto completo en móvil)
 /e/:wsId/transferencia?desde=:txId&monto=  → capture P-08 (hoja)
-/e/:wsId/captura                     → capture       P-07 «Captura en lote»: tabla (escritorio) / ráfaga (móvil)
+/e/:wsId/captura                     → capture       P-07 «Anotar varios»: una hoja, con el papel al lado si lo hay
 /e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen configurable (todo el estado en la URL)
 /e/:wsId/informes                    → reports       P-11 Lista de informes
 /e/:wsId/informes/:id                → reports       Informe generado (`resumido`, `detallado` o id de vista)
@@ -3002,7 +3018,7 @@ Navegación (derivada del registro, sin listas fijas en el shell):
 - **Desde 600 px:** riel con espacio, Anotar, Buscar y los destinos; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Buscar (`shell/CommandPalette`):** el `<dialog>` está siempre montado; lo de dentro, solo abierto. Lo del libro lo trae `useSearch`; lo de la app (acciones, pantallas, ajustes, espacios, tema, bloquear) sale del registro en `palette.ts`. `searchView.ts` junta los dos y decide qué se ve y en qué orden, `searchActions.ts`, qué botones lleva cada cosa (con lo que su ficha deja: `record/verbs.ts`, `dueNow`, el corte de la tarjeta), `searchPlace.ts`, dónde se abre (del botón con `data-search` que esté a la vista), y `searchSeries.ts`, qué se dibuja en la ficha. Los cinco son puros. El `<dialog>` guarda el sitio de la hoja más alta y es transparente; la hoja mide lo que lleva. `SearchDrawing` pregunta por lo marcado con las consultas de siempre (`queryDefs`) y solo cuando el cursor se detiene: nunca retrasa la lista. En el teléfono abrirlo deja en el historial una entrada idéntica (`searchBack.ts`) para que Atrás cierre sin que el router navegue.
-- **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `l` Libros, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
+- **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `l` Libros, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Anotar varios, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
 
 **Volver.** Cada entrada del historial guarda qué pantalla queda debajo de la hoja y cuántos pasos se han dado dentro. ‹ y el Atrás del sistema vuelven un paso; × los deshace todos. Al volver, la lista recupera su dirección con el filtro, su desplazamiento y el foco en la fila de la que se salió. Sin historial (enlace directo), detrás va `behind` o la portada del destino.
 
@@ -3036,7 +3052,7 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 
 - **Costumbres:** las sugerencias salen de `transactions.suggestDescriptions`, que además del concepto y los valores devuelve el tipo y la cuenta del último uso. Se lee en dos pasadas: con los 50 conceptos más usados por tipo y, si aparecen otros, buscándolos.
 - **Un movimiento** rellena el formulario. `fillEntry` y `fillTransfer` solo tocan lo que el texto dice; `unfill` quita lo que puso la lectura anterior y respeta lo cambiado a mano.
-- **Varios** van a la revisión (`TextReview`), que usa la tabla de captura con Tipo, Cuenta y Hacia por fila. Una fila con algo pendiente no se guarda. Las demás entran con `transactions.createMany` como un solo lote.
+- **Varios** van a la hoja de «Anotar varios» (`features/capture/batch`), con su tipo y sus cuentas en cada fila. Una fila con algo pendiente no se guarda. Las demás entran con `transactions.createMany` como un solo lote.
 - **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
 - **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
 
@@ -3085,7 +3101,7 @@ Reglas comunes: semilla fija `20261126`; ancla = `clock.today()` (los datos siem
 2. UNA unidad de trabajo con UNA acción `demo_seed`: cuentas, campos y opciones extra y todos los movimientos con `insertBatch` (un lote `capture` por día de ventas, los lotes `import` y un lote `demo` por día con el resto, para que el `seq` de cada cuenta siga el orden de las fechas y `recorded_at` caiga ese día).
 3. La historia (ediciones, anulaciones con motivo, una restauración, lote "Día duplicado" anulado, fusión de opciones, renombre, campo desactivado, cuenta archivada) con los servicios públicos y un reloj guionizado: cada acción de historial lleva la fecha en que ocurre en el plan.
 
-Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado en la tabla de captura), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
+Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado de una vez), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
 
 **Entrar sin esperar.** Anotar un libro guardado a guardado son miles de idas y vueltas a la base, y cada una es un `postMessage` en la web. Con `CuadraDeps.demoBuilder` (`src/app/demo`), cada libro se anota con los mismos servicios en una base SQLite en memoria, dentro de un worker de usar y tirar (`build`), y vuelve como imagen de SQLite, que la web y la app nativa adjuntan (7.3). El núcleo la mete en el libro de la persona en UNA transacción, con sus ids, su cadena y sus sellos (3.20). No es un guardado de `mutate`: ese ya ocurrió, acción por acción, donde se armó. El libro que entra es el mismo que anotado aquí, tabla por tabla (`demo-book.test.ts`, `demo-builder.test.ts`, `demo-install.test.ts`). En la base desechable, además, los lotes entran en bloque (`demo-bulk.ts`) y sin los índices secundarios.
 

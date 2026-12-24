@@ -65,7 +65,7 @@ Las pruebas automáticas no usan Safari: todo aquí es terreno nuevo.
 | WIN-01 | Instala la app desde la barra de direcciones. Ciérrala y ábrela desde el menú Inicio. | Ventana propia, icono correcto, mismos datos. |
 | WIN-02 | Escala de pantalla al 150 % y zoom del navegador al 200 %. | Sin barras horizontales ni botones perdidos. |
 | WIN-03 | Activa un *tema de contraste* (Configuración → Accesibilidad). Recorre Inicio y anota algo. | Se ven textos, foco, botones y gráficas. Entrada y salida se distinguen sin color. |
-| WIN-04 | Arma una tabla en Excel con fecha, concepto y monto (con comas y decimales) y pégala en la captura en lote. | Las filas caen en sus columnas; lo que no entiende se marca y no se guarda solo. |
+| WIN-04 | Arma una tabla en Excel con encabezado (Fecha, Concepto, Categoría, Entrada, Salida), con comas y decimales, y pégala en «Anotar varios». | Las filas caen en sus columnas; lo que no entiende se marca y no se guarda solo. |
 | WIN-05 | Guarda desde Excel un *CSV (delimitado por comas)* con tildes y eñes e impórtalo. | Acentos correctos y montos iguales a los del archivo. |
 | WIN-06 | Exporta CSV y XLSX y ábrelos en Excel. | Acentos bien; los montos son números que se pueden sumar. |
 | WIN-07 | Cambia la región de Windows a España y en Ajustes el *Formato regional*. | Separadores y fechas coherentes; ningún monto cambia de valor. |

@@ -2,7 +2,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Ban, CheckCheck, RotateCcw } from 'lucide-react';
-import type { TxFilter } from '../../../core';
+import type { Batch, TxFilter } from '../../../core';
 import { useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -18,6 +18,10 @@ import { useBatch, useCurrency, useLookups } from '../data';
 import { batchBalance } from '../logic/batch';
 import { belongsTo } from '../logic/workspace';
 import '../ledger.css';
+
+/** Qué es la cifra: con mezcla o con un papel de dos totales, se dice. */
+const sumLabel = ({ paper }: Batch) =>
+  paper.rule === 'in' ? 'ledger.batch.onlyIn' : paper.rule === 'out' ? 'ledger.batch.onlyOut' : paper.rule === 'net' && paper.sense === 'mixed' ? 'ledger.batch.net' : 'ledger.batch.sum';
 
 export function Component() {
   const t = useT();
@@ -41,7 +45,7 @@ export function Component() {
   const restore = useCuadraMutation((c, _: void) => c.batches.restore(batchId), {
     successToast: (o) => ({ key: 'ledger.batch.toast.restored', params: { n: o.restoredCount } }),
   });
-  const balance = batch === null || totals.data === undefined ? null : batchBalance(batch, totals.data);
+  const balance = batch === null ? null : batchBalance(batch);
   const flows = totals.data !== undefined && (totals.data.inMinor !== 0 || totals.data.outMinor !== 0);
 
   const pick = useRef<() => void>(() => undefined);
@@ -87,20 +91,20 @@ export function Component() {
           ) : (
             <section className="lg-batch" aria-label={t('ledger.batch.balance')}>
               {/* Primero, si cuadra; debajo, con qué se compara. */}
-              {balance.differenceMinor === null || batch.activeCount === 0 ? null : balance.differenceMinor === 0 ? (
+              {balance.gap === null || batch.activeCount === 0 ? null : balance.balanced ? (
                 <p className="lg-batch__verdict lg-batch__verdict--ok">
                   <Stamp size="2.5rem" />
                   {t('ledger.batch.balanced')}
                 </p>
               ) : (
                 <p className="lg-batch__verdict">
-                  {t(balance.differenceMinor < 0 ? 'ledger.batch.missingAmount' : 'ledger.batch.extraAmount')}{' '}
-                  <AmountText minor={Math.abs(balance.differenceMinor)} currency={currency} size="m" neutral />
+                  {t(balance.gap.status === 'missing' ? 'ledger.batch.missingAmount' : 'ledger.batch.extraAmount')}{' '}
+                  <AmountText minor={balance.gap.gapMinor} currency={currency} size="m" neutral />
                 </p>
               )}
               <dl className="lg-batch__sums">
                 <div>
-                  <dt>{t('ledger.batch.sum')}</dt>
+                  <dt>{t(sumLabel(batch))}</dt>
                   <dd>
                     <AmountText minor={balance.sumMinor} currency={currency} size="m" neutral />
                   </dd>
@@ -114,7 +118,7 @@ export function Component() {
                   </div>
                 ) : null}
               </dl>
-              {batch.controlMismatchAccepted && balance.differenceMinor !== 0 && batch.activeCount > 0 ? <p className="lg-batch__note">{t('ledger.batch.accepted')}</p> : null}
+              {batch.controlMismatchAccepted && !balance.balanced && batch.activeCount > 0 ? <p className="lg-batch__note">{t('ledger.batch.accepted')}</p> : null}
               {/* Anulado entero, lo único que queda por hacer es restaurarlo; lo demás se usa poco y va en ⋯. */}
               {balance.canRestore && !balance.canVoid ? (
                 <div className="lg-batch__actions">

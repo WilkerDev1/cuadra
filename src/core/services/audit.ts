@@ -193,9 +193,11 @@ export async function transactionHistory(ex: SqlExecutor, id: Id): Promise<Audit
      WHERE (a.entity_type = 'transaction' AND a.entity_id IN (${marks(sides.length)}))
         OR (a.entity_type = 'transfer' AND a.entity_id = ?)
         OR a.id IN (SELECT c.action_id FROM audit_log_changes c WHERE c.entity_id IN (${marks(sides.length)}))
-        OR (a.batch_id = ? AND a.action IN (${marks(BATCH_CREATE_ACTIONS.length)}))
+        OR (a.batch_id = ? AND a.action IN (${marks(BATCH_CREATE_ACTIONS.length)}) AND a.message <> 'audit.batch.append'
+            AND NOT EXISTS (SELECT 1 FROM audit_log_changes c JOIN audit_log p ON p.id = c.action_id
+              WHERE c.entity_id IN (${marks(sides.length)}) AND c.path = '*' AND p.message = 'audit.batch.append'))
      ORDER BY a.at DESC, a.id DESC`,
-    [...sides, tx.transfer_group_id, ...sides, tx.batch_id, ...BATCH_CREATE_ACTIONS],
+    [...sides, tx.transfer_group_id, ...sides, tx.batch_id, ...BATCH_CREATE_ACTIONS, ...sides],
   );
   return withChanges(ex, records, sides);
 }
