@@ -10,7 +10,7 @@
 }
 .cls-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .cls-month { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); }
-.cls-month::first-letter, .cls-name::first-letter { text-transform: uppercase; }
+.cls-month::first-letter, .cls-name::first-letter, .cls-running .ui-piece__name::first-letter { text-transform: uppercase; }
 .cls-name { display: inline-block; white-space: normal; }
 .cls-meta { display: grid; white-space: normal; }
 .cls-meta__code { font-variant-numeric: var(--num); }
@@ -23,3 +23,8 @@
 .cls-done { display: grid; justify-items: start; gap: var(--s-3); }
 .cls-done__code { font: var(--type-title-lg); font-variant-numeric: var(--num); letter-spacing: 0.04em; }
 .cls-form { display: grid; gap: var(--s-4); }
+
+/* Lo que falta del mes en curso: la columna del dinero solo si hay dinero */
+.cls-pending { --leaf-sum: 0rem; }
+.cls-pending .ui-leaf__sum:empty { display: none; }
+.cls-running .ui-piece__name { display: inline-block; }

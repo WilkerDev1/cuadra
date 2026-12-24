@@ -7,16 +7,18 @@ import { obligationName, type Landing } from '../../../app/data/attention';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAuth, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
+import { formatPeriodParam, PARAM } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useDestinations } from '../../../app/registry/hooks';
 import { hasScreen } from '../../../app/registry/entities';
 import { hrefOf, resolveTo } from '../../../app/registry/links';
+import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { hasKey, useT } from '../../../i18n';
 import { formatDate, formatPeriod, getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, EmptyState, Field, IconButton, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, Field, IconButton, Input, LeafRows, List, ListItem, PageHeader, Piece, Pieces, Skeleton, TintMark } from '../../../ui';
 import { isMonthEnd, stepHref, stepNames } from '../logic';
 import '../closing.css';
 
@@ -59,12 +61,84 @@ export function Component() {
               setClosed(c);
             }}
           />
-        ) : active.length === 0 ? (
-          <EmptyState message={t('closing.empty')} />
+        ) : through === null ? (
+          <CurrentMonth min={suggestion.data.minDate} max={suggestion.data.maxDate} />
         ) : null}
         {past.data.length === 0 ? null : <Past closings={past.data} latest={active[0]?.id ?? null} onReopened={() => setClosed(null)} />}
       </div>
     </div>
+  );
+}
+
+/** A qué pantalla lleva cada cosa pendiente. */
+function useLanding(ws: string): Landing {
+  const destinations = useDestinations();
+  return (id) => {
+    const d = destinations.find((x) => x.id === id);
+    return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
+  };
+}
+
+/** Sin un mes terminado que cerrar: el que va corriendo y lo que ya le falta. */
+function CurrentMonth({ min, max }: { min: IsoDate | null; max: IsoDate }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const go = useGo();
+  const currency = useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
+  const textOf = useStepText();
+  const landingOf = useLanding(ws);
+  // Cerrado hasta hoy mismo: no queda nada que mirar.
+  const open = min === null || min <= max;
+  const review = useCuadraQuery({ key: ['monthClose.review', ws, max], tables: [...TABLES], fn: (c) => c.monthClose.review(ws, max), enabled: open });
+  if (!open) return null;
+  if (review.error !== null) return <Banner tone="error" title={errorMessage(review.error, t)} />;
+  if (review.data === undefined) return <Skeleton rows={4} />;
+
+  const pending = review.data.steps.filter((s) => !s.done);
+  const banks = pending.find((s) => s.key === 'banks');
+  const reconcile = banks === undefined ? null : stepHref(banks, ws, landingOf, hasScreen);
+  const [year = 0, month = 1] = max.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  const movements = `${resolveTo('workspace', 'movimientos', ws)}?${PARAM.period}=${formatPeriodParam({ from: `${max.slice(0, 7)}-01`, to: max })}`;
+  const name = formatPeriod(max, 'month');
+  const { icon, tint } = thingMark('closing');
+  return (
+    <Pieces label={t('closing.steps')}>
+      <Piece
+        className="cls-running"
+        tint={tint}
+        mark={<TintMark tint={tint} icon={icon} size="3.5rem" />}
+        name={name}
+        href={hrefOf(movements)}
+        onOpen={() => go(movements)}
+        meta={[t('closing.month.from', { date: formatDate(next) }), ...(pending.length === 0 ? [t('closing.month.clean')] : [])]}
+        {...(reconcile === null
+          ? {}
+          : {
+              actions: (
+                <Button variant="filled" onClick={() => go(reconcile)}>
+                  {t('closing.reconcile')}
+                </Button>
+              ),
+            })}
+      >
+        <LeafRows
+          className="cls-pending"
+          label={t('closing.steps')}
+          rows={pending.map((s) => {
+            // Conciliar ya tiene su botón.
+            const to = s === banks ? null : stepHref(s, ws, landingOf, hasScreen);
+            return {
+              id: s.key,
+              title: t(`closing.step.${s.key}`),
+              meta: textOf(s),
+              ...(s.amountMinor === null ? {} : { amount: <AmountText minor={s.amountMinor} currency={currency} neutral /> }),
+              ...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) }),
+            };
+          })}
+        />
+      </Piece>
+    </Pieces>
   );
 }
 
@@ -101,11 +175,7 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
   const nameOf = useClosingName();
   const textOf = useStepText();
   const notedOf = useNotedText();
-  const destinations = useDestinations();
-  const landingOf: Landing = (id) => {
-    const d = destinations.find((x) => x.id === id);
-    return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
-  };
+  const landingOf = useLanding(ws);
   const [asking, setAsking] = useState(false);
   const [dates, setDates] = useState(false);
   const name = nameOf(review.throughDate);
