@@ -212,8 +212,7 @@ async function invoices(desk: Desk, input: Input): Promise<Result> {
     let id: string;
     if (RefBook.looksLikeRef(said)) id = fromRef(desk, 'factura', own('cual'), said);
     else {
-      const found = (await cuadra.invoices.list(ws, { text: said.replace(/^#|^n\.?º?\s*/i, ''), limit: 50 })).items;
-      const exact = found.filter((i) => String(i.number) === said.replace(/\D/g, '') || i.fiscalNumber === said.toUpperCase());
+      const exact = (await cuadra.invoices.list(ws, { code: said, limit: 50 })).items;
       if (exact.length !== 1) {
         const options = exact.map((i) => phrase`${wordOf(DOCUMENTS, i.kind)} ${count(i.number ?? 0)} (${desk.ref('factura', i.id)})`);
         throw exact.length === 0
