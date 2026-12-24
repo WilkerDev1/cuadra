@@ -97,9 +97,15 @@ export function outlookOf(charges: readonly OpenCharge[], installments: readonly
     if (dueDate !== null && (part.dueDate === null || dueDate < part.dueDate)) Object.assign(part, { dueDate, installment });
     else if (dueDate === null && installment !== null && (part.installment === null || installment.date < part.installment.date)) part.installment = installment;
   };
-  const quotas = new Map(installments.map((i) => [i.debtId, i]));
+  // Una deuda puede llevar varios fijos: cuenta la fecha que llega antes y, si caen el mismo día, lo de todos.
+  const quotas = new Map<Id, NextInstallment>();
+  for (const i of installments) {
+    const q = quotas.get(i.debtId);
+    if (q === undefined || i.date < q.date) quotas.set(i.debtId, i);
+    else if (i.date === q.date) quotas.set(i.debtId, { ...q, amountMinor: Money.add(q.amountMinor, i.amountMinor) });
+  }
   // De cada cuota, lo que aún no se ha cubierto con los cargos ya vistos: una deuda puede llevar varios.
-  const left = new Map(installments.map((i) => [i.debtId, i.amountMinor]));
+  const left = new Map([...quotas].map(([id, q]) => [id, q.amountMinor]));
   for (const c of charges) {
     const quota = c.dueDate === null ? quotas.get(c.debtId) : undefined;
     if (quota === undefined) add(c, dueWhen(c.dueDate, today), c.amountMinor, c.dueDate, null);
