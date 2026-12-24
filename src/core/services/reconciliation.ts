@@ -195,7 +195,7 @@ export interface ReconciliationService {
   /** Lee y dice qué se va a traer, sin guardar nada. */
   preview(input: StatementInput): Promise<StatementPreview>;
   /** Abre la conciliación, marca lo seguro y recuerda cómo se leyó el archivo de esa cuenta. */
-  start(input: StatementInput): Promise<Mutation<StatementView>>;
+  start(input: StatementInput, opts?: { propose?: boolean }): Promise<Mutation<StatementView>>;
   get(id: Id): Promise<StatementView>;
   /** La que está abierta en esa cuenta. */
   current(accountId: Id): Promise<StatementView | null>;
@@ -864,12 +864,12 @@ async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Pro
   return { proposals, near, late };
 }
 
-async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<StatementView> {
+async function loadView(tx: SqlExecutor, id: Id, today: IsoDate, propose = true): Promise<StatementView> {
   const core = await loadCore(tx, id);
   const open = core.row.status === 'open';
   let missing: StatementMovement[] = [];
   let earlier: StatementView['earlier'] = null;
-  if (open) {
+  if (open && propose) {
     const rows = await loadFree(tx, core.account.id, windowStart(core), core.row.through_date, MAX_MISSING);
     missing = rows.map(toMovement);
     const start = rows.length === MAX_MISSING ? rows.at(-1)! : null;
@@ -882,7 +882,10 @@ async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<Statem
       if (Number(before?.n ?? 0) > 0) earlier = { count: Number(before!.n), amountMinor: Number(before!.minor), throughDate: start === null ? addDays(limit, -1) : limit, beforeSeq: start === null ? null : Number(start.seq) };
     }
   }
-  const { proposals, near, late } = open ? await proposalsFor(tx, core, await loadUpcoming(tx, core.row.workspace_id, today)) : { proposals: new Map<Id, StatementProposal>(), near: new Map<Id, NearMatch>(), late: [] };
+  const { proposals, near, late } =
+    open && propose
+      ? await proposalsFor(tx, core, await loadUpcoming(tx, core.row.workspace_id, today))
+      : { proposals: new Map<Id, StatementProposal>(), near: new Map<Id, NearMatch>(), late: [] };
   // Lo que se ofrece desde después del cierre se lista con lo demás: su fila lo nombra y se puede elegir a mano.
   const listed = new Set(missing.map((m) => m.id));
   missing = [...late.filter((m) => !listed.has(m.id)), ...missing];
@@ -973,7 +976,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
   return {
     preview: (input) => readTx(deps, async (tx) => (await prepare(tx, input, deps.clock.today())).preview),
 
-    async start(input) {
+    async start(input, opts) {
       const workspaceId = (await requireAccount(deps.driver, input.accountId)).workspace_id;
       return mutate(deps, workspaceId, 'reconciliation.start', async (ctx) => {
         const today = ctx.clock.today();
@@ -1027,7 +1030,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
           params: { source: row.source, fileName: row.file_name, lines: lines.length, closingMinor },
           changes,
         }));
-        return loadView(ctx.tx, row.id, today);
+        return loadView(ctx.tx, row.id, today, opts?.propose !== false);
       });
     },
 

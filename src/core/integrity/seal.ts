@@ -155,7 +155,7 @@ export async function currentSeals(tx: SqlExecutor, workspaceId: Id): Promise<Se
 /** Último sello de cada movimiento según la cadena de un ámbito. */
 async function lastSeals(tx: SqlExecutor, scope: string, ids: readonly Id[]): Promise<Map<Id, string>> {
   const rows = await tx.all<{ id: string; hash: string }>(
-    `SELECT s.transaction_id AS id, s.hash AS hash FROM audit_seals s JOIN audit_chain c ON c.action_id = s.action_id
+    `SELECT s.transaction_id AS id, s.hash AS hash FROM audit_seals s CROSS JOIN audit_chain c ON c.action_id = s.action_id
      WHERE s.transaction_id IN (SELECT value FROM json_each(?)) AND c.scope = ? ORDER BY c.pos`,
     [JSON.stringify(ids), scope],
   );
@@ -302,7 +302,7 @@ export async function sealAction(tx: SqlExecutor, actionId: Id, mayHaveMovements
            'x', json(${TAXES_EXPR}),
            'before', u.before,
            'last_seal', CASE WHEN u.before IS NOT NULL THEN (
-             SELECT s.hash FROM audit_seals s JOIN audit_chain c ON c.action_id = s.action_id
+             SELECT s.hash FROM audit_seals s CROSS JOIN audit_chain c ON c.action_id = s.action_id
              WHERE s.transaction_id = t.id AND c.scope = t.workspace_id ORDER BY c.pos DESC LIMIT 1
            ) END
          ))

@@ -231,13 +231,16 @@ export async function seedStatement(ctx: ExtrasContext, s: DemoStatement, openin
     ...lines.map((l) => [l.date, l.description.replace(/[",\n]/g, ' '), l.amountMinor < 0 ? money(-l.amountMinor) : '', l.amountMinor > 0 ? money(l.amountMinor) : ''].join(',')),
   ].join('\n');
   clock.at(plan.anchor, -90);
-  await createReconciliationService(deps).start({
-    accountId,
-    source: { kind: 'text', text },
-    openingMinor,
-    closingMinor: lines.reduce((n, l) => n + l.amountMinor, openingMinor),
-    throughDate: plan.anchor,
-  });
+  await createReconciliationService(deps).start(
+    {
+      accountId,
+      source: { kind: 'text', text },
+      openingMinor,
+      closingMinor: lines.reduce((n, l) => n + l.amountMinor, openingMinor),
+      throughDate: plan.anchor,
+    },
+    { propose: false },
+  );
   step(1);
 }
 

@@ -220,6 +220,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       let maxBytes = 0;
       for (let i = 0; i < len; i++) {
         const v = params[i];
+        if (v === null || v === undefined || typeof v === 'number') continue;
         if (typeof v === 'string') maxBytes += v.length * 3;
         else if (v instanceof Uint8Array || v instanceof ArrayBuffer) maxBytes += v.byteLength;
       }
@@ -229,6 +230,42 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       for (let i = 0; i < len; i++) {
         const v = params[i];
         if (v === null || v === undefined) continue;
+        const t = typeof v;
+        if (t === 'string') {
+          const s = v as string;
+          const slen = s.length;
+          if (slen === 0) {
+            const rc = bindText(pStmt, i + 1, scratchPtr, 0, SQLITE_STATIC);
+            if (rc !== 0) throwRc(rc);
+            continue;
+          }
+          let written = slen;
+          let ascii = true;
+          for (let j = 0; j < slen; j++) {
+            const c = s.charCodeAt(j);
+            if (c > 0x7f) {
+              ascii = false;
+              break;
+            }
+            heap[pos + j] = c;
+          }
+          if (!ascii) written = encoder.encodeInto(s, heap.subarray(pos)).written;
+          const rc = bindText(pStmt, i + 1, pos, written, SQLITE_STATIC);
+          if (rc !== 0) throwRc(rc);
+          pos += written;
+          continue;
+        }
+        if (t === 'number') {
+          const n = v as number;
+          const rc =
+            (n | 0) === n
+              ? bindInt(pStmt, i + 1, n)
+              : Number.isInteger(n)
+                ? bindInt64(pStmt, i + 1, BigInt(n))
+                : bindDouble(pStmt, i + 1, n);
+          if (rc !== 0) throwRc(rc);
+          continue;
+        }
         pos = bindNonNull(pStmt, i + 1, v, heap, pos);
       }
       return;
@@ -241,6 +278,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       const p = named[i]!;
       const value = Object.hasOwn(record, p.bare) ? record[p.bare] : record[p.raw];
       if (value === undefined) throw new SqlError(`Falta el parámetro ${p.raw}`);
+      if (value === null || typeof value === 'number') continue;
       if (typeof value === 'string') maxBytes += value.length * 3;
       else if (value instanceof Uint8Array) maxBytes += value.byteLength;
     }

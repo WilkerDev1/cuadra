@@ -2,10 +2,9 @@
 // se incrementan para que los ids salgan estrictamente ordenados (el historial ordena por id).
 import type { Clock, IdGen } from './ports';
 
-const RAND_BITS = 74n; // 12 (rand_a) + 62 (rand_b)
-const RAND_MAX = (1n << RAND_BITS) - 1n;
-/** Al cambiar de milisegundo se deja libre el bit alto para que haya margen de incremento. */
-const FRESH_MASK = (1n << (RAND_BITS - 1n)) - 1n;
+const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+const TWO_POW_30 = 0x40000000;
+const TWO_POW_32 = 0x100000000;
 
 export interface UuidV7GenOptions {
   /** Milisegundos Unix (por defecto Date.now). */
@@ -32,19 +31,31 @@ function cryptoRandom(bytes: Uint8Array<ArrayBuffer>): void {
   randPoolPos += n;
 }
 
-function bytesToBigInt(bytes: Uint8Array): bigint {
-  let n = 0n;
-  for (const b of bytes) n = (n << 8n) | BigInt(b);
-  return n;
-}
-
-function format(ms: bigint, rand: bigint): string {
-  const randA = (rand >> 62n) & 0xfffn;
-  const randB = rand & ((1n << 62n) - 1n);
-  const hi = (ms << 16n) | (0x7n << 12n) | randA; // 64 bits: tiempo, versión 7, rand_a
-  const lo = (0b10n << 62n) | randB; // 64 bits: variante 10, rand_b
-  const hex = hi.toString(16).padStart(16, '0') + lo.toString(16).padStart(16, '0');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+function formatParts(ms: number, randA: number, randBHi: number, randBLo: number): string {
+  const msHi = Math.floor(ms / TWO_POW_32);
+  const msLo = ms >>> 0;
+  return (
+    HEX[(msHi >>> 8) & 0xff]! +
+    HEX[msHi & 0xff]! +
+    HEX[(msLo >>> 24) & 0xff]! +
+    HEX[(msLo >>> 16) & 0xff]! +
+    '-' +
+    HEX[(msLo >>> 8) & 0xff]! +
+    HEX[msLo & 0xff]! +
+    '-' +
+    HEX[0x70 | ((randA >>> 8) & 0x0f)]! +
+    HEX[randA & 0xff]! +
+    '-' +
+    HEX[0x80 | ((randBHi >>> 24) & 0x3f)]! +
+    HEX[(randBHi >>> 16) & 0xff]! +
+    '-' +
+    HEX[(randBHi >>> 8) & 0xff]! +
+    HEX[randBHi & 0xff]! +
+    HEX[(randBLo >>> 24) & 0xff]! +
+    HEX[(randBLo >>> 16) & 0xff]! +
+    HEX[(randBLo >>> 8) & 0xff]! +
+    HEX[randBLo & 0xff]!
+  );
 }
 
 /** Generador UUIDv7 monótono (también si el reloj retrocede: reutiliza el último milisegundo). */
@@ -52,28 +63,49 @@ export function createUuidV7Gen(opts: UuidV7GenOptions = {}): IdGen {
   const now = opts.now ?? Date.now;
   const random = opts.random ?? cryptoRandom;
   const buffer = new Uint8Array(10); // 80 bits ≥ 74
-  let lastMs = -1n;
-  let lastRand = 0n;
+  let lastMs = -1;
+  // 74 bits divididos en 12 (randA) + 30 (randBHi) + 32 (randBLo), sin BigInt.
+  let randA = 0;
+  let randBHi = 0;
+  let randBLo = 0;
+
+  const sampleFresh = (): void => {
+    random(buffer);
+    // Bit alto de los 74 (bit 11 de randA) queda a 0 para dejar margen de incremento dentro del mismo ms.
+    randA = ((buffer[0]! & 1) << 10) | (buffer[1]! << 2) | (buffer[2]! >>> 6);
+    randBHi = (((buffer[2]! & 0x3f) << 24) | (buffer[3]! << 16) | (buffer[4]! << 8) | buffer[5]!) >>> 0;
+    randBLo = ((buffer[6]! << 24) | (buffer[7]! << 16) | (buffer[8]! << 8) | buffer[9]!) >>> 0;
+  };
+
   return {
     next(): string {
-      let ms = BigInt(Math.max(0, Math.floor(now())));
+      let ms = Math.max(0, Math.floor(now()));
       if (ms > lastMs) {
-        random(buffer);
-        lastRand = bytesToBigInt(buffer) & FRESH_MASK;
+        sampleFresh();
         lastMs = ms;
       } else {
         ms = lastMs;
         random(buffer);
         // Incremento aleatorio pequeño (1..2^16) para no revelar el orden exacto de generación.
-        lastRand += 1n + (bytesToBigInt(buffer.subarray(0, 2)) & 0xffffn);
-        if (lastRand > RAND_MAX) {
-          lastMs += 1n;
-          ms = lastMs;
-          random(buffer);
-          lastRand = bytesToBigInt(buffer) & FRESH_MASK;
+        const inc = 1 + ((buffer[0]! << 8) | buffer[1]!);
+        const lo = randBLo + inc;
+        if (lo >= TWO_POW_32) {
+          randBLo = lo - TWO_POW_32;
+          randBHi += 1;
+          if (randBHi >= TWO_POW_30) {
+            randBHi = 0;
+            randA += 1;
+            if (randA > 0xfff) {
+              lastMs += 1;
+              ms = lastMs;
+              sampleFresh();
+            }
+          }
+        } else {
+          randBLo = lo;
         }
       }
-      return format(ms, lastRand);
+      return formatParts(ms, randA, randBHi, randBLo);
     },
   };
 }

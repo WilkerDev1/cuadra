@@ -314,6 +314,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
 
   const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length + p.cards.length + p.reconciled.length + extraUnits(p);
 
+  let scratchTxDeferred = false;
+
   async function seedPlan(
     p: DemoPlan,
     report: (phase: DemoPhase, done: number, total: number) => void,
@@ -655,6 +657,14 @@ export function createDemoService(deps: CoreDeps): DemoService {
       await countUpTo(null);
       flush();
       await flushRun();
+      // Los índices de transactions se usan mucho en los pasos siguientes (ediciones, deudas, facturas, conciliación,
+      // cierre y verificación de capacidad): crearlos ya en bloque evita escaneos completos en todo lo que sigue.
+      if (scratchTxDeferred) {
+        await runSeries(
+          deps.driver,
+          SCRATCH_TX_INDEX_DDL.map((idx) => ({ sql: idx.create })),
+        );
+      }
 
       // ── Historia ──
       const ref = (r: string): Id => {
@@ -809,7 +819,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
       const reconciledAt = new Map<string, number>();
       for (const key of p.reconciled) {
         const accountId = lookup(keys.accounts, key, 'account');
-        const { statement } = (await reconciliation.start({ accountId, closingMinor: 0, throughDate: lastMonth })).value;
+        const { statement } = (await reconciliation.start({ accountId, closingMinor: 0, throughDate: lastMonth }, { propose: false })).value;
         const marked = await reconciliation.markBefore(statement.id);
         await reconciliation.update(statement.id, { closingMinor: marked.value.reconciledMinor });
         await reconciliation.finish(statement.id);
@@ -914,11 +924,16 @@ export function createDemoService(deps: CoreDeps): DemoService {
     await runSeries(tx, steps);
   }
 
-/** Índices secundarios no únicos que se quitan en la base scratch y se recrean si se adopta la imagen entera. */
-const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
+/** Índices de `transactions` que se quitan solo durante la carga masiva y se crean en bloque justo al terminarla. */
+const SCRATCH_TX_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
   { name: 'tx_ws_date', create: 'CREATE INDEX IF NOT EXISTS tx_ws_date ON transactions (workspace_id, date, account_id, seq)' },
   { name: 'tx_ws_status', create: 'CREATE INDEX IF NOT EXISTS tx_ws_status ON transactions (workspace_id, status, date, recorded_at, id)' },
   { name: 'tx_ws_book', create: 'CREATE INDEX IF NOT EXISTS tx_ws_book ON transactions (workspace_id, account_id, date, status, kind, direction, amount_minor)' },
+];
+
+/** Índices secundarios no únicos que se quitan en la base scratch y se recrean si se adopta la imagen entera. */
+const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
+  ...SCRATCH_TX_INDEX_DDL,
   { name: 'tfv_field_option', create: 'CREATE INDEX IF NOT EXISTS tfv_field_option ON transaction_field_values (field_id, value_option_id)' },
   { name: 'tfv_option', create: 'CREATE INDEX IF NOT EXISTS tfv_option ON transaction_field_values (value_option_id) WHERE value_option_id IS NOT NULL' },
   { name: 'audit_ws_at', create: 'CREATE INDEX IF NOT EXISTS audit_ws_at ON audit_log (workspace_id, at)' },
@@ -1078,6 +1093,7 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
         await deps.driver.exec(
           `PRAGMA foreign_keys = OFF;\n${SCRATCH_INDEX_DDL.map((idx) => `DROP INDEX IF EXISTS ${idx.name};`).join('\n')}`,
         );
+        scratchTxDeferred = true;
       }
       try {
         const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];
@@ -1111,6 +1127,7 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
           };
         });
       } finally {
+        scratchTxDeferred = false;
         if (!deps.driver.info.persistent) {
           await deps.driver.exec('PRAGMA foreign_keys = ON').catch(() => undefined);
         }
