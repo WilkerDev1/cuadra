@@ -169,6 +169,17 @@ export async function findDuplicates(tx: SqlExecutor, workspaceId: Id, opts: { s
 export type ChargeDraft = Omit<Charge, 'batchId'> & { editing?: readonly Id[] };
 export type ExistingCharge = Pick<ChargeRow, 'id' | 'seq' | 'accountId' | 'direction' | 'amountMinor' | 'date' | 'description'>;
 
+/** Subconsulta JSON con los candidatos a duplicado en cuentas y ventana de fechas, para combinar con otras lecturas. */
+export const nearChargesJsonSql = (accountsParam = ':dupAccounts', fromParam = ':dupFrom', toParam = ':dupTo'): string =>
+  `(SELECT json_group_array(json_object(
+      'id', t.id, 'seq', t.seq, 'accountId', t.account_id, 'direction', t.direction,
+      'amountMinor', ${AMOUNT}, 'date', t.date, 'description', t.description
+    )) FROM transactions t
+    WHERE t.account_id IN (SELECT value FROM json_each(${accountsParam}))
+      AND t.date BETWEEN ${fromParam} AND ${toParam} AND ${COUNTS})`;
+
+export { DUPLICATE_DAYS };
+
 /**
  * Con qué movimiento ya anotado choca cada borrador, o null. `candidates`: los activos de esas cuentas y fechas, si
  * quien llama ya los leyó. Solo cuando algo se parece se mira lo demás (referencias, costumbre, revisiones).

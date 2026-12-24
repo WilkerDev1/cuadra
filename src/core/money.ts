@@ -107,17 +107,34 @@ interface Unsigned {
   negative: boolean;
 }
 
+const parseRegexCache = new Map<string, { tokens: RegExp[]; allowed: RegExp }>();
+
+function parseRegexesFor(locale: string, currency: Currency, group: string, decimal: string): { tokens: RegExp[]; allowed: RegExp } {
+  const key = `${locale}|${currency.code}|${currency.symbol ?? ''}`;
+  let hit = parseRegexCache.get(key);
+  if (hit === undefined) {
+    const tokens = [currency.symbol, ...intlSymbols(locale, currency.code), currency.code]
+      .filter((t): t is string => t !== undefined && t !== '')
+      .sort((a, b) => b.length - a.length)
+      .map((t) => new RegExp(escapeRegExp(t), 'gi'));
+    hit = {
+      tokens,
+      allowed: new RegExp(`^[0-9${escapeRegExp(group)}${escapeRegExp(decimal)}]+$`),
+    };
+    parseRegexCache.set(key, hit);
+  }
+  return hit;
+}
+
 /** Quita moneda y espacios, detecta el signo y valida la forma. No aplica allowNegative ni MAX. */
 function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned, MoneyParseError> {
   const { group, decimal } = separatorsFor(opts.locale);
   const digits = opts.currency.minorDigits;
+  const rx = parseRegexesFor(opts.locale, opts.currency, group, decimal);
   let s = normalizeSpaces(input);
 
   // Moneda: símbolo configurado, símbolos de Intl, código ISO y cualquier signo de moneda suelto.
-  const tokens = [opts.currency.symbol, ...intlSymbols(opts.locale, opts.currency.code), opts.currency.code]
-    .filter((t): t is string => t !== undefined && t !== '')
-    .sort((a, b) => b.length - a.length);
-  for (const token of tokens) s = s.replace(new RegExp(escapeRegExp(token), 'gi'), ' ');
+  for (const tokenRe of rx.tokens) s = s.replace(tokenRe, ' ');
   s = s.replace(/\p{Sc}/gu, ' ');
 
   // Los espacios solo se toleran como separador de grupo (fr-FR) o alrededor; se quitan.
@@ -142,8 +159,7 @@ function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned,
   if (s === '') return err('empty');
 
   // Solo quedan dígitos y separadores del locale.
-  const allowed = new RegExp(`^[0-9${escapeRegExp(group)}${escapeRegExp(decimal)}]+$`);
-  if (!allowed.test(s)) return err('not_a_number');
+  if (!rx.allowed.test(s)) return err('not_a_number');
 
   const decimalCount = s.split(decimal).length - 1;
   const groupCount = s.split(group).length - 1;

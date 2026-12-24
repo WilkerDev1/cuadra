@@ -4,6 +4,7 @@
 import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../../core/errors';
+import { withOpfs } from '../../test/fakeOpfs';
 import { openDatabase, openImage, type OpenedDatabase } from '../index';
 import { SqlError } from '../errors';
 import { migrate, readSchemaVersion } from '../migrate';
@@ -18,50 +19,6 @@ const loadSqlite = () => (sqlitePromise ??= sqlite3InitModule());
 
 interface FakeWorker extends WorkerPortLike {
   readonly terminated: boolean;
-}
-
-/**
- * El SQLite de Node con un OPFS de mentira: los archivos viven en `files` y sobreviven al «worker». `fail` hace fallar
- * la instalación, como cuando el worker de la página anterior aún no soltó los archivos.
- */
-function withOpfs(files: Map<string, Uint8Array>, fail: () => boolean = () => false): () => Promise<Sqlite3Static> {
-  return async () => {
-    const real = await loadSqlite();
-    class PoolDb extends real.oo1.DB {
-      constructor(private readonly file: string) {
-        super(':memory:', 'c');
-        const bytes = files.get(file);
-        if (bytes === undefined) {
-          files.set(file, new Uint8Array());
-        } else if (bytes.byteLength > 0) {
-          const p = real.wasm.allocFromTypedArray(bytes);
-          const flags = real.capi.SQLITE_DESERIALIZE_FREEONCLOSE | real.capi.SQLITE_DESERIALIZE_RESIZEABLE;
-          this.checkRc(real.capi.sqlite3_deserialize(this.pointer!, 'main', p, bytes.byteLength, bytes.byteLength, flags));
-        }
-      }
-      override close(): void {
-        if (this.pointer !== undefined) files.set(this.file, real.capi.sqlite3_js_db_export(this.pointer));
-        super.close();
-      }
-    }
-    const pool = {
-      isPaused: () => false,
-      pauseVfs: () => undefined,
-      getFileNames: () => [...files.keys()],
-      importDb: async (name: string, bytes: Uint8Array) => {
-        files.set(name, bytes.slice());
-        return bytes.byteLength;
-      },
-      unlink: (name: string) => files.delete(name),
-      OpfsSAHPoolDb: PoolDb,
-    };
-    return Object.assign(Object.create(real) as Sqlite3Static, {
-      installOpfsSAHPoolVfs: async () => {
-        if (fail()) throw new Error('NoModificationAllowedError: Access Handles cannot be created');
-        return pool as never;
-      },
-    });
-  };
 }
 
 function fakeWorker(store: ByteStore | null, persistDelayMs = 5, load: () => Promise<Sqlite3Static> = loadSqlite): FakeWorker {
@@ -365,7 +322,7 @@ describe('openDatabase', () => {
       opfsMarker,
       retryDelaysMs: [1, 1, 1],
       spawnWorker: () => {
-        const w = fakeWorker(store, 5, withOpfs(files, () => failures-- > 0));
+        const w = fakeWorker(store, 5, withOpfs(loadSqlite, files, () => failures-- > 0));
         spawned.push(w);
         return w;
       },
@@ -391,7 +348,7 @@ describe('openDatabase', () => {
       ...deps(store),
       opfsMarker: marker(true),
       retryDelaysMs: [1, 1],
-      spawnWorker: () => fakeWorker(store, 5, withOpfs(new Map(), () => true)),
+      spawnWorker: () => fakeWorker(store, 5, withOpfs(loadSqlite, new Map(), () => true)),
     };
     await expect(openDatabase({}, options)).rejects.toMatchObject({ name: 'DataError', code: 'storage_unavailable' });
     expect(await store.keys()).toEqual([]);
@@ -405,7 +362,7 @@ describe('openDatabase', () => {
     await before.close();
 
     const files = new Map<string, Uint8Array>();
-    const options = { ...deps(store), opfsMarker: marker(), spawnWorker: () => fakeWorker(store, 5, withOpfs(files)) };
+    const options = { ...deps(store), opfsMarker: marker(), spawnWorker: () => fakeWorker(store, 5, withOpfs(loadSqlite, files)) };
     const after = await openDatabase({}, options);
     expect(after.info.kind).toBe('wasm-opfs');
     expect(await after.get(READ_NOTE)).toEqual({ value: '"yo"' });
@@ -437,7 +394,7 @@ describe('dos libros, o ninguno donde había uno', () => {
   };
   const make = (store: ByteStore | null, files: Map<string, Uint8Array> | null, over: Parameters<typeof openDatabase>[1] = {}) => ({
     isTauri: () => false,
-    spawnWorker: () => fakeWorker(store, 5, files === null ? loadSqlite : withOpfs(files)),
+    spawnWorker: () => fakeWorker(store, 5, files === null ? loadSqlite : withOpfs(loadSqlite, files)),
     openByteStore: async () => store ?? Promise.reject(new Error('sin IndexedDB')),
     locks: null,
     storage: null,
