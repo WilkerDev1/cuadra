@@ -31,7 +31,10 @@ export function StoryRow({ story, place, part = false, said = false, row }: { st
   const t = useT('auditlog');
   const go = useGo();
   const { head } = story;
-  const { title, did } = entryParts(head, row.ctx);
+  const parts = entryParts(head, row.ctx);
+  // «Se anotó el n.º 12 con su factura»: el papel va en la frase, no en otro renglón.
+  const paper = story.paper === undefined ? '' : ` ${t(`paper.${story.paper.what}`, { n: story.paper.n })}`;
+  const { title, did } = parts.did === null ? { title: `${parts.title}${paper}`, did: null } : { title: parts.title, did: `${parts.did}${paper}` };
   // De un cambio a varios, la frase ya dice cómo quedaron; qué tenía cada uno está en su ficha.
   const lines = head.message.startsWith('audit.bulk.') ? [] : newsLines(head, row.ctx);
   const target = entryTarget(head, row.ws);

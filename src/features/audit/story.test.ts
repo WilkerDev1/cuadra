@@ -223,3 +223,44 @@ describe('deshacer un grupo desde el historial', () => {
     expect(translate('auditlog.undo.changed', { what: what!.name })).toBe('No se deshizo nada: «Arroz» cambió después.');
   });
 });
+
+describe('lo anotado con su papel es una sola cosa', () => {
+  const group = 'g1';
+  const file = (mime: string) => [{ entityId: 'tx1', path: 'attachment:a1', old: null, new: { mime } }];
+  const made = (over: Partial<AuditEntry> = {}) => entry(1, { action: 'create', message: 'audit.tx.create', group, ...over });
+  const added = (mime = 'image/jpeg') => entry(0, { action: 'attach', message: 'audit.attachment.add', group, changes: file(mime) });
+  const voucher = entry(0, { entityType: 'voucher', entityId: 'v1', message: 'audit.voucher.edit', group });
+  const taxId = entry(0, { entityType: 'option', entityId: 'p1', message: 'audit.contact.edit', group, changes: [{ entityId: 'p1', path: 'contact:tax_id', old: null, new: '999000012' }] });
+
+  it('el movimiento, su foto y su factura salen en un renglón, con un solo «Deshacer»', () => {
+    const run = [taxId, voucher, added(), made()];
+    const [story, ...rest] = tell(run);
+    expect(rest).toEqual([]);
+    expect(story).toMatchObject({ head: { message: 'audit.tx.create' }, parts: [], paper: { what: 'invoice', n: 1 } });
+    expect(undoOffer(story!, run)).toEqual({ how: 'group', all: null });
+    expect(flatten([story!], new Set([story!.key]))).toHaveLength(2);
+  });
+
+  it('sin factura, dice qué era el archivo', () => {
+    expect(tell([added(), made()])[0]!.paper).toEqual({ what: 'photo', n: 1 });
+    expect(tell([added('application/pdf'), made()])[0]!.paper).toEqual({ what: 'pdf', n: 1 });
+    expect(tell([added('application/pdf'), added(), made()])[0]!.paper).toEqual({ what: 'file', n: 2 });
+  });
+
+  it('un lote y lo que se deshizo, igual', () => {
+    expect(tell([added(), added(), made({ message: 'audit.batch.capture', entityType: 'batch' })])[0]!.paper).toEqual({ what: 'photo', n: 2 });
+    const back = (e: AuditEntry) => ({ ...e, undoes: 'g0' });
+    const gone = entry(0, { action: 'detach', message: 'audit.attachment.remove', group, changes: [{ entityId: 'tx1', path: 'attachment:a1', old: { mime: 'image/jpeg' }, new: null }] });
+    const [story, ...rest] = tell([back(voucher), back(gone), back(made({ action: 'void', message: 'audit.tx.void' }))]);
+    expect(rest).toEqual([]);
+    expect(story).toMatchObject({ head: { message: 'audit.tx.void' }, paper: { what: 'invoice', n: 1 } });
+  });
+
+  it('lo que un asistente hizo de más en el mismo grupo no se esconde', () => {
+    const phone = entry(0, { entityType: 'option', message: 'audit.contact.edit', group, changes: [{ entityId: 'p1', path: 'contact:phone', old: null, new: '809' }] });
+    expect(tell([phone, added(), made()])[0]!.parts).toHaveLength(3);
+    expect(tell([added(), made({ entityId: 'tx2' }), made()])[0]!.parts).toHaveLength(3);
+    // Sin grupo, cada cosa en su renglón.
+    expect(tell([added(), made()].map(({ group: _, ...e }) => e))).toHaveLength(2);
+  });
+});

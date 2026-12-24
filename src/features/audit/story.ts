@@ -10,6 +10,14 @@ const SAME_GESTURE_MS = 2_000;
 export interface Story extends Fix {
   /** Lo que se hizo de una vez: se despliega. Vacío si es una sola cosa. */
   parts: readonly Story[];
+  /** Entró (o salió) con su papel: es una sola cosa, y la frase lo dice. */
+  paper?: Paper;
+}
+
+/** `invoice`: con los datos de su factura. Lo demás, lo que es el archivo. */
+export interface Paper {
+  what: 'invoice' | 'photo' | 'pdf' | 'file';
+  n: number;
 }
 
 const ms = (e: AuditEntry): number => new Date(e.at).getTime();
@@ -20,6 +28,44 @@ const sameGesture = (newer: AuditEntry, older: AuditEntry): boolean =>
 
 /** Lo de un asistente va junto. Lo que ya es un gesto entero y se deshace entero va solo: junto a otro perdería su «Deshacer». */
 const gestureOf = (e: AuditEntry): string => e.group ?? (wholeGesture(e) ? e.id : e.message);
+
+/** Lo que anota dinero con papel y, si se deshizo, lo que lo anula. */
+const RECORDED = /^audit\.(tx\.create|split\.create|transferTax|batch\.(capture|append))$/;
+const TAKEN_BACK = /^audit\.((tx|split)\.void|batch\.void)$/;
+const ATTACHMENT = /^audit\.attachment\.(add|remove)$/;
+const VOUCHER = /^audit\.voucher\.(add|none|edit)$/;
+
+/** Lo que solo existe porque había un papel: sus archivos, su factura, el RNC que dio y el número que se escribió al leerla. */
+const comesWithPaper = (e: AuditEntry, recorded: ReadonlySet<string | null>): boolean =>
+  ATTACHMENT.test(e.message) ||
+  VOUCHER.test(e.message) ||
+  (e.message === 'audit.contact.edit' && e.changes.every((c) => c.path === 'contact:tax_id' || c.path === 'contact:tax_id_kind')) ||
+  (e.message === 'audit.tx.edit' && recorded.has(e.entityId) && e.changes.every((c) => c.path.startsWith('field:')));
+
+const mimesOf = (e: AuditEntry): string[] =>
+  e.changes.flatMap((c) => {
+    const file = (c.new ?? c.old) as { mime?: unknown } | null;
+    return c.path.startsWith('attachment:') && typeof file?.mime === 'string' ? [file.mime] : [];
+  });
+
+/** Un grupo que es un solo apunte con su papel: el apunte que da la cara y qué traía. `null`: es otra cosa. */
+function withPaperOf(same: readonly Story[]): { main: Story; paper: Paper } | null {
+  if (same.some((s) => s.head.group === undefined)) return null;
+  const pattern = same[0]!.head.undoes === undefined ? RECORDED : TAKEN_BACK;
+  const mains = same.filter((s) => pattern.test(s.head.message));
+  if (mains.length !== 1) return null;
+  const main = mains[0]!;
+  const rest = same.filter((s) => s !== main).map((s) => s.head);
+  // De un lote, los movimientos son los que llevan archivo.
+  const recorded = new Set([main.head.entityId, ...rest.filter((e) => ATTACHMENT.test(e.message)).map((e) => e.entityId)]);
+  if (!rest.every((e) => comesWithPaper(e, recorded))) return null;
+  const invoices = new Set(rest.filter((e) => VOUCHER.test(e.message)).map((e) => e.entityId)).size;
+  if (invoices > 0) return { main, paper: { what: 'invoice', n: invoices } };
+  const mimes = rest.flatMap(mimesOf);
+  if (mimes.length === 0) return null;
+  const what = mimes.every((m) => m.startsWith('image/')) ? 'photo' : mimes.every((m) => m === 'application/pdf') ? 'pdf' : 'file';
+  return { main, paper: { what, n: mimes.length } };
+}
 
 /**
  * Lo mismo hecho a varias cosas en el mismo gesto, junto donde estaba la primera. Lo distinto se queda como está, salvo lo
@@ -37,6 +83,11 @@ function foldGestures(stories: readonly Story[]): Story[] {
     }
     for (const same of together.values()) {
       const [top] = same;
+      const paper = same.length > 1 ? withPaperOf(same) : null;
+      if (paper !== null) {
+        out.push({ ...paper.main, paper: paper.paper });
+        continue;
+      }
       out.push(same.length === 1 ? top! : { key: `g:${top!.key}`, head: top!.head, times: same.reduce((n, s) => n + s.times, 0), parts: same });
     }
     i = end;

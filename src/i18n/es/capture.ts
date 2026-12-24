@@ -88,7 +88,6 @@ export default {
   'capture.invoice.turn.income': 'Poner Entrada',
   'capture.invoice.known': 'Esta factura ya está anotada.',
   'capture.invoice.see': 'Verla',
-  'capture.invoice.unbacked': 'Quedó anotado, pero sin los datos de la factura. {message}',
 
   'capture.done': 'Listo',
   'capture.saveAnother': 'Anotar y otro',

@@ -1,14 +1,15 @@
 // Guardar la hoja: las filas terminadas, en un solo lote y de una vez (`batches.save`, el único camino). Las demás se quedan,
 // con su motivo si fue el libro quien no las admitió, y al completarlas se añaden al mismo lote. Lo guardado sale del
-// borrador en la misma transacción. «Deshacer» anula lo que anotó ese guardado y lo devuelve a la hoja.
-import { useRef, useState } from 'react';
+// borrador en la misma transacción. «Deshacer» anula lo que anotó ese guardado y lo devuelve a la hoja. Las filas con
+// foto entran con ella y con los datos de su factura, todo de una vez: se deshace junto.
+import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { usePushToast } from '../../../app/data/hooks';
 import { backWithEcf } from '../../../app/record/ecfPhoto';
-import { useAttach } from '../../../app/record/Receipts';
-import type { BatchInput, BatchRowCheck, BatchSaveResult, Cuadra, Id, Minor, Mutation } from '../../../core';
+import { atOnce, BadPaper, readyPaper } from '../../../app/record/withPaper';
+import type { BatchInput, BatchRowCheck, BatchSaveResult, Cuadra, Id, Minor, Mutation, NewAttachment } from '../../../core';
 import { t as tGlobal } from '../../../i18n';
 import { rowErrorText } from '../components/rowError';
 import { defaultBatchLabel } from '../logic/batchLabel';
@@ -27,6 +28,8 @@ export interface SavedSheet {
   square: boolean;
   /** Lo que anotó este guardado: deshacer no toca lo que el lote ya tuviera. */
   only: readonly Id[];
+  /** Con papeles, lo que los deshace junto a los movimientos. */
+  group: Id | undefined;
   back: () => void;
 }
 
@@ -44,28 +47,54 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
   const pushToast = usePushToast();
   const [saved, setSaved] = useState<SavedSheet | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { attach } = useAttach();
-  const write = useCuadraMutation(
-    async (c: Cuadra, input: BatchInput): Promise<Mutation<Done>> => {
-      const r = await c.batches.save(input);
-      if (r.value.status !== 'saved') throw new NotSaved(r.value);
-      return { ...r, value: r.value };
-    },
-    { errorToast: false },
-  );
-  const takeBack = useCuadraMutation((c, s: Pick<SavedSheet, 'batchId' | 'only'>) => c.batches.void(s.batchId, tGlobal('capture.undoReason'), { only: s.only }));
+  // Las fotos de las filas se dejan listas según llegan: guardar no espera a encogerlas.
+  const photos = sheet.data.rows.flatMap((row) => {
+    const file = row.photo === undefined ? undefined : papers.files.get(row.photo);
+    return file == null ? [] : [{ row: row.id, file }];
+  });
+  const waiting = photos.map((p) => p.row).join(' ');
+  useEffect(() => {
+    for (const { file } of photos) void readyPaper(file).catch(() => undefined);
+  }, [waiting]);
   /** La factura leída en la foto respalda su movimiento, si la fila sigue diciendo su número. */
-  const back = async (id: Id, { row, result }: ReadyRow) => {
+  const back = async (c: Parameters<typeof backWithEcf>[0], id: Id, { row, result }: ReadyRow) => {
     const reading = row.photo === undefined ? undefined : receipts.readings.get(row.photo);
     if (reading == null || reading.known !== null || result.kind === 'transfer') return;
     const of = (role: string) => sheet.fields.find((f) => f.role === role)?.id;
     const number = result.values[of('reference') ?? ''];
     if (number !== undefined && (number.type !== 'text' || number.value.trim().toUpperCase() !== reading.draft.voucher)) return;
     const who = result.values[of('contact') ?? ''];
-    await backWithEcf(cuadra, id, reading, { contactId: who?.type === 'list' ? who.optionId : null }).catch((e: unknown) =>
-      pushToast({ message: 'capture.invoice.unbacked', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' }),
-    );
+    await backWithEcf(c, id, reading, { contactId: who?.type === 'list' ? who.optionId : null });
   };
+  const write = useCuadraMutation(
+    async (c: Cuadra, { input, sent, files }: { input: BatchInput; sent: readonly ReadyRow[]; files: ReadonlyMap<string, NewAttachment> }): Promise<Mutation<Done & { group?: Id }>> => {
+      const record = async (on: Pick<Cuadra, 'batches'>): Promise<Mutation<Done>> => {
+        const r = await on.batches.save(input);
+        if (r.value.status !== 'saved') throw new NotSaved(r.value);
+        return { ...r, value: r.value };
+      };
+      if (files.size === 0) return record(c);
+      const { value } = await atOnce(c, input.workspaceId, async (inside) => {
+        const done = await record(inside);
+        for (const [n, i] of done.value.savedRowIndexes.entries()) {
+          const ready = sent[i]!;
+          const file = files.get(ready.row.id);
+          if (file === undefined) continue;
+          await inside.attachments.add(done.value.ids[n]!, [file]);
+          await back(inside, done.value.ids[n]!, ready);
+        }
+        return done;
+      });
+      return { ...value.result, value: { ...value.result.value, group: value.group } };
+    },
+    { errorToast: false },
+  );
+  /** Con papeles se deshace el grupo entero; sin ellos, lo que anotó ese guardado. */
+  const voidSaved = async (c: Cuadra, s: Pick<SavedSheet, 'batchId' | 'only' | 'group'>): Promise<Mutation<unknown>> =>
+    s.group === undefined
+      ? c.batches.void(s.batchId, tGlobal('capture.undoReason'), { only: s.only })
+      : { value: await c.undo.group(null, sheet.ws, s.group), warnings: [], auditActionId: null };
+  const takeBack = useCuadraMutation(voidSaved);
   // Un guardado a la vez: el ref se marca en el mismo evento (`isPending` llega tras el render).
   const saving = useRef(false);
   const save = async (): Promise<boolean> => {
@@ -82,22 +111,27 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
     try {
       // El borrador, al día antes de guardar: lo que el núcleo quite de él es lo que se manda.
       await flush();
+      const files = new Map<string, NewAttachment>();
+      for (const { row } of sent) {
+        const photo = photos.find((p) => p.row === row.id);
+        if (photo !== undefined) files.set(row.id, await readyPaper(photo.file));
+      }
       const { value } = await write.mutateAsync({
-        ...batchInput({
-          workspaceId: sheet.ws, batchId: data.batchId, accountId: data.accountId, date: data.date, label,
-          paperMinor: paper.minor, mode: sheet.mode, ready: sent, leftOut: written.length - sent.length, required: sheet.required, taxLabel: sheet.taxLabel,
-        }),
-        // El botón ya dijo si cuadra o no.
-        acceptControlMismatch: true,
-        draft: { slot: 'sheet', rows: sent.map(({ row }) => written.indexOf(row)) },
+        input: {
+          ...batchInput({
+            workspaceId: sheet.ws, batchId: data.batchId, accountId: data.accountId, date: data.date, label,
+            paperMinor: paper.minor, mode: sheet.mode, ready: sent, leftOut: written.length - sent.length, required: sheet.required, taxLabel: sheet.taxLabel,
+          }),
+          // El botón ya dijo si cuadra o no.
+          acceptControlMismatch: true,
+          draft: { slot: 'sheet', rows: sent.map(({ row }) => written.indexOf(row)) },
+        },
+        sent,
+        files,
       });
       sheet.refuse(reasonsOf(value.rows, sent));
       const kept = value.savedRowIndexes.map((i) => sent[i]!);
       const gone = new Map(kept.map((r) => [r.row.id, r.row]));
-      kept.forEach((ready, n) => {
-        const file = ready.row.photo === undefined ? undefined : papers.files.get(ready.row.photo);
-        if (file != null) void attach(value.ids[n]!, [file], { quiet: true }).then(() => back(value.ids[n]!, ready));
-      });
       sheet.setResumed(false);
       sheet.change((d) => {
         const rows = d.rows.filter((row) => !gone.has(row.id) && !isBlank(row));
@@ -119,16 +153,14 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
         setSaved(null);
       };
       const only = value.movementIds;
+      const taken = { batchId: value.batchId, only, group: value.group };
       // Si se guarda todo, la hoja lo dice ella misma, con su «Deshacer»; si quedan filas, lo dice el aviso.
-      if (after.rows.length === 0) setSaved({ batchId: value.batchId, label, rows: kept, sumMinor: count.sumMinor, square: gap.state === 'square', only, back: bringBack });
+      if (after.rows.length === 0) setSaved({ batchId: value.batchId, label, rows: kept, sumMinor: count.sumMinor, square: gap.state === 'square', only, group: value.group, back: bringBack });
       else
         pushToast({
           message: 'capture.toast.reviewed',
           params: { n: kept.length },
-          undo: () =>
-            void cuadra.batches
-              .void(value.batchId, tGlobal('capture.undoReason'), { only })
-              .then(bringBack, (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' })),
+          undo: () => void voidSaved(cuadra, taken).then(bringBack, (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' })),
         });
       return true;
     } catch (e) {
@@ -136,7 +168,8 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
         sheet.refuse(reasonsOf(e.result.rows, sent));
         const why = e.result.rows.find((c) => c.error !== undefined)?.error;
         setError(why === undefined ? tGlobal('common.error.unknown') : rowErrorText(why));
-      } else setError(errorMessage(e, tGlobal));
+      } else if (e instanceof BadPaper) setError(tGlobal('common.receipt.failed', { name: e.file, message: errorMessage(e.cause, tGlobal) }));
+      else setError(errorMessage(e, tGlobal));
       return false;
     } finally {
       saving.current = false;
