@@ -76,6 +76,8 @@ describe('detectarlas', () => {
     await pay('NETFLIX.COM', ['2026-06-10'], 69_500);
     expect(await subs().suggest(ws)).toEqual([]);
     expect(await codeOf(subs().accept(ws, 'nada'))).toBe('not_found');
+    await subs().dismiss(ws, s!.key, false);
+    expect(await subs().suggest(ws)).toHaveLength(1);
   });
   it('rechazada sigue rechazada en el espacio que sale de un respaldo', async () => {
     for (const date of ['2026-04-05', '2026-05-05', '2026-06-05']) {
@@ -234,7 +236,7 @@ describe('lo que quizá ya no se usa', () => {
     const id = await seen();
     expect(await one(id)).toMatchObject({ paidMinor: 278_000, askUse: true });
     await subs().keep(id);
-    expect((await one(id)).askUse).toBe(false);
+    expect(await one(id)).toMatchObject({ askUse: false, keptOn: h.clock.today() });
     await subs().keep(id, null);
     expect((await one(id)).askUse).toBe(true);
     // Pasado medio año, otra vez.

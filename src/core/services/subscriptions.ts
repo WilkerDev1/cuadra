@@ -56,6 +56,8 @@ export interface SubscriptionView {
   paidMinor: Minor;
   /** Han pasado dos cobros sin que se anote ninguno: el último, este. */
   silentSince: IsoDate | null;
+  /** El día en que se dijo «la sigo usando». */
+  keptOn: IsoDate | null;
   /** Toca preguntar si la sigue usando. */
   askUse: boolean;
 }
@@ -79,8 +81,8 @@ export interface SubscriptionsService {
   /** Lo que parece una suscripción en lo anotado y aún no se lleva. `accept` con su `key`, o `dismiss`. */
   suggest(workspaceId: Id): Promise<ScheduleSuggestion[]>;
   accept(workspaceId: Id, key: string): Promise<Mutation<SubscriptionView>>;
-  /** No volver a proponerla. */
-  dismiss(workspaceId: Id, key: string): Promise<void>;
+  /** No volver a proponerla. `on: false` la vuelve a proponer. */
+  dismiss(workspaceId: Id, key: string, on?: boolean): Promise<void>;
   create(input: CreateSubscriptionInput): Promise<Mutation<SubscriptionView>>;
   /** Un fijo de salida que ya existía pasa a verse también como suscripción. */
   mark(scheduleId: Id): Promise<Mutation<SubscriptionView>>;
@@ -166,6 +168,7 @@ async function loadViews(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Prom
       charges: own,
       paidMinor: own.reduce((sum, c) => Money.add(sum, c.amountMinor), 0),
       silentSince: status === 'active' && view.overdueCount >= SILENT_AFTER ? (own.at(-1)?.date ?? null) : null,
+      keptOn: kept[s.id] ?? null,
       askUse: status === 'active' && askUse({ charges: own, keptOn: kept[s.id] ?? null }, today),
     };
   });
@@ -256,15 +259,15 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
         return insertNew(ctx, draft);
       }),
 
-    async dismiss(workspaceId, key) {
+    async dismiss(workspaceId, key, on = true) {
       await mutate(deps, workspaceId, 'subscriptions.dismiss', async (ctx) => {
         await loadWorkspaceContext(ctx.tx, workspaceId);
         const now = await dismissed(ctx.tx, workspaceId);
-        if (now.includes(key)) return;
+        if (now.includes(key) === on) return;
         await ctx.tx.run(
           `INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, 'subscriptions.dismissed', ?, ?)
            ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-          [workspaceId, JSON.stringify([...now, key].slice(-MAX_DISMISSED)), ctx.clock.now().toISOString()],
+          [workspaceId, JSON.stringify(on ? [...now, key].slice(-MAX_DISMISSED) : now.filter((k) => k !== key)), ctx.clock.now().toISOString()],
         );
         ctx.touch('settings');
       });
