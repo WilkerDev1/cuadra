@@ -14,6 +14,7 @@ interface Journey {
   file: string;
   title: string;
   line: number;
+  hash: string;
   paths: Set<string>;
 }
 interface Picked {
@@ -111,6 +112,15 @@ describe('elegir', () => {
     const said: Journey[] = prueba.testsIn('e2e/y.spec.ts', "// Pasa por: a/x, c/x\ntest('tocando', async () => {});");
     expect(prueba.pick({ tests: said, routes, touched: [routes[2]] }).chosen).toHaveLength(1);
     expect(prueba.pick({ tests: said, routes, touched: [routes[1]] }).chosen).toHaveLength(0);
+  });
+
+  it('cambia con las ayudas que usa, también las que usan ellas, y no con las de otro', () => {
+    const spec = (inner: string): string =>
+      [`const wait = (page) => page.${inner}();`, 'async function lock(page) {', '  await wait(page);', '}', "test('bloquea', async ({ page }) => {", '  await lock(page);', '});', "test('otra cosa', async () => {});"].join('\n');
+    const hashes = (inner: string): string[] => prueba.testsIn('e2e/z.spec.ts', spec(inner)).map((x: Journey) => x.hash);
+    const [was, now] = [hashes('reload'), hashes('close')];
+    expect(now[0]).not.toBe(was[0]);
+    expect(now[1]).toBe(was[1]);
   });
 
   it('un recorrido que cambió corre siempre', () => {
