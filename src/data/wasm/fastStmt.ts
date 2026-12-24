@@ -1,6 +1,11 @@
 // Ejecución directa sobre los exports WASM de SQLite (sin el envoltorio oo1/xWrap en cada parámetro y columna).
 // Reutiliza un bloque de memoria WASM para cadenas y BLOBs con SQLITE_STATIC: evita miles de malloc/free y
 // llamadas de vuelta JS←WASM (SQLITE_WASM_DEALLOC) al insertar o leer bloques grandes.
+//
+// Guarda, lee y falla como la API oficial (fastStmt.test.ts lo compara). Dos cuidados que la oficial da hechos:
+// - La memoria de SQLite puede crecer en cualquier llamada, y entonces las vistas anteriores (`heap8u()`) quedan
+//   muertas: la vista se pide DESPUÉS de cada llamada que devuelve un puntero, nunca se guarda entre columnas.
+// - El bloque compartido es de la sentencia en curso: lo enlazado vale hasta el siguiente `bindParams`.
 import type { Database, PreparedStatement, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import type { Row, SqlParams, SqlValue } from '../../core/ports';
 import { SqlError } from '../errors';
@@ -13,6 +18,7 @@ const SQLITE_TEXT = 3;
 const SQLITE_BLOB = 4;
 const SQLITE_NULL = 5;
 const SQLITE_STATIC = 0;
+const SQLITE_ERROR = 1;
 
 const INITIAL_SCRATCH_BYTES = 128 * 1024;
 const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
@@ -40,7 +46,6 @@ interface RawWasmExports {
   sqlite3_column_bytes(pStmt: number, col: number): number;
   sqlite3_changes(pDb: number): number;
   sqlite3_stmt_readonly(pStmt: number): number;
-  sqlite3_bind_parameter_count(pStmt: number): number;
 }
 
 interface NamedParam {
@@ -97,7 +102,6 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
   const colBytesFn = ex.sqlite3_column_bytes;
   const changesFn = ex.sqlite3_changes;
   const readonlyFn = ex.sqlite3_stmt_readonly;
-  const paramCountFn = ex.sqlite3_bind_parameter_count;
 
   let scratchPtr = wasm.alloc(INITIAL_SCRATCH_BYTES) as number;
   let scratchCap = INITIAL_SCRATCH_BYTES;
@@ -109,15 +113,17 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
     if (needed <= scratchCap) return;
     let next = scratchCap;
     while (next < needed) next *= 2;
+    // Primero el nuevo: si no hay memoria, el de antes sigue siendo nuestro (soltado antes, se escribiría en lo ajeno).
+    const ptr = wasm.alloc(next) as number;
     wasm.dealloc(scratchPtr);
-    scratchPtr = wasm.alloc(next) as number;
+    scratchPtr = ptr;
     scratchCap = next;
   }
 
+  /** El mismo texto que da la API oficial (`checkRc`): es el que llega a la pantalla y a los detalles del error. */
   function throwRc(rc: number): never {
-    const db = getDb();
-    const msg = capi.sqlite3_errmsg(db.pointer!);
-    throw new SqlError(msg, rc);
+    const msg = capi.sqlite3_errmsg(getDb().pointer!);
+    throw new SqlError(`${capi.sqlite3_js_rc_str(rc) as string}: sqlite3 result code ${rc}: ${msg}`, rc);
   }
 
   function getColumnNames(stmt: PreparedStatement): string[] {
@@ -132,10 +138,8 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
   function getNamedParams(stmt: PreparedStatement): NamedParam[] {
     let list = namedParamsCache.get(stmt);
     if (list !== undefined) return list;
-    const pStmt = stmt.pointer! as number;
-    const count = paramCountFn(pStmt);
     list = [];
-    for (let i = 1; i <= count; i++) {
+    for (let i = 1; i <= stmt.parameterCount; i++) {
       const raw = capi.sqlite3_bind_parameter_name(stmt.pointer!, i);
       if (!raw) throw new SqlError(`Parámetro ${i} sin nombre en una consulta con parámetros con nombre`);
       list.push({ index: i, bare: raw.slice(1), raw });
@@ -144,7 +148,15 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
     return list;
   }
 
-  function bindNonNull(pStmt: number, idx: number, value: unknown, heap: Uint8Array, pos: number): number {
+  function bindBigInt(pStmt: number, idx: number, v: bigint): void {
+    // SQLite recortaría los bits de más sin decir nada.
+    if (BigInt.asIntN(64, v) !== v) throw new SqlError(`BigInt value is too big to store without precision loss: ${v}`, SQLITE_ERROR);
+    const rc = bindInt64(pStmt, idx, v);
+    if (rc !== 0) throwRc(rc);
+  }
+
+  /** Enlaza un valor con nombre; `pos` es por dónde va el bloque compartido. Devuelve por dónde sigue. */
+  function bindNonNull(pStmt: number, idx: number, value: unknown, pos: number): number {
     const t = typeof value;
     if (t === 'string') {
       const s = value as string;
@@ -154,6 +166,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
         if (rc !== 0) throwRc(rc);
         return pos;
       }
+      const heap = wasm.heap8u();
       let written = len;
       let ascii = true;
       for (let i = 0; i < len; i++) {
@@ -186,17 +199,16 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
         if (rc !== 0) throwRc(rc);
         return pos;
       }
-      heap.set(value, pos);
+      wasm.heap8u().set(value, pos);
       const rc = bindBlob(pStmt, idx, pos, len, SQLITE_STATIC);
       if (rc !== 0) throwRc(rc);
       return pos + len;
     }
     if (value instanceof ArrayBuffer) {
-      return bindNonNull(pStmt, idx, new Uint8Array(value), heap, pos);
+      return bindNonNull(pStmt, idx, new Uint8Array(value), pos);
     }
     if (t === 'bigint') {
-      const rc = bindInt64(pStmt, idx, value as bigint);
-      if (rc !== 0) throwRc(rc);
+      bindBigInt(pStmt, idx, value as bigint);
       return pos;
     }
     if (t === 'boolean') {
@@ -217,6 +229,9 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
     if (Array.isArray(params)) {
       const len = params.length;
       if (len === 0) return;
+      // Los parámetros de más fallan aunque sean NULL (que aquí no llaman a SQLite).
+      if (stmt.parameterCount === 0) throw new SqlError('This statement has no bindable parameters.', SQLITE_ERROR);
+      if (len > stmt.parameterCount) throw new SqlError(`Bind index ${stmt.parameterCount + 1} is out of range.`, SQLITE_ERROR);
       let maxBytes = 0;
       for (let i = 0; i < len; i++) {
         const v = params[i];
@@ -225,7 +240,6 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
         else if (v instanceof Uint8Array || v instanceof ArrayBuffer) maxBytes += v.byteLength;
       }
       if (maxBytes > scratchCap) ensureScratch(maxBytes);
-      const heap = wasm.heap8u();
       let pos = scratchPtr;
       for (let i = 0; i < len; i++) {
         const v = params[i];
@@ -239,6 +253,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
             if (rc !== 0) throwRc(rc);
             continue;
           }
+          const heap = wasm.heap8u();
           let out = pos;
           let surrogate = false;
           for (let j = 0; j < slen; j++) {
@@ -274,7 +289,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
           if (rc !== 0) throwRc(rc);
           continue;
         }
-        pos = bindNonNull(pStmt, i + 1, v, heap, pos);
+        pos = bindNonNull(pStmt, i + 1, v, pos);
       }
       return;
     }
@@ -286,22 +301,21 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       const p = named[i]!;
       const value = Object.hasOwn(record, p.bare) ? record[p.bare] : record[p.raw];
       if (value === undefined) throw new SqlError(`Falta el parámetro ${p.raw}`);
-      if (value === null || typeof value === 'number') continue;
-      if (typeof value === 'string') maxBytes += value.length * 3;
-      else if (value instanceof Uint8Array) maxBytes += value.byteLength;
+      const v: unknown = value;
+      if (typeof v === 'string') maxBytes += v.length * 3;
+      else if (v instanceof Uint8Array || v instanceof ArrayBuffer) maxBytes += v.byteLength;
     }
     if (maxBytes > scratchCap) ensureScratch(maxBytes);
-    const heap = wasm.heap8u();
     let pos = scratchPtr;
     for (let i = 0; i < n; i++) {
       const p = named[i]!;
       const value = Object.hasOwn(record, p.bare) ? record[p.bare] : record[p.raw];
       if (value === null || value === undefined) continue;
-      pos = bindNonNull(pStmt, p.index, value, heap, pos);
+      pos = bindNonNull(pStmt, p.index, value, pos);
     }
   }
 
-  function readColumn(pStmt: number, col: number, heap: Uint8Array): SqlValue {
+  function readColumn(pStmt: number, col: number): SqlValue {
     switch (colTypeFn(pStmt, col)) {
       case SQLITE_NULL:
         return null;
@@ -315,15 +329,16 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       case SQLITE_FLOAT:
         return colDoubleFn(pStmt, col);
       case SQLITE_TEXT: {
+        // Puntero, luego largo (el orden que pide SQLite) y solo entonces la vista: cualquiera de las dos llamadas
+        // puede haber agrandado la memoria.
+        const ptr = colTextFn(pStmt, col);
         const len = colBytesFn(pStmt, col);
-        if (len === 0) return '';
-        return readUtf8(heap, colTextFn(pStmt, col), len);
+        return len === 0 ? '' : readUtf8(wasm.heap8u(), ptr, len);
       }
       case SQLITE_BLOB: {
-        const len = colBytesFn(pStmt, col);
-        if (len === 0) return new Uint8Array(0);
         const ptr = colBlobFn(pStmt, col);
-        return heap.slice(ptr, ptr + len);
+        const len = colBytesFn(pStmt, col);
+        return len === 0 ? new Uint8Array(0) : wasm.heap8u().slice(ptr, ptr + len);
       }
       default:
         return null;
@@ -345,9 +360,8 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       const n = names.length;
       const rows: Row[] = [];
       while (stepRow(pStmt)) {
-        const heap = wasm.heap8u();
         const row: Row = {};
-        for (let i = 0; i < n; i++) row[names[i]!] = readColumn(pStmt, i, heap);
+        for (let i = 0; i < n; i++) row[names[i]!] = readColumn(pStmt, i);
         rows.push(row);
       }
       return rows;
@@ -359,9 +373,8 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       const n = colCountFn(pStmt);
       const rows: SqlValue[][] = [];
       while (stepRow(pStmt)) {
-        const heap = wasm.heap8u();
         const row = new Array<SqlValue>(n);
-        for (let i = 0; i < n; i++) row[i] = readColumn(pStmt, i, heap);
+        for (let i = 0; i < n; i++) row[i] = readColumn(pStmt, i);
         rows.push(row);
       }
       return rows;
@@ -373,9 +386,8 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       if (!stepRow(pStmt)) return undefined;
       const names = getColumnNames(stmt);
       const n = names.length;
-      const heap = wasm.heap8u();
       const row: Row = {};
-      for (let i = 0; i < n; i++) row[names[i]!] = readColumn(pStmt, i, heap);
+      for (let i = 0; i < n; i++) row[names[i]!] = readColumn(pStmt, i);
       return row;
     },
 
