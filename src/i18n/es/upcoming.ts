@@ -10,7 +10,7 @@ export default {
   'upcoming.yes': 'Sí',
   'upcoming.no': 'No',
   'upcoming.cancel': 'Cancelar',
-  'upcoming.optional': 'Opcional',
+  'upcoming.optional': 'opcional',
 
   // Reglas, como se dicen
   'upcoming.rule.daily': 'Todos los días',

@@ -41,8 +41,6 @@ function NewProfile() {
   const [search] = useSearchParams();
   const asked = search.get('como');
   const who = isWho(asked) ? asked : 'unsure';
-  const { setTitle } = sheet;
-  useEffect(() => setTitle(t(`taxes.start.${who}`)), [setTitle, t, who]);
   const [taxId, setTaxId] = useState('');
   const [legalName, setLegalName] = useState('');
   // Sin tocar es lo mismo que «no sé»: se guarda como pregunta pendiente y nada de lo que dependa de ello va seguro.
