@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../../core';
 import { scoped, t } from '../../i18n';
-import { errorMessage } from './errorMessage';
+import { errorMessage, errorToast } from './errorMessage';
 
 describe('errorMessage', () => {
   it('traduce un DomainError con errors.<code>', () => {
@@ -25,5 +25,21 @@ describe('errorMessage', () => {
   it('el texto genérico existe y no es la clave', () => {
     expect(t('common.error.unknown')).not.toMatch(/common\.error|⟦/);
     expect(scoped('common')('error.unknown')).toBe(t('common.error.unknown'));
+  });
+});
+
+describe('errorToast', () => {
+  it('cuando lo impide otro movimiento, el aviso lleva a él', () => {
+    const toast = errorToast(new DomainError('movement_moved', { workspaceId: 'w', transactionId: 'nuevo', seq: 7, account: 'Banco' }), t);
+    expect(toast.params).toEqual({ message: 'Pasó a otra cuenta: el que cuenta es el n.º 7 de «Banco».' });
+    expect(t(toast.action!.label)).toBe('Ver el movimiento');
+    const location = { hash: '' };
+    vi.stubGlobal('window', { location });
+    toast.action!.run();
+    vi.unstubAllGlobals();
+    expect(location.hash).toBe('/e/w/movimientos/nuevo');
+  });
+  it('lo demás, solo el mensaje', () => {
+    expect(errorToast(new DomainError('already_voided'), t).action).toBeUndefined();
   });
 });

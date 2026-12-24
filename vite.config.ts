@@ -48,6 +48,14 @@ function firstScreenChunks(bundle: NonNullable<IndexHtmlTransformContext['bundle
 }
 
 /**
+/**
+ * Lectores que solo hacen falta con un PDF o una foto en la mano: 2,8 MB (1 MB comprimidos) que mucha gente no usa nunca.
+ * Fuera de lo que la app instalada se descarga de entrada; se guardan la primera vez que se abre su pantalla
+ * (src/app/data/readers.ts), y desde ahí valen sin conexión.
+ */
+const READERS = /\/assets\/(lector-pdf|pdf\.worker|pdf\.renderer\.worker|jbig2|openjpeg|qr\.worker|zxing_reader)-[\w-]+\.(js|wasm)$/;
+
+/**
  * Las hojas de estilo, al final de <body>: así la marca de `.boot` (con su estilo en el propio HTML) se pinta sin
  * esperarlas, en vez de una página en blanco mientras bajan. La app no se monta sin ellas: `src/main.tsx`.
  */
@@ -170,10 +178,11 @@ export default defineConfig({
               {
                 name: 'archivos',
                 accept: [
+                  'image/*', 'application/pdf',
                   'text/csv', 'text/comma-separated-values', 'text/tab-separated-values', 'text/plain', 'text/xml',
                   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
                   'application/json', 'application/zip', 'application/xml', 'application/x-ofx', 'application/octet-stream',
-                  '.csv', '.tsv', '.txt', '.xlsx', '.ofx', '.qfx', '.qif', '.sta', '.mt940', '.xml', '.json', '.zip', '.cuadra',
+                  '.pdf', '.csv', '.tsv', '.txt', '.xlsx', '.ofx', '.qfx', '.qif', '.sta', '.mt940', '.xml', '.json', '.zip', '.cuadra',
                 ],
               },
             ],
@@ -201,7 +210,8 @@ export default defineConfig({
         // sqlite-wasm emite su worker1 y el proxy del VFS "opfs"; Cuadra usa su propio worker con
         // opfs-sahpool, así que no hacen falta sin conexión.
         // Los juegos vietnamita y aborigen de la fuente nunca se descargan para texto en español (unicode-range).
-        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*'],
+        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*', '**/lector-pdf-*', '**/pdf.worker-*', '**/pdf.renderer.worker-*', '**/jbig2-*', '**/openjpeg-*', '**/qr.worker-*', '**/zxing_reader-*'],
+        runtimeCaching: [{ urlPattern: READERS, handler: 'CacheFirst', options: { cacheName: 'cuadra-lectores', expiration: { maxEntries: 16 } } }],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         importScripts: ['compartir-sw.js'],
         navigateFallback: 'index.html',
@@ -226,6 +236,9 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
+            // Solo su código: las direcciones de sus decodificadores (`?url`) van con quien las pide. Si cayeran aquí, abrir
+            // Traer o Nuevo cargaría pdf.js entero, y sin conexión la pantalla no abriría.
+            { name: 'lector-pdf', test: /node_modules[\\/]pdfjs-dist[\\/].+\.mjs$/, priority: 20 },
             // Los libros de ejemplo quedan fuera: solo se piden al cargar uno (src/core/services/demo.ts).
             { name: 'core', test: /src[\\/]core[\\/](?!demo[\\/](?!plan|profiles))|node_modules[\\/]papaparse[\\/]/, priority: 10 },
           ],

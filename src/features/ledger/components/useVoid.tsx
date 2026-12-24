@@ -10,6 +10,7 @@ import { entityPath } from '../../../app/registry/entities';
 import { useGo } from '../../../app/registry/navigation';
 import { entityKindOf } from '../../../app/record/relations';
 import { useT } from '../../../i18n';
+import { formatPeriod } from '../../../i18n/format';
 import { Dialog } from '../../../ui';
 import { noticesOf, voidConsequence, type Notice } from '../logic/detail';
 
@@ -22,7 +23,8 @@ export function useNoticeText() {
   return (n: Notice): { text: string; go: { label: string; to: string } | null } => {
     const kind = n.ref === null ? null : entityKindOf(n.ref as EntityRef);
     const to = kind === null || n.ref === null ? null : entityPath(ws, kind, n.ref.id);
-    return { text: t(`ledger.lock.${n.code}`), go: to === null || kind === null ? null : { label: t(`ledger.lock.open.${kind}`), to } };
+    const text = n.paperMonth === undefined ? t(`ledger.lock.${n.code}`) : t('ledger.lock.paper', { month: formatPeriod(`${n.paperMonth}-01`, 'month') });
+    return { text, go: to === null || kind === null ? null : { label: t(`ledger.lock.open.${kind}`), to } };
   };
 }
 

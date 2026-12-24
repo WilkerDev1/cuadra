@@ -3,6 +3,8 @@
 import { isDomainError } from '../../core';
 import { hasKey, type TFunction, type TranslateParams } from '../../i18n';
 import { formatPeriod } from '../../i18n/format';
+import { hrefFor } from '../registry/links';
+import type { Toast } from '../state/uiStore';
 
 export const UNKNOWN_ERROR_KEY = 'common.error.unknown';
 
@@ -30,4 +32,12 @@ export function errorMessage(error: unknown, t: TFunction): string {
     if (!isMissing(key, translated)) return translated;
   }
   return t(UNKNOWN_ERROR_KEY);
+}
+
+/** El aviso de un error y, cuando lo que lo impide es otro movimiento, el botón que lleva a él. */
+export function errorToast(error: unknown, t: TFunction): Omit<Toast, 'id'> {
+  const toast = { message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' as const };
+  if (!isDomainError(error) || error.code !== 'movement_moved') return toast;
+  const { workspaceId, transactionId } = error.details as { workspaceId: string; transactionId: string };
+  return { ...toast, action: { label: 'ledger.lock.open.transaction', run: () => void (window.location.hash = hrefFor({ type: 'movement', id: transactionId }, workspaceId)) } };
 }
