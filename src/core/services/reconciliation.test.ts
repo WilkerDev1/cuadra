@@ -475,6 +475,21 @@ describe('anotar lo que falta', () => {
     expect(line(await R().get(again.statement.id), 'COMISION')).toMatchObject({ state: 'matched', movements: [{ id: made }] });
   });
 
+  it('deshacer en bloque aguanta lo que cambió después: anula lo creado y respeta lo que se emparejó a mano', async () => {
+    await opening(1_000_000);
+    const v = await start({ source: csv(1_000_000, [['2026-06-10', -1_000, 'CARGO UNO'], ['2026-06-11', -2_000, 'CARGO DOS'], ['2026-06-12', -3_000, 'CARGO TRES']]) });
+    const id = v.statement.id;
+    const [one, two] = v.lines.map((l) => l.id);
+    const { done } = (await R().record(id, v.lines.map((l) => ({ lineId: l.id })))).value;
+    const other = await add('2026-06-11', -2_000, 'Otro');
+    await R().unmatch(id, [one!, two!]);
+    await R().match(id, [{ lineIds: [two!], transactionIds: [other] }]);
+    await R().takeBack(id, done);
+    for (const d of done) expect((await T().get(d.transactionIds[0]!)).status).toBe('voided');
+    expect((await T().get(other)).status).toBe('active');
+    expect((await R().get(id)).lines.map((l) => [l.state, l.movements.map((m) => m.id)])).toEqual([['pending', []], ['matched', [other]], ['pending', []]]);
+  });
+
   it('aceptar una pareja que ya no vale lo dice y no anota otra cosa', async () => {
     await opening(1_000_000);
     const fee = await add('2026-06-10', -2_000, 'Cargo');

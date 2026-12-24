@@ -209,7 +209,8 @@ export interface ReconciliationService {
   record(id: Id, items: readonly StatementRecordItem[]): Promise<Mutation<StatementRecordResult>>;
   /**
    * Deshace lo que hizo `record`, con lo que devolvió en `done`: anula lo que creó (y con ello el abono), vuelve a pedir
-   * el fijo y suelta las parejas. Lo que ya estaba anotado se queda en el libro.
+   * el fijo y suelta las parejas. Lo que ya estaba anotado se queda en el libro, y también lo que desde entonces se
+   * emparejó con otra cosa.
    */
   takeBack(id: Id, done: StatementRecordResult['done']): Promise<Mutation<StatementSummary>>;
   /** Corrige lo que dice el banco. `openingMinor: null` lo quita. */
@@ -602,6 +603,24 @@ async function requireMarkable(tx: SqlExecutor, core: Core, ids: readonly Id[]):
   const lost = wanted.find((id) => !out.has(id));
   if (lost !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: lost });
   return out;
+}
+
+/**
+ * De lo que se anotó desde esta conciliación, lo que no está emparejado ni marcado. Pedir otra cosa es un error: así
+ * deshacer no puede anular un movimiento que no salió de aquí.
+ */
+async function stillLoose(tx: SqlExecutor, core: Core, ids: readonly Id[]): Promise<Id[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx.all<{ id: string; taken: number }>(
+    `SELECT c.entity_id AS id, EXISTS (SELECT 1 FROM statement_items i WHERE i.transaction_id = c.entity_id) AS taken
+     FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.entity_type = 'statement' AND a.entity_id = ? AND a.message = 'audit.statement.record' AND c.path = '*' AND c.entity_id IN (SELECT value FROM json_each(?))`,
+    [core.row.id, JSON.stringify(ids)],
+  );
+  const made = new Map(rows.map((r) => [r.id, Number(r.taken) === 1]));
+  const strange = ids.find((t) => !made.has(t));
+  if (strange !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: strange });
+  return ids.filter((t) => made.get(t) === false);
 }
 
 interface Link {
@@ -1045,16 +1064,17 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
       change(id, 'reconciliation.takeBack', async (ctx, core) => {
         const made: Id[] = [];
         const lines: LineCore[] = [];
+        /** Lo creado para líneas que ya no lo tienen: se soltaron o se emparejaron con otra cosa. */
+        const gone: Id[] = [];
         for (const d of done) {
           const [line] = linesOf(core, [d.lineId]) as [LineCore];
-          // Ya se soltó, o se anuló desde otro sitio: no queda nada que deshacer.
-          if (line.movements.length === 0) continue;
           const own = new Set(line.movements.map((m) => m.id));
-          const strange = d.transactionIds.find((t) => !own.has(t));
-          if (strange !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: strange });
-          lines.push(line);
-          if (d.as !== 'match') made.push(...d.transactionIds);
+          if (own.size > 0 && d.transactionIds.every((t) => own.has(t))) {
+            lines.push(line);
+            if (d.as !== 'match') made.push(...d.transactionIds);
+          } else if (d.as !== 'match') gone.push(...d.transactionIds);
         }
+        made.push(...(await stillLoose(ctx.tx, core, gone)));
         const changes: AuditRecordInput['changes'] = [];
         if (made.length > 0) {
           changes.push(...(await voidMovements(ctx, await closedThrough(ctx.tx, core.row.workspace_id), made)));
