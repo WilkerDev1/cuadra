@@ -4,7 +4,7 @@ Cuadra es la misma web en todas partes. En escritorio y Android va dentro de una
 
 ## Qué está probado
 
-Fecha de esta tabla: 23 de diciembre de 2026, versión 0.1.0. «Sin probar» quiere decir justo eso: puede que funcione, pero nadie lo ha visto.
+Fecha de esta tabla: 24 de diciembre de 2026, versión 0.2.0-beta.1. «Sin probar» quiere decir justo eso: puede que funcione, pero nadie lo ha visto.
 
 | Sistema | Estado | Dónde se probó |
 |---|---|---|
@@ -65,9 +65,9 @@ En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el a
 | Linux, deb y rpm | `/usr/bin/cuadra`, ya en la ruta | El deb lleva los dos en `/usr/bin` (mirado por dentro). Sin instalar ninguno |
 | Linux, AppImage | Copia en `~/.local/share/app.cuadra.desktop/puente/bin/`, que se renueva al arrancar | Sin probar |
 | Windows | Copia en `%APPDATA%\app.cuadra.desktop\puente\bin\`. No se pone en el `PATH` | Solo se comprobaron los tipos |
-| macOS | Dentro de `Cuadra.app` | Solo se comprobaron los tipos. Antes de publicar el dmg universal hay que mirar que el ayudante lleve las dos arquitecturas (`lipo -info`) |
+| macOS | Dentro de `Cuadra.app` | Solo se comprobaron los tipos. `release.yml` comprueba que los dos ejecutables lleven las dos arquitecturas |
 
-- **Windows, antes de publicar.** El ayudante no comprueba de quién es la tubería antes de mandar la clave (en Linux y macOS sí se comprueba el usuario del socket): otro programa que la creara antes, con Cuadra cerrada, la recibiría.
+- **Antes de mandar la clave, el ayudante comprueba que quien contesta es del mismo usuario**: en Linux y macOS, por el socket; en Windows, por el dueño de la tubería. En la duda no conecta.
 - **`pnpm tauri dev` no compila el ayudante.** Para probar las conexiones en desarrollo, antes: `cargo build --bin cuadra` dentro de `src-tauri`.
 - **Con otro identificador** (`--config '{"identifier":"app.cuadra.pruebas"}'`) la app usa otra carpeta de datos y no toca el libro de siempre. La entrada que escribe en los programas lleva entonces `CUADRA_ENLACE` con la ruta de su enlace.
 
@@ -158,22 +158,26 @@ Los iconos salen de `src-tauri/icons/android-src/`: `pnpm tauri icon src-tauri/i
 
 ## Publicar una versión
 
-1. Sube la versión en `package.json` y en `src-tauri/Cargo.toml` (una prueba comprueba que coinciden).
-2. `git tag v0.2.0 && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` compila Linux (deb, rpm, AppImage), Windows (instalador), macOS (dmg universal) y Android (APK), y deja un **borrador** de release con `SHA256SUMS.txt`.
-4. Alguien descarga, prueba y publica el borrador.
+1. Sube la versión en `package.json`, `src-tauri/Cargo.toml`, `src-tauri/puente/Cargo.toml`, `src-tauri/Cargo.lock` y `APP_VERSION` (`src/core/services/backup.ts`). `version.test.ts` comprueba que coinciden.
+2. Pon la fecha en `site/src/content/novedades/`.
+3. `git tag v0.2.0 && git push origin v0.2.0`. Con guion (`v0.2.0-beta.1`) sale marcada como versión de prueba.
+4. `.github/workflows/release.yml` compila Linux (deb, rpm, AppImage), Windows (instalador), macOS (dmg universal) y Android (APK), y deja un **borrador** de release con `SHA256SUMS.txt`.
+5. Alguien descarga, prueba y publica el borrador.
+6. Vuelve a publicar el sitio con `CUADRA_RELEASES=1`: las descargas salen de la última versión publicada, también si es de prueba.
 
-El flujo está validado con actionlint, pero **todavía no se ha ejecutado en GitHub**. Lanzarlo a mano (Actions, «Publicación», «Run workflow») compila todo sin crear la release: es la forma de probarlo.
+Lo publicado no se toca: las migraciones de una versión que ya salió no se cambian, solo se añaden otras.
+
+Para compilar los instaladores sin etiqueta ni release, sube la rama como `ensayo/lo-que-sea`: quedan en la propia ejecución, en Actions.
 
 ### Firma
 
-Hoy no hay ninguna clave, ni en el repositorio ni en los secretos.
+**Android** ya tiene clave propia, en los secretos del repositorio. Una persona del equipo guarda la original fuera de él, con copia: si se pierde, no hay más actualizaciones, porque Android solo actualiza una app si la versión nueva lleva la misma firma. La huella del certificado, para comprobar un APK con `apksigner verify --print-certs`:
 
-**Android es la que urge.** Android solo actualiza una app si la versión nueva lleva la misma firma. Sin clave propia, cada compilación en GitHub firma con una clave de usar y tirar (el archivo lleva «prueba» en el nombre) y para cambiar de versión hay que desinstalar, **y eso borra el libro**. No repartas esos APK a nadie que vaya a anotar dinero de verdad. Una persona del equipo crea la clave una vez y la guarda fuera del repositorio, con copia: si se pierde, no hay más actualizaciones.
-
-```bash
-keytool -genkeypair -v -keystore cuadra.jks -alias cuadra -keyalg RSA -keysize 4096 -validity 10000
 ```
+78:39:84:2C:11:CF:EF:4E:39:14:01:B7:3A:35:C9:D1:97:95:4A:94:2D:7C:E0:55:45:FC:4B:39:17:19:0B:C0
+```
+
+Una copia del repositorio sin esos secretos firma con una clave de usar y tirar y el archivo lleva «prueba» en el nombre: para cambiar de versión hay que desinstalar, **y eso borra el libro**. **Windows y macOS** van sin firmar.
 
 | Secreto de GitHub | Contenido | ¿Lo usa ya `release.yml`? |
 |---|---|---|

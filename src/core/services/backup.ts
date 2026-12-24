@@ -317,7 +317,7 @@ export interface BackupServiceOptions {
 }
 
 /** Versión de package.json. El núcleo no puede importar package.json: el integrador la inyecta. */
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0-beta.1';
 /** Donde guardaba la copia previa la 0.1: dentro del propio libro. Se saca de ahí en cuanto se ve. */
 const OLD_COPY_KEY = 'sys.backup.autoCopy';
 export const MAINTENANCE_KEY = 'sys.maintenance';

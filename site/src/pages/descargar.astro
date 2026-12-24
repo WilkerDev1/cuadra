@@ -34,7 +34,7 @@ const size = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
       <section class="text" aria-labelledby="instaladores">
         <h2 id="instaladores">Instaladores</h2>
         <p>
-          Versión {release.version}, publicada en <a href={release.url}>GitHub</a>. Estas apps guardan sus datos aparte de los del navegador.
+          {release.trial ? 'Versión de prueba' : 'Versión'} {release.version}, publicada en <a href={release.url}>GitHub</a>. Estas apps guardan sus datos aparte de los del navegador.
         </p>
         <ul>
           {release.downloads.map(({ system, file, url, megabytes }) => (
