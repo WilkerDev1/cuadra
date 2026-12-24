@@ -1,5 +1,5 @@
 // Bienvenida, datos de ejemplo y espacios nuevos desde plantilla.
-import { expect, go, loadDemo, minorOf, test, wsFromUrl } from './fixtures';
+import { allBooks, expect, go, loadDemo, minorOf, test, wsFromUrl } from './fixtures';
 
 test('bienvenida → datos de ejemplo → inicio con cifras', async ({ page }) => {
   await page.goto('/');
@@ -13,7 +13,7 @@ test('bienvenida → datos de ejemplo → inicio con cifras', async ({ page }) =
   expect(minorOf(await total.innerText())).not.toBe(0);
   await expect(page.getByRole('region', { name: 'Últimos movimientos' }).getByRole('link').first()).toBeVisible();
   // Los cuatro espacios de ejemplo quedan en el selector.
-  await go(page, '/');
+  await allBooks(page);
   for (const name of ['Colmado La Esquina', 'Estudio Creativo Brisa, SRL', 'Mis finanzas', 'Iglesia Camino de Luz']) {
     await expect(page.getByRole('main').getByText(name, { exact: false }).first()).toBeVisible();
   }

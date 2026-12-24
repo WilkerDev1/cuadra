@@ -57,7 +57,11 @@ export const test = base.extend<Fixtures, { demo: () => Promise<Demo> }>({
         const baseURL = info.project.use.baseURL;
         const context = await launch(playwright, dir, baseURL ? { baseURL } : {});
         try {
-          return { dir, ws: await loadDemo(context.pages()[0] ?? (await context.newPage())) };
+          const page = context.pages()[0] ?? (await context.newPage());
+          const ws = await loadDemo(page);
+          // Cada prueba copia este perfil: con los cuatro libros dentro, ninguna los trae mientras prueba.
+          await allBooks(page);
+          return { dir, ws };
         } finally {
           await context.close();
         }
@@ -122,13 +126,20 @@ export const test = base.extend<Fixtures, { demo: () => Promise<Demo> }>({
 
 export { expect };
 
-/** Bienvenida → «Ver un ejemplo» → Inicio del colmado. Devuelve su id. */
+/** Bienvenida → «Ver un ejemplo» → Inicio del colmado, que es el primero en estar. Devuelve su id. Los otros tres
+ * libros siguen llegando detrás: quien los necesite, que llame a allBooks. */
 export async function loadDemo(page: Page): Promise<string> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Ver un ejemplo' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 90_000 });
   await expect(page.getByRole('heading', { level: 1, name: /Colmado La Esquina/ })).toBeVisible();
   return wsFromUrl(page);
+}
+
+/** Va al selector y espera a que estén los cuatro libros del ejemplo; el último en llegar es el de la iglesia. */
+export async function allBooks(page: Page): Promise<void> {
+  await go(page, '/');
+  await expect(page.getByRole('main').getByRole('link', { name: /^Iglesia Camino de Luz/ })).toBeVisible({ timeout: 90_000 });
 }
 
 export function wsFromUrl(page: Page): string {
