@@ -49,13 +49,17 @@
 
 /* Nombre a la izquierda y lo que hay puesto a la derecha; sin sitio para los dos, lo puesto baja. */
 .ajnav .ui-row__title { white-space: normal; overflow-wrap: anywhere; }
-.ajnav .ui-row__text { flex: 1 0 auto; max-inline-size: 100%; }
-.ajnav .ui-row__trail { flex: 0 1 auto; min-inline-size: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.ajnav .ui-row__main { flex-wrap: wrap; row-gap: 0; }
+.ajnav .ui-row__text { flex: 1 0 auto; max-inline-size: calc(100% - var(--icon-nav) - var(--s-3)); }
+.ajnav .ui-row__trail { flex: 0 1 auto; min-inline-size: 0; margin-inline-start: auto; font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .ajnav[data-selected] .ui-row__trail { color: inherit; }
 .ajnav[data-selected] :is(.ui-row__title, .ui-row__icon) { color: inherit; font-weight: var(--w-strong); }
 .ajnav__value { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* La flecha se queda a media altura aunque lo puesto baje. */
+.ajnav .ui-row__main:has(> .ui-row__go) { position: relative; padding-inline-end: calc(var(--s-4) + var(--icon-row) + var(--s-3)); }
+.ajnav .ui-row__go { position: absolute; inset-inline-end: var(--s-4); inset-block-start: calc(50% - var(--icon-row) / 2); }
 @container (width < 15rem) {
-  .ajnav .ui-row__main { flex-wrap: wrap; row-gap: 0; }
+  .ajnav .ui-row__main:has(> .ui-row__go) { padding-inline-end: var(--s-4); }
   .ajnav .ui-row__text { flex: 1 1 60%; }
   .ajnav .ui-row__trail { flex-basis: 100%; align-items: flex-start; padding-inline-start: calc(var(--icon-nav) + var(--s-3)); }
   .ajnav .ui-row__go { display: none; }

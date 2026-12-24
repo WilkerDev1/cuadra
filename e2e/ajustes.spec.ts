@@ -322,3 +322,23 @@ test('perfil fiscal: un RNC cuyo último dígito no cuadra avisa una vez y a la 
   await page.reload();
   await expect(rnc).toHaveValue('1-01-00000-1');
 });
+
+test('en un teléfono estrecho, ninguna fila de Ajustes se queda en «…»', async ({ page, colmado }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  // Lo que no cabe entero: cortado a lo ancho o por renglones.
+  const cut = () =>
+    main(page).evaluate((root) =>
+      Array.from(root.querySelectorAll<HTMLElement>('.ajnav__value, .ui-row__title, .ui-row__meta'))
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+        .map((el) => el.textContent),
+    );
+  for (const [path, seen] of [
+    ['ajustes', /Campos y categorías/],
+    ['ajustes/reglas', /Se reabre con un motivo/],
+    ['ajustes/plantilla', /Crear un espacio con una plantilla/],
+  ] as const) {
+    await go(page, `/e/${colmado}/${path}`);
+    await expect(main(page).getByRole('link', { name: seen }).first()).toBeVisible();
+    await expect.poll(cut, { message: path }).toEqual([]);
+  }
+});
