@@ -633,10 +633,11 @@ export type {
   StatementView,
 } from './services/reconciliation';
 export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, StatementBalance } from './statements/balance';
-export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
+export { fileInvalid, MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
+export { hasText, pdfTables, type PdfTable, type PdfText } from './statements/pdf';
 export type { StatementSource } from './statements/read';
-export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
+export type { BalanceCheck, ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';

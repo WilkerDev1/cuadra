@@ -2,9 +2,10 @@
 // lista escrita, un archivo del banco o un libro de Cuadra, que se abre en otro sitio.
 import { filledSheets, readWorkbook, type WorkbookSheet } from '../../app/data/workbook';
 import { MAX_BACKUP_BYTES } from '../../app/data/backupFile';
+import { readPdf } from '../../app/data/pdf';
 import {
-  DomainError, isComplete, isDomainError, normalizeSearch, rowTotals, statementTable,
-  type Account, type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type PaceOptions, type RawTable, type SkippedRow,
+  DomainError, fileInvalid, isComplete, isDomainError, normalizeSearch, pdfTables, rowTotals, sniffMime, statementTable,
+  type Account, type BalanceCheck, type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type IsoDate, type PaceOptions, type PdfTable, type RawTable, type SkippedRow,
 } from '../../core';
 import type { Reading } from './logic';
 
@@ -13,9 +14,18 @@ export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 50_000;
 /** Lo que se tolera de más antes de analizar (título, cabecera); el tope exacto se mira sobre las filas. */
 const PREAMBLE = 50;
-export const IMPORT_ACCEPT = '.xlsx,.csv,.tsv,.txt,.ofx,.qfx,.qif,.xml,.sta,.mt940,.zip,.cuadra,.json,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const IMPORT_ACCEPT = '.xlsx,.csv,.tsv,.txt,.ofx,.qfx,.qif,.xml,.sta,.mt940,.zip,.cuadra,.json,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export type ReadFailure = 'unsupported' | 'xls' | 'password' | 'empty' | 'tooBig' | 'tooMany' | 'failed' | 'image';
+export type ReadFailure = 'unsupported' | 'xls' | 'password' | 'empty' | 'tooBig' | 'tooMany' | 'failed' | 'image' | 'fakePdf';
+
+/** Un estado de cuenta en PDF, ya abierto: no hay que volver a pedir su contraseña, que no se guarda en ningún sitio. */
+export interface Paper {
+  tables: readonly PdfTable[];
+  /** En qué página estaba cada fila de la tabla. */
+  pages: ReadonlyArray<number | null>;
+  /** Una por cuenta que trae: si sus saldos cuadran con sus líneas. */
+  checks: ReadonlyArray<{ account: string | null; check: BalanceCheck }>;
+}
 
 /** Una línea que el lector del banco deja fuera: se enseña con su texto y su motivo. */
 export interface LeftOut {
@@ -43,6 +53,8 @@ export type Source =
        * conciliadas. null: se lee igual en cualquiera.
        */
       reconciled: ReadonlySet<number> | null;
+      /** null: no es un PDF. */
+      paper: Paper | null;
     }
   | { kind: 'text'; name: string; text: string };
 
@@ -61,6 +73,7 @@ export interface ReadContext {
   accountMap?: Record<string, Id> | undefined;
   fields: readonly Field[];
   currency: Currency;
+  today: IsoDate;
 }
 
 const extension = (name: string): string => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
@@ -75,6 +88,7 @@ interface TableOver {
   leftOut?: readonly LeftOut[];
   unlisted?: number;
   reconciled?: ReadonlySet<number>;
+  paper?: Paper;
 }
 
 function tableOf(ctx: ReadContext, raw: RawTable, over: TableOver): ReadResult {
@@ -84,7 +98,7 @@ function tableOf(ctx: ReadContext, raw: RawTable, over: TableOver): ReadResult {
   const { importCsv } = ctx.cuadra;
   const suggested = importCsv.suggestMapping(raw, [...ctx.fields]);
   const statement = over.statement ?? importCsv.looksLikeStatement(raw, suggested, [...ctx.fields], ctx.currency);
-  return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0, reconciled: over.reconciled ?? null } };
+  return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0, reconciled: over.reconciled ?? null, paper: over.paper ?? null } };
 }
 
 /** La hoja pedida, la de «Movimientos» o la primera que se entiende: un libro suele empezar por una portada o un resumen. */
@@ -124,27 +138,38 @@ const SKIPPED: Record<SkippedRow['reason'], ImportIssue> = {
 /** No es un aviso del motor: solo lo dice la pantalla. */
 const RECONCILED = 'reconciled' as ImportIssue;
 
-/** OFX, QIF, CAMT o MT940: las líneas las lee quien concilia. Si trae varias cuentas, cada línea dice de cuál es. */
-async function readBank(ctx: ReadContext, file: File, bytes: Uint8Array): Promise<ReadResult> {
+/**
+ * OFX, QIF, CAMT, MT940 o las tablas de un PDF: las líneas las lee quien concilia. Si trae varias cuentas, cada línea dice
+ * de cuál es.
+ */
+async function readBank(ctx: ReadContext, file: File, from: Uint8Array | readonly PdfTable[]): Promise<ReadResult> {
   // La moneda se compara aquí y lo conciliado se mira fila a fila: una cuenta en dólares o ya conciliada no echa abajo
   // las demás.
-  const input = { accountId: ctx.accountId, source: { kind: 'bytes' as const, bytes }, ignoreCurrency: true, listReconciled: true };
-  let first = await ctx.cuadra.reconciliation.preview({ ...input, index: 0 });
-  const many = first.accounts.length > 1;
-  const nameOf = (i: number) => first.accounts[i]?.name ?? first.accounts[i]?.number ?? String(i + 1);
+  const papers = from instanceof Uint8Array ? null : from;
+  // De un archivo se pide la cuenta `i`; de un PDF, su tabla `i`, que trae una sola.
+  const read = (i: number, accountId: Id) => {
+    const paper = papers?.[i];
+    return ctx.cuadra.reconciliation.preview({
+      accountId, ignoreCurrency: true, listReconciled: true,
+      ...(paper === undefined ? { source: { kind: 'bytes', bytes: from as Uint8Array }, index: i } : { source: { kind: 'rows', rows: paper.rows, pages: paper.pages }, index: 0 }),
+    });
+  };
+  let first = await read(0, ctx.accountId);
+  const accounts = papers === null ? first.accounts : [first, ...(await Promise.all(papers.slice(1).map((_, i) => read(i + 1, ctx.accountId))))].map((p, i) => ({ ...p.accounts[0]!, currency: papers[i]!.currency }));
+  const { code, minorDigits } = ctx.currency;
+  const isForeign = (i: number) => accounts[i]?.currency != null && accounts[i]?.currency !== code;
+  // En un PDF la tabla en otra moneda se queda fuera entera: no hace falta decir de qué cuenta es la que queda.
+  const many = papers === null ? accounts.length > 1 : accounts.filter((_, i) => !isForeign(i)).length > 1;
+  const nameOf = (i: number) => accounts[i]?.name ?? accounts[i]?.number ?? String(i + 1);
   // Con varias cuentas, cada una se lee como la de aquí que va a ser: el signo de la tarjeta elegida no es el de las otras.
   const said = new Map(Object.entries(ctx.accountMap ?? {}).map(([name, id]) => [normalizeSearch(name), id]));
   const targetOf = (i: number) => {
     const name = normalizeSearch(nameOf(i));
     return said.get(name) ?? ctx.accounts.find((a) => a.archivedAt === null && normalizeSearch(a.name) === name)?.id ?? ctx.accountId;
   };
-  if (many && targetOf(0) !== ctx.accountId) first = await ctx.cuadra.reconciliation.preview({ ...input, accountId: targetOf(0), index: 0 });
-  const tables = [first, ...(await Promise.all(first.accounts.slice(1).map((_, i) => ctx.cuadra.reconciliation.preview({ ...input, accountId: targetOf(i + 1), index: i + 1 }))))];
-  const { code, minorDigits } = ctx.currency;
-  const foreign = tables.map((p) => {
-    const currency = p.accounts[p.index]?.currency;
-    return currency != null && currency !== code ? currency : null;
-  });
+  if (many && targetOf(0) !== ctx.accountId) first = await read(0, targetOf(0));
+  const tables = [first, ...(await Promise.all(accounts.slice(1).map((_, i) => read(i + 1, targetOf(i + 1)))))];
+  const foreign = tables.map((_, i) => (isForeign(i) ? accounts[i]!.currency : null));
   const [other] = foreign;
   if (other != null && foreign.every((c) => c !== null)) return { ok: false, reason: new DomainError('statement_file_invalid', { reason: 'currency', currency: other, expected: code }) };
 
@@ -153,21 +178,32 @@ async function readBank(ctx: ReadContext, file: File, bytes: Uint8Array): Promis
   const leftOut: LeftOut[] = [];
   let unlisted = 0;
   const reconciled = new Set<number>();
+  const pages: Array<number | null> = [];
   tables.forEach((p, i) => {
-    const name = many ? [nameOf(p.index)] : [];
+    const name = many ? [nameOf(i)] : [];
     // Todas en su sitio, también las conciliadas: así una fila es la misma se lea con la cuenta que se lea.
     const all = [...p.lines];
     for (const { at, line } of p.reconciled) all.splice(at, 0, line);
     if (foreign[i] === null) for (const { at } of p.reconciled) reconciled.add(rows.length + at);
     const lines = statementTable(all, minorDigits).rows.map((r) => [...r, ...name]);
-    if (foreign[i] === null) rows.push(...lines);
+    if (foreign[i] === null) {
+      rows.push(...lines);
+      pages.push(...all.map((l) => l.page ?? null));
+    }
     else leftOut.push(...lines.map((r) => ({ issue: 'foreign_currency' as const, raw: r.map(String) })));
     leftOut.push(...p.skipped.map((s) => ({ issue: SKIPPED[s.reason], raw: ['', s.text, '', '', ...name] })));
     const skipped = p.notes.find((n) => n.code === 'rows_skipped');
     if (skipped !== undefined && 'count' in skipped) unlisted += skipped.count - p.skipped.length;
   });
+  const checks = tables.flatMap((p, i) => (foreign[i] !== null || p.check === null ? [] : [{ account: many ? nameOf(i) : null, check: p.check }]));
+  const own = papers?.filter((_, i) => foreign[i] === null) ?? [];
+  // De un PDF se concilian sus filas, que ya están leídas.
+  const sheets = own.length === 1 ? [{ sheet: file.name, data: own[0]!.rows }] : [];
+  // Una tabla en la que no se reconocen las columnas se enseña para señalarlas.
+  if (own.length === 1 && rows.length === 0 && tables.some((p) => p.notes.some((n) => n.code === 'columns_unknown'))) return pickSheet(ctx, sheets, file, file.name);
+  const paper = papers === null ? {} : { paper: { tables: papers, pages, checks }, ...(sheets.length === 0 ? {} : { sheets, sheet: file.name }) };
   // Sin nada nuevo no hay qué conciliar.
-  return tableOf(ctx, { headers: many ? [...headers, 'Cuenta'] : headers, rows }, { name: file.name, file, statement: !many && first.lines.length > 0, leftOut, unlisted, reconciled });
+  return tableOf(ctx, { headers: many ? [...headers, 'Cuenta'] : headers, rows }, { name: file.name, file, statement: !many && tables.some((p, i) => foreign[i] === null && p.lines.length > 0), leftOut, unlisted, reconciled, ...paper });
 }
 
 /** Lo que se va a revisar: la vista previa del motor y, detrás, lo que el lector del banco dejó fuera. */
@@ -193,20 +229,31 @@ export function bring(cuadra: Cuadra, workspaceId: Id, reading: Reading, opts: P
   });
 }
 
-/** La misma fuente, leída para la cuenta de `ctx`: lo del banco se abre otra vez. */
+/** La misma fuente, leída para la cuenta de `ctx`: lo del banco se lee otra vez, y un PDF ya está abierto. */
 export const reread = (ctx: ReadContext, source: Source): Promise<ReadResult> =>
-  source.kind === 'table' && source.reconciled !== null ? readFile(ctx, source.file!) : Promise.resolve({ ok: true, source });
+  source.kind !== 'table' || source.reconciled === null ? Promise.resolve({ ok: true, source }) : source.paper !== null ? readBank(ctx, source.file!, source.paper.tables) : readFile(ctx, source.file!);
+
+async function readPaper(ctx: ReadContext, file: File, password: string | undefined): Promise<ReadResult> {
+  const tables = pdfTables(await readPdf(new Uint8Array(await file.arrayBuffer()), password), ctx.today);
+  if (tables.length === 0) throw fileInvalid('no_lines');
+  return readBank(ctx, file, tables);
+}
 
 async function readBook(ctx: ReadContext, file: File): Promise<ReadResult | null> {
   const kind = await ctx.cuadra.reviews.kindOf(file).catch(() => 'unknown' as const);
   return kind === 'unknown' ? null : { ok: false, book: file, review: kind === 'review' };
 }
 
-export async function readFile(ctx: ReadContext, file: File): Promise<ReadResult> {
+/** `password`: la de un PDF que la pide. Se usa para abrirlo y no se guarda. */
+export async function readFile(ctx: ReadContext, file: File, password?: string): Promise<ReadResult> {
   const ext = extension(file.name);
-  if (file.type.startsWith('image/')) return { ok: false, reason: 'image' };
   try {
-    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const head = new Uint8Array(await file.slice(0, 1_024).arrayBuffer());
+    // Lo que es de verdad, se llame como se llame.
+    const kind = sniffMime(head);
+    if (kind === 'application/pdf') return file.size > MAX_IMPORT_BYTES ? { ok: false, reason: 'tooBig' } : await readPaper(ctx, file, password);
+    if (file.type.startsWith('image/') || kind !== null) return { ok: false, reason: ext === 'pdf' ? 'fakePdf' : 'image' };
+    if (ext === 'pdf') return { ok: false, reason: fileInvalid('broken') };
     const zip = head[0] === 0x50 && head[1] === 0x4b;
     // Un .xlsx con contraseña va dentro del mismo envoltorio que un .xls antiguo.
     if (head[0] === 0xd0 && head[1] === 0xcf) return { ok: false, reason: ext === 'xlsx' ? 'password' : 'xls' };
@@ -224,9 +271,9 @@ export async function readFile(ctx: ReadContext, file: File): Promise<ReadResult
     if (BANK.test(text.slice(0, 2_000))) return await readBank(ctx, file, bytes);
     // Hay bancos que mandan como «.xls» una página web: leída como lista saldrían movimientos inventados.
     if (/^\s*<(?:!doctype|html|\?xml|table|meta|workbook|head|body|div)/i.test(text)) return { ok: false, reason: ext === 'xls' ? 'xls' : 'unsupported' };
-    // Lo que no es texto (un PDF, una foto) trae bytes de control.
+    // Lo que no es texto trae bytes de control.
     // eslint-disable-next-line no-control-regex
-    if (/[\u0000-\u0008\u000e-\u001a]/.test(text.slice(0, 2_000)) || text.startsWith('%PDF')) return { ok: false, reason: 'unsupported' };
+    if (/[\u0000-\u0008\u000e-\u001a]/.test(text.slice(0, 2_000))) return { ok: false, reason: 'unsupported' };
     return readText(ctx, text, file.name, file);
   } catch (error) {
     if (isDomainError(error)) return { ok: false, reason: error };

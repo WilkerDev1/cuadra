@@ -11,8 +11,8 @@ import { readTable } from './table';
 import { readPlainText } from './text';
 import type { ParsedStatement, RawStatement, ReadContext, StatementLayout } from './types';
 
-/** Lo que se trajo: un archivo tal cual, texto pegado, o las filas de una hoja de Excel (la abre la interfaz). */
-export type StatementSource = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'text'; text: string } | { kind: 'rows'; rows: readonly (readonly Cell[])[] };
+/** Lo que se trajo: un archivo tal cual, texto pegado, o las filas de una hoja de Excel o de un PDF (los abre la interfaz). `pages`: en qué página del PDF estaba cada fila. */
+export type StatementSource = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'text'; text: string } | { kind: 'rows'; rows: readonly (readonly Cell[])[]; pages?: readonly number[] };
 
 export interface ReadStatementOptions extends ReadContext {
   /** Solo tablas: cómo leer las columnas. Sin él se deduce. */
@@ -63,7 +63,7 @@ function readLoose(text: string, opts: ReadStatementOptions): RawStatement {
 function readRaw(source: StatementSource, opts: ReadStatementOptions): RawStatement[] {
   if (source.kind === 'rows') {
     if (!source.rows.some((r) => r.some((c) => !isBlank(c)))) throw fileInvalid('empty');
-    return [readTable(trimColumns(source.rows), opts, { source: 'xlsx', layout: opts.layout })];
+    return [readTable(trimColumns(source.rows), opts, { source: 'xlsx', layout: opts.layout, pages: source.pages })];
   }
   const text = (source.kind === 'bytes' ? decode(source.bytes) : source.text).replace(/^\uFEFF/, '');
   if (text.length > MAX_STATEMENT_BYTES) throw fileInvalid('too_large', { max: MAX_STATEMENT_BYTES });

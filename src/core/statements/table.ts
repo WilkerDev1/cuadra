@@ -39,9 +39,10 @@ const TEXT = [...DESC_WORDS, ...NOTES_WORDS, 'movimiento', 'operacion', 'leyenda
 const DEBIT_VALUES = new Set(['d', 'db', 'dr', 'debito', 'debit', 'cargo', 'retiro', 'salida', '-']);
 const CREDIT_VALUES = new Set(['c', 'cr', 'credito', 'credit', 'abono', 'deposito', 'entrada', '+']);
 
-type Kind = 'date' | 'amount' | 'debit' | 'credit' | 'type' | 'description' | 'reference' | 'balance' | null;
+export type HeaderKind = 'date' | 'amount' | 'debit' | 'credit' | 'type' | 'description' | 'reference' | 'balance' | null;
 
-function headerKind(header: string): Kind {
+/** Qué dice el nombre de una columna de un extracto, o null si no se conoce. */
+export function headerKind(header: string): HeaderKind {
   const h = normHeader(header);
   if (h === '') return null;
   const words = h.split(' ');
@@ -124,7 +125,7 @@ export function guessLayout(rows: Rows, today: IsoDate): StatementLayout {
     if (typed) kinds[i] = 'type';
     else if (kinds[i] === 'type') kinds[i] = 'description';
   });
-  const at = (k: Kind) => kinds.indexOf(k);
+  const at = (k: HeaderKind) => kinds.indexOf(k);
   const free = (i: number) => kinds[i] === null && sample[i]!.length > 0;
   if (at('date') < 0) {
     const i = sample.findIndex((c, n) => free(n) && share(c, isDate) >= 0.8);
@@ -188,7 +189,7 @@ interface TableRead {
 }
 
 /** Lee las filas con ese mapeo, con el signo tal como viene. */
-function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableRead {
+function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext, pages?: readonly number[]): TableRead {
   const out: TableRead = { lines: [], skipped: [], skippedCount: 0, openingMinor: null, closingMinor: null };
   const { date, amount } = layout;
   if (date === null || amount === null) return out;
@@ -206,11 +207,13 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableR
     const row = rows[i]!;
     if (row.every(isBlank)) continue;
     const texts = row.map(cellToText);
+    const at = pages?.[i];
+    const page = at === undefined ? {} : { page: at };
     // Algunos archivos repiten la cabecera en cada página.
     if (header !== null && texts.map((t) => t.trim()).join('|') === header) continue;
     const skip = (reason: SkipReason) => {
       out.skippedCount += 1;
-      if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row: i + 1, text: cleanText(texts.filter((t) => t.trim() !== '').join(' '), 200), reason });
+      if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row: i + 1, text: cleanText(texts.filter((t) => t.trim() !== '').join(' '), 200), reason, ...page });
     };
     const label = texts.find((t) => /\p{L}{3}/u.test(t))?.trim() ?? '';
     const balance = layout.balance === null ? null : money(row[layout.balance]);
@@ -256,7 +259,7 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableR
     else if (value === null || value === 0) skip('no_amount');
     else {
       const description = joinText(layout.description.map((c) => cleanText(texts[c] ?? '', 200)));
-      out.lines.push({ date: day, amountMinor: value, description, reference: layout.reference === null ? '' : (texts[layout.reference] ?? '').trim(), bankId: null, balanceMinor });
+      out.lines.push({ date: day, amountMinor: value, description, reference: layout.reference === null ? '' : (texts[layout.reference] ?? '').trim(), bankId: null, balanceMinor, ...page });
     }
   }
   return out;
@@ -298,11 +301,18 @@ export function guessSigns(lines: readonly ParsedLine[], explicit: boolean): Sig
   return lines.some((l) => signFromWords(l.description) < 0) ? 'by_words' : 'as_is';
 }
 
-export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: StatementLayout | undefined; delimiter?: string }): RawStatement {
+/** Sin saldo en cada línea, los dos saldos también lo dicen: si solo cuadran restando, los signos van al revés. */
+function runsBackwards(lines: readonly ParsedLine[], opening: Minor | null, closing: Minor | null): boolean {
+  if (opening === null || closing === null || lines.some((l) => l.balanceMinor !== null)) return false;
+  const sum = lines.reduce((n, l) => n + l.amountMinor, 0);
+  return sum !== 0 && opening - sum === closing;
+}
+
+export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: StatementLayout | undefined; delimiter?: string; pages?: readonly number[] | undefined }): RawStatement {
   if (rows.length > MAX_STATEMENT_ROWS) throw fileInvalid('too_many_lines', { max: MAX_STATEMENT_ROWS });
   const layout = opts.layout ?? guessLayout(rows, ctx.today);
-  const read = readRows(rows, layout, ctx);
-  const signs = opts.layout?.signs ?? guessSigns(read.lines, layout.amount !== null && layout.amount.mode !== 'signed');
+  const read = readRows(rows, layout, ctx, opts.pages);
+  let signs = opts.layout?.signs ?? guessSigns(read.lines, layout.amount !== null && layout.amount.mode !== 'signed');
   const start = layout.headerRow === null ? 0 : layout.headerRow + 1;
   const preamble = rows.slice(0, layout.headerRow ?? 0).map((r) => r.map(cellToText).filter((t) => t.trim() !== ''));
   let number: string | null = null;
@@ -317,6 +327,7 @@ export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 
     if (isOpeningLabel(text)) openingMinor ??= figure();
     else if (isClosingLabel(text)) closingMinor ??= figure();
   }
+  if (opts.layout === undefined && signs === 'as_is' && runsBackwards(read.lines, openingMinor, closingMinor)) signs = 'inverted';
   const guessedSigns = applySigns(read.lines, signs, openingMinor);
   const missing: Array<'date' | 'amount'> = [...(layout.date === null ? (['date'] as const) : []), ...(layout.amount === null ? (['amount'] as const) : [])];
   const notes: StatementNote[] = missing.length === 0 ? [] : [{ code: 'columns_unknown', missing }];
@@ -333,6 +344,7 @@ export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 
     skippedCount: read.skippedCount,
     guessedSigns,
     notes,
+    ...(opts.pages === undefined ? {} : { paper: true }),
     table: {
       headers: Array.from({ length: width }, (_, i) => cleanText(cellToText(headerCells[i]), 80)),
       sample: rows.slice(start, start + 8).map((r) => Array.from({ length: width }, (_, i) => cleanText(cellToText(r[i]), 120))),

@@ -1,17 +1,20 @@
 import type { ReactNode } from 'react';
-import { CircleAlert, Coins, CopyCheck, CircleHelp, EyeOff, Landmark, Sparkles, Tag, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Coins, CopyCheck, CircleHelp, EyeOff, Landmark, Scale, Sparkles, Tag, type LucideIcon } from 'lucide-react';
 import { useAccounts, useMoneyFormat } from '../../../app/data/hooks';
 import { AccountPicker } from '../../../app/data/pickers';
 import { DOUBT_ISSUES, doubtsOf, newOptionsOf, type Decision, type Doubt, type Id, type ImportIssue, type ImportPreview, type Review } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, List, ListItem, Switch } from '../../../ui';
 import { outOf, taxedOf, type Showing } from '../logic';
+import type { Paper } from '../source';
 
 const ICON: Record<Doubt, LucideIcon> = { unread: CircleAlert, kind: CircleHelp, known: CopyCheck, twice: CopyCheck, date: CircleHelp, alike: Sparkles, other: CircleHelp };
 
 export interface DoubtsProps {
   preview: ImportPreview;
   review: Review;
+  /** Un PDF: sus saldos se comprueban contra lo que se leyó. */
+  paper: Paper | null;
   /** Líneas ilegibles de las que no hay texto que enseñar: se cuentan. */
   unlisted: number;
   /** null: el espacio no lleva impuestos, no hay nada que preguntar. */
@@ -24,7 +27,7 @@ export interface DoubtsProps {
 }
 
 /** Lo que conviene mirar, junto por causa y con su respuesta al lado. Lo demás no se pregunta. */
-export function Doubts({ preview, review, unlisted, taxes, onTaxes, onShow, onDecide, onAccount }: DoubtsProps) {
+export function Doubts({ preview, review, paper, unlisted, taxes, onTaxes, onShow, onDecide, onAccount }: DoubtsProps) {
   const t = useT();
   const money = useMoneyFormat();
   const accounts = useAccounts().data ?? [];
@@ -60,9 +63,19 @@ export function Doubts({ preview, review, unlisted, taxes, onTaxes, onShow, onDe
     const rows = d.doubt === 'unread' ? d.rows.filter((i) => !foreign.includes(i)) : d.rows;
     return rows.length === 0 ? [] : [{ doubt: d.doubt, rows }];
   });
-  if (doubts.length + options.length + preview.unknownAccounts.length + preview.wrongTotals.length + taxed + out.length + foreign.length === 0) return null;
+  const wrong = paper?.checks.filter((c) => c.check.differenceMinor !== 0) ?? [];
+  if (wrong.length + doubts.length + options.length + preview.unknownAccounts.length + preview.wrongTotals.length + taxed + out.length + foreign.length === 0) return null;
   return (
     <List label={t('import.doubts')} className="imp-doubts">
+      {wrong.map(({ account, check: { differenceMinor, page } }) => (
+        <ListItem
+          key={`c${account ?? ''}`}
+          icon={Scale}
+          title={t(account === null ? 'import.unbalanced' : 'import.unbalanced.of', { amount: money(Math.abs(differenceMinor)), account: account ?? '' })}
+          meta={page === null ? t('import.unbalanced.somewhere') : t('import.unbalanced.page', { page })}
+          {...(page === null ? {} : { onOpen: () => onShow({ rows: paper!.pages.flatMap((p, i) => (p === page ? [i] : [])), label: t('import.showing.page', { page }) }) })}
+        />
+      ))}
       {preview.unknownAccounts.map((a) => (
         <ListItem
           key={`a${a.name}`}

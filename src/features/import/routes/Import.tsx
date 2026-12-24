@@ -1,4 +1,4 @@
-// Traer lo que ya tienes: un Excel, un CSV, un archivo del banco o una lista pegada, en una sola pantalla. Se lee, se
+// Traer lo que ya tienes: un Excel, un CSV, el PDF o el archivo del banco o una lista pegada, en una sola pantalla. Se lee, se
 // entiende y se enseña como quedará; solo se pregunta lo dudoso, y al final hay un «Deshacer» para todo.
 import { Columns3 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import { doubtsOf, isDomainError, rowTotals, toIsoDate, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
+import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, Skeleton, Stamp } from '../../../ui';
 import { Columns } from '../components/Columns';
 import { Doubts } from '../components/Doubts';
 import { FileStep } from '../components/FileStep';
@@ -65,6 +65,10 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const [text, setText] = useState('');
   const [opening, setOpening] = useState(false);
   const [failure, setFailure] = useState<ReadFailure | DomainError | null>(null);
+  /** Un PDF con contraseña, mientras se pide. Lo escrito no sale del campo. */
+  const [locked, setLocked] = useState<{ file: File; wrong: boolean } | null>(null);
+  /** Un papel del que no sale ninguna lista: se puede anotar a mano con él adjunto. */
+  const [papers, setPapers] = useState<File | null>(null);
   const [book, setBook] = useState<{ file: File; review: boolean } | null>(null);
   /** Lo que está abierto en «Revisar», se haya podido leer ya o falten columnas. */
   const [open, setOpen] = useState<Open | null>(null);
@@ -90,7 +94,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   // Una lista compartida que aún no se ha leído: recargar en «Revisar» se queda en «Revisar».
   const task = useTask(['archivo', 'revisar'] as const, { reachable: (s) => s === 'archivo' || open !== null || (!received.current && peekSharedText() !== null) });
 
-  const ctx: ReadContext = { cuadra, accountId: account, accounts, fields, currency };
+  const ctx: ReadContext = { cuadra, accountId: account, accounts, fields, currency, today };
   const mapped = useMemo(() => mappingFromTargets(open?.targets ?? [], open?.options ?? optionsOf({})), [open]);
   const { setDirty } = sheet;
   const dirty = brought === null && (open !== null || text.trim() !== '');
@@ -116,6 +120,8 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     setText('');
     setBook(null);
     setFailure(null);
+    setLocked(null);
+    setPapers(null);
     setBrought(null);
     setShowing('all');
     task.go('archivo');
@@ -160,9 +166,16 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     setBook('book' in result ? { file: result.book, review: result.review } : null);
     if (result.ok) void start(result.source);
   };
-  const openFile = async (file: File) => {
+  const openFile = async (file: File, password?: string) => {
     setOpening(true);
-    take(await readFile(ctx, file));
+    const result = await readFile(ctx, file, password);
+    const reason = 'reason' in result ? result.reason : null;
+    const why = isDomainError(reason) ? reason.details?.['reason'] : reason;
+    const asks = why === 'password' || why === 'wrong_password';
+    setLocked(asks && isDomainError(reason) ? { file, wrong: why === 'wrong_password' } : null);
+    setPapers(why === 'image' || why === 'fakePdf' || why === 'scanned' || (why === 'no_lines' && /pdf$/i.test(file.type || file.name)) ? file : null);
+    take(result);
+    if (asks && isDomainError(reason)) setFailure(null);
     setOpening(false);
   };
 
@@ -318,16 +331,34 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
             }
           />
         )}
-        <FileStep workspaceId={ws} text={text} onText={setText} onFile={(f) => void openFile(f)} reading={opening} failure={failure} />
+        <FileStep
+          workspaceId={ws}
+          text={text}
+          onText={setText}
+          onFile={(f) => void openFile(f)}
+          reading={opening}
+          failure={failure}
+          locked={locked}
+          onUnlock={(password) => locked !== null && void openFile(locked.file, password)}
+          onNote={papers === null ? null : () => { leaveFile(papers); sheet.setDirty(false); go(`/e/${ws}/nuevo`, { replace: true }); }}
+        />
       </TaskFrame>
     );
   }
 
+  const paper = source?.kind === 'table' ? source.paper : null;
+  const checks = paper?.checks ?? [];
   // Un libro con varias hojas: cuál se lee.
   const sheets = source?.kind === 'table' && source.sheets.length > 1 ? source : null;
   const aside = (
     <div className="imp-aside">
       {reading === null ? null : <Totals reading={reading} currency={currency} />}
+      {checks.length === 0 || checks.some((c) => c.check.differenceMinor !== 0) ? null : (
+        <p className="imp-squares">
+          <Stamp size="1.75rem" />
+          {t('import.squares')}
+        </p>
+      )}
       <div className="imp-aside__set">
         <FieldGroup>
           <Field label={t('import.account')} half={sheets !== null}>
@@ -374,7 +405,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       ) : canReconcile ? (
         <Banner action={<Button onClick={() => void reconcile()}>{t('import.statement.go')}</Button>}>{t('import.statement')}</Banner>
       ) : null}
-      <Doubts preview={base} review={now} unlisted={source?.kind === 'table' ? source.unlisted : 0} taxes={withTaxes ? taxes : null} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
+      <Doubts preview={base} review={now} paper={paper} unlisted={source?.kind === 'table' ? source.unlisted : 0} taxes={withTaxes ? taxes : null} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
       {showing === 'all' ? null : (
         <div>
           <Chip variant="filter" onRemove={() => setShowing('all')}>
