@@ -84,6 +84,12 @@ cuadra/
     │   ├── gate.ts              # el driver de fuera: si `compose` se cuelga, lo que esperaba turno no se hace (3.18)
     │   ├── undo.ts              # la inversa de cada acción del historial, y deshacer un grupo (3.18)
     │   ├── author.ts            # con quién se hizo: lo que va en `audit_log.meta`
+    │   ├── agent/               # las herramientas del asistente (3.19)
+    │   │   ├── coverage.ts      # qué se hace con cada método de Cuadra; no compila si falta uno
+    │   │   ├── session.ts       # quien las corre: valida, recorta y convierte los fallos en algo corregible
+    │   │   ├── out.ts, schema.ts, refs.ts, filter.ts   # lo que sale, lo que entra, las referencias y el filtro
+    │   │   ├── tools/           # una por archivo
+    │   │   └── catalogo.json    # lo mismo como dato; lo escribe `pnpm build`
     │   ├── mutex.ts             # serializa llamadas y transacciones; lo usan `compose` y los adaptadores
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
     │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
@@ -2403,6 +2409,42 @@ cuadra.undo.group(actor, workspaceId, group)                                    
 
 ---
 
+### 3.19 Las herramientas de leer (0.2)
+
+Lo que un modelo puede preguntarle a un libro. Aquí no hay modelo, ni red, ni pantalla, ni permisos por conexión; escribir viene después, sobre `compose` (3.18).
+
+```ts
+const s = agentSession({ cuadra, spaces: () => [ws], clock }); // app/data/agent.ts; una por conversación o conexión
+await s.tools();                                               // las que valen para esos libros
+await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, show }. Nunca lanza
+```
+
+| Herramienta | Para qué |
+|---|---|
+| `contexto_del_libro` | Cuentas con su saldo, categorías, campos, módulos y hasta dónde está cerrado |
+| `buscar_movimientos` | La lista con cualquier filtro, o todo lo de uno |
+| `resumir_dinero` | Lo que entró y salió, repartido y comparado |
+| `mirar_adelante` | Próximos pagos, fijos, proyección, presupuesto, apartados y suscripciones |
+| `ver_pendientes` | Pendientes, cierre del mes, preguntas del contador y señales |
+| `consultar_personas` | Quién debe, fichas, estados de cuenta, deudas, facturas y sanes |
+| `consultar_impuestos` | El mes fiscal, lo que falta, comprobantes y tasas. Con el módulo |
+| `consultar_contabilidad` | Los estados, el mayor y la revisión. Con el módulo |
+| `ver_historial` | Qué cambió y quién lo hizo |
+| `calcular` | Cuentas exactas, para que el modelo no las haga de cabeza |
+
+- **Ninguna suma por su cuenta.** Cada una llama a la consulta que ya pinta la pantalla. `screens.test.ts` compara las dos en los libros de ejemplo y en dos generados.
+- **`coverage.ts` decide cada método** de cada servicio: lo lee tal herramienta, lo escribirá tal otra, lo hace la persona en su pantalla, o queda fuera y por qué. Un método nuevo sin decidir no compila. De ahí sale `ReadCuadra`, que en ejecución tampoco tiene más que lo de leer.
+- **Lo que escribió una persona es un dato.** Sale entre `⟦ ⟧`, y la respuesta avisa de que no se obedece. No depende de acordarse: `out.ts` no deja compilar un texto ni un número sin procedencia. El dinero va como «1250.00 DOP», nunca en centavos.
+- **Referencias, no ids.** `mov_3` vale en su libro y en su sesión. Un id de verdad, o una referencia de otra conversación, no existe. `spaces()` se pregunta en cada llamada: quitar un libro vale desde la siguiente.
+- **Topes.** 50 filas y 20 000 caracteres. Lo que no cabe se dice, con el total de todo lo encontrado; las listas largas siguen con `continuar`.
+- **Los errores se pueden corregir.** Dicen qué campo, qué se esperaba y qué hay. Un fallo del programa solo dice que falló y va a `onFault`.
+- **Archivado:** se lee y se dice. **Módulo apagado:** la herramienta no se ofrece y, si se pide, dice dónde se enciende.
+- **`show`** es para la pantalla y lleva ids de verdad: no se le da al modelo.
+- **Sin temporizadores ni React:** contesta con la ventana cerrada.
+- **La costura con el buscador** es `filter.ts`: `texto` pasa tal cual a `TxFilter.text`. Si el buscador entiende montos o fechas dentro del texto, se traducen ahí, y buscar y resumir lo heredan.
+
+**Tiempos.** El tope es de 300 ms de procesador en calma con 50 000 movimientos (`agent.perf.test.ts`). Casi todas quedan muy por debajo; las que leen el libro entero, cerca. Las cifras están en [RENDIMIENTO.md](RENDIMIENTO.md).
+
 ## 4. Invariantes y pruebas (tests-first)
 
 Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `createTestCuadra()` (node:sqlite en memoria, reloj fijo `2026-06-15`). Los nombres son los textos exactos del `it(...)`.
@@ -2577,6 +2619,12 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 104. `misma semilla y misma fecha ancla → mismo plan (hash idéntico)`
 105. `colmado cubre 14 meses, tiene transferencias, lotes y anulados, y cumple I-1..I-9`
 
+**`src/core/agent/`** (3.19)
+- `questions.test.ts`: cuarenta preguntas con su respuesta exacta, y las sumas repetidas con SQL escrito a mano.
+- `screens.test.ts`: cada cifra contra la consulta de su pantalla.
+- `session.test.ts`: un libro no se ve desde otro, topes, marcas, archivado, solo lectura byte a byte y sin temporizadores.
+- `coverage.test.ts`: cada herramienta llama a lo que `coverage.ts` dice, y a nada más. `catalog.test.ts`: `catalogo.json` está al día.
+
 Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/copies.test.ts` (copias de este equipo), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo. Conciliación (3.12): `core/statements/*.test.ts` (cada formato con su muestra, archivos hostiles, emparejado al azar) y `core/services/reconciliation.test.ts` (de abrir a terminar, lo que queda fijo y deshacer al azar).
 
 **`src/test/architecture.test.ts`**
@@ -2742,6 +2790,7 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 - `useModule(id)` para lo que cambia por dentro; `useSetModule()` lo pone o lo quita con «Deshacer»; `usePresets()` para los perfiles de partida. Un perfil no se guarda: se reconoce por lo que hay puesto (`matchPreset`).
 - `cuadra.usage.byModule(ws)` cuenta lo guardado de cada uno.
 - Si el módulo escribe mensajes nuevos en el historial, cada uno lleva en `INVERSES` (`core/undo.ts`) su paso inverso o el motivo de no tenerlo, y su caso en `undo.test.ts`. Sin eso no pasan las pruebas.
+- Un módulo nuevo decide en `core/agent/coverage.ts` qué hace el asistente con cada uno de sus métodos, y si se puede leer trae al menos una pregunta en `questions.testkit.ts` y su comparación en `screens.test.ts` (3.19).
 
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 

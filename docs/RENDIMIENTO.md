@@ -89,6 +89,23 @@ El informe detallado de 12 meses de una cuenta con 10 000 movimientos no termina
 
 El tope de la prueba es de 2 s por pantalla. No se ha medido en el navegador, donde las demás lecturas de esta página salen más lentas que en Node.
 
+### Herramientas del asistente (Node, ms de procesador)
+
+El despacho de ejemplo con 50 000 movimientos más en tres años (`src/core/agent/agent.perf.test.ts`). La máquina estaba muy cargada: la cifra es la mejor de catorce vueltas en las lentas y de tres en las demás. No se ha medido con la máquina libre ni en el navegador.
+
+| Llamada | ms |
+| --- | ---: |
+| Contexto, por venir, presupuesto, pendientes, historial del mes | 8 a 40 |
+| Buscar, sin filtro / por texto / por monto | 38 / 61 / 186 |
+| Resumir este mes / este año comparado / todo por categoría / todo por persona | 9 / 105 / 255 / 267 |
+| Gastos pequeños de doce meses | 299 |
+| Personas / una ficha | 39 / 66 |
+| El mes fiscal | 49 |
+| Resultados / balance comparado / balanza de todo / revisión de todo | 40 / 96 / 210 / 228 |
+| Cierre del mes / señales de todo el libro | 299 / 291 |
+
+Las señales y el cierre pasaban de 550 ms. Buscar duplicados en todo el libro abría cada movimiento; ahora lo que no está dividido sale del índice (de 322 a 184 ms, medidas seguidas).
+
 ### Navegador (WASM y OPFS, ms de reloj)
 
 Una corrida de cada versión, seguidas. La segunda es anterior al último cambio de índices y al del saldo corrido.
@@ -157,7 +174,7 @@ Con 250 fotos, restaurar pedía antes 1,7 GB. Falta medirlo en un navegador y en
 
 ## Qué lo vigila
 
-`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos, y `books.perf.test.ts`, de 2 s con 100 000.
+`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos, `books.perf.test.ts`, de 2 s con 100 000, y `agent.perf.test.ts`, de 300 ms en calma con 50 000.
 
 ## Límites conocidos
 
