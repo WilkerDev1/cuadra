@@ -49,7 +49,7 @@ describe('esqueleto de los estados', () => {
     await expense(k, 9_000, 'mercancia', { date: '2026-05-12' });
     const down = halvesOf(incomeBlocks(await k.cuadra.books.incomeStatement(k.ws)));
     // Faltó: el hueco se pone al lado de lo que entró, y no se celebra.
-    expect(down[0].at(-1)).toMatchObject({ key: 'net', minor: 6_500, strong: false });
+    expect(down[0].at(-1)).toMatchObject({ key: 'net', minor: 6_500, figure: -6_500, strong: false });
     for (const blocks of [balanceBlocks(await k.cuadra.books.balanceSheet(k.ws)), cashBlocks(await k.cuadra.books.cashFlow(k.ws))]) {
       const [left, right] = halvesOf(blocks);
       expect(sum(left)).toBe(sum(right));

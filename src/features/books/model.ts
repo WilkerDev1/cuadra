@@ -113,8 +113,10 @@ export const sideTint = (h: { key: string; strong: boolean }): string => (h.key 
 export interface Half {
   key: string;
   title: string;
-  /** Siempre positivo. */
+  /** Lo que mide, siempre positivo. */
   minor: Minor;
+  /** La cifra con su signo, que es la que se escribe: cambiar de lado no la vuelve a favor. */
+  figure: Minor;
   open: BookOpen;
   /** Lo que se vino a mirar, si es a favor. */
   strong: boolean;
@@ -135,7 +137,7 @@ export function halvesOf(blocks: readonly StatementBlock[]): Halves {
     const side = SIDE[b.key];
     const { minor, open } = totalOf(b);
     if (side === undefined || minor === 0 || (flow && b.key === 'net')) continue;
-    out[minor > 0 ? side : side === 0 ? 1 : 0].push({ key: b.key, title: b.title, minor: Math.abs(minor), open, strong: ASKED.includes(b.key) && minor > 0 });
+    out[minor > 0 ? side : side === 0 ? 1 : 0].push({ key: b.key, title: b.title, minor: Math.abs(minor), figure: minor, open, strong: ASKED.includes(b.key) && minor > 0 });
   }
   return out;
 }

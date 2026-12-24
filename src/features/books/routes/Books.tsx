@@ -161,7 +161,7 @@ function Statement({ book, range, chosen, query, doc }: StatementOf & { book: 'i
   const shown = blocks.filter((b) => b.key !== 'net');
   const part = (h: Half): SidePart => {
     const href = openHref(ws, h.open);
-    return { id: h.key, name: h.key === 'net' ? t(doc.label) : t(h.title), value: h.minor, tint: sideTint(h), strong: h.strong, amount: <AmountText minor={h.minor} currency={currency} size="table" symbol={false} neutral />, ...(href === null ? {} : { href: hrefOf(href) }) };
+    return { id: h.key, name: h.key === 'net' ? t(doc.label) : t(h.title), value: h.minor, tint: sideTint(h), strong: h.strong, amount: <AmountText minor={h.figure} currency={currency} size="table" symbol={false} neutral />, ...(href === null ? {} : { href: hrefOf(href) }) };
   };
   const [left, right] = halvesOf(blocks);
   return (
