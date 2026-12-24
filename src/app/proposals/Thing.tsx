@@ -42,7 +42,7 @@ function useLook(t: ProposedThing, brief = false) {
       contact === undefined || contact.label === t.title || t.debt !== null ? null : contact.label,
       category?.label,
       from !== undefined && to !== undefined ? `${from} → ${to}` : from,
-      date === null || (brief && date === today) ? null : cap(formatRelativeDay(date, today)),
+      date === null || (brief && date === today) ? null : cap(formatRelativeDay(date, today)).replaceAll(' ', '\u00a0'),
     ].filter((x): x is string => x != null && x !== ''),
   };
 }

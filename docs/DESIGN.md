@@ -124,7 +124,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Con `bare`, un solo icono con todos los formatos, para la línea del título en estrecho. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
-| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
+| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario. Con `picture`, el dibujo dice lo que pasa y la etiqueta lo nombra: en Conexiones, tres renglones del libro y lo que esa IA les hace |
 | Primera vez de una pantalla | `Start` (`src/app/registry/start.tsx`) | La pantalla en blanco, que se toca, y piezas que abren el formulario ya empezado. Receta en §4, «Vacío» |
 | Hasta tres cosas | `Pieces`, `Piece` | Cada una en grande, con su dibujo y sus acciones; desde la cuarta, `List` o `Table` |
 | Renglones de libreta, escritos o en blanco | `LeafRows` | Con su columna para el dinero |
@@ -142,6 +142,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Explicación imprescindible | `InfoTip` | Una frase |
 | Filtro sin resultados, o todo al día | `EmptyState` | Una línea y la salida; con `kind="clear"`, la buena noticia |
 | Espera corta / con avance | `Skeleton`, `LoadingIndicator` / `Progress` | |
+| Algo que otro propone y todavía no está en el libro | `PencilCard` con `PencilEntry`, o `PencilRows` con `PencilRow` si son varias | Ver §4 «A lápiz». Si es de una IA, `ProposalCard` (`app/proposals`), que solo pide la propuesta |
 | Marcar filas | `useSelection`, y `mark={selection.mark(id)}` en la fila | Ver §4 «Marcar» |
 | Acciones sobre lo marcado | `SelectionBar` | Con la suma. Dos o tres a la vista, el resto en `more` |
 | Teclado de una lista | `useListKeys` | `data-row` en cada fila (`rowId` lo pone). Con `accept`, las flechas recorren y `Enter` pulsa el botón de cada fila |
@@ -339,6 +340,15 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 
 **Pendientes.** Una sola lista de lo que toca, en la tarjeta de Inicio (tres líneas) y en su página (todas, por cuándo). La fila se titula con la cosa o la persona, y debajo va qué le pasa: «Venció hace 4 días». Arriba, por cobrar y por pagar, que filtran; luego «Lo primero», una sola pieza en bosque con la cifra resaltada; lo que no corre prisa, en filas quietas. El botón de cada fila lleva la palabra exacta de su siguiente paso (`step.word`: «Cobrar», «Pagado», «Respaldar»); posponer va en su ⋯. Solo lo atrasado va en tinta de aviso y solo el libro dañado en tinta de error. Nada se marca como leído: se vacía al resolverlo, a la vista de quien lo resolvió, o al posponerlo.
 
+**A lápiz.** Lo que alguien propone se pinta como la fila que quedará en el libro, sin serlo todavía: el distintivo solo en su contorno y el renglón punteado. Al aceptarlo pasa a tinta en su sitio (se rellena y la raya se vuelve continua), y «Deshacer» ocupa el lugar del botón y recibe el foco.
+
+- **El botón dice lo que hace, con su monto:** «Anotar RD$1,250.00», «Corregir a RD$3,150.00», «Anular RD$4,300.00». Nunca «Aceptar» a secas si es una sola cosa. Es `filled`; si anula, `danger`. A su izquierda, «Descartar».
+- **Quién lo pide va una vez por tanda** (`WhoHead`), también si es una sola.
+- **Tocar la tarjeta la cambia:** el lápiz de la esquina lo dice y el enlace la cubre entera. Abre el formulario de siempre relleno (`?propuesta=`); al guardar, la propuesta se descarta. Lo que se anula no se cambia: ahí no hay lápiz.
+- **Un cambio enseña lo de antes** tachado sobre lo de ahora. Lo que conviene mirar (una cuenta que queda en negativo, un presupuesto que se pasa, algo que ya no está igual) va arriba, con las palabras de Anotar.
+- **Hasta dos, cada una con su tarjeta; con más, una sola que abre su hoja.** Allí las dudas van delante y abiertas, y lo demás es un renglón. «Aceptar los 12 cambios» no sale mientras quede una duda: en su sitio, «Ver los 2 con dudas».
+- **Mientras una IA puede editar, una franja lo dice en todas las pantallas,** con lo que le queda y «Parar». Lo que hace sola se queda en Pendientes hasta que alguien abre «Lo que hizo».
+
 **Historial.** Se titula con la cosa y debajo va qué se le hizo, con la frase del núcleo; delante, el distintivo de la cosa con la acción en la esquina (icono, no solo color). Editar lo mismo varias veces en un minuto es un cambio, con el antes del primero y el después del último. Lo que salió de un solo gesto es una fila que se despliega. «Deshacer» a la vista solo en lo que tocó varias cosas; lo de una sola se deshace en su ficha. Las preguntas de siempre son atajos junto a los filtros.
 
 **Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
@@ -432,6 +442,7 @@ transition: translate var(--motion-spatial), opacity var(--motion-effects);
 | Resaltador que se traza | `HeroAmount`, o `highlight` en `AmountText`. Se traza al llegar; si la cifra cambia, se queda quieto. `highlightKey` lo vuelve a trazar al cambiar de periodo |
 | Algo cuadró delante de la persona | `<Stamp play={useMoment(…) === 'play'}>`: se dibuja y vibra una vez; al volver ya está puesto |
 | Un total nuevo | `<DoubleRule animate animateKey={total}>` |
+| Lo propuesto pasa al libro | `<PencilCard state="ink" play>`: el lápiz se vuelve tinta, sin moverse de sitio |
 | Fila recién anotada | `ui-enter`, con `useMomentIn('record_saved', ids)` |
 | Algo se anuló | `voided` en la fila: el tachado se traza |
 

@@ -112,6 +112,7 @@
 .ui-pencil__said svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
 @container (width >= 34rem) {
   .ui-pencil__entry { grid-template: "mark name figure open" auto "line line line line" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--s-4); }
+  .ui-pencil__entry:not(:has(> .ui-pencil__open)) { grid-template: "mark name figure" auto "line line line" auto / auto minmax(0, 1fr) auto; }
   .ui-pencil__figure { display: grid; justify-items: end; max-inline-size: 60cqi; text-align: end; --fig-lg: 2rem; }
   .ui-pencil__do { justify-content: flex-end; }
   .ui-pencil__do > .ui-btn { flex: none; min-inline-size: 14rem; }

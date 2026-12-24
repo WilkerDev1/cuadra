@@ -9,7 +9,7 @@ import {
   Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker, PersonMark, Piece,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PencilCard, PencilEntry, PencilOpen, PencilRow, PencilRows, type PencilState, PeriodPicker, PersonMark, Piece,
   Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand, SumBands, Switch, Table,
   Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Trend, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart,
   type TableColumn, type TableSort, LinkTile, LinkTiles, Slider, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
@@ -932,6 +932,44 @@ function States() {
   );
 }
 
+const LONG = 'Botellones de agua, hielo y vasos para la actividad de fin de año';
+
+/** Lo que alguien propone y todavía no está en el libro. */
+function Drafts() {
+  const [state, setState] = useState<PencilState>('draft');
+  const water = <CategoryMark category={{ label: 'Agua' }} />;
+  const cash = (minor: number, size: 'm' | 'l' = 'l') => <AmountText currency={DOP} minor={minor} kind="expense" size={size} />;
+  const doIt = <Button variant="filled" size="lg" onClick={() => setState('ink')}>Anotar RD$1,250.00</Button>;
+  const leave = <Button variant="ghost" size="lg" onClick={() => setState('undone')}>Descartar</Button>;
+  return (
+    <>
+      <PencilCard
+        label="Botellones de agua"
+        state={state}
+        play={state === 'ink'}
+        {...(state === 'draft' ? { action: doIt, quiet: leave } : { quiet: <Button variant="ghost" onClick={() => setState(state === 'ink' ? 'undone' : 'draft')}>{state === 'ink' ? 'Deshacer' : 'Otra vez'}</Button> })}
+      >
+        <PencilEntry mark={water} title="Botellones de agua" meta="Agua · Caja · Hoy" figure={cash(125_000)} struck={state === 'undone'} open={state === 'draft' ? <PencilOpen href="#/_ui" label="Cambiar Botellones de agua" onOpen={noop} /> : undefined} />
+      </PencilCard>
+      <PencilCard label={LONG} notices={['Caja quedará en −RD$4,320.00']} action={<Button variant="filled" size="lg">Corregir a RD$987,654,321.00</Button>} quiet={<Button variant="ghost" size="lg">Descartar</Button>}>
+        <PencilEntry
+          mark={water} title={LONG} meta="Banco · 12 dic" figure={cash(98_765_432_100)} figureWas={<AmountText currency={DOP} minor={98_765_400_000} kind="expense" size="m" voided />}
+          changes={[{ key: 'cat', label: 'Categoría', old: 'Suministros', now: 'Agua' }, { key: 'nota', label: 'Nota', old: 'Pagado a medias', now: null }]} quote="El recibo dice otra cosa"
+        />
+      </PencilCard>
+      <PencilCard label="Electricidad" action={<Button variant="danger" size="lg">Anular RD$4,300.00</Button>} quiet={<Button variant="ghost" size="lg">Descartar</Button>}>
+        <PencilEntry mark={water} title="Electricidad" struck meta="Banco · 3 dic" figure={<AmountText currency={DOP} minor={430_000} kind="expense" size="l" voided />} />
+      </PencilCard>
+      <PencilCard label="2 cambios" action={<Button variant="filled" size="lg">Anotar los 2</Button>} quiet={<Button variant="ghost" size="lg">Descartar</Button>}>
+        <PencilRows title="2 cambios" open={<PencilOpen href="#/_ui" label="Cambiar los 2" onOpen={noop} />}>
+          <PencilRow mark={water} title="Hielo" meta="Caja" amount={cash(45_000, 'm')} />
+          <PencilRow mark={water} title="Pasaje" meta="Caja" amount={cash(30_000, 'm')} />
+        </PencilRows>
+      </PencilCard>
+    </>
+  );
+}
+
 function Keypad() {
   const [kind, setKind] = useState<TxKind>('expense');
   const tint = { background: `color-mix(in oklab, var(--c-${kind === 'expense' ? 'out' : 'in'}-container) 55%, var(--c-surface-container-low))` };
@@ -986,6 +1024,7 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Elegir', () => <Choices />],
   ['Listas', () => <Lists />],
   ['Marcar', () => <Marking />],
+  ['A lápiz', () => <Drafts />],
   ['Ficha', () => <><Sheets /><FaceSheet /><PathSheet /></>],
   ['Tarea con pasos', () => <Tasks />],
   ['Teclado de montos', () => <Keypad />],

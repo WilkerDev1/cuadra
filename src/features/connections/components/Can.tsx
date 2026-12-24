@@ -103,7 +103,7 @@ export function Can({ connection: c }: { connection: Connection }) {
         <EditSheet
           key={asked.n} connection={c} spaces={mine} open={asked.open}
           onClose={() => setAsked((a) => ({ ...a, open: false }))}
-                  />
+        />
       )}
     </>
   );
@@ -135,7 +135,7 @@ function Limit({ connection: c, space: w, named }: { connection: Connection; spa
 }
 
 /** Encender la edición: cuánto rato, y con contraseña si la hay. */
-function EditSheet({ connection: c, spaces, open, onClose, }: { connection: Connection; spaces: readonly WorkspaceSummary[]; open: boolean; onClose: () => void }) {
+function EditSheet({ connection: c, spaces, open, onClose }: { connection: Connection; spaces: readonly WorkspaceSummary[]; open: boolean; onClose: () => void }) {
   const t = useT();
   const cuadra = useCuadra();
   const auth = useAuth();
