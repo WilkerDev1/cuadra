@@ -30,16 +30,15 @@ export function Ways({ onPaste, onPhotos, onFile, title }: { onPaste: () => void
   );
 }
 
-/** Pegar una lista: si el navegador deja leer el portapapeles, ya sale puesta. */
-export function PasteSheet({ open, onClose, onRead }: { open: boolean; onClose: () => void; onRead: (text: string) => void }) {
-  const t = useT('capture');
+/** Pegar un texto: la lista de la que salen las filas o lo que dice el papel. */
+export function PasteSheet({ open, title, onClose, onRead }: { open: boolean; title: string; onClose: () => void; onRead: (text: string) => void }) {
   return (
-    <Sheet open={open} onClose={onClose} title={t('many.way.paste')} height="tall">
-      {open ? <PasteBody onRead={onRead} /> : null}
+    <Sheet open={open} onClose={onClose} title={title} height="tall">
+      {open ? <PasteBody title={title} onRead={onRead} /> : null}
     </Sheet>
   );
 }
-function PasteBody({ onRead }: { onRead: (text: string) => void }) {
+function PasteBody({ title, onRead }: { title: string; onRead: (text: string) => void }) {
   const t = useT('capture');
   const [text, setText] = useState('');
   return (
@@ -50,7 +49,7 @@ function PasteBody({ onRead }: { onRead: (text: string) => void }) {
         if (text.trim() !== '') onRead(text);
       }}
     >
-      <textarea autoFocus aria-label={t('many.way.paste')} placeholder={t('many.pastePlace')} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+      <textarea autoFocus aria-label={title} placeholder={t('many.pastePlace')} value={text} onChange={(e) => setText(e.currentTarget.value)} />
       <Button type="submit" variant="filled" size="lg" fullWidth disabled={text.trim() === ''}>{t('many.pasteRead')}</Button>
     </form>
   );

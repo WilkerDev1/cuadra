@@ -61,9 +61,10 @@ export function usePapers(sheet: ManySheet) {
       const from = instead === undefined ? papers.length : papers.findIndex((p) => p.id === instead);
       change((d) => ({ ...d, papers: instead === undefined ? [...d.papers, ...added] : d.papers.flatMap((p) => (p.id === instead ? added : [p])) }));
       setAt(from);
-      show(true);
+      // Recién puesto se enseña, pero eso no dice que se prefiera siempre a la vista.
+      setOpen(true);
     },
-    [change, papers, show],
+    [change, papers],
   );
   const addPhotos = useCallback(
     (list: readonly File[], instead?: string) => put(list.map((file) => ({ id: keep(file), name: file.name })), instead),
@@ -71,7 +72,7 @@ export function usePapers(sheet: ManySheet) {
   );
 
   return {
-    papers, files, index, open: open && papers.length > 0, views: views.current,
+    papers, files, index, wanted: open, look: () => setOpen(true), views: views.current,
     current: papers[index],
     show, keep, put, addPhotos, go: setAt,
     viewOf: (id: string): PaperView => views.current.get(id) ?? START_VIEW,

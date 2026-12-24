@@ -26,7 +26,7 @@ export interface FillInvoice extends InvoiceContext {
 }
 
 /** Los comprobantes fiscales van en pesos: en un libro en otra moneda ese total no es el del libro. */
-const amountOf = (r: EcfReading, currency: InvoiceContext['currency']): Minor | null => (currency.code === 'DOP' ? r.amountMinor : null);
+export const amountOf = (r: EcfReading, currency: InvoiceContext['currency']): Minor | null => (currency.code === 'DOP' ? r.amountMinor : null);
 
 const fieldOf = (fields: readonly Field[], role: Field['role']) => fields.find((f) => f.role === role && f.active);
 
@@ -40,7 +40,7 @@ export const invoiceDateField = (fields: readonly Field[]) => fields.find((f) =>
 export const paperClosed = (r: EcfReading, closedThrough: IsoDate | null | undefined): boolean => r.draft.date !== null && closedThrough != null && r.draft.date <= closedThrough;
 
 /** Los datos del papel que van en campos: el número, su fecha y de quién es, si ya tiene ficha. */
-function paperValues(r: EcfReading, fields: readonly Field[]): Array<{ id: Id; value: FieldValue | null }> {
+export function paperValues(r: EcfReading, fields: readonly Field[]): Array<{ id: Id; value: FieldValue | null }> {
   const out: Array<{ id: Id; value: FieldValue | null }> = [];
   const contact = fieldOf(fields, 'contact');
   const reference = fieldOf(fields, 'reference');

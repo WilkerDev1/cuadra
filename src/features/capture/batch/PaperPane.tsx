@@ -10,6 +10,8 @@ import type { Papers } from './usePapers';
 
 export interface PaperPaneProps {
   papers: Papers;
+  /** El recibo de la fila que se escribe: mientras esté en ella, se mira ese. */
+  receipt?: { id: string; label: string; onRemove: () => void } | undefined;
   /** El renglón del texto del que salió la fila activa. */
   line: number | undefined;
   /** Los renglones de los que salió alguna fila. */
@@ -19,10 +21,11 @@ export interface PaperPaneProps {
   onFile: (instead?: string) => void;
 }
 
-export function PaperPane({ papers, line, used, onLine, onCamera, onFile }: PaperPaneProps) {
+export function PaperPane({ papers, receipt, line, used, onLine, onCamera, onFile }: PaperPaneProps) {
   const t = useT('capture');
-  const { current, index, files } = papers;
-  const count = papers.papers.length;
+  const { index, files } = papers;
+  const current = receipt === undefined ? papers.current : { id: receipt.id, name: receipt.label, text: undefined };
+  const count = receipt === undefined ? papers.papers.length : 1;
   if (current === undefined) return null;
   const file = files.get(current.id);
   return (
@@ -37,7 +40,7 @@ export function PaperPane({ papers, line, used, onLine, onCamera, onFile }: Pape
           <p>{t('many.paper.lost')}</p>
         </div>
       ) : (
-        <PhotoPaper key={current.id} file={file} start={papers.viewOf(current.id)} onView={(v) => papers.views.set(current.id, v)} label={count > 1 ? t('many.paper.photoN', { n: index + 1, total: count }) : t('many.paper.photo')} />
+        <PhotoPaper key={current.id} file={file} start={papers.viewOf(current.id)} onView={(v) => papers.views.set(current.id, v)} label={receipt !== undefined ? receipt.label : count > 1 ? t('many.paper.photoN', { n: index + 1, total: count }) : t('many.paper.photo')} />
       )}
       <div className="bt-view__top">
         {count < 2 ? null : (
@@ -49,7 +52,7 @@ export function PaperPane({ papers, line, used, onLine, onCamera, onFile }: Pape
         )}
         <Menu
           label={t('many.paper.more')}
-          items={[
+          items={receipt !== undefined ? [{ id: 'remove', label: t('many.receipt.remove'), icon: Trash2, tone: 'danger' as const, onSelect: receipt.onRemove }] : [
             { id: 'camera', label: t('many.paper.camera'), icon: Camera, onSelect: onCamera },
             { id: 'file', label: t('many.paper.add'), icon: FileUp, onSelect: () => onFile() },
             ...(current.text === undefined ? [{ id: 'change', label: t('many.paper.change'), icon: FileUp, onSelect: () => onFile(current.id) }] : []),

@@ -24,8 +24,9 @@ export interface SheetRow extends GridRow {
   usual?: readonly string[];
   /** El monto es una propuesta: no suma ni se guarda hasta que se confirma. */
   ask?: true;
-  /** De qué renglón del texto salió: solo si de verdad se leyó de ahí. */
+  /** De qué renglón de qué texto salió: solo si de verdad se leyó de ahí. */
   line?: number;
+  paper?: string;
   doubts?: readonly QuickDoubt[];
   /** Montos entre los que elegir. */
   amounts?: readonly Minor[];
@@ -66,7 +67,7 @@ const asChoices = (accounts: readonly NamedAccount[]): GridChoice[] => accounts.
 // ── Leer una fila ────────────────────────────────────────────────────────────────────
 
 /** Le falta algo por escribir. Lo demás es que lo escrito no vale. */
-const LACKS: ReadonlySet<CellIssue> = new Set(['amount_missing', 'required', 'to', 'description']);
+export const LACKS: ReadonlySet<CellIssue> = new Set(['amount_missing', 'required', 'to', 'description']);
 
 export interface SheetResult {
   id: string;
@@ -263,9 +264,27 @@ export function readLine(text: string, ctx: LineContext): Cells[] {
 }
 
 /** Las filas de un texto pegado, cada una con el renglón del que salió. */
-export function rowsOf(reading: Reading, ctx: LineContext, makeId: () => string): SheetRow[] {
-  const { text, drafts } = reading.result;
-  return drafts.map((d) => ({ id: makeId(), ...cellsOf(d, ctx), line: text.slice(0, d.span.start).split('\n').length - 1 }));
+export function rowsOf(reading: Reading, ctx: LineContext, makeId: () => string, paper?: string, drafts: readonly QuickDraft[] = reading.result.drafts): SheetRow[] {
+  const { text } = reading.result;
+  return drafts.map((d) => ({ id: makeId(), ...cellsOf(d, ctx), line: text.slice(0, d.span.start).split('\n').length - 1, ...(paper === undefined ? {} : { paper }) }));
+}
+
+/** Lo que un texto dice de todo él y no es una fila: lo que suma («Total 7,500») y su título con la fecha («Cierre 23 dic»). */
+export function aboutAll(reading: Reading, ctx: Pick<SheetContext, 'locale' | 'minorDigits'>): { totalMinor: Minor | null; date: IsoDate | null; drafts: QuickDraft[] } {
+  const { text, drafts, ignored } = reading.result;
+  const totals = ignored.filter((i) => i.reason === 'total').flatMap(({ span }): Minor[] => {
+    const figure = /\d[\d.,]*(?=\D*$)/.exec(text.slice(span.start, span.end))?.[0];
+    const r = parseAmountText(figure ?? '', ctx.locale, ctx.minorDigits);
+    return r.status === 'ok' && r.minor > 0 ? [r.minor] : [];
+  });
+  const [first, ...rest] = drafts;
+  const title = first !== undefined && first.amountMinor === null && first.date?.source === 'text' && rest.length > 1 && rest.every((d) => d.amountMinor !== null);
+  return {
+    // Con dos totales no se adivina cuál es el del papel.
+    totalMinor: totals.length === 1 ? totals[0]! : null,
+    date: title && rest.every((d) => d.date === null || d.date.source !== 'text') ? first.date!.value : null,
+    drafts: title ? rest : [...drafts],
+  };
 }
 
 /** Lo escrito en el concepto, puesto cada cosa en su celda. Lo que la fila ya tenía dicho no se toca. */

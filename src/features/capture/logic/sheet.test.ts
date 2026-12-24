@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { FillContext } from '../../../core';
+import { parseQuickText, type FillContext } from '../../../core';
 import { countSheet, gapOf, paperOfBatch, partsOf } from './count';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from './grid';
-import { COL_ACCOUNT, COL_KIND, commonOf, readLine, readRow, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
+import { COL_ACCOUNT, COL_KIND, aboutAll, commonOf, readLine, readRow, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
 
 const TODAY = '2026-12-24';
 const list = (id: string, label: string, role: string, options: Array<[string, string, ('in' | 'out')?]>): ListField =>
@@ -166,5 +166,19 @@ describe('lo que el núcleo sabe del papel', () => {
     expect(paperOfBatch(plain, 675000, 'all')).toEqual({ controlTotalMinor: 675000, controlMismatchAccepted: false });
     expect(paperOfBatch(plain, 700000, 'all')).toEqual({ controlTotalMinor: 700000, controlMismatchAccepted: true });
     expect(paperOfBatch(plain, null, 'all')).toEqual({});
+  });
+});
+
+describe('un papel entero en texto', () => {
+  const read = (text: string) => ({ result: parseQuickText(text, { today: TODAY, currency: { code: 'DOP', minorDigits: 2 }, accounts, fields, suggestions: [] }), fields });
+  it('su total es lo que suma el papel y su título pone la fecha: ninguno de los dos es una fila', () => {
+    const all = aboutAll(read('Cierre 23 dic\nventas 18450\nhielo 350\nluz 4,200\nTotal RD$ 7,500.00'), ctx);
+    expect(all).toMatchObject({ totalMinor: 750_000, date: '2026-12-23' });
+    expect(all.drafts.map((d) => d.amountMinor?.value)).toEqual([1_845_000, 35_000, 420_000]);
+  });
+  it('con dos totales, o sin título, no se adivina', () => {
+    expect(aboutAll(read('pan 100\nleche 200\nTotal 300\nluz 50\ngas 70\nTotal 120'), ctx).totalMinor).toBeNull();
+    const all = aboutAll(read('pan 100\nleche\nluz 50'), ctx);
+    expect([all.date, all.drafts.length]).toEqual([null, 3]);
   });
 });

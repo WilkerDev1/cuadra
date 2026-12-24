@@ -12,7 +12,7 @@ import { categoryField } from '../logic/entry';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from '../logic/grid';
 import { countSheet, gapOf, partsOf } from '../logic/count';
 import type { Reading } from '../logic/quick';
-import { COL_KIND, cellOf, commonOf, isBlank, readLine, readRow, rowsOf, spread, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetResult, type SheetRow } from '../logic/sheet';
+import { COL_KIND, cellOf, aboutAll, commonOf, isBlank, readLine, readRow, rowsOf, spread, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetResult, type SheetRow } from '../logic/sheet';
 
 export interface SheetPaper {
   id: string;
@@ -97,7 +97,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     const { rows, papers, ...rest } = data;
     const written = rows.filter((r) => !isBlank(r));
     const nothing = written.length === 0 && papers.length === 0 && data.paper.trim() === '';
-    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }) })) });
+    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line, paper }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }) })) });
   }, [data, onDraft]);
 
   const yes = tGlobal('ui.yes');
@@ -180,15 +180,24 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     /** Un renglón escrito a mano. Devuelve las filas que añadió. */
     writeLine: (text: string, kind: QuickKind, kindSaid: boolean): SheetRow[] => {
       const added = readLine(text, { ...line, kind, kindSaid }).map((c): SheetRow => ({ id: makeId(), ...c }));
-      if (added.length > 0) change((d) => ({ ...d, rows: [...d.rows, ...added] }));
+      if (added.length > 0) change((d) => ({ ...d, rows: [...d.rows.filter((r) => !isBlank(r)), ...added] }));
       return added;
     },
-    readText: (reading: Reading): SheetRow[] => {
-      const added = rowsOf(reading, line, makeId);
-      change((d) => ({ ...d, rows: [...d.rows, ...added] }));
+    readText: (reading: Reading, paper: string): SheetRow[] => {
+      const all = aboutAll(reading, ctx);
+      const added = rowsOf(reading, line, makeId, paper, all.drafts);
+      change((d) => {
+        // Lo que el papel dice de todas, solo si la hoja empieza con él y nadie dijo otra cosa.
+        const first = d.rows.every(isBlank);
+        return {
+          ...d, rows: [...d.rows.filter((r) => !isBlank(r)), ...added],
+          ...(first && all.date !== null && d.date === today && all.date <= today ? { date: all.date } : {}),
+          ...(first && all.totalMinor !== null && d.paper === '' ? { paper: money(all.totalMinor) } : {}),
+        };
+      });
       return added;
     },
-    add: (rows: readonly SheetRow[]) => change((d) => ({ ...d, rows: [...d.rows, ...rows] })),
+    add: (rows: readonly SheetRow[]) => change((d) => ({ ...d, rows: [...d.rows.filter((r) => !isBlank(r)), ...rows] })),
     clear: () => {
       setResumed(false);
       change((d) => ({ ...d, label: '', paper: '', mode: 'all', values: {}, rows: [], papers: [] }));

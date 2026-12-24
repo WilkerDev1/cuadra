@@ -12,7 +12,7 @@ const NONE = new Map<string, string>();
 const NEW = new Set<string>();
 const IDLE = { active: false, has: () => false, listProps: {} } as unknown as Selection;
 
-export function Saved({ sheet, saved, onUndo, undoing, onSee, onMore }: { sheet: ManySheet; saved: SavedSheet; onUndo: () => void; undoing: boolean; onSee: () => void; onMore: () => void }) {
+export function Saved({ sheet, saved, onUndo, undoing, onSee, onMore, photos }: { sheet: ManySheet; saved: SavedSheet; onUndo: () => void; undoing: boolean; onSee: () => void; onMore: () => void; photos: ReadonlyMap<string, File | null> }) {
   const t = useT('capture');
   const inked: ManySheet = { ...sheet, data: { ...sheet.data, rows: saved.rows.map((r) => r.row) }, results: saved.rows.map((r) => r.result), common: commonOf(saved.rows.map((r) => r.row), sheet.fields) };
   return (
@@ -26,7 +26,7 @@ export function Saved({ sheet, saved, onUndo, undoing, onSee, onMore }: { sheet:
         <Button className="bt-undo" variant="on-forest" size="sm" icon={Undo2} loading={undoing} onClick={onUndo}>{t('undo')}</Button>
       </section>
       <div className="bt-list">
-        <Lines sheet={inked} selection={IDLE} repeated={NONE} editing={null} editor={() => null} onOpen={() => undefined} writing={[]} fresh={NEW} ink />
+        <Lines sheet={inked} selection={IDLE} repeated={NONE} photos={photos} editing={null} editor={() => null} onOpen={() => undefined} writing={[]} fresh={NEW} ink />
       </div>
       <div className="bt-dock">
         <div className="bt-after">

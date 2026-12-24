@@ -1,20 +1,27 @@
 // «Anotar varios»: la hoja. Se escribe, se pega o se fotografía en el mismo sitio donde se revisa y se guarda. Arriba lo
 // que vale para todas y cuánto falta para el papel; el papel, si lo hay, se mira al lado y se esconde con el mismo botón.
-import { Camera, ClipboardPaste, Copy, EllipsisVertical, FileSpreadsheet, FileUp, Layers, ListChecks, Pencil, PieChart, Receipt, RotateCcw, Trash2 } from 'lucide-react';
+import { Camera, ClipboardPaste, Columns3, Copy, EllipsisVertical, FileSpreadsheet, FileUp, Layers, ListChecks, Pencil, PieChart, Receipt, RotateCcw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { usePhotoUrl } from '../../../app/record/Receipts';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { usePushToast, useWorkspaceSetting } from '../../../app/data/hooks';
+import { readPdf } from '../../../app/data/pdf';
+import { usePhotoUrl, useWindowFiles } from '../../../app/record/Receipts';
 import { useSheet } from '../../../app/registry/sheet';
 import { SheetBar } from '../../../app/registry/SheetBar';
 import { useBreakpoint } from '../../../app/state/breakpoint';
+import { isPhoto } from '../../../app/state/sharedText';
 import { useSelection } from '../../../app/state/useSelection';
 import type { CaptureDrafts, CaptureSheetDraft, Id, Minor, QuickKind } from '../../../core';
-import { useT } from '../../../i18n';
-import { Button, FIELD_TYPE_ICON, Input, Menu, SelectionBar, Sheet, cx, haptic, type MenuItem } from '../../../ui';
+import { t as tGlobal, useT } from '../../../i18n';
+import { Button, FIELD_TYPE_ICON, Input, Menu, SelectionBar, Sheet, Switch, cx, haptic, type MenuItem } from '../../../ui';
 import { useQuickReader, useWhenReady } from '../hooks';
 import { isoToDmy } from '../logic/dates';
-import { COL_AMOUNT, COL_DATE } from '../logic/grid';
+import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from '../logic/grid';
 import type { Reading } from '../logic/quick';
+import { pdfLines } from '../logic/receipt';
 import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, type SheetRow } from '../logic/sheet';
+import { isTable, pasteTable } from '../logic/table';
+import { DropZones } from './DropZones';
 import { GapCard } from './GapCard';
 import { Ledger } from './Ledger';
 import { LineEditor } from './LineEditor';
@@ -27,6 +34,7 @@ import { Saved } from './Saved';
 import { SharedSlots } from './Shared';
 import { useManySheet } from './useManySheet';
 import { usePapers } from './usePapers';
+import { useReceipts } from './useReceipts';
 import { useRepeated } from './useRepeated';
 import { useSaveSheet } from './useSaveSheet';
 import { useSmallRoom } from './useSmallRoom';
@@ -43,6 +51,8 @@ const savedSide = (): number => {
   }
 };
 const MAX_SIDE = 60;
+/** Lo que cabe de un papel de texto en el borrador. */
+const MAX_TEXT = 20_000;
 
 export interface ManyProps {
   drafts: CaptureDrafts;
@@ -60,7 +70,9 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   const wide = width === 'expanded' || width === 'wide';
   const sheet = useManySheet({ drafts, accountId, kind, onDraft });
   const papers = usePapers(sheet);
-  const save = useSaveSheet(sheet, papers);
+  const receipts = useReceipts(sheet, papers);
+  const save = useSaveSheet(sheet, papers, receipts);
+  const pushToast = usePushToast();
   const { data, results, accounts } = sheet;
   const root = useRef<HTMLDivElement>(null);
   const paperTotal = useRef<HTMLInputElement>(null);
@@ -72,15 +84,17 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   const [editing, setEditing] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [pick, setPick] = useState<{ ids: readonly string[]; what: PickWhat; many: boolean } | null>(null);
-  const [sheetOpen, setSheetOpen] = useState<null | 'parts' | 'paste' | 'name' | 'ways'>(null);
+  const [sheetOpen, setSheetOpen] = useState<null | 'parts' | 'paste' | 'paper' | 'name' | 'columns'>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [side, setSide] = useState(savedSide);
-  const [chosen] = useState<ReadonlySet<string>>(new Set());
+  const [columns, setColumns] = useWorkspaceSetting('capture.columns');
+  const chosen = useMemo(() => new Set(columns), [columns]);
   useSmallRoom(root);
 
   const written = useMemo(() => data.rows.filter((r) => !isBlank(r)), [data.rows]);
   const selection = useSelection(useMemo(() => written.map((r) => r.id), [written]));
-  const repeated = useRepeated(sheet);
+  const alike = useRepeated(sheet);
+  const repeated = useMemo(() => new Map([...alike, ...receipts.known]), [alike, receipts.known]);
   const noteOf = useRowNote(sheet, repeated);
   const read = useQuickReader();
 
@@ -88,8 +102,9 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   const took = useRef<Reading | null>(null);
   const takeText = useCallback(
     (reading: Reading) => {
-      const added = sheet.readText(reading);
-      if (added.length > 0) papers.put([{ id: crypto.randomUUID(), name: t('many.paper.text'), text: reading.result.text }]);
+      const id = crypto.randomUUID();
+      const added = sheet.readText(reading, id);
+      if (added.length > 0) papers.put([{ id, name: t('many.paper.text'), text: reading.result.text }]);
       setFresh(new Set(added.map((r) => r.id)));
     },
     [sheet.readText, papers.put, t],
@@ -100,7 +115,20 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
     takeText(incoming);
     onRead(incoming);
   }, [incoming, sheet.ready, takeText, onRead]);
-  const readPasted = (pasted: string) => void read(pasted).then(takeText);
+  /** Una tabla entra en sus columnas; lo demás se lee renglón a renglón. `at`: la celda donde se pega. */
+  const readPasted = (pasted: string, at: { row: string; columns: string[] } | null = null) => {
+    const before = new Set(data.rows.map((r) => r.id));
+    const table = at === null && !isTable(pasted) ? null : pasteTable(data.rows, pasted, at, { fields: sheet.fields, locale: sheet.locale, minorDigits: sheet.currency.minorDigits, kind: data.kind, money: sheet.money, makeId: sheet.makeId });
+    if (table === null) return void read(pasted).then(takeText);
+    sheet.change((d) => ({ ...d, rows: table }));
+    setFresh(new Set(table.filter((r) => !before.has(r.id)).map((r) => r.id)));
+  };
+  const putPaper = (words: string, name: string) => papers.put([{ id: crypto.randomUUID(), name, text: words.slice(0, MAX_TEXT) }]);
+  /** Un papel de texto. Con la hoja vacía salen de él las filas; si ya las hay, es solo para mirar. */
+  const putText = (words: string, name: string) => {
+    if (written.length === 0) readPasted(words);
+    else putPaper(words, name);
+  };
 
   // ── Escribir abajo (teléfono y tableta) ──
   const line = sheet.line;
@@ -140,12 +168,30 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
     instead.current = id;
     fileInput.current?.click();
   };
+  /** El papel: una foto se mira; un PDF o un texto se lee. */
+  const onPaper = (files: readonly File[], replaced?: string) => {
+    const photos = files.filter(isPhoto);
+    if (photos.length > 0) papers.addPhotos(photos, replaced);
+    for (const file of files.filter((f) => !isPhoto(f))) {
+      const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      if (!pdf && file.type !== 'text/plain') pushToast({ message: 'capture.many.paper.unknown', tone: 'warn' });
+      else
+        void (pdf ? file.arrayBuffer().then((b) => readPdf(new Uint8Array(b))).then(pdfLines) : file.text())
+          // De un PDF no salen filas: un extracto del banco se trae con «Archivo», que sabe leer sus columnas.
+          .then((words) => (pdf ? putPaper(words, file.name) : putText(words, file.name)))
+          .catch((e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' }));
+    }
+  };
   const onPhotos = (files: readonly File[]) => {
     const rows = files.map((file): SheetRow => ({ id: sheet.makeId(), cells: { [COL_KIND]: data.kind }, photo: papers.keep(file) }));
+    if (rows.length === 0) return;
     sheet.add(rows);
+    papers.look();
+    if (wide) setActive(rows[0]!.id);
     setFresh(new Set(rows.map((r) => r.id)));
     if (!wide && rows[0] !== undefined) setEditing(rows[0].id);
   };
+  const dragging = useWindowFiles(onPaper);
   const toImport = () => frame.leaveTo(`/e/${sheet.ws}/importar`);
 
   // ── Guardar ──
@@ -188,26 +234,33 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
 
   // ── El papel ──
   const activeRow = data.rows.find((r) => r.id === (editing ?? active));
-  const usedLines = useMemo(() => new Set(data.rows.flatMap((r) => (r.line === undefined ? [] : [r.line]))), [data.rows]);
+  const face = papers.current;
+  const usedLines = useMemo(() => new Set(data.rows.flatMap((r) => (r.line === undefined || r.paper !== face?.id ? [] : [r.line]))), [data.rows, face?.id]);
+  // Al ir a una fila que salió de otra hoja, se enseña esa hoja.
+  const from = papers.papers.findIndex((p) => p.id === activeRow?.paper);
+  useEffect(() => {
+    if (from >= 0) papers.go(from);
+  }, [activeRow?.id]);
+  const receipt = activeRow?.photo === undefined ? undefined : { id: activeRow.photo, label: t('many.receipt.of', { n: data.rows.indexOf(activeRow) + 1 }), onRemove: () => sheet.edit(activeRow.id, ({ photo: _, ...r }) => r) };
+  const hasPaper = face !== undefined || receipt !== undefined;
   const toLine = (n: number) => {
-    const row = data.rows.find((r) => r.line === n);
+    const row = data.rows.find((r) => r.line === n && r.paper === face?.id);
     if (row === undefined) return;
     if (wide) root.current?.querySelector<HTMLElement>(`tr[data-row="${row.id}"] textarea`)?.focus();
     else setEditing(row.id);
   };
-  const face = papers.current === undefined || papers.current.text !== undefined ? null : (papers.files.get(papers.current.id) ?? null);
-  const faceUrl = usePhotoUrl(face);
+  const faceUrl = usePhotoUrl(papers.files.get(receipt?.id ?? face?.id ?? '') ?? null);
   const paperItems: MenuItem[] = [
     { id: 'camera', label: t('many.paper.camera'), icon: Camera, onSelect: camera },
     { id: 'file', label: t('many.paper.file'), icon: FileUp, onSelect: () => choose() },
-    { id: 'paste', label: t('many.paper.paste'), icon: ClipboardPaste, onSelect: () => setSheetOpen('paste') },
+    { id: 'paste', label: t('many.paper.paste'), icon: ClipboardPaste, onSelect: () => setSheetOpen('paper') },
   ];
   // El mismo botón y en el mismo sitio: sin papel lo ofrece, con él lo enseña y lo esconde.
   const paperButton =
-    papers.papers.length === 0 ? (
+    !hasPaper ? (
       <Menu label={t('many.paper.put')} items={paperItems} trigger={(props) => <button type="button" className="bt-paperbtn ui-state" {...props}><Receipt aria-hidden="true" /><span>{t('many.paper.short')}</span></button>} />
     ) : (
-      <button type="button" className="bt-paperbtn has-paper ui-state" aria-pressed={papers.open} aria-controls="bt-papel" aria-label={t(papers.open ? 'many.paper.hide' : 'many.paper.show')} onPointerDown={(e) => e.preventDefault()} onClick={() => papers.show(!papers.open)}>
+      <button type="button" className="bt-paperbtn has-paper ui-state" aria-pressed={papers.wanted} aria-controls="bt-papel" aria-label={t(papers.wanted ? 'many.paper.hide' : 'many.paper.show')} onPointerDown={(e) => e.preventDefault()} onClick={() => papers.show(!papers.wanted)}>
         {faceUrl === null ? <Receipt aria-hidden="true" /> : <img src={faceUrl} alt="" />}
         <span>{t('many.paper.short')}</span>
       </button>
@@ -223,6 +276,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   const more: MenuItem[] = [
     ...(written.length > 0 && !wide ? [{ id: 'parts', label: t('many.parts'), icon: PieChart, onSelect: () => setSheetOpen('parts') }] : []),
     ...(written.length > 0 ? [{ id: 'mark', label: t('many.markMany'), icon: ListChecks, onSelect: selection.start }] : []),
+    ...(wide ? [{ id: 'columns', label: t('many.columns'), icon: Columns3, onSelect: () => setSheetOpen('columns') }] : []),
     { id: 'name', label: t(data.label === '' ? 'many.name' : 'many.rename'), icon: Pencil, onSelect: () => setSheetOpen('name') },
     ...(wide || written.length === 0
       ? []
@@ -239,12 +293,13 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
     selection.clear();
     for (const id of ids) selection.toggle(id);
   };
-  const showPaper = papers.open;
+  const showPaper = papers.wanted && hasPaper;
   const phoneEmpty = written.length === 0 && writing.length === 0 && editing === null;
-  const pane = showPaper ? <PaperPane papers={papers} line={activeRow?.line} used={usedLines} onLine={toLine} onCamera={camera} onFile={choose} /> : null;
+  const pane = showPaper ? <PaperPane papers={papers} receipt={receipt} line={activeRow?.paper === face?.id ? activeRow?.line : undefined} used={usedLines} onLine={toLine} onCamera={camera} onFile={choose} /> : null;
   const bar = selection.active ? (
     <SelectionBar
       count={selection.count}
+      netMinor={results.reduce((n, r) => (!selection.has(r.id) || r.minor === null ? n : r.kind === 'income' ? n + r.minor : r.kind === 'expense' ? n - r.minor : n), 0)}
       currency={sheet.currency}
       onClose={selection.clear}
       actions={[
@@ -289,7 +344,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
     return (
       <div ref={root} className={cx('bt', wide ? 'bt--wide' : 'bt--slim', 'is-saved')}>
         {head}
-        <Saved sheet={sheet} saved={save.saved} onUndo={save.undo} undoing={save.undoing} onSee={() => frame.leaveTo(`/e/${sheet.ws}/lotes/${save.saved!.batchId}`)} onMore={() => { save.again(); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-write]')?.focus()); }} />
+        <Saved photos={papers.files} sheet={sheet} saved={save.saved} onUndo={save.undo} undoing={save.undoing} onSee={() => frame.leaveTo(`/e/${sheet.ws}/lotes/${save.saved!.batchId}`)} onMore={() => { save.again(); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-write]')?.focus()); }} />
       </div>
     );
 
@@ -313,8 +368,8 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
       }}
     >
       {head}
-      <input ref={photoInput} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden="true" data-paper="camera" onChange={(e) => { papers.addPhotos([...(e.currentTarget.files ?? [])], instead.current); e.currentTarget.value = ''; }} />
-      <input ref={fileInput} type="file" accept="image/*" multiple hidden tabIndex={-1} aria-hidden="true" data-paper="file" onChange={(e) => { papers.addPhotos([...(e.currentTarget.files ?? [])], instead.current); e.currentTarget.value = ''; }} />
+      <input ref={photoInput} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden="true" data-paper="camera" onChange={(e) => { onPaper([...(e.currentTarget.files ?? [])], instead.current); e.currentTarget.value = ''; }} />
+      <input ref={fileInput} type="file" accept="image/*,application/pdf,text/plain" multiple hidden tabIndex={-1} aria-hidden="true" data-paper="file" onChange={(e) => { onPaper([...(e.currentTarget.files ?? [])], instead.current); e.currentTarget.value = ''; }} />
       <input ref={rowsInput} type="file" accept="image/*" multiple hidden tabIndex={-1} aria-hidden="true" data-paper="rows" onChange={(e) => { onPhotos([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
 
       {wide ? (
@@ -325,13 +380,17 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
             repeated={repeated}
             chosen={chosen}
             fresh={fresh}
+            foot={bar}
+            photos={papers.files}
             rowMenu={rowMenu}
             onActive={setActive}
             onSave={() => action?.run()}
             onPick={(id, w) => setPick({ ids: [id], what: w, many: false })}
-            onPaste={(pasted) => {
-              if (!pasted.trim().includes('\n')) return false;
-              readPasted(pasted);
+            onPaste={(pasted, at) => {
+              const list = pasted.trim().includes('\n');
+              if (!list && !isTable(pasted)) return false;
+              // Una lista en «Concepto» se lee; en otra columna, cada renglón es el valor de una fila.
+              readPasted(pasted, isTable(pasted) || at.columns[0] !== COL_DESCRIPTION ? at : null);
               return true;
             }}
           />
@@ -342,7 +401,6 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
               {pane ?? (written.length === 0 ? <Ways title={false} onPaste={() => setSheetOpen('paste')} onPhotos={() => rowsInput.current?.click()} onFile={toImport} /> : <Parts sheet={sheet} onMark={markRows} summed={false} />)}
             </div>
             {written.length === 0 && !showPaper ? <Shortcuts /> : null}
-            {bar}
             <SaveButton {...buttons} busy={save.busy || doSave.waiting} error={save.error} />
           </aside>
         </>
@@ -359,8 +417,10 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
                 sheet={sheet}
                 selection={selection}
                 repeated={repeated}
+                photos={papers.files}
                 editing={editing}
                 writing={writing}
+                room={keys}
                 fresh={fresh}
                 onOpen={setEditing}
                 onMark={markRows}
@@ -423,7 +483,20 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
       <Sheet open={sheetOpen === 'parts'} onClose={() => setSheetOpen(null)} title={t('many.parts')} height="tall">
         <Parts sheet={sheet} onMark={markRows} />
       </Sheet>
-      <PasteSheet open={sheetOpen === 'paste'} onClose={() => setSheetOpen(null)} onRead={(pasted) => { setSheetOpen(null); readPasted(pasted); }} />
+      <PasteSheet open={sheetOpen === 'paper'} title={t('many.paper.paste')} onClose={() => setSheetOpen(null)} onRead={(pasted) => { setSheetOpen(null); putText(pasted, t('many.paper.text')); }} />
+      <PasteSheet open={sheetOpen === 'paste'} title={t('many.way.paste')} onClose={() => setSheetOpen(null)} onRead={(pasted) => { setSheetOpen(null); readPasted(pasted); }} />
+      <Sheet open={sheetOpen === 'columns'} onClose={() => setSheetOpen(null)} title={t('many.columns')} height="auto">
+        <div className="bt-plain">
+          {[
+            { id: COL_DATE, label: t('grid.date') },
+            { id: COL_ACCOUNT, label: t('account.label') },
+            ...sheet.fields.filter((f) => f.role !== 'category' && f.role !== 'contact'),
+          ].map((c) => (
+            <Switch key={c.id} label={c.label} checked={chosen.has(c.id)} onChange={(on) => void setColumns(on ? [...chosen, c.id] : [...chosen].filter((id) => id !== c.id))} />
+          ))}
+        </div>
+      </Sheet>
+      {dragging && sheetOpen === null ? <DropZones onPaper={onPaper} onRows={(files) => { onPhotos(files.filter(isPhoto)); onPaper(files.filter((f) => !isPhoto(f))); }} /> : null}
       <Sheet open={sheetOpen === 'name'} onClose={() => setSheetOpen(null)} title={t('many.name')} height="auto">
         <form className="bt-plain" onSubmit={(e) => { e.preventDefault(); setSheetOpen(null); }}>
           <Input aria-label={t('many.name')} placeholder={t('many.namePlace')} value={data.label} maxLength={80} onChange={(e) => sheet.set('label', e.currentTarget.value, { quiet: true })} />

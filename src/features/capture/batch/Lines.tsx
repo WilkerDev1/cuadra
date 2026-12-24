@@ -7,6 +7,7 @@ import { useT } from '../../../i18n';
 import { AmountText, CategoryMark, IconButton, KindBadge, cx } from '../../../ui';
 import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';
 import { cellOf, isBlank, readRow, type SheetResult, type SheetRow } from '../logic/sheet';
+import { ReceiptMark } from './ReceiptMark';
 import type { ManySheet } from './useManySheet';
 
 /** Lo que hay que resolver en una fila, en una frase. */
@@ -59,6 +60,8 @@ export interface LinesProps {
   sheet: ManySheet;
   selection: Selection;
   repeated: ReadonlyMap<string, string>;
+  /** Las fotos de las filas. */
+  photos: ReadonlyMap<string, File | null>;
   editing: string | null;
   editor: (row: SheetRow, result: SheetResult, n: number) => ReactNode;
   onOpen: (id: string) => void;
@@ -68,9 +71,11 @@ export interface LinesProps {
   /** Guardadas: se leen, no se tocan. */
   ink?: boolean;
   fresh: ReadonlySet<string>;
+  /** Cambió el sitio que queda (las teclas propias): se vuelve al final. */
+  room?: boolean;
 }
 
-export function Lines({ sheet, selection, repeated, editing, editor, onOpen, onMark, writing, ink = false, fresh }: LinesProps) {
+export function Lines({ sheet, selection, repeated, photos, editing, editor, onOpen, onMark, writing, ink = false, fresh, room = false }: LinesProps) {
   const t = useT('capture');
   const noteOf = useRowNote(sheet, repeated);
   const metaOf = useRowMeta(sheet);
@@ -85,6 +90,10 @@ export function Lines({ sheet, selection, repeated, editing, editor, onOpen, onM
     if (editing === null && (more || writing.length > 0)) end.current?.scrollIntoView({ block: 'nearest' });
   }, [last, writing.length > 0, editing]);
 
+  useEffect(() => {
+    if (room) end.current?.scrollIntoView({ block: 'nearest' });
+  }, [room]);
+
   const line = (row: SheetRow, result: SheetResult, n: number, live = false) => {
     const note = live ? null : noteOf(row, result);
     const meta = metaOf(result);
@@ -94,7 +103,7 @@ export function Lines({ sheet, selection, repeated, editing, editor, onOpen, onM
     return (
       <>
         <span className="bt-line__n num">{n}</span>
-        <RowMarkOf sheet={sheet} result={result} row={row} />
+        {row.photo === undefined ? <RowMarkOf sheet={sheet} result={result} row={row} /> : <ReceiptMark file={photos.get(row.photo)} />}
         <span className="bt-line__text">
           <b>{name}</b>
           {meta.length === 0 ? null : (

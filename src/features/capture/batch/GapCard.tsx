@@ -44,7 +44,7 @@ export function GapCard({ sheet, slim = false, onParts, paperRef }: GapCardProps
   const sumName = t(data.mode === 'in' ? 'many.sum.in' : data.mode === 'out' ? 'many.sum.out' : count.oneSide ? 'many.sum.plain' : 'many.sum.left');
   const sum = <AmountText minor={count.sumMinor} currency={currency} neutral onForest reveal symbol={false} />;
   return (
-    <section className={cx('bt-gap', square && 'is-square', slim && 'bt-gap--slim')} aria-label={t('many.gap')}>
+    <section className={cx('bt-gap', square && 'is-square', slim && 'bt-gap--slim')} data-long={sheet.money(shown).length > 12 || undefined} aria-label={t('many.gap')}>
       {square ? <Stamp play={play} size="var(--bt-stamp)" label={t('tape.squareLabel')} /> : null}
       <div className="bt-gap__main" role="status" aria-live="polite">
         <span className="bt-gap__label">{label}</span>

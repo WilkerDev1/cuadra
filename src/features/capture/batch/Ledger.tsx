@@ -9,9 +9,10 @@ import { AmountText, CategoryMark, IconButton, KIND_ICON, KindBadge, Menu, RowMa
 import { withThousands } from '../../../ui/domain/amountText';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, completeChoice, completeOption, normalizeCell, resolveOption, type GridColumn } from '../logic/grid';
-import { COL_ACCOUNT, COL_KIND, isBlank, narrow, splitRoute, spread, tidyAmount, writeCell, type ListField, type SheetResult, type SheetRow } from '../logic/sheet';
+import { COL_ACCOUNT, COL_KIND, LACKS, isBlank, narrow, splitRoute, spread, tidyAmount, writeCell, type ListField, type SheetResult, type SheetRow } from '../logic/sheet';
 import { useRowNote } from './Lines';
 import type { PickWhat } from './PickSheet';
+import { ReceiptMark } from './ReceiptMark';
 import type { ManySheet } from './useManySheet';
 
 type Side = 'in' | 'moved' | 'out';
@@ -25,6 +26,11 @@ interface Col {
 const SIDE_KIND: Record<Side, QuickKind> = { in: 'income', moved: 'transfer', out: 'expense' };
 const KIND_SIDE: Record<QuickKind, Side> = { income: 'in', transfer: 'moved', expense: 'out' };
 
+/** El ancho mínimo de cada columna, en rem. Lo que sobra se reparte en la misma proporción. */
+const LEAD = [2.5, 2.25] as const;
+const TAIL = 2.5;
+const widthOf = (c: Col, figures: number): number => (c.side !== undefined ? Math.max(6.5, figures * 0.56 + 1.1) : c.key === COL_DATE ? 6.25 : c.key === COL_DESCRIPTION ? 11 : c.field?.role === 'category' ? 9.5 : 8);
+
 /** La columna de dinero de una fila: la de su tipo. */
 const amountCol = (row: SheetRow): string => KIND_SIDE[(row.cells[COL_KIND] as QuickKind | undefined) ?? 'expense'];
 
@@ -36,10 +42,13 @@ export interface LedgerProps {
   chosen: ReadonlySet<string>;
   onPick: (id: string, what: PickWhat) => void;
   onActive: (id: string | null) => void;
-  onPaste: (text: string, at: { row: string; col: string }) => boolean;
+  /** Con las columnas que hay desde la celda donde se pega. */
+  onPaste: (text: string, at: { row: string; columns: string[] }) => boolean;
   onSave: () => void;
   rowMenu: (id: string) => readonly MenuItem[];
   fresh: ReadonlySet<string>;
+  photos: ReadonlyMap<string, File | null>;
+  /** Lo que se hace con las filas marcadas, en el sitio de la suma. */
   foot?: ReactNode;
 }
 
@@ -62,7 +71,7 @@ export function ledgerColumns(sheet: ManySheet, chosen: ReadonlySet<string>, t: 
   ];
 }
 
-export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, onPaste, onSave, rowMenu, fresh, foot }: LedgerProps) {
+export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, onPaste, onSave, rowMenu, fresh, photos, foot }: LedgerProps) {
   const t = useT('capture');
   const root = useRef<HTMLTableElement>(null);
   const { data, results, line, accounts, currency, locale, count } = sheet;
@@ -190,7 +199,8 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
 
   const api = useRef({} as RowApi).current;
   Object.assign(api, {
-    sheet, t, noteOf, place, valueOf, gridCol, write, settle, onKey, onPaste, onPick, rowMenu,
+    sheet, t, noteOf, place, valueOf, gridCol, write, settle, onKey, onPick, rowMenu,
+    onPaste: (text, row, col) => onPaste(text, { row, columns: columns.slice(columns.findIndex((c) => c.key === col)).map((c) => c.key) }),
     toggle: (id, range) => (range ? selection.extend(id) : selection.toggle(id)),
     enter: (row) => {
       sheet.mark();
@@ -206,15 +216,20 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
 
   const sums: Partial<Record<Side, number>> = { in: count.inMinor, moved: count.movedMinor, out: count.outMinor };
   const lead = columns.findIndex((c) => c.side !== undefined);
+  // Con montos de nueve cifras, sus columnas crecen: una cifra partida en dos renglones no se lee.
+  const figures = Math.max(...Object.values(sums).map((n) => sheet.money(n).length), ...rows.map((r) => (r.cells[COL_AMOUNT] ?? '').length));
+  const widths = columns.map((c) => widthOf(c, figures));
+  const add = (list: readonly number[]) => list.reduce((n, w) => n + w, 0);
+  const all = add([...LEAD, ...widths, TAIL]);
+  const part = (rem: number): CSSProperties => ({ inlineSize: `${(rem / all) * 100}%` });
   return (
     <div className="bt-ledger" data-picking={selection.active || undefined}>
       <div className="bt-ledger__scroll">
-        <table ref={root} className="bt-table" style={{ '--fields': columns.filter((c) => c.field !== undefined || c.key === COL_ACCOUNT).length, '--money': columns.length - lead } as CSSProperties} aria-label={t('many.rows')}>
+        <table ref={root} className="bt-table" style={{ minInlineSize: `${all}rem` }} aria-label={t('many.rows')}>
           <colgroup>
-            <col className="bt-c-n" />
-            <col className="bt-c-kind" />
-            {columns.map((c) => <col key={c.key} className={cx('bt-c', c.side !== undefined && 'bt-c-money', c.key === COL_DATE && 'bt-c-date', c.key === COL_DESCRIPTION && 'bt-c-text', c.field?.role === 'category' && 'bt-c-cat')} />)}
-            <col className="bt-c-more" />
+            {LEAD.map((w, i) => <col key={i} style={part(w)} />)}
+            {columns.map((c, i) => <col key={c.key} style={part(widths[i]!)} />)}
+            <col style={part(TAIL)} />
           </colgroup>
           <thead>
             <tr>
@@ -245,15 +260,15 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
                   picking={mark.picking}
                   repeated={repeated.get(row.id)}
                   fresh={fresh.has(row.id)}
+                  photo={row.photo === undefined ? undefined : (photos.get(row.photo) ?? null)}
                 />
               );
             })}
           </tbody>
         </table>
         <div className="bt-ledger__blank" aria-hidden="true" onClick={() => root.current?.querySelector<HTMLElement>('[data-write]')?.focus()} />
-      </div>
-      {foot ?? (
-        <dl className="bt-ledger__foot" style={{ '--cols': columns.length - lead } as CSSProperties}>
+        {foot === null || foot === undefined ? (
+        <dl className="bt-ledger__foot" style={{ minInlineSize: `${all}rem`, gridTemplateColumns: [add([...LEAD, ...widths.slice(0, lead)]), ...widths.slice(lead), TAIL].map((w) => `minmax(0, ${w}fr)`).join(' ') }}>
           <div className="bt-ledger__sum">{t('many.sums')}</div>
           {columns.slice(lead).map((c) => (
             <div key={c.key}>
@@ -264,7 +279,9 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
             </div>
           ))}
         </dl>
-      )}
+        ) : null}
+      </div>
+      {foot}
     </div>
   );
 }
@@ -281,7 +298,7 @@ interface RowApi {
   write: (row: SheetRow, col: Col, raw: string, adding: boolean) => void;
   settle: (row: SheetRow) => void;
   onKey: (e: KeyboardEvent<HTMLTextAreaElement>, row: SheetRow, at: number, col: Col) => void;
-  onPaste: LedgerProps['onPaste'];
+  onPaste: (text: string, row: string, col: string) => boolean;
   onPick: LedgerProps['onPick'];
   rowMenu: LedgerProps['rowMenu'];
   enter: (row: SheetRow) => void;
@@ -303,13 +320,15 @@ interface LedgerRowProps {
   picking: boolean;
   repeated: string | undefined;
   fresh: boolean;
+  /** `undefined`: la fila no lleva foto. */
+  photo: File | null | undefined;
 }
 
 const sameRow = (a: LedgerRowProps, b: LedgerRowProps): boolean =>
-  a.row === b.row && a.result === b.result && a.at === b.at && a.last === b.last && a.on === b.on && a.ghost === b.ghost && a.checked === b.checked && a.picking === b.picking && a.repeated === b.repeated && a.fresh === b.fresh &&
+  a.row === b.row && a.result === b.result && a.at === b.at && a.last === b.last && a.on === b.on && a.ghost === b.ghost && a.checked === b.checked && a.picking === b.picking && a.repeated === b.repeated && a.fresh === b.fresh && a.photo === b.photo &&
   a.shared.accountId === b.shared.accountId && a.shared.date === b.shared.date && a.shared.values === b.shared.values && a.columns.length === b.columns.length && a.columns.every((c, i) => c.key === b.columns[i]!.key && c.field === b.columns[i]!.field);
 
-const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, on, ghost, columns, shared: data, checked, picking, fresh }: LedgerRowProps) {
+const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, on, ghost, columns, shared: data, checked, picking, fresh, photo }: LedgerRowProps) {
   // Lo que pasa al tocar o escribir se pide a `api` en ese momento: la fila puede llevar rato sin pintarse.
   const { sheet, t, noteOf, place, valueOf, rowMenu } = api;
   const { accounts, locale, currency, money } = sheet;
@@ -350,15 +369,16 @@ const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, 
         const mine = col.side === undefined || amountCol(row) === col.side;
         const shared = col.field !== undefined && value === '' && !blank && kind !== 'transfer' ? (data.values[col.key] ?? '') : '';
         const guess = ghost === null || col.key === COL_DESCRIPTION ? '' : col.side === undefined ? (ghost.cells[col.key] ?? '') : KIND_SIDE[kind] === col.side ? (ghost.cells[COL_AMOUNT] ?? '') : '';
-        const hint = col.key === COL_DESCRIPTION ? (last ? t('many.example') : kind === 'transfer' ? result.description : '') : col.key === COL_DATE ? isoToDmy(data.date) : col.key === COL_ACCOUNT && !blank ? (accounts.find((a) => a.id === data.accountId)?.name ?? '') : '';
+        const hint = col.key === COL_DESCRIPTION ? (photo !== undefined ? t('many.concept') : last ? t('many.example') : kind === 'transfer' ? result.description : '') : col.key === COL_DATE ? isoToDmy(data.date) : col.key === COL_ACCOUNT && !blank ? (accounts.find((a) => a.id === data.accountId)?.name ?? '') : '';
         const issue = on ? undefined : result.issues.find((i) => i.col === col.key || (i.col === COL_AMOUNT && col.side !== undefined && mine));
         const text = value || guess || shared;
         const option = col.field?.type === 'list' && col.field.role === 'category' ? resolveOption(text, col.field.options) : undefined;
         const pickable = col.key === COL_ACCOUNT || col.key === COL_DATE || col.field !== undefined;
         const off = col.field !== undefined && kind === 'transfer' && value === '';
         return (
-          <td key={column.key} className={cx('bt-td', col.side !== undefined && 'is-money', issue !== undefined && 'is-bad', row.usual?.includes(col.key) === true && 'is-usual', result.state === 'ask' && col.side !== undefined && mine && 'is-ask')}>
+          <td key={column.key} className={cx('bt-td', col.side !== undefined && 'is-money', issue !== undefined && (LACKS.has(issue.issue) ? 'is-lacks' : 'is-bad'), row.usual?.includes(col.key) === true && 'is-usual', result.state === 'ask' && col.side !== undefined && mine && 'is-ask')}>
             <div className="bt-cell">
+              {photo !== undefined && col.key === COL_DESCRIPTION ? <ReceiptMark file={photo} small /> : null}
               {option === undefined ? null : <CategoryMark category={option} size="sm" />}
               <textarea
                 rows={1}
@@ -392,7 +412,7 @@ const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, 
                   if (!(e.relatedTarget instanceof Node && e.currentTarget.closest('tr')?.contains(e.relatedTarget))) api.leave(row);
                 }}
                 onPaste={(e: ClipboardEvent<HTMLTextAreaElement>) => {
-                  if (api.onPaste(e.clipboardData.getData('text/plain'), { row: row.id, col: col.key })) e.preventDefault();
+                  if (api.onPaste(e.clipboardData.getData('text/plain'), row.id, column.key)) e.preventDefault();
                 }}
                 onChange={(e) => api.write(row, col, e.currentTarget.value, !((e.nativeEvent as InputEvent).inputType ?? '').startsWith('delete'))}
                 onKeyDown={(e) => api.onKey(e, row, at, col)}

@@ -66,7 +66,7 @@ export function WriteBar({ sheet, text, onText, onAdd, onAddAmount, onKind, keys
       />
       {keys ? (
         <div className="bt-keys">
-          <AmountKeypad kind={kind} currency={sheet.currency} locale={sheet.locale} expression={expression} onExpressionChange={onExpression} onSubmit={onAddAmount} submitLabel={t('many.add')}>
+          <AmountKeypad kind={kind} currency={sheet.currency} locale={sheet.locale} expression={expression} onExpressionChange={onExpression} onSubmit={onAddAmount} adding submitLabel={t('many.add')}>
             {field}
           </AmountKeypad>
         </div>
