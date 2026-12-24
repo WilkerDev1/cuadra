@@ -28,23 +28,28 @@ function anyAccent(term: string): string {
 /** Sin las tildes sueltas, por si el nombre llegó descompuesto (NFD). */
 const bare = (column: string): string => `replace(replace(replace(replace(${column}, char(768), ''), char(769), ''), char(771), ''), char(776), '')`;
 
-function wordSql(term: string, { t, ws, add }: TextSql): string[] {
-  const like = add(`%${escapeLike(term)}%`);
+/** `names`: se busca también en los nombres (la cuenta, las opciones y las personas). */
+function wordSql(term: string, { t, ws, add }: TextSql, names: boolean): string[] {
+  const like = `${t}.search_text LIKE ${add(`%${escapeLike(term)}%`)} ESCAPE '\\'`;
+  // Una sola letra está en casi todos los nombres: no dice nada y obliga a mirar medio libro.
+  if (term.length < 2) return [like];
   const glob = add(anyAccent(term));
   const has = (column: string) => `${bare(column)} GLOB ${glob}`;
   const number = term.replace(/[-\s]/g, '');
   // Un número de documento, entero o por el final.
   const ending = /^[a-z]{0,3}\d{3,}$/.test(number) ? add(`%${number}`) : null;
-  const contact = `SELECT k.option_id FROM contacts k WHERE k.workspace_id = ${ws} AND (${has('k.legal_name')}${ending === null ? '' : ` OR replace(replace(k.tax_id, '-', ''), ' ', '') LIKE ${ending}`})`;
-  const options = `SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id LEFT JOIN field_options c ON c.id = o.merged_into_id
-    WHERE f.workspace_id = ${ws} AND (${has('o.label')} OR ${has('c.label')} OR o.id IN (${contact}))`;
-  const out = [
-    `${t}.search_text LIKE ${like} ESCAPE '\\'`,
-    `${t}.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = ${ws} AND ${has('a.name')})`,
-    `${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.value_option_id IN (${options}))`,
-    `${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v
-      WHERE v.field_id IN (SELECT f.id FROM fields f WHERE f.workspace_id = ${ws} AND f.type = 'text') AND v.value_text IS NOT NULL AND ${has('v.value_text')})`,
-  ];
+  const out = [like];
+  if (names) {
+    const contact = `SELECT k.option_id FROM contacts k WHERE k.workspace_id = ${ws} AND (${has('k.legal_name')}${ending === null ? '' : ` OR replace(replace(k.tax_id, '-', ''), ' ', '') LIKE ${ending}`})`;
+    const options = `SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id LEFT JOIN field_options c ON c.id = o.merged_into_id
+      WHERE f.workspace_id = ${ws} AND (${has('o.label')} OR ${has('c.label')} OR o.id IN (${contact}))`;
+    out.push(
+      `${t}.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = ${ws} AND ${has('a.name')})`,
+      `${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.value_option_id IN (${options}))`,
+    );
+  }
+  out.push(`${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v
+    WHERE v.field_id IN (SELECT f.id FROM fields f WHERE f.workspace_id = ${ws} AND f.type = 'text') AND v.value_text IS NOT NULL AND ${has('v.value_text')})`);
   if (ending !== null) {
     const voucher = (column: string, from: string) =>
       `SELECT ${column} FROM vouchers vc JOIN voucher_links vl ON vl.voucher_id = vc.id ${from} WHERE vc.workspace_id = ${ws} AND vc.voided_at IS NULL AND vc.number LIKE ${ending} AND ${column} IS NOT NULL`;
@@ -67,10 +72,15 @@ function dateSql(piece: Extract<QueryPiece, { type: 'date' }>, { t, add }: TextS
 }
 
 function pieceSql(piece: QueryPiece, sql: TextSql): string {
-  const ors =
-    piece.type === 'date' ? dateSql(piece, sql) : [...piece.terms.flatMap((term) => wordSql(term, sql)), ...(piece.type === 'amount' ? [amountSql(piece, sql)] : [])];
-  return `(${ors.join(' OR ')})`;
+  if (piece.type === 'date') return `(${dateSql(piece, sql).join(' OR ')})`;
+  // Un número no se busca en los nombres: solo en lo escrito, las referencias y los comprobantes.
+  if (piece.type === 'amount') return `(${[amountSql(piece, sql), ...piece.terms.flatMap((term) => wordSql(term, sql, false))].join(' OR ')})`;
+  return `(${piece.terms.flatMap((term) => wordSql(term, sql, true)).join(' OR ')})`;
 }
 
+/** Lo que antes descarta una fila, primero: comparar una fecha o un monto no cuesta nada; mirar nombres, sí. */
+const COST: Record<QueryPiece['type'], number> = { date: 0, amount: 1, word: 2 };
+
 /** Una condición por trozo de lo escrito. */
-export const textConditions = (text: string, sql: TextSql): string[] => readQuery(text, sql.today).map((piece) => pieceSql(piece, sql));
+export const textConditions = (text: string, sql: TextSql): string[] =>
+  [...readQuery(text, sql.today)].sort((a, b) => COST[a.type] - COST[b.type]).map((piece) => pieceSql(piece, sql));
