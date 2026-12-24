@@ -12,15 +12,18 @@ const STUDIO = 'Estudio Creativo Brisa, SRL';
 
 test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobile }) => {
   const desktop = await asDesktop(page);
+  const ws = /\/e\/([\w-]+)/.exec(page.url())![1]!;
   // Nadie ha conectado nada: la puerta ni se abre.
   expect(desktop.listening()).toBe(false);
   await go(page, '/conexiones');
   await main(page).getByRole('button', { name: 'Conectar Claude', exact: true }).click();
 
-  // Lo que se va a escribir se ve antes, con la clave tapada, y solo con el espacio en que se está.
+  // Solo con el espacio en que se está. Lo que se va a escribir queda plegado y, al abrirlo, con la clave tapada.
   await expect(sheet(page).getByRole('checkbox', { name: COLMADO })).toBeChecked();
   await expect(sheet(page).getByRole('checkbox', { name: STUDIO })).not.toBeChecked();
-  await expect(sheet(page).getByText('claude_desktop_config.json')).toBeVisible();
+  await expect(sheet(page).getByText('sale de tu aparato')).toBeVisible();
+  await expect(sheet(page).locator('pre')).toHaveCount(0);
+  await sheet(page).getByText('Se añade a claude_desktop_config.json').click();
   await expect(sheet(page).locator('pre')).toContainText('mcpServers');
   await expect(sheet(page).locator('pre')).not.toContainText(/cuadra_[\w-]{43}/);
   // Sin ningún espacio no hay nada que conectar.
@@ -48,7 +51,7 @@ test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobil
   // El marco de Ajustes sigue ahí, con su menú.
   await expect(page.getByRole('navigation').getByRole('link', { name: mobile ? 'Más' : 'Ajustes' })).toBeVisible();
   const out = main(page).getByRole('region', { name: 'Qué salió' });
-  await expect(out.getByRole('listitem').filter({ hasText: 'Estado' })).toContainText('1 dato');
+  await expect(out.getByRole('listitem').filter({ hasText: 'Qué puede leer' })).toContainText('1 dato');
 
   // El último espacio no se apaga; otro se añade al momento y se puede deshacer.
   await expect(main(page).getByRole('switch', { name: COLMADO })).toBeDisabled();
@@ -71,8 +74,27 @@ test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobil
   // Lo que se llevó se sigue pudiendo mirar.
   await main(page).getByText('Quitadas').click();
   await main(page).getByRole('link', { name: /^Claude\s*Quitada/ }).click();
-  await expect(main(page).getByRole('region', { name: 'Qué salió' }).getByRole('listitem').filter({ hasText: 'Estado' }).first()).toBeVisible();
+  await expect(main(page).getByRole('region', { name: 'Qué salió' }).getByRole('listitem').filter({ hasText: 'Qué puede leer' }).first()).toBeVisible();
   await expect(main(page).getByRole('button', { name: 'Quitar' })).toHaveCount(0);
+  // El Historial del espacio cuenta que se le dio la lectura y que se le quitó.
+  await go(page, `/e/${ws}/historial`);
+  await expect(main(page).getByText('Se dio permiso de lectura').first()).toBeVisible();
+  await expect(main(page).getByText('Se quitó el permiso de lectura').first()).toBeVisible();
+});
+
+test('con el espacio en uso archivado no queda marcado ninguno', async ({ page }) => {
+  const desktop = await asDesktop(page);
+  const ws = /\/e\/([\w-]+)/.exec(page.url())![1]!;
+  await go(page, `/e/${ws}/ajustes/espacio`);
+  await main(page).getByRole('button', { name: /^Archivar/ }).click();
+  await expect(page).not.toHaveURL(/ajustes/);
+  await go(page, '/conexiones');
+  await main(page).getByRole('button', { name: 'Conectar Claude', exact: true }).click();
+  await expect(sheet(page).getByRole('checkbox', { name: STUDIO })).not.toBeChecked();
+  await expect(sheet(page).getByRole('checkbox', { name: COLMADO })).toHaveCount(0);
+  await sheet(page).getByRole('button', { name: 'Conectar' }).click();
+  await expect(sheet(page).getByText('Elige al menos uno')).toBeVisible();
+  expect(desktop.calls.some((c) => c.cmd === 'bridge_connect')).toBe(false);
 });
 
 test('un archivo que no se toca deja las líneas para copiarlas; bloqueada no sale nada', async ({ page }) => {
@@ -90,9 +112,27 @@ test('un archivo que no se toca deja las líneas para copiarlas; bloqueada no sa
   await main(page).getByRole('button', { name: 'Conectar ChatGPT' }).click();
   await sheet(page).getByRole('button', { name: 'Conectar' }).click();
   await expect(sheet(page).getByText('Su archivo cambió mientras se escribía')).toBeVisible();
-  const key = desktop.key();
-  await expect(sheet(page).locator('pre')).toContainText(key);
+  const lost = desktop.key();
+  await expect(sheet(page).locator('pre')).toContainText(lost);
+  // Las líneas llevan la única copia de la clave: cerrar sin copiarlas se pregunta.
+  await page.keyboard.press('Escape');
+  await expect(sheet(page).getByText('¿Cerrar sin copiar las líneas?')).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'Seguir aquí' }).click();
+  await expect(sheet(page).locator('pre')).toContainText(lost);
+  await sheet(page).getByRole('button', { name: 'Cerrar' }).first().click();
+  await sheet(page).getByRole('alertdialog').getByRole('button', { name: 'Cerrar' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+
+  // No se escribió nada: ni se habla de reabrirlo, y se pueden pedir líneas nuevas.
+  await main(page).getByRole('link', { name: /^ChatGPT\s*Falta pegar las líneas/ }).click();
+  await main(page).getByRole('button', { name: 'Dar líneas nuevas' }).click();
+  const key = /cuadra_[\w-]{43}/.exec(await sheet(page).locator('pre').innerText())![0];
+  expect(key).not.toBe(lost);
   await sheet(page).getByRole('button', { name: 'Listo' }).click();
+  expect((await desktop.ask(lost, { do: 'status' })).code).toBe(5);
+  await main(page).getByRole('button', { name: 'Quitar' }).click();
+  await expect(sheet(page).getByText('Si pegaste las líneas en ChatGPT, bórralas allí.')).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'Cancelar' }).click();
   expect((await desktop.ask(key, { do: 'status' })).code).toBe(0);
 
   await enablePassword(page);
@@ -103,6 +143,16 @@ test('un archivo que no se toca deja las líneas para copiarlas; bloqueada no sa
   expect(locked.code).toBe(4);
   expect(locked.text).toContain('Cuadra está bloqueada.');
   expect(locked.text).not.toContain('Colmado');
+});
+
+test('la terminal avisa antes de lo que no va a tocar', async ({ page }) => {
+  const desktop = await asDesktop(page);
+  desktop.terminal = { state: 'taken', kept: ['/home/ana/.claude/skills/cuadra/SKILL.md'] };
+  await go(page, '/conexiones');
+  await main(page).getByRole('button', { name: 'Conectar la terminal' }).click();
+  await expect(sheet(page).getByText('Ya hay otro comando «cuadra»')).toBeVisible();
+  await expect(sheet(page).getByText('Ya tienes una nota «cuadra» para agentes')).toBeVisible();
+  await expect(sheet(page).getByText('~/.claude/skills/cuadra/SKILL.md')).toBeVisible();
 });
 
 test('en el navegador no está', async ({ page, colmado }) => {

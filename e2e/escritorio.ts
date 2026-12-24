@@ -25,6 +25,8 @@ export interface Desktop {
   key(): string;
   /** Lo que se encuentra en este equipo. */
   programs: Partial<Record<string, Partial<AgentProgram>>>;
+  /** Cómo está la terminal de este equipo. */
+  terminal: Partial<AgentTerminal>;
   /** Lo que contesta al escribir un archivo. */
   refuses: Partial<Record<string, Extract<AgentWritten, { refused: string }>['refused']>>;
   listening(): boolean;
@@ -62,6 +64,7 @@ export async function asDesktop(page: Page): Promise<Desktop> {
   const desktop: Desktop = {
     calls: [],
     programs: {},
+    terminal: {},
     refuses: {},
     key: () => lastKey,
     listening: () => channel !== null,
@@ -83,7 +86,7 @@ export async function asDesktop(page: Page): Promise<Desktop> {
       program('claude_code', null, `claude mcp add --env CUADRA_CLAVE=${key} --scope user --transport stdio cuadra -- ${COMMAND} mcp\n`),
       program('t3code', null, asJson(key)),
     ].map((p) => ({ ...p, ...desktop.programs[p.id] })),
-    terminal: { state: 'missing', command: 'cuadra', files: [`${HOME}/.local/share/app.cuadra.desktop/puente/terminal.clave`, `${HOME}/.local/bin/cuadra`, `${HOME}/.claude/skills/cuadra/SKILL.md`], kept: [] },
+    terminal: { state: 'missing', command: 'cuadra', files: [`${HOME}/.local/share/app.cuadra.desktop/puente/terminal.clave`, `${HOME}/.local/bin/cuadra`, `${HOME}/.claude/skills/cuadra/SKILL.md`], kept: [], ...desktop.terminal },
   });
   const written = (id: string): AgentWritten => {
     const refused = desktop.refuses[id];
