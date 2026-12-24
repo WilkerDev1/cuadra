@@ -85,6 +85,12 @@ export interface OptionPickerProps extends Shared {
   kinds?: TxFilter['kinds'];
 }
 
+/** A quien se le juntó otra ficha se le sigue encontrando por el nombre de aquella, y la fila dice por cuál salió. */
+export function useFormerNames(field: (Field & { options: readonly FieldOption[] }) | undefined): (id: Id) => ComboOption['aliases'] {
+  const t = useT();
+  return (id) => field?.options.filter((o) => o.mergedIntoId === id).map((o) => ({ text: o.label, hint: t('contacts.formerly', { name: o.label }) }));
+}
+
 /** Persona, categoría o cualquier lista. Dentro de un `Field`, o con `label`. */
 export function OptionPicker({ field, value, onChange, onClear, create = true, kinds, ...rest }: OptionPickerProps) {
   const t = useT('common');
@@ -93,9 +99,10 @@ export function OptionPicker({ field, value, onChange, onClear, create = true, k
   const uses = useUses({ by: 'field', fieldId: field.id }, kinds);
   const add = useCreateOption(field.id);
   const lent = useAuth().lent !== null;
+  const formerNames = useFormerNames(person ? field : undefined);
   const options: ComboOption[] = field.options
     .filter((o) => o.mergedIntoId === null || o.id === value)
-    .map((o) => ({ value: o.id, label: o.active ? o.label : t('picker.inactive', { name: o.label }), inactive: !o.active, uses: uses.get(o.id) ?? 0, mark: person ? <PersonMark id={o.id} name={o.label} /> : optionMark(field, o, 'sm') }));
+    .map((o) => ({ value: o.id, label: o.active ? o.label : t('picker.inactive', { name: o.label }), inactive: !o.active, uses: uses.get(o.id) ?? 0, mark: person ? <PersonMark id={o.id} name={o.label} /> : optionMark(field, o, 'sm'), aliases: formerNames(o.id) ?? [] }));
   return (
     <Combobox
       // A una persona se la busca con las mismas palabras en todas partes.
