@@ -87,9 +87,9 @@ test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que
   await main.getByRole('combobox', { name: 'Elige un fijo' }).fill('Alquiler');
   await page.getByRole('option', { name: /Alquiler del apartamento/ }).click();
   await main.getByRole('textbox', { name: 'Monto' }).fill('30000');
-  await expect(main.getByText(/^Lo más bajo pasa de/)).toBeVisible();
+  await expect(main.getByText(/^Lo más bajo (pasa de|sigue en)/)).toBeVisible();
   await main.getByRole('button', { name: 'Dejarlo como estaba' }).click();
-  await expect(main.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
+  await expect(main.getByText(/^Lo más bajo (pasa de|sigue en)/)).toHaveCount(0);
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('link', { name: /Alquiler del apartamento/ }).first()).toBeVisible();
   await expect(main.getByText('18,000').first()).toBeVisible();

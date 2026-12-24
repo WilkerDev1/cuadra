@@ -221,6 +221,7 @@ export default {
   'upcoming.try': '¿Y si lo cambio?',
   'upcoming.try.which': 'Elige un fijo',
   'upcoming.try.result': 'Lo más bajo pasa de {from} a {to}, el {date}.',
+  'upcoming.try.same': 'Lo más bajo sigue en {to}, el {date}.',
   'upcoming.try.save': 'Guardar el cambio',
   'upcoming.try.drop': 'Dejarlo como estaba',
 

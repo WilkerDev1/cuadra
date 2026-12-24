@@ -126,7 +126,7 @@ function Try({ before, after, trying, onTry }: { before: ForecastView; after: Fo
           s={s}
           trying={trying}
           onTry={onTry}
-          says={after === null ? null : t('upcoming.try.result', { from: words.money(before.lowest.balanceMinor), to: words.money(after.lowest.balanceMinor), date: words.short(after.lowest.date) })}
+          says={after === null ? null : t(after.lowest.balanceMinor === before.lowest.balanceMinor ? 'upcoming.try.same' : 'upcoming.try.result', { from: words.money(before.lowest.balanceMinor), to: words.money(after.lowest.balanceMinor), date: words.short(after.lowest.date) })}
           onDone={() => {
             onTry(null);
             setId(null);
