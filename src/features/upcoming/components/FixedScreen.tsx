@@ -29,7 +29,7 @@ import { FixedExport, FixedTable } from './FixedTable';
 import { Ideas, MORE, MoreFixed, StartFixed, useIdeas } from './Ideas';
 import { useItemMark } from './ItemMark';
 import { tileLook } from './looks';
-import { Mosaic, type MosaicItem } from './Mosaic';
+import { Mosaic, mosaicOf, type MosaicItem } from './Mosaic';
 import { Mark, NoteText } from './Note';
 import { TableToggle, useTableView } from './TableView';
 import { TryCut } from './TryCut';
@@ -138,6 +138,8 @@ export function FixedScreen({ which }: { which: Which }) {
     return { tint, icon: <Icon /> };
   };
   const tiles = paid.map((s): MosaicItem => ({ id: s.id, name: s.description, monthlyMinor: s.monthlyMinor, onOpen: open(s), ...look(s) }));
+  const kinds = new Map(paid.map((s) => [s.id, category(s.values)]));
+  const drawn = few || table ? [] : mosaicOf(tiles, (i) => { const c = kinds.get(i.id) ?? null; return { id: c?.id ?? '', name: c?.label ?? t('upcoming.budget.none') }; }, wide);
   const cuts = cuttable(shown, new Set(mine.keys())).filter((s) => mine.get(s.id)?.status !== 'trial');
   const saved = cuts.reduce((n, s) => (cut.has(s.id) ? n + s.monthlyMinor : n), 0);
   const tryCut = (
@@ -154,7 +156,7 @@ export function FixedScreen({ which }: { which: Which }) {
             <AmountText minor={monthMinor - saved} currency={currency} size="l" neutral animate />
             <p className="up-head__meta">
               {t('subscriptions.year', { amount: words.money(yearMinor - cuts.reduce((n, s) => (cut.has(s.id) ? n + s.yearlyMinor : n), 0)) })}
-              {inMinor > 0 && monthMinor > inMinor ? <span className="up-warn"> · {t('upcoming.monthly.short', { in: words.money(inMinor), net: words.money(monthMinor - inMinor) })}</span> : null}
+              {inMinor > 0 && monthMinor > inMinor ? <span className="up-warn">{t('upcoming.monthly.short', { in: words.money(inMinor), net: words.money(monthMinor - inMinor) })}</span> : null}
             </p>
           </section>
           {few || !hasSubs ? null : (
@@ -167,7 +169,7 @@ export function FixedScreen({ which }: { which: Which }) {
           )}
         </div>
       )}
-      {few || table || tiles.length < 2 ? null : <Mosaic items={tiles} inMinor={inMinor} cut={cut} wide={wide} />}
+      {drawn.length === 0 ? null : <Mosaic items={drawn} inMinor={inMinor} leftMinor={inMinor - monthMinor + saved} cut={cut} wide={wide} />}
       {table ? null : <AskCard asks={asks} paying={which === 'subs'} onCut={(ids) => { setCut(new Set(ids)); setCutting(true); }} />}
       {table || few || beside || cuts.length === 0 ? null : <Button className="up-cutting" variant="secondary" icon={Scissors} onClick={() => setCutting(true)}>{t('upcoming.cut')}</Button>}
       {table ? <FixedTable list={shown} title={title} selected={opened} />

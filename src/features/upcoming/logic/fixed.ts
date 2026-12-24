@@ -34,7 +34,7 @@ export const saysWhen = (rule: Pick<ScheduleRule, 'freq' | 'every'>, next: IsoDa
 /** Cuántos se ofrecen a quitar: más, y deja de ser una decisión. */
 const CUTTABLE = 8;
 /** Lo que se paga porque hace falta. */
-const NEEDED = /\b(alquiler|renta|hipoteca|condominio|mantenimiento|edificio|casa|local|luz|electricidad|edesur|edenorte|edeeste|agua|gas|colegio|escuela|universidad|guarderia|matricula|nomina|sueldos?|impuestos?|itbis|isr|tss|marbete|medicinas?|pension)\b/;
+const NEEDED = /\b(alquiler|renta|hipoteca|condominio|mantenimiento|edificio|casa|local|luz|electricidad|edesur|edenorte|edeeste|agua|gas|colegio|escuela|universidad|guarderia|matricula|nomina|sueldos?|impuestos?|itbis|isr|tss|marbete|medicinas?|pension|seguros?|prestamos?|cuotas?|suplidor(es)?|proveedor(es)?)\b/;
 /**
  * Lo que se prueba a cortar: las suscripciones, de más a menos peso, y luego lo demás que sale. Una deuda no se deja de pagar
  * porque sí, lo que cae una sola vez ya no se repite, y nadie apaga la casa ni la escuela.

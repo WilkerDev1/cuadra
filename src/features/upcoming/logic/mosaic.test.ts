@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gather, mosaic, splitMonth } from './mosaic';
+import { gather, mosaic, readable, splitMonth } from './mosaic';
 
 const self = (n: number) => n;
 const area = (t: { w: number; h: number }) => t.w * t.h;
@@ -55,6 +55,11 @@ describe('lo comprometido', () => {
     expect(splitMonth(60, 120)).toEqual({ share: 0.5, more: false });
     expect(splitMonth(130, 120)).toEqual({ share: 1, more: false });
     expect(splitMonth(30, 0)).toEqual({ share: 1, more: false });
+  });
+  it('con cientos iguales no se entiende; con una docena y su cola, sí', () => {
+    expect(readable(Array.from({ length: 200 }, () => 5), (n) => n)).toBe(false);
+    expect(readable([90, 40, 30, ...Array.from({ length: 30 }, () => 1)], (n) => n)).toBe(true);
+    expect(readable([90], (n) => n)).toBe(false);
   });
   it('si sale muy poco, se ve igual, y se sabe que lo libre sigue', () => {
     expect(splitMonth(6, 120)).toEqual({ share: 0.55, more: true });

@@ -55,6 +55,7 @@ export function AskCard({ asks, paying = false, onCut }: { asks: readonly Ask[];
   const button = (label: string, onClick: () => void, more: { name?: string; loading?: boolean; main?: boolean } = {}) => (
     <Button key={label} size="sm" variant={more.main === true ? 'filled' : 'secondary'} onClick={onClick} {...(more.loading === undefined ? {} : { loading: more.loading })} {...(more.name === undefined ? {} : { 'aria-label': more.name })}>{label}</Button>
   );
+  const yes = (s: SubscriptionView) => button(t('upcoming.ideas.yes'), keep([s]), { main: true, name: `${t('upcoming.ideas.yes')}: ${s.description}` });
   const gone = (s: SubscriptionView) => button(t('upcoming.sub.cancel'), cancel(s), { name: `${t('upcoming.sub.cancel')}: ${s.description}` });
   const names = new Intl.ListFormat('es');
 
@@ -67,13 +68,13 @@ export function AskCard({ asks, paying = false, onCut }: { asks: readonly Ask[];
       case 'trial':
         return [ask.sub.description, t('upcoming.ask.trial', { name: ask.sub.description, date: words.short(ask.date) }), t('upcoming.perMonth', { amount: money(ask.sub.monthlyMinor) }), [button(t('upcoming.ask.trial.keep'), keep([ask.sub]), { main: true }), gone(ask.sub)]];
       case 'silent':
-        return [ask.sub.description, t('upcoming.ask.paying', { name: ask.sub.description }), t('upcoming.ask.silent', { date: words.short(ask.date) }), [button(t('upcoming.ideas.yes'), keep([ask.sub]), { main: true }), gone(ask.sub)]];
+        return [ask.sub.description, t('upcoming.ask.paying', { name: ask.sub.description }), t('upcoming.ask.silent', { date: words.short(ask.date) }), [yes(ask.sub), gone(ask.sub)]];
       case 'price':
         return [ask.sub.description, t('upcoming.ask.price', { name: ask.sub.description, amount: money(ask.amountMinor) }), t('upcoming.ask.price.year', { amount: money(ask.yearlyMinor) }), [button(t('upcoming.ask.keep'), keep([ask.sub]), { main: true }), gone(ask.sub)]];
       case 'same':
         return [ask.subs[0]!.description, t('upcoming.ask.same', { names: names.format(ask.subs.map((s) => s.description)) }), t('upcoming.ask.same.year', { amount: money(ask.yearlyMinor) }), [button(t('upcoming.ask.same.keep', { n: ask.subs.length }), keep(ask.subs), { main: true }), button(t('upcoming.ask.same.cut'), () => onCut([ask.subs.at(-1)!.scheduleId]))]];
       case 'use':
-        return [ask.sub.description, t('upcoming.ask.use', { name: ask.sub.description }), t('upcoming.ask.use.paid', { amount: money(ask.sub.paidMinor) }), [button(t('upcoming.ideas.yes'), keep([ask.sub]), { main: true }), gone(ask.sub)]];
+        return [ask.sub.description, t('upcoming.ask.use', { name: ask.sub.description }), t('upcoming.ask.use.paid', { amount: money(ask.sub.paidMinor) }), [yes(ask.sub), gone(ask.sub)]];
       case 'idea': {
         const { description, amountMinor, amountIsEstimate = false, rule } = ask.idea.draft;
         const no = () =>

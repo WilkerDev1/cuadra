@@ -68,6 +68,15 @@ export function gather<T>(items: readonly T[], weight: (item: T) => number, most
   return { shown: list.slice(0, n), rest: list.slice(n) };
 }
 
+/** Si lo que va junto pesa más que esto, el dibujo ya no dice en qué se va el mes. */
+const TOO_MUCH = 0.4;
+/** ¿Se entiende pieza a pieza? Con cientos parecidos, no: casi todo cae en «y 188 más». */
+export function readable<T>(items: readonly T[], weight: (item: T) => number, most = MOST): boolean {
+  const sum = (list: readonly T[]) => list.reduce((n, i) => n + weight(i), 0);
+  const { shown, rest } = gather(items, weight, most);
+  return shown.length > 1 && sum(rest) <= TOO_MUCH * (sum(shown) + sum(rest));
+}
+
 /** Menos que esto y lo que sale no se distingue. */
 const LEAST_SHARE = 0.55;
 /**
