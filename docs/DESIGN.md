@@ -404,8 +404,8 @@ Español claro, de tú, para quien no sabe contabilidad.
 
 | Feature | Qué |
 |---|---|
-| `auth`, `capture`, `import`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
+| `auth`, `capture`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `insights`, `reports`, `audit`, `settings`, `backup` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

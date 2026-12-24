@@ -1,6 +1,6 @@
 // Esconder montos: una sola llave para toda cifra de dinero de la app. `AmountText` y los formatos de texto la leen, así
-// que ninguna pantalla tiene que acordarse. Lo que la persona está escribiendo no se tapa.
-import { useSyncExternalStore } from 'react';
+// que ninguna pantalla tiene que acordarse. Lo que la persona está escribiendo no se tapa, ni lo que entrega.
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Currency } from '../../core/types';
 import { amountParts, type AmountPartsOptions } from './amountLogic';
 
@@ -20,9 +20,13 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Puesto en lo que se imprime o se guarda en PDF: esconder tapa la pantalla, nunca lo que se entrega. */
+export const Delivered = createContext(false);
+
 /** Vuelve a pintar cuando se esconden o se enseñan los montos. */
 export function useAmountsHidden(): boolean {
-  return useSyncExternalStore(subscribe, amountsHidden, () => false);
+  const delivered = useContext(Delivered);
+  return useSyncExternalStore(subscribe, amountsHidden, amountsHidden) && !delivered;
 }
 
 /** Siempre igual de largo: el tamaño de la cifra tampoco se adivina. */

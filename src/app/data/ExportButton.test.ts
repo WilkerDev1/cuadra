@@ -1,6 +1,10 @@
+import { createElement, type ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AmountText, DEFAULT_CURRENCY } from '../../ui/domain/AmountText';
+import { setAmountsHidden } from '../../ui/domain/hidden';
 import { canShareFile, saveFile, shareFile } from './download';
-import { exportChoices, shareFormat } from './ExportButton';
+import { exportChoices, PrintPaper, shareFormat } from './ExportButton';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -16,6 +20,18 @@ describe('lo que ofrece ExportButton', () => {
     expect(shareFormat(() => true)).toBe('xlsx');
     expect(shareFormat((name) => name.endsWith('.csv'))).toBe('csv');
     expect(shareFormat(() => false)).toBeNull();
+  });
+});
+
+describe('«Esconder montos»', () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it('tapa la pantalla, nunca lo que se imprime o se guarda en PDF', () => {
+    const text = (node: ReactNode) => renderToString(node).replace(/<[^>]*>/g, '');
+    const amount = createElement(AmountText, { minor: 123_456, currency: DEFAULT_CURRENCY });
+    setAmountsHidden(true);
+    expect(text(amount)).toContain('••••');
+    expect(text(createElement(PrintPaper, null, amount))).toContain('1,234.56');
   });
 });
 

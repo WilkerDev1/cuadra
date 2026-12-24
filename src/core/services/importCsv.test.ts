@@ -279,8 +279,9 @@ describe('importCsv: archivos de banco difíciles', () => {
     const raw = table(['Fecha', 'Concepto', 'Crédito', 'Débito'], [
       ['02/06/2026', 'Luz', '', '450.25'],
       ['03/06/2026', 'Reverso de cargo', '', '-20.00'],
+      ['04/06/2026', 'Agua', '', '80.00'],
     ]);
-    expect(kinds(await imp.preview(S.ws, S.cash, raw, base({ amount: split })))).toEqual([['expense', 45025], ['income', 2000]]);
+    expect(kinds(await imp.preview(S.ws, S.cash, raw, base({ amount: split })))).toEqual([['expense', 45025], ['income', 2000], ['expense', 8000]]);
   });
 
   it('fecha de Excel con hora: el día es el que muestra Excel, sin correrse por la zona horaria', () => {
@@ -345,18 +346,14 @@ describe('importCsv: mapeo', () => {
     expect(guess[0]!.confidence).toBe('content');
   });
 
-  it('templateCsv trae las columnas del espacio y suggestMapping lo reconoce entero', async () => {
+  it('el archivo modelo trae las columnas del espacio y suggestMapping lo reconoce entero', async () => {
     const { imp } = await setup();
-    const csv = await imp.templateCsv(S.ws);
-    expect(csv.startsWith('﻿')).toBe(true);
-    const raw = parseCsvText(csv);
+    const raw = table(await imp.template(S.ws), []);
     expect(raw.headers).toEqual(['Fecha', 'Descripción', 'Entrada', 'Salida', 'Cuenta', 'Notas', 'Categoría', 'Pagado', 'Referencia', 'Unidades']);
     const m = imp.suggestMapping(raw, FIELDS);
     expect(m.amount).toEqual({ mode: 'split', inColumn: 2, outColumn: 3 });
     expect(m.account).toEqual({ column: 4 });
     expect(m.fields).toMatchObject({ [S.fCat]: { column: 6 }, [S.fPaid]: { column: 7 }, [S.fRef]: { column: 8 } });
-    const sheet = await imp.templateTable(S.ws);
-    expect(sheet.headers).toEqual(raw.headers);
   });
 });
 
@@ -393,17 +390,17 @@ describe('importCsv: ida y vuelta con la exportación CSV', () => {
     expect(p.newOptions.map((o) => o.label)).toEqual(['-Otros']);
   });
 
-  it('templateCsv protege los nombres de campo contra fórmulas y suggestMapping los sigue reconociendo', async () => {
+  it('un nombre de campo que parece una fórmula sale protegido y se sigue reconociendo', async () => {
     const { imp } = await setup();
-    await h!.driver.run('UPDATE fields SET label = ? WHERE id = ?', ['=HYPERLINK("https://example.invalid","Ver")', S.fRef]);
-    const csv = await imp.templateCsv(S.ws);
-    const header = csv.replace(/^\uFEFF/, '').split('\r\n')[0]!;
-    expect(header).toContain('"\'=HYPERLINK(""https://example.invalid"",""Ver"")"');
-    for (const cell of Papa.parse<string[]>(header).data[0]!) expect(cell).not.toMatch(/^[=+\-@\t\r]/);
+    const label = '=HYPERLINK("https://example.invalid","Ver")';
+    await h!.driver.run('UPDATE fields SET label = ? WHERE id = ?', [label, S.fRef]);
+    const headers = await imp.template(S.ws);
+    const csv = Papa.unparse(sheetToRows({ name: 'x', columns: headers.map((header) => ({ key: header, header, type: 'text' })), rows: [] }));
+    for (const cell of Papa.parse<string[]>(csv).data[0]!) expect(cell).not.toMatch(/^[=+\-@\t\r]/);
     const raw = parseCsvText(csv);
-    expect(raw.headers).toContain('=HYPERLINK("https://example.invalid","Ver")');
-    const fields = FIELDS.map((f) => (f.id === S.fRef ? { ...f, label: '=HYPERLINK("https://example.invalid","Ver")' } : f));
-    expect(imp.suggestMapping(raw, fields).fields).toMatchObject({ [S.fRef]: { column: raw.headers.indexOf('=HYPERLINK("https://example.invalid","Ver")') } });
+    expect(raw.headers).toContain(label);
+    const fields = FIELDS.map((f) => (f.id === S.fRef ? { ...f, label } : f));
+    expect(imp.suggestMapping(raw, fields).fields).toMatchObject({ [S.fRef]: { column: raw.headers.indexOf(label) } });
   });
 });
 
@@ -479,7 +476,7 @@ describe('importCsv: vista previa', () => {
       ['error', ['account_archived']],
       ['ok', []],
       ['warning', ['zero_amount']],
-      ['error', ['unparseable_date', 'description_required']],
+      ['ignored', ['total_row']],
     ]);
     expect(p.rows[7]!.draft?.accountId).toBe(S.bank);
     expect(p.rows.filter((r) => r.skipByDefault).length).toBe(8);
@@ -598,22 +595,16 @@ describe('importCsv: vista previa', () => {
     expect(p.rows[0]!.raw).toEqual(['2026-05-01', 'Venta', '1234.5']);
   });
 
-  it('total del archivo distinto del total a importar se informa en fileTotalDifferenceMinor', async () => {
+  it('las sumas del archivo cuentan también lo repetido', async () => {
     const { imp } = await setup();
     const raw = table(['Fecha', 'Concepto', 'Monto'], [
       ['01/06/2026', 'Venta', '1,000.00'],
       ['02/06/2026', 'Compra', '-300.00'],
       ['03/05/2026', 'Factura de luz', '-4,550.00'], // duplicado: se salta
     ]);
-    const exact = await imp.preview(S.ws, S.cash, raw, base({}), { fileTotalMinor: 70000 });
-    expect(exact.fileTotalDifferenceMinor).toBe(0);
-    const p = await imp.preview(S.ws, S.cash, raw, base({}), { fileTotalMinor: 70000 - 455000 });
-    expect(p.fileTotalDifferenceMinor).toBe(-455000);
+    const p = await imp.preview(S.ws, S.cash, raw, base({}));
     expect(p.fileTotals).toMatchObject({ inMinor: 100000, outMinor: 485000, count: 3 });
-    const none = await imp.preview(S.ws, S.cash, raw, base({}));
-    expect(none.fileTotalDifferenceMinor).toBeNull();
-    const split = await imp.preview(S.ws, S.cash, raw, base({}), { fileTotalInMinor: 100000, fileTotalOutMinor: 485000 });
-    expect(split.fileTotalDifference).toEqual({ netMinor: null, inMinor: 0, outMinor: 455000 });
+    expect(p.totals).toMatchObject({ inMinor: 100000, outMinor: 30000, count: 2 });
   });
 
   it('preview valida espacio y cuenta', async () => {
@@ -719,7 +710,7 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
       const { imp } = await setup();
       const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], rows), base({}));
       const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 3], fileName: 'junio.csv', mapping: base({}) });
-      const totals = { inMinor: 125050, outMinor: 30000, openingMinor: 0, count: 3 };
+      const totals = { inMinor: 125050, outMinor: 30000, openingMinor: 0, transferMinor: 0, count: 3 };
       expect(m.value.check).toEqual({ file: totals, book: totals, matches: true });
     });
 
@@ -824,13 +815,22 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     ]);
     const mapping = base({ fields: { [S.fCat]: { column: 3 } } });
     const p = await imp.preview(S.ws, S.cash, raw, mapping);
-    const power = { value: { type: 'list', optionId: S.oElectricidad }, source: 'habit', confidence: 'medium' };
-    expect(p.rows.map((r) => r.filled?.values[S.fCat])).toEqual([power, power, { value: { type: 'list', optionId: S.oAlquiler }, source: 'said', confidence: 'high' }, undefined, undefined]);
+    const power = { value: { type: 'list', optionId: S.oElectricidad }, source: 'habit', confidence: 'medium', why: 'last_time' };
+    expect(p.rows.map((r) => r.filled?.values[S.fCat])).toEqual([power, power, { value: { type: 'list', optionId: S.oAlquiler }, source: 'said', confidence: 'high', why: 'said' }, undefined, undefined]);
     expect(p.rows[0]!.draft!.values).toEqual({}); // proponer no cambia lo que se importaría
     const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2, 3, 4], fill: [0, 2, 3, 4], fileName: 'junio.csv', mapping });
     const used = await Promise.all(m.value.rows.map(async (r) => (await c.transactions.get(r.transactionId)).values[S.fCat]));
     const label = async (v: (typeof used)[number]) => (v?.type === 'list' ? (await h!.driver.get<{ label: string }>('SELECT label FROM field_options WHERE id = ?', [v.optionId]))!.label : null);
     expect(await Promise.all(used.map(label))).toEqual(['Electricidad', null, 'Alquiler', 'Bombillas', null]);
+  });
+
+  it('reconoce la deuda por el nombre de su persona, como al conciliar', async () => {
+    const { imp } = await setup();
+    const c = h!.cuadra;
+    const contactId = (await c.contacts.create({ workspaceId: S.ws, name: 'Juana Ejemplo' })).value.id;
+    const debt = (await c.debts.create({ workspaceId: S.ws, side: 'owe', name: 'Préstamo del horno', contactId, initial: { amountMinor: 80_000, date: '2026-05-01' } })).value.id;
+    const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], [['08/06/2026', 'PAGO JUANA EJEMPLO', '-500.00']]), base({}));
+    expect(p.rows[0]!.match).toMatchObject({ as: 'debt', debtId: debt });
   });
 
   it('reconoce el fijo y la deuda que una fila cumple, una sola vez, y se aceptan con el movimiento importado', async () => {
@@ -851,10 +851,40 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect(p.rows[0]!.filled!.values[S.fCat]).toMatchObject({ source: 'expected', value: { optionId: S.oElectricidad } });
     const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2, 3], fill: [0], fileName: 'junio.csv', mapping: base({}) });
     const idOf = (i: number) => m.value.rows.find((r) => r.index === i)!.transactionId;
-    await c.schedules.link(fijo, '2026-06-05', idOf(0));
+    const link = await c.schedules.link(fijo, '2026-06-05', idOf(0));
     await c.debts.addPayment(debt, { transactionId: idOf(2) });
     expect((await c.debts.get(debt)).balanceMinor).toBe(30_000);
     expect((await c.schedules.get(fijo)).occurrences).toMatchObject([{ status: 'posted', transactionId: idOf(0) }]);
+    // Deshacer lo traído lo deshace todo: la deuda vuelve a su saldo y el fijo, a estar pendiente. Y rehacerlo, igual.
+    const pending = async () => (await c.schedules.agenda(S.ws, { from: '2026-06-01', to: '2026-06-30' })).filter((i) => i.source === 'schedule').length;
+    expect(await pending()).toBe(0);
+    await c.schedules.undo(link.auditActionId!);
+    await c.batches.void(m.value.batchId);
+    expect((await c.debts.get(debt)).balanceMinor).toBe(80_000);
+    expect(await pending()).toBe(1);
+    await c.batches.restore(m.value.batchId);
+    await c.schedules.link(fijo, '2026-06-05', idOf(0));
+    expect((await c.debts.get(debt)).balanceMinor).toBe(30_000);
+    expect((await c.schedules.get(fijo)).occurrences).toMatchObject([{ status: 'posted', transactionId: idOf(0) }]);
+  });
+
+  it('una transferencia cumple la suya pendiente y no se lleva el gasto fijo de al lado', async () => {
+    const { imp } = await setup();
+    const c = h!.cuadra;
+    const plan = (kind: 'expense' | 'transfer') => c.schedules.create({
+      workspaceId: S.ws, kind, accountId: S.cash, ...(kind === 'transfer' ? { toAccountId: S.bank } : {}), amountMinor: 50_000, description: 'Ahorro', rule: { freq: 'month', startDate: '2026-06-05' },
+    });
+    const expense = (await plan('expense')).value.id;
+    const transfer = (await plan('transfer')).value.id;
+    const raw = table(['Fecha', 'Concepto', 'Monto', 'Cuenta destino'], [['05/06/2026', 'Ahorro', '-500.00', 'Banco Popular'], ['05/06/2026', 'Ahorro', '-500.00', '']]);
+    const mapping = imp.suggestMapping(raw, await c.fields.list(S.ws)) as ColumnMapping;
+    const p = await imp.preview(S.ws, S.cash, raw, mapping);
+    expect(p.rows.map((r) => [r.transfer !== null, r.match])).toMatchObject([[true, { scheduleId: transfer }], [false, { scheduleId: expense }]]);
+    const { rows } = (await imp.commit(S.ws, S.cash, p, { include: [0, 1], fileName: 'junio.csv', mapping })).value;
+    for (const [i, id] of [transfer, expense].entries()) {
+      await c.schedules.link(id, '2026-06-05', rows[i]!.transactionId);
+      expect((await c.schedules.get(id)).occurrences).toMatchObject([{ status: 'posted' }]);
+    }
   });
 
   it('proponer cuesta lo mismo con tres filas que con trescientas', async () => {

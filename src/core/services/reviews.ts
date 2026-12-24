@@ -17,7 +17,7 @@ import { isReview, MAX_OPS, MAX_QUESTIONS, parseReview, REVIEW_FORMAT, REVIEW_VE
 import type { ChainPoint, NotReturned, Proposal, ReviewFile, ReviewOp, ReviewQuestion } from '../review/types';
 import type { Id, IsoDate, Mutation, Timestamp } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
-import { BACKUP_TABLES, COPY_KEY, enterMaintenance, envelopeOf, insertRows, leaveMaintenance, rowsOfWorkspace, type BackupFile, type BackupInput, type BackupService, type PhotoReader } from './backup';
+import { BACKUP_TABLES, COPY_KEY, enterMaintenance, envelopeOf, isBookZip, insertRows, leaveMaintenance, rowsOfWorkspace, type BackupFile, type BackupInput, type BackupService, type PhotoReader } from './backup';
 import type { SafetyCopy } from './copies';
 import { loadWorkspaceContext } from './validation';
 import { purgeRows, requireWorkspace } from './workspaces';
@@ -318,9 +318,10 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
   return {
     async kindOf(input, opts = {}) {
       const locked = opts.password === undefined || opts.password === '';
-      // Un ZIP, suelto o cifrado por bloques, solo puede ser un libro: una devolución es siempre un texto.
+      // Un ZIP de Cuadra, suelto o cifrado por bloques, solo puede ser un libro: una devolución es siempre un texto.
       const envelope = await envelopeOf(input);
-      if (envelope !== 'text') return envelope === 'sealed' && locked ? 'locked' : 'backup';
+      if (envelope === 'zip') return typeof input !== 'string' && (await isBookZip(input)) ? 'backup' : 'unknown';
+      if (envelope === 'sealed') return locked ? 'locked' : 'backup';
       const text = typeof input === 'string' ? input : await input.text();
       let raw: unknown;
       try {

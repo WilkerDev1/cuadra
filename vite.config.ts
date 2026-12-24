@@ -119,9 +119,29 @@ export default defineConfig({
           { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
           { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
-        // Compartir texto con Cuadra desde otra app (Android). Por GET: lo recoge src/app/state/sharedText.ts, que lo
-        // quita de la dirección. El service worker responde sin red, así que el texto no llega al servidor.
-        share_target: { action: './', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { title: 'titulo', text: 'texto' } },
+        // Compartir un archivo o un texto con Cuadra desde otra app (Android). Por POST, que lo atiende el service worker
+        // (public/compartir-sw.js) y no deja nada en la dirección. El teléfono ofrece Cuadra por el tipo del archivo, y hay
+        // quien manda un CSV como si fuera un Excel viejo y un OFX sin tipo ninguno.
+        share_target: {
+          action: './compartir',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'titulo',
+            text: 'texto',
+            files: [
+              {
+                name: 'archivos',
+                accept: [
+                  'text/csv', 'text/comma-separated-values', 'text/tab-separated-values', 'text/plain', 'text/xml',
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
+                  'application/json', 'application/zip', 'application/xml', 'application/x-ofx', 'application/octet-stream',
+                  '.csv', '.tsv', '.txt', '.xlsx', '.ofx', '.qfx', '.qif', '.sta', '.mt940', '.xml', '.json', '.zip', '.cuadra',
+                ],
+              },
+            ],
+          },
+        },
         shortcuts: [
           {
             name: 'Anotar entrada',
@@ -144,8 +164,9 @@ export default defineConfig({
         // sqlite-wasm emite su worker1 y el proxy del VFS "opfs"; Cuadra usa su propio worker con
         // opfs-sahpool, así que no hacen falta sin conexión.
         // Los juegos vietnamita y aborigen de la fuente nunca se descargan para texto en español (unicode-range).
-        globIgnores: ['**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*'],
+        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        importScripts: ['compartir-sw.js'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },

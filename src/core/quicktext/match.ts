@@ -1,6 +1,6 @@
 // Nombres del libro (cuentas y opciones de lista) dentro del texto: sin tildes, en singular o plural y con una errata.
 import { editDistance } from '../text';
-import type { AccountType, Id } from '../types';
+import type { AccountType, Field, Id } from '../types';
 import { fold, overlaps, tokenize, type Token } from './text';
 import type { Confidence, Span } from './types';
 
@@ -18,7 +18,12 @@ const GENERIC = new Set([
   'compra', 'venta', 'pago', 'gasto', 'ingreso', 'entrada', 'salida', 'cobro', 'otro', 'otra', 'servicio', 'recibido', 'recibida', 'pagada', 'pagado', 'cuenta',
   'fondo', 'cliente', 'proveedor', 'general', 'ocasional', 'extra', 'local', 'dueno', 'contado', 'banco', 'bancaria', 'tarjeta', 'caja', 'credito', 'debito',
   'actividad', 'proyecto', 'trabajo', 'material', 'automatico', 'movil', 'persona', 'salir', 'social', 'profesional', 'casa', 'mes', 'dia', 'anticipo',
+  // El trato no dice quién: «Doña Mercedes» no es «Doña Carmen».
+  'don', 'dona', 'senor', 'senora', 'sra', 'doctor', 'doctora',
 ]);
+
+/** No distingue un concepto de otro: «pago», «compra». */
+export const isGeneric = (word: string): boolean => GENERIC.has(stem(word));
 
 /** Singular aproximado: basta para comparar «ofrenda» con «Ofrendas». */
 const stem = (w: string): string => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
@@ -29,40 +34,94 @@ const close = (typed: string, name: string): boolean =>
 interface Name {
   id: Id;
   words: string[];
+  /** Sin «de», «la»… */
+  core: string[];
+}
+type Index<T> = Map<string, T[]>;
+interface Names {
+  /** Por la primera palabra del nombre, y por la primera que no es un enlace, en singular. */
+  byFirst: Index<Name>;
+  byCore: Index<Name>;
+  /** La palabra que solo tiene ese nombre. */
+  byWord: Map<string, Name>;
+  /** Para las erratas, que conservan la primera letra. */
+  byLetter: Index<Name>;
+  wordsByLetter: Index<{ name: Name; word: string }>;
+}
+const push = <T>(index: Index<T>, key: string, value: T) => {
+  const list = index.get(key);
+  if (list === undefined) index.set(key, [value]);
+  else list.push(value);
+};
+
+/** Un archivo pregunta miles de veces por los mismos nombres: se preparan una vez. */
+const prepared = new WeakMap<ReadonlyArray<{ id: Id; label: string }>, Names>();
+function prepare(names: ReadonlyArray<{ id: Id; label: string }>): Names {
+  const known = prepared.get(names);
+  if (known !== undefined) return known;
+  const list = names.map((n): Name => {
+    const words = tokenize(fold(n.label.normalize('NFC'))).map((t) => t.text);
+    return { id: n.id, words, core: words.filter((w) => !LINKS.has(w)) };
+  });
+  const owners = new Map<string, Set<Id>>();
+  for (const n of list) for (const w of n.words) owners.set(stem(w), (owners.get(stem(w)) ?? new Set()).add(n.id));
+  const out: Names = { byFirst: new Map(), byCore: new Map(), byWord: new Map(), byLetter: new Map(), wordsByLetter: new Map() };
+  for (const n of list) {
+    if (n.words.length === 0) continue;
+    push(out.byFirst, stem(n.words[0]!), n);
+    if (n.words.length <= 3) push(out.byLetter, n.words[0]![0]!, n);
+    if (n.core.length < 2) continue;
+    if (n.core.length < n.words.length) push(out.byCore, stem(n.core[0]!), n);
+    for (const w of n.core) {
+      if (w.length < 3 || GENERIC.has(stem(w)) || owners.get(stem(w))!.size > 1) continue;
+      out.byWord.set(stem(w), n);
+      if (w.length >= 6) push(out.wordsByLetter, w[0]!, { name: n, word: w });
+    }
+  }
+  prepared.set(names, out);
+  return out;
 }
 
 function sequenceAt(tokens: readonly Token[], at: number, words: readonly string[], fuzzy: boolean): boolean {
-  if (words.length === 0 || at + words.length > tokens.length) return false;
+  if (at + words.length > tokens.length) return false;
   return words.every((w, k) => {
     const typed = tokens[at + k]!.text;
     return same(typed, w) || (fuzzy && close(typed, w));
   });
 }
 
-/** Todas las apariciones de los nombres en el texto (pueden solaparse; ver `best`). */
-export function findNames(folded: string, within: Span, names: ReadonlyArray<{ id: Id; label: string }>): NameHit[] {
+/** Todas las apariciones de los nombres en el texto (pueden solaparse; ver `best`). `typos`: también con una errata. */
+export function findNames(folded: string, within: Span, names: ReadonlyArray<{ id: Id; label: string }>, typos = true): NameHit[] {
   const tokens = tokenize(folded, within);
-  const list: Name[] = names.map((n) => ({ id: n.id, words: tokenize(fold(n.label.normalize('NFC'))).map((t) => t.text) }));
-  const owners = new Map<string, Set<Id>>();
-  for (const n of list) {
-    for (const w of n.words) owners.set(stem(w), (owners.get(stem(w)) ?? new Set()).add(n.id));
-  }
+  const { byFirst, byCore, byWord, byLetter, wordsByLetter } = prepare(names);
   const hits: NameHit[] = [];
-  const push = (id: Id, from: number, to: number, level: NameHit['level']) => hits.push({ id, start: tokens[from]!.start, end: tokens[to]!.end, level });
-  for (const n of list) {
-    const core = n.words.filter((w) => !LINKS.has(w));
-    tokens.forEach((tok, i) => {
-      if (sequenceAt(tokens, i, n.words, false)) push(n.id, i, i + n.words.length - 1, 3);
-      else if (core.length < n.words.length && core.length > 1 && sequenceAt(tokens, i, core, false)) push(n.id, i, i + core.length - 1, 3);
-      else if (n.words.length <= 3 && sequenceAt(tokens, i, n.words, true)) push(n.id, i, i + n.words.length - 1, 1);
-      for (const w of core) {
-        if (core.length < 2 || w.length < 3 || GENERIC.has(stem(w)) || owners.get(stem(w))!.size > 1) continue;
-        if (same(tok.text, w)) push(n.id, i, i, 2);
-        else if (w.length >= 6 && close(tok.text, w)) push(n.id, i, i, 1);
-      }
-    });
-  }
+  const hit = (n: Name, from: number, count: number, level: NameHit['level']) => hits.push({ id: n.id, start: tokens[from]!.start, end: tokens[from + count - 1]!.end, level });
+  tokens.forEach((tok, i) => {
+    const key = stem(tok.text);
+    const whole = new Set<Name>();
+    for (const n of byFirst.get(key) ?? []) {
+      if (!sequenceAt(tokens, i, n.words, false)) continue;
+      whole.add(n);
+      hit(n, i, n.words.length, 3);
+    }
+    for (const n of byCore.get(key) ?? []) {
+      if (whole.has(n) || !sequenceAt(tokens, i, n.core, false)) continue;
+      whole.add(n);
+      hit(n, i, n.core.length, 3);
+    }
+    const own = byWord.get(key);
+    if (own !== undefined) hit(own, i, 1, 2);
+    if (!typos) return;
+    for (const n of byLetter.get(tok.text[0]!) ?? []) if (!whole.has(n) && sequenceAt(tokens, i, n.words, true)) hit(n, i, n.words.length, 1);
+    for (const { name, word } of wordsByLetter.get(tok.text[0]!) ?? []) if (!same(tok.text, word) && close(tok.text, word)) hit(name, i, 1, 1);
+  });
   return hits;
+}
+
+/** Las opciones de un campo que el texto nombra. Una persona, solo si no hay duda de que es ella. */
+export function namesOf(f: Pick<Field, 'role'>, options: ReadonlyArray<{ id: Id; label: string }>, folded: string, within: Span): NameHit[] {
+  const hits = findNames(folded, within, options, f.role !== 'contact');
+  return f.role === 'category' ? [...hits, ...findCategoryWords(folded, within, options)] : hits;
 }
 
 /** El mejor hallazgo: más nivel y, a igualdad, más largo. `null` si dos nombres distintos empatan. */

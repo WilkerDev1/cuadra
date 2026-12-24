@@ -125,7 +125,7 @@ export function Component() {
   const source: ExportSource = {
     name: stem,
     sheets: async () => (doc === undefined ? [] : reportToSheets(doc, exportTranslate(tAll))),
-    printable: 'page',
+    printable: doc === undefined ? null : <ReportPaper doc={doc} title={heading} kindLine={view === undefined ? undefined : title} />,
   };
 
   const listPath = `/e/${wsId}/informes`;

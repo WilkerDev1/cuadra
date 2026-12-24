@@ -54,6 +54,13 @@ export interface QuickDraft {
 /** `noise`: separadores y encabezados. `total`: suma de una lista. `declined`: operación rechazada, no hubo movimiento. */
 export type IgnoredReason = 'noise' | 'total' | 'declined';
 
+/** Lo que un encabezado («Gastos del lunes:») dejó dicho para los renglones que siguen, y cuántos van ya. */
+export interface QuickAbove {
+  date: Understood<IsoDate> | null;
+  kind: Understood<QuickKind> | null;
+  drafts: number;
+}
+
 export interface QuickTextResult {
   /** El texto leído (NFC, recortado al máximo): los `Span` cuentan sobre él. */
   text: string;
@@ -61,6 +68,8 @@ export interface QuickTextResult {
   ignored: Array<{ span: Span; reason: IgnoredReason }>;
   /** El texto pasaba del máximo y no se leyó entero. */
   truncated: boolean;
+  /** Para seguir leyendo el trozo que viene después (`QuickTextContext.above`). */
+  above: QuickAbove;
 }
 
 /** Concepto ya usado en el libro (`transactions.suggestDescriptions`). */
@@ -70,6 +79,8 @@ export interface QuickSuggestion {
   lastValues: FieldValues;
   kind: 'income' | 'expense';
   accountId: Id;
+  last?: string;
+  named?: string;
 }
 
 export interface QuickTextContext {
@@ -78,4 +89,6 @@ export interface QuickTextContext {
   accounts: ReadonlyArray<Pick<Account, 'id' | 'name' | 'type' | 'archivedAt'>>;
   fields: readonly Field[];
   suggestions: readonly QuickSuggestion[];
+  /** El texto sigue a otro ya leído: lo que aquel dejó dicho. */
+  above?: QuickAbove;
 }

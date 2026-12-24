@@ -223,7 +223,7 @@ cuadra/
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
-    │   ├── import/              # P-18 importación CSV
+    │   ├── import/              # P-18 traer datos: Excel, CSV, banco o lista
     │   ├── backup/              # P-14 respaldo y restauración + P-15 ajustes de instalación
     │   └── _gallery/            # galería del sistema de diseño (#/_ui), solo en dev
     └── test/
@@ -1222,10 +1222,11 @@ export interface StatementLine {
 export interface ReportDocument {
   meta: { workspaceName: string; ownerName: string; logoDataUrl: string | null; currency: Currency;
           period: { from: IsoDate | null; to: IsoDate | null; label: string };
-          generatedAt: Timestamp; form: 'summary' | 'detailed' | 'custom';
+          generatedAt: Timestamp; today: IsoDate; form: 'summary' | 'detailed' | 'custom';
           filtered: boolean; filterDescription: string[]; warnings: Warning[]; includeVoided: boolean };
-  statement: StatementLine;
-  byAccount: Array<{ account: Account } & StatementLine>;
+  statement: StatementLine;               // cortado hoy (I-1), igual que byAccount, byField y transfers
+  whole: StatementLine;                   // el periodo entero: es lo que guarda el código de verificación
+  byAccount: Array<{ account: Account; scheduledMinor: Minor } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
   movements: TransactionRow[] | null;     // detallado
@@ -1242,8 +1243,10 @@ export interface ReportsService {
 // src/core/export/tabular.ts — sin DOM; la feature reports lo pasa a papaparse / write-excel-file
 export interface Sheet { name: string; columns: Array<{ header: string; type: 'text' | 'date' | 'money' | 'integer'; width?: number }>;
   rows: Array<Array<string | number | null>> /* dinero en unidad menor; el escritor aplica formato */ }
-export function reportToSheets(doc: ReportDocument, t: (key: string, p?: object) => string): Sheet[];
-export function transactionsToSheet(rows: TransactionRow[], fields: Field[], ctx: { accounts: Account[]; currency: Currency }, t: Translate): Sheet;
+// `first`: una hoja que va delante en el mismo libro; ninguna otra repite su nombre.
+export function reportToSheets(doc: ReportDocument, t?: (key: string, p?: object) => string, first?: Sheet): Sheet[];
+// `today`: lo fechado después sale como «Programado» y con su renglón al pie.
+export function transactionsToSheet(rows: TransactionRow[], fields: Field[], ctx: { accounts: Account[]; currency: Currency; today?: IsoDate }, t?: Translate): Sheet;
 
 // ── Vistas guardadas ───────────────────────────────────────────────────
 export interface SavedView<K extends ViewRecipe['kind'] = ViewRecipe['kind']> {
@@ -1541,7 +1544,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una compra dividida cambia entera (fecha, concepto, tipo, anular, restaurar); un lote que solo trae una de sus partes no la anula suelta (`split_mismatch`). `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
 
-**Quién rellena solo (0.2).** `core/autofill.ts`, una regla para el formulario, el texto, importar y conciliar. Precedencia: lo dicho, lo esperado (un fijo o una deuda), la costumbre exacta del concepto, la del contacto, un concepto parecido (solo tipo y categoría, `low`) y los impuestos de la categoría. Nunca monto ni fecha, ni una persona por parecido. `transactions.fillContext(ws)` lee una vez lo que hace falta (500 conceptos, campos, cuentas, impuestos por categoría) y `autofill(borrador, contexto)` es puro: se puede llamar en cada tecla. `matchExpected(borrador, agenda, deudas)` dice con qué de lo pendiente encaja y `clear` si se puede ofrecer sin preguntar cuál. La costumbre no se guarda: es lo último que se hizo, así que corregir o fusionar una categoría la corrige sola. `parseQuickText` usa la misma función; `partialOf` pasa un borrador suyo a la forma común.
+**Quién rellena solo (0.2).** `core/autofill.ts`, una regla para el formulario, el texto, importar y conciliar. Precedencia: lo dicho, lo esperado (un fijo o una deuda), la costumbre exacta del concepto (el mismo, cifra por cifra; mayúsculas, tildes y signos no cuentan), la del contacto, un concepto parecido o el mismo con otras cifras (solo tipo y categoría, `low`) y los impuestos de la categoría. Nunca monto ni fecha, ni una persona, un método o una cuenta por parecido. `transactions.fillContext(ws)` lee una vez lo que hace falta (500 conceptos, campos, cuentas, impuestos por categoría) y `autofill(borrador, contexto)` es puro: se puede llamar en cada tecla. `matchExpected(borrador, agenda, deudas)` dice con qué de lo pendiente encaja y `clear` si se puede ofrecer sin preguntar cuál. Qué deuda paga una línea lo decide `debtsPaidBy`, la misma al importar y al conciliar: hace falta el nombre de la deuda o de su persona, y que el monto quepa en lo que falta. La costumbre no se guarda: es lo último que se hizo, así que corregir o fusionar una categoría la corrige sola. `parseQuickText` usa la misma función; `partialOf` pasa un borrador suyo a la forma común.
 
 **Relacionado y bloqueos (0.2).** `relations.of(ref)` devuelve lo que tiene alrededor una cosa (`related`, con su `ref` para abrirla) y, de un movimiento, lo que no se le puede hacer (`locks`: operación, código de error y quién lo impide). Los bloqueos no son otra lista de reglas: se prueba cada cambio contra `rulesFor`, la misma guarda que lo impediría al guardar. El nombre del vínculo es el mismo por los dos lados: el abono `pays` la deuda, y la deuda enseña ese abono con `pays`. A dónde lleva cada `EntityRef` lo sabe solo `hrefFor` (`app/registry/links.ts`); `links.test.ts` lista las que aún no tienen pantalla. Un movimiento con comprobante lleva a su mes en Impuestos (`reported_in` → `tax_month`, con id `AAAA-MM`); solo se enseña con el módulo encendido, y es la única «cosa» que no es una ficha sino una pantalla puesta en ese mes.
 
@@ -1581,6 +1584,16 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Vistas.** Una vista nunca ensancha su filtro: ver la regla en 3.4. Aviso nuevo `{ code: 'option_missing'; fieldId; optionId }`, con su texto en `errors.warning.option_missing`.
 
 **Lotes.** `Batch.restorableCount` cuenta las filas anuladas con el lote (`voided_with_batch = 1`). «Restaurar lote» se ofrece mientras sea mayor que 0, aunque haya filas activas. `batches.restore` devuelve `restoredCount` en movimientos lógicos (una transferencia cuenta 1), así que con transferencias los dos números pueden no coincidir.
+
+**Traer datos (0.2).** `features/import` es una sola pantalla. `source.ts` reconoce el archivo por su contenido y da una tabla o un texto; `importCsv.preview` propone; `core/importing/review.ts` guarda las decisiones de la persona como una lista y las repite sobre cada lectura, así que cambiar de hoja, de columna o de cuenta no pierde lo contestado. Un archivo del banco se lee según la cuenta (lo conciliado, el signo de una tarjeta): al cambiarla se vuelve a abrir (`reread`), sus filas siguen en el mismo puesto y lo puesto a mano se conserva, salvo lo que ya no le vale a la fila (una categoría de entradas en una salida, un «está bien» sobre otro lado). `DOUBTS` es el orden en que se pregunta, y una respuesta vale para las filas iguales (`equalRows`). Se importa con un solo `commit`, así que «Deshacer» es `batches.void`, que también devuelve las deudas a su saldo. Si se marcó un fijo como pagado, antes va `schedules.undo`: anular el movimiento no vuelve a pedir la fecha.
+
+**Entró o salió, al traer.** Lo decide `directionOf` (`core/importing/direction.ts`), que dice además si es seguro; lo dudoso sale con `unclear_kind`. El signo normal de una columna Débito o Crédito es el de la mayoría de sus movimientos; en una tarjeta, una columna de montos con la mayoría en positivo es de cargos (lo positivo sale, lo negativo es un abono); «Todos salen» o «Todos entran» dicho por la persona (`mode: 'one_side'`) no mira signos ni mayorías, aunque una marca escrita en la fila sigue valiendo. Sin signos en los montos, basta que la columna Tipo reconozca algo para que decida y lo demás se pregunte; «Contado» dice cómo se pagó, no el lado. Lo que la columna Estado dice anulado, rechazado o pendiente no entra. Un archivo del banco de una tarjeta no se voltea solo por su saldo si la mayoría de las líneas ya vienen en negativo. El lado que solo sale de una costumbre de confianza baja (el concepto con otras cifras, o uno parecido) se propone y se pregunta, salvo que las palabras de la línea digan lo mismo. La moneda declarada (columna, monto, cabecera o archivo del banco) distinta de la del libro deja la fila fuera (`foreign_currency`). La vista previa lleva `taxDefaults`: la revisión recalcula `filled.taxIds` al corregir y `commit` guarda solo eso. Los impuestos van con su categoría: si solo se parece se proponen con ella, también `low`, y entran si ella entra (aceptada, corregida o en `alike`); la pantalla cuenta solo las que van a guardarlos (`taxedOf`).
+
+**Totales del archivo.** Un «Total» se compara con lo que tiene encima o con lo que entra y sale de verdad. «Total transferencias», «Total saldos iniciales» y «Total programado», los renglones de nuestro pie, con lo de su tipo (columnas Tipo, Contrapartida y Estado).
+
+**Saldo inicial anulado y vuelto a traer.** Una cuenta solo tiene uno y `batch_id` no cambia, así que `commit` revive el anulado, lo apunta en `meta.adopted` del lote nuevo y en `meta.released` del que lo tenía. Las filas de un lote son siempre `batchRowsSql` (`core/sql/filter.ts`), nunca `batch_id` a secas.
+
+**Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` son filas de totales que el CSV no escribe. En Movimientos, «Total» es solo entradas y salidas; transferencias, saldos iniciales y lo programado van en renglones propios. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.
 
 **CSV y Excel.** `sheetToRows` protege también las cabeceras con `csvSafeText`, igual que el CSV modelo. `parseCsvText` aplica `csvUnsafeText`, la inversa exacta, a todas las celdas, así que exportar e importar devuelve el texto tal cual. `tableFromRows` y los exportadores de informes ya no usan `Math.max(...)` ni `push(...)` con miles de argumentos: con 130 000 filas leen en unos 170 ms.
 
@@ -1947,7 +1960,7 @@ export interface ReconciliationService {
 }
 ```
 
-**Abrir.** Hay una abierta por cuenta como mucho. `start` marca lo seguro y recuerda cómo se leyó el archivo y el número de cuenta (ajuste `reconciliation.accounts`); si el número cambia, `preview` avisa con `otherAccount`. Un archivo que se solapa con lo terminado salta las líneas repetidas y corre el saldo inicial; si están todas, es `already_imported`. Una tarjeta que enseña lo que debes en positivo se lee al derecho (`flipped`). Otra moneda se rechaza, salvo `ignoreCurrency`.
+**Abrir.** Hay una abierta por cuenta como mucho. `start` marca lo seguro y recuerda cómo se leyó el archivo y el número de cuenta (ajuste `reconciliation.accounts`); si el número cambia, `preview` avisa con `otherAccount`. Un archivo que se solapa con lo terminado salta las líneas repetidas y corre el saldo inicial; si están todas, es `already_imported`, salvo que `preview` pida `listReconciled`, que las da en `reconciled` con su puesto: así Traer las deja fuera fila a fila y una cuenta ya conciliada no echa abajo el archivo. Una tarjeta que enseña lo que debes en positivo se lee al derecho (`flipped`). Otra moneda se rechaza, salvo `ignoreCurrency`.
 
 **La primera vez.** El libro ya tiene movimientos de antes del archivo. Se dan por conciliados al abrir si su suma da el saldo inicial del banco: todos, los que tenían la casilla antigua, o los primeros por fecha. Si el libro nació a mitad del estado de cuenta, lo anterior se deja fuera con el motivo «Ya está en el saldo inicial». Si nada cuadra no se marca nada, se explica con `opening_gap` y queda `markBefore`.
 
@@ -2790,7 +2803,7 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 - **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
 - **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
 
-**Compartir desde Android.** El manifest declara `share_target` por GET (`?titulo=&texto=`). `receiveSharedText` corre antes de pintar nada: saca el texto de la dirección con `replaceState`, lo guarda en memoria y en `sessionStorage`, y abre `#/compartir`, que espera al desbloqueo y pasa a «Nuevo». El texto se borra de `sessionStorage` en cuanto se ha leído.
+**Compartir desde Android.** El manifest declara `share_target` por POST a `./compartir`, con archivos y texto. Lo atiende `public/compartir-sw.js`, que el service worker generado carga con `importScripts`: guarda lo que llega en la caché `cuadra-compartido` y redirige a `?compartido=1`. `receiveSharedText` corre antes de pintar nada, limpia la dirección y abre `#/compartir`, que espera al desbloqueo, recoge lo guardado y lo borra. Un archivo o una lista van a Traer datos; una frase, a «Nuevo». Si nadie lo recoge, se borra en el siguiente arranque. Se sigue leyendo `?titulo=&texto=`, que es lo que mandan las instalaciones de antes hasta que el navegador renueva el manifest. Límite: si alguien borra los datos del sitio y comparte antes de volver a abrir Cuadra, no hay service worker y el navegador manda el POST al alojamiento, que responde con un error y no guarda nada.
 
 Qué se garantiza y qué no:
 
@@ -3008,7 +3021,7 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
 
-**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra con `setNativeSaver` el guardado por trozos (`save_*`), que nunca lleva el archivo entero en memoria. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; el texto compartido espera en `sessionStorage` y abre `#/compartir`, la misma entrada que el `share_target` de la web.
+**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra con `setNativeSaver` el guardado por trozos (`save_*`), que nunca lleva el archivo entero en memoria. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; lo compartido abre `#/compartir`, la misma entrada que el `share_target` de la web. Un archivo se copia a la caché de la app y pasa por el puente en trozos de 512 KB.
 
 **Compilar.** Siempre con `pnpm tauri build` o `pnpm tauri android build`. Un `cargo build --release` a secas no lleva la función `custom-protocol` y carga `devUrl` en lugar de la app incrustada.
 

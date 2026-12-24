@@ -26,3 +26,10 @@ export function netOf(items: readonly LedgerItem[], has: (id: string) => boolean
 
 /** Los que no cambiaron, para verlos juntos. */
 export const skippedIds = (r: BulkChangeResult): Id[] => r.skipped.flatMap((s) => s.ids);
+
+/**
+ * ¿Va con la tabla el informe del mismo filtro? Suma lo que cuenta de todo el filtro: con algo quitado a mano no sería
+ * lo exportado, y de solo anulados no hay nada que sumar. Un CSV es una sola tabla.
+ */
+export const withReport = (format: string, filter: TxFilter, except: readonly Id[] = []): boolean =>
+  format !== 'csv' && except.length === 0 && filter.status !== 'voided';

@@ -8,6 +8,7 @@ import { BACKUP_ACCEPT, MAX_BACKUP_BYTES } from '../../../app/data/backupFile';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAuth } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
+import { takeFile } from '../../../app/state/openedFile';
 import { useT } from '../../../i18n';
 import { formatDate, formatPeriod } from '../../../i18n/format';
 import { Banner, Button, DoneMark, EmptyState, Field, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
@@ -91,6 +92,8 @@ export function Component() {
     setView({ kind: 'reading' });
     await look(file, undefined);
   };
+  // El que ya se eligió en Traer datos o se compartió con Cuadra.
+  useEffect(() => void take(takeFile() ?? undefined), []);
   const pick = () => {
     if (picker.current === null) return;
     picker.current.value = '';

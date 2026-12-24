@@ -5,6 +5,7 @@ import { useAuth } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { BACKUP_ACCEPT, MAX_BACKUP_BYTES } from '../../../app/data/backupFile';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { takeFile } from '../../../app/state/openedFile';
 import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupInspection, type BackupKey } from '../../../core';
 import { useT } from '../../../i18n';
@@ -113,8 +114,7 @@ export function RestoreCard() {
     el.click();
   };
 
-  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const open = async (file: File | undefined) => {
     attempt.current += 1;
     const mine = attempt.current;
     setAdded({});
@@ -136,6 +136,12 @@ export function RestoreCard() {
       if (mine === attempt.current) setView({ kind: 'failed', name: file.name, message: errorMessage(error, t) });
     }
   };
+
+  // El que se eligió en Traer datos, o se compartió con Cuadra, y resultó ser un respaldo.
+  useEffect(() => {
+    const file = takeFile();
+    if (file !== null) void open(file);
+  }, []);
 
   const unlock = async (e: FormEvent) => {
     e.preventDefault();
@@ -228,7 +234,7 @@ export function RestoreCard() {
         tabIndex={-1}
         aria-hidden="true"
         data-testid="restore-file"
-        onChange={(e) => void onFile(e)}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => void open(e.target.files?.[0])}
       />
 
       {view.kind === 'idle' ? (

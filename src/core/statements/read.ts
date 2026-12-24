@@ -28,9 +28,7 @@ function decode(bytes: Uint8Array): string {
   if (starts(0xd0, 0xcf, 0x11, 0xe0)) throw fileInvalid('excel_old');
   if (starts(0x25, 0x50, 0x44, 0x46)) throw fileInvalid('pdf');
   if (starts(0x89, 0x50, 0x4e, 0x47) || starts(0xff, 0xd8, 0xff) || starts(0x47, 0x49, 0x46, 0x38)) throw fileInvalid('image');
-  if (starts(0xff, 0xfe)) return new TextDecoder('utf-16le').decode(bytes);
-  if (starts(0xfe, 0xff)) return new TextDecoder('utf-16be').decode(bytes);
-  if (bytes.subarray(0, 4_000).includes(0)) throw fileInvalid('unknown');
+  if (!(starts(0xff, 0xfe) || starts(0xfe, 0xff)) && bytes.subarray(0, 4_000).includes(0)) throw fileInvalid('unknown');
   return decodeCsvBytes(bytes).text;
 }
 

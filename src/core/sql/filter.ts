@@ -27,6 +27,15 @@ export interface CompileFilterContext {
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * Los movimientos de un lote (`batch`: su id, en SQL): los que creó y el saldo inicial que revivió (`meta.adopted`: una
+ * cuenta solo tiene uno y `batch_id` no se cambia). Con `own`, sin los que ya son de un lote posterior (`meta.released`).
+ */
+export function batchRowsSql(batch: string, own = true): string {
+  const listed = (key: string) => `SELECT value FROM json_each((SELECT meta FROM batches WHERE id = ${batch}), '$.${key}')`;
+  return `SELECT id FROM transactions WHERE batch_id = ${batch} UNION ${listed('adopted')}${own ? ` EXCEPT ${listed('released')}` : ''}`;
+}
+
 class Params {
   readonly values: Record<string, SqlValue> = {};
   private n = 0;
@@ -182,7 +191,7 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
   for (const term of searchTerms(filter.text ?? '')) {
     where.push(`${t}.search_text LIKE ${p.add(`%${escapeLike(term)}%`)} ESCAPE '\\'`);
   }
-  if (filter.batchId !== undefined) where.push(`${t}.batch_id = ${p.add(filter.batchId)}`);
+  if (filter.batchId !== undefined) where.push(`${t}.id IN (${batchRowsSql(p.add(filter.batchId))})`);
   where.push(...linkConditions(filter, t, ws, p));
 
   for (const cond of filter.fields ?? []) {

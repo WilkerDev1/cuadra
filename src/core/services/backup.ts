@@ -388,6 +388,12 @@ export async function envelopeOf(input: BackupInput): Promise<'zip' | 'sealed' |
   return (await readSealedHeader(blobSource(input))) === null ? 'text' : 'sealed';
 }
 
+/** ¿Ese ZIP es un libro? Por el nombre de lo que trae, al principio o en su índice: abrirlo y dar por bueno lo de dentro es `load`. */
+export async function isBookZip(input: Blob): Promise<boolean> {
+  const edges = await Promise.all([input.slice(0, 128).text(), input.slice(-65_536).text()]);
+  return edges.some((edge) => edge.includes(BOOK));
+}
+
 function parseBook(text: string): unknown {
   try {
     return JSON.parse(text);

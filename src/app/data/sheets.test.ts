@@ -92,6 +92,23 @@ describe('Excel', () => {
     expect(String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0)).toBe('PK');
     expect(bytes.length).toBeGreaterThan(1000);
   });
+
+  it('los totales son fórmulas y llevan su resultado escrito, para quien no calcula', async () => {
+    const doc = await buildDoc();
+    const sheets = reportToSheets(doc);
+    const universal = (await import('write-excel-file/universal')).default;
+    const file = await sheetsToXlsxBlob(sheets, universal as never);
+    if (process.env['CUADRA_XLSX']) (await import('node:fs')).writeFileSync(process.env['CUADRA_XLSX'], new Uint8Array(await file.arrayBuffer()));
+    const { default: read } = await import('read-excel-file/universal');
+    const back = Object.fromEntries((await read(file)).map(({ sheet, data }) => [sheet, data]));
+    expect(back['Resumen']?.at(-1)).toEqual(['Saldo final', 2034.49]);
+    expect(back['Cuentas']?.at(-1)).toEqual(['Total', 0, 1000, 1234.56, 200.07, 0, 0, 2034.49]);
+    const movements = back['Movimientos'] ?? [];
+    expect(movements[1]?.[0]).toBeInstanceOf(Date);
+    // Lo que entró y salió, sin el saldo inicial: va en el renglón de debajo.
+    expect(movements.slice(-2).map((r) => r.filter((v) => typeof v === 'number'))).toEqual([[1234.56, 200.07], [1000, 0]]);
+    expect(sheetsToExcel(sheets).every((s) => s.stickyRowsCount === 1)).toBe(true);
+  });
 });
 
 describe('nombre de archivo', () => {
@@ -122,7 +139,7 @@ describe('una hoja suelta', () => {
   });
   it('XLSX con número y formato de moneda', () => {
     const data = sheetsToExcel([sheet])[0]?.data ?? [];
-    expect(data[0]?.[0]).toMatchObject({ value: 'Descripción', fontWeight: 'bold' });
+    expect(data[0]?.[0]).toMatchObject({ value: 'Descripción', fontWeight: 'bold', align: 'left' });
     expect(data[1]?.[1]).toEqual({ value: 1850.5, type: Number, format: '#,##0.00;(#,##0.00)' });
     expect(data[2]?.[1]).toBeNull();
     expect(moneyFormat(0)).toBe('#,##0;(#,##0)');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TransactionRow } from '../../../core';
 import { collapseSplits, groupByDay, placeOf, withParts } from './days';
-import { netOf, selectionOf } from './select';
+import { netOf, selectionOf, withReport } from './select';
 
 const row = (id: string, over: Partial<TransactionRow> = {}): TransactionRow =>
   ({ id, kind: 'expense', direction: 'out', amountMinor: 100, date: '2026-12-20', status: 'active', split: null, counterpart: null, runningMinor: null, values: {}, ...over }) as TransactionRow;
@@ -37,4 +37,12 @@ describe('lo marcado', () => {
     expect(netOf(items, (id) => marked.has(id), null)).toBe(700);
     expect(netOf(items, (id) => id !== 'a', { netMinor: 5_000 })).toBe(4_000);
   });
+});
+
+it('el informe acompaña a la tabla solo si suma lo mismo que se exporta', () => {
+  expect(withReport('xlsx', {})).toBe(true);
+  expect(withReport('pdf', { status: 'all', ids: ['a'] })).toBe(true);
+  expect(withReport('csv', {})).toBe(false);
+  expect(withReport('xlsx', {}, ['a'])).toBe(false);
+  expect(withReport('xlsx', { status: 'voided' })).toBe(false);
 });

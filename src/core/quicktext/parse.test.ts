@@ -103,7 +103,7 @@ describe('cuentas y transferencias', () => {
 
 describe('campos', () => {
   it.each([
-    ['pagué la electricidad 300', 'Electricidad', 'high'],
+    ['pagué la electricidad 300', 'Electricidad', 'medium'],
     ['pagué electrisidad 300', 'Electricidad', 'low'],
     ['pagué internet 300', 'Internet y teléfono', 'medium'],
     ['gasolina 300', 'Transporte y combustible', 'medium'],
@@ -128,6 +128,13 @@ describe('campos', () => {
   });
 
   it('solo la persona: sirve de concepto', () => expect(brief(one('me pagó Ana Pérez 500'))).toMatchObject({ kind: 'income', text: 'Ana Pérez', amount: 50_000 }));
+
+  it('un «don» o un «doña» no dicen de quién se habla', () => {
+    const fields = [field('Cliente o proveedor', 'list', 'contact', [['Doña Carmen', 'both'], ['Don Rafelito', 'both']])];
+    const who = (text: string) => one(text, { fields }).values['Cliente o proveedor']?.value;
+    expect([who('cobré a Doña Mercedes 2,000'), who('pagué 300 a don Luis')]).toEqual([undefined, undefined]);
+    expect([who('cobré a Carmen 300'), who('cobré a doña Carmen 300'), who('pagué 300 a Rafelito')]).toEqual([list('Doña Carmen'), list('Doña Carmen'), list('Don Rafelito')]);
+  });
 
   it('el número de comprobante va a su campo', () => {
     const d = one('cemento 1800 NCF B0100000123');

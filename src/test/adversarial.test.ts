@@ -571,8 +571,8 @@ describe('adversarial: captura e importación', () => {
     const raw = c.importCsv.fromRows([['Fecha', 'Concepto', 'Monto'], ['01/06/2026', 'A', big], ['02/06/2026', 'B', big]]);
     const mapping = { ...c.importCsv.suggestMapping(raw, []), fields: {}, createMissingOptions: false, amountLocale: 'en-US' } as Parameters<Cuadra['importCsv']['preview']>[3];
     const p = await c.importCsv.preview(ws, bank, raw, mapping);
-    expect(p.rows.map((r) => r.status)).toEqual(['ok', 'error']);
-    expect(p.rows[1]!.issues).toContain('too_large');
+    expect(p.rows.map((r) => r.issues.includes('too_large'))).toEqual([false, true]);
+    expect(p.rows.map((r) => r.status === 'error')).toEqual([false, true]);
   });
 });
 
