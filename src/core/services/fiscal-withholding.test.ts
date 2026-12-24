@@ -78,6 +78,21 @@ describe('lo que retiene la tarjeta', () => {
     await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-08', null);
     expect(await issuesOf(k, 'card_withheld')).toHaveLength(1);
   });
+
+  it('con el mes cerrado ya no cambia: movería su IT-1 y el saldo de los que siguen', async () => {
+    const k = await august();
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-08', 236_000);
+    // Cerrado a mitad de mes, el estado de cuenta de la tarjeta todavía no ha llegado.
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-08-15' });
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-08', 240_000);
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-08-31' });
+    const before = (await month(k)).vat;
+    for (const amount of [1, 0, null]) await expect(k.cuadra.fiscal.setCardWithheld(k.ws, '2026-08', amount)).rejects.toMatchObject({ code: 'period_closed', details: { throughDate: '2026-08-31' } });
+    expect((await month(k)).vat).toEqual(before);
+    // Lo mismo que había no es un cambio, y el mes siguiente sigue abierto.
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-08', 240_000);
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-09', 5_000);
+  });
 });
 
 describe('pagos al exterior', () => {

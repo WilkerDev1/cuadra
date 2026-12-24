@@ -13,7 +13,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
-import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, nextOccurrence, type ContactDetail } from '../../../core';
+import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, type ContactDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate, getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Menu, Meter, PersonMark, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
@@ -129,10 +129,9 @@ function Person({ c }: { c: ContactDetail }) {
       {c.schedules.length === 0 ? null : (
         <DetailSection title={t('contacts.schedules')}>
           <List label={t('contacts.schedules')}>
-            {c.schedules.map((s) => {
-              const next = nextOccurrence(s.rule, today)?.date;
-              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} chevron {...open(`fijos/${s.id}`)} />;
-            })}
+            {c.schedules.map((s) => (
+              <ListItem key={s.id} title={s.description} {...(s.nextDate === null ? {} : { meta: t('contacts.next', { date: formatShortDate(s.nextDate, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} chevron {...open(`fijos/${s.id}`)} />
+            ))}
           </List>
         </DetailSection>
       )}

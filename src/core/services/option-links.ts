@@ -43,6 +43,31 @@ export async function countOptionUses(tx: Pick<SqlExecutor, 'get'>, optionId: Id
   return Number((await tx.get<{ n: number }>(`SELECT ${countSql(OPTION_USES, ':id')} AS n`, { id: optionId }))?.n ?? 0);
 }
 
+/**
+ * De esos usos, cuándo siguen contando para retirar una opción recién creada: lo anulado, terminado o cerrado ya no.
+ * `null`: nunca (la ficha es suya). Lo que no está aquí cuenta siempre.
+ */
+const STANDS: Readonly<Partial<Record<TableName, string | null>>> = {
+  transaction_field_values: "transaction_id IN (SELECT id FROM transactions WHERE status = 'active')",
+  schedule_field_values: 'schedule_id IN (SELECT id FROM schedules WHERE ended_at IS NULL)',
+  contacts: null,
+  debts: `(settled_at IS NULL OR EXISTS (SELECT 1 FROM debt_entries e LEFT JOIN transactions t ON t.id = e.transaction_id
+      WHERE e.debt_id = debts.id AND e.voided_at IS NULL AND t.status IS NOT 'voided'))`,
+  debt_entries: 'voided_at IS NULL',
+  vouchers: 'voided_at IS NULL',
+  budget_lines: 'amount_minor > 0',
+  sans: 'closed_at IS NULL',
+};
+
+/** Cuántas cosas en pie usan una opción. */
+export async function countStandingUses(tx: Pick<SqlExecutor, 'get'>, optionId: Id): Promise<number> {
+  const uses = OPTION_USES.flatMap(([table, column, where]) => {
+    const stands = STANDS[table];
+    return stands === null ? [] : [[table, column, [where, stands].filter((x) => x !== undefined).join(' AND ') || '1'] as const];
+  });
+  return Number((await tx.get<{ n: number }>(`SELECT ${countSql(uses, ':id')} AS n`, { id: optionId }))?.n ?? 0);
+}
+
 /** Las opciones de un campo que usa algo que no es un movimiento: un fijo, una ficha, una deuda, un tope, un impuesto… */
 export async function optionsUsedElsewhere(tx: Pick<SqlExecutor, 'all'>, fieldId: Id): Promise<Id[]> {
   const used = OPTION_USES.slice(1).map(([table, column, where]) => `id IN (SELECT ${column} FROM ${table} WHERE ${column} IS NOT NULL${where === undefined ? '' : ` AND ${where}`})`);

@@ -143,12 +143,25 @@ const singular = (w: string): string => (w.length > 4 && /[^aeiou]es$/.test(w) ?
 /** Cómo suena: «cafesito» y «cafecito», «kipe» y «quipe», «colmao» y «colmado». */
 const sound = (w: string): string =>
   w.replace(/ado$/, 'ao').replace(/ch/g, 'X').replace(/qu(?=[ei])/g, 'k').replace(/c(?=[ei])/g, 's').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/v/g, 'b').replace(/ll/g, 'y').replace(/h/g, '').replace(/(.)\1/g, '$1');
+/** Las palabras se repiten de un concepto a otro, y cómo suena una son diez reemplazos. */
+const heard = new Map<string, string>();
+const hear = (w: string): string => {
+  let known = heard.get(w);
+  if (known === undefined) {
+    if (heard.size >= 20_000) heard.clear();
+    heard.set(w, (known = sound(singular(w))));
+  }
+  return known;
+};
 const tokensOf = (text: string): string[] =>
-  normalizeSearch(text).split(/[^a-z0-9]+/).filter((w) => w !== '' && !/\d/.test(w)).map((w) => sound(singular(w)));
+  normalizeSearch(text).split(/[^a-z0-9]+/).filter((w) => w !== '' && !/\d/.test(w)).map(hear);
 
 const PHRASES: ReadonlyArray<{ key: KnownGroup; words: string[] }> = Object.entries(GROUPS)
   .flatMap(([key, list]) => list.map((phrase) => ({ key: key as KnownGroup, words: tokensOf(phrase) })))
   .sort((a, b) => b.words.length - a.words.length);
+/** Por su primera palabra, en el mismo orden: cada movimiento solo mira las que pueden empezar ahí. */
+const BY_FIRST = new Map<string, typeof PHRASES>();
+for (const p of PHRASES) BY_FIRST.set(p.words[0]!, [...(BY_FIRST.get(p.words[0]!) ?? []), p]);
 const LINK_SOUNDS = new Set([...LINKS].map(sound));
 const VAGUE_SOUNDS = new Set([...VAGUE].map((w) => sound(singular(w))));
 
@@ -156,7 +169,7 @@ const VAGUE_SOUNDS = new Set([...VAGUE].map((w) => sound(singular(w))));
 export function groupOf(description: string): { key: string; known: boolean } | null {
   const words = tokensOf(description);
   for (let i = 0; i < words.length; i += 1) {
-    const hit = PHRASES.find((p) => p.words.every((w, k) => words[i + k] === w));
+    const hit = BY_FIRST.get(words[i]!)?.find((p) => p.words.every((w, k) => words[i + k] === w));
     if (hit) return { key: hit.key, known: true };
   }
   const rest = words.filter((w) => w.length > 1 && !LINK_SOUNDS.has(w) && !VAGUE_SOUNDS.has(w));

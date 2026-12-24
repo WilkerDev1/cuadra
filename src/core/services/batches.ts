@@ -15,7 +15,7 @@ import type { AuditRecordInput } from './audit';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
 import { countOptionUses } from './option-links';
-import { insertBatch, type TxDraft } from './transactions';
+import { insertBatch, type CreateManyInput, type TxDraft } from './transactions';
 import {
   assertAccount,
   assertAmount,
@@ -59,6 +59,11 @@ export type CaptureResult =
   | { status: 'control_mismatch'; sumMinor: Minor; controlTotalMinor: Minor; differenceMinor: Minor } // nada guardado
   | { status: 'nothing_to_save'; rowErrors: CaptureRowError[] };
 
+/** De un lote, solo estos movimientos: es la vuelta atrás de una acción que movió unos y no todos. */
+export interface BatchRows {
+  only?: readonly Id[];
+}
+
 export interface BatchesService {
   /** F-44/45/46: valida por fila; filas vacías se ignoran; total de control sobre filas válidas. */
   capture(input: CaptureInput): Promise<CaptureResult>;
@@ -72,9 +77,9 @@ export interface BatchesService {
   list(workspaceId: Id, opts?: { source?: Batch['source']; limit?: number }): Promise<Batch[]>;
   get(id: Id): Promise<Batch>;
   /** Anula todos los activos del lote (marca voided_with_batch=1). Una sola acción de historial. */
-  void(id: Id, reason?: string): Promise<Mutation<{ voidedCount: number }>>;
+  void(id: Id, reason?: string, opts?: BatchRows): Promise<Mutation<{ voidedCount: number }>>;
   /** Restaura solo los que anuló el lote, no los anulados a mano antes. */
-  restore(id: Id): Promise<Mutation<{ restoredCount: number }>>;
+  restore(id: Id, opts?: BatchRows): Promise<Mutation<{ restoredCount: number }>>;
 }
 
 // ── Captura: filas → borradores ──────────────────────────────────────────────────────
@@ -91,7 +96,7 @@ function isEmptyRow(row: CaptureRow): boolean {
   );
 }
 
-interface ParsedCapture {
+export interface ParsedCapture {
   ws: WorkspaceContext;
   valid: Array<{ index: number; draft: TxDraft }>;
   rowErrors: CaptureRowError[];
@@ -99,13 +104,11 @@ interface ParsedCapture {
   control: Minor | null;
 }
 
-/** Validación de cabecera (lanza) y de filas (se recogen). No escribe. */
-async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput): Promise<ParsedCapture> {
+/** Validación de cabecera y filas en memoria sobre un `WorkspaceContext` ya cargado. No escribe. */
+export function parseCaptureInContext(ws: WorkspaceContext, locale: string, input: CaptureInput): ParsedCapture {
   if (input.kind !== 'income' && input.kind !== 'expense') {
     throw new DomainError('kind_change_forbidden', { kind: input.kind });
   }
-  const ws = await loadWorkspaceContext(tx, input.workspaceId);
-  await resolveForeignAccounts(tx, ws, [input.accountId]);
   assertAccount(ws, input.accountId, { isNew: true });
   const control = input.controlTotalMinor ?? null;
   if (control !== null) assertAmount(control, { field: 'controlTotalMinor' });
@@ -129,7 +132,7 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
       }
       amountMinor = row.amount;
     } else {
-      const parsed = Money.parseExpression(typeof row.amount === 'string' ? row.amount : '', { locale: deps.locale, currency });
+      const parsed = Money.parseExpression(typeof row.amount === 'string' ? row.amount : '', { locale, currency });
       if (!parsed.ok) {
         rowErrors.push({ index, error: parsed.error });
         return;
@@ -169,6 +172,64 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
   return { ws, valid, rowErrors, sumMinor: Number(running), control };
 }
 
+/** Validación de cabecera (lanza) y de filas (se recogen). No escribe. */
+async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput, withVolume = false): Promise<ParsedCapture> {
+  if (input.kind !== 'income' && input.kind !== 'expense') {
+    throw new DomainError('kind_change_forbidden', { kind: input.kind });
+  }
+  const ws = await loadWorkspaceContext(tx, input.workspaceId, { withVolume });
+  await resolveForeignAccounts(tx, ws, [input.accountId]);
+  return parseCaptureInContext(ws, deps.locale, input);
+}
+
+/** El lote que guarda una captura ya leída (un solo sitio para batches.capture y demo). */
+export function captureBatch(
+  input: CaptureInput,
+  parsed: Pick<ParsedCapture, 'valid' | 'control'>,
+  mismatch: boolean,
+): Omit<CreateManyInput, 'audit'> {
+  return {
+    workspaceId: input.workspaceId,
+    batch: {
+      source: 'capture',
+      accountId: input.accountId,
+      label: (input.label ?? '').trim(),
+      controlTotalMinor: parsed.control,
+      controlMismatchAccepted: mismatch,
+    },
+    drafts: parsed.valid.map((v) => v.draft),
+  };
+}
+
+/** Entrada de historial de una captura guardada (un solo sitio para batches.capture y demo). */
+export function captureAuditEntry(
+  workspaceId: Id,
+  accountId: Id,
+  batchId: Id,
+  input: Pick<CaptureInput, 'kind'>,
+  parsed: Pick<ParsedCapture, 'valid' | 'sumMinor' | 'control'>,
+  mismatch: boolean,
+): AuditRecordInput {
+  return {
+    workspaceId,
+    action: 'batch_create',
+    entityType: 'batch',
+    entityId: batchId,
+    accountId,
+    batchId,
+    message: 'audit.batch.capture',
+    params: {
+      count: parsed.valid.length,
+      sumMinor: parsed.sumMinor,
+      kind: input.kind,
+      source: 'capture',
+      controlTotalMinor: parsed.control,
+      controlMismatchAccepted: mismatch,
+    },
+    changes: [],
+  };
+}
+
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
 
 /** Conteos lógicos: una transferencia o una compra dividida cuentan como un movimiento. */
@@ -204,8 +265,12 @@ type BatchTxRow = {
   status: 'active' | 'voided';
   /** Lo que va junto: los dos lados de una transferencia o las partes de una compra. */
   group_id: string | null;
+  void_reason: string | null;
 };
-const BATCH_TX = `SELECT id, account_id, direction, amount_minor, date, description, status,
+/** Los que se piden, o todos los del lote. */
+const ONLY = '(:only IS NULL OR id IN (SELECT value FROM json_each(:only)))';
+const onlyOf = (opts: BatchRows | undefined): string | null => (opts?.only === undefined ? null : JSON.stringify(opts.only));
+const BATCH_TX = `SELECT id, account_id, direction, amount_minor, date, description, status, void_reason,
   COALESCE(transfer_group_id, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id)) AS group_id FROM transactions`;
 
 /** De unas opciones, las que desactivó deshacer una importación (no la persona) y pueden volver. */
@@ -250,9 +315,9 @@ const restoredLeg = (r: BatchTxRow): Leg => ({
  * Las opciones que nacieron con una importación se van con ella: deshacerla lo deshace todo, y las que ya usa otra cosa se
  * quedan. Al restaurar un lote vuelven las que usan sus movimientos y quitó un deshacer, las creara quien las creara.
  */
-async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean): Promise<AuditRecordInput['changes']> {
+async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean, rows: readonly BatchTxRow[]): Promise<AuditRecordInput['changes']> {
   if (batch.source !== 'import') return [];
-  const ids = active ? await removedByUndo(ctx.tx, await usedBy(ctx.tx, batch.id)) : await noLongerUsed(ctx.tx, batch.id);
+  const ids = active ? await removedByUndo(ctx.tx, await usedBy(ctx.tx, batch.id, rows.map((r) => r.id))) : await noLongerUsed(ctx.tx, batch.id);
   if (ids.length === 0) return [];
   const now = ctx.clock.now().toISOString();
   await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))', [active ? null : now, now, JSON.stringify(ids)]);
@@ -260,14 +325,14 @@ async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean): Promis
   return ids.map((entityId) => ({ entityId, path: 'active', old: !active, new: active }));
 }
 
-/** Las opciones que usan los movimientos de un lote. */
-async function usedBy(tx: Pick<SqlExecutor, 'all'>, batchId: Id): Promise<Id[]> {
-  const rows = await tx.all<{ id: string }>(
+/** Las opciones que usan unos movimientos de un lote. */
+async function usedBy(tx: Pick<SqlExecutor, 'all'>, batchId: Id, rows: readonly Id[]): Promise<Id[]> {
+  const found = await tx.all<{ id: string }>(
     `SELECT DISTINCT v.value_option_id AS id FROM transaction_field_values v
-     WHERE v.value_option_id IS NOT NULL AND v.transaction_id IN (${batchRowsSql(':batch')})`,
-    { batch: batchId },
+     WHERE v.value_option_id IS NOT NULL AND v.transaction_id IN (${batchRowsSql(':batch')}) AND v.transaction_id IN (SELECT value FROM json_each(:only))`,
+    { batch: batchId, only: JSON.stringify(rows) },
   );
-  return rows.map((r) => r.id);
+  return found.map((r) => r.id);
 }
 
 /**
@@ -295,7 +360,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
   return {
     async capture(input) {
       const m = await mutate(deps, input.workspaceId, 'batches.capture', async (ctx): Promise<CaptureResult> => {
-        const parsed = await parseCapture(ctx.tx, deps, input);
+        const parsed = await parseCapture(ctx.tx, deps, input, true);
         if (parsed.valid.length === 0) return { status: 'nothing_to_save', rowErrors: parsed.rowErrors };
         const mismatch = parsed.control !== null && parsed.control !== parsed.sumMinor;
         if (mismatch && input.acceptControlMismatch !== true) {
@@ -314,36 +379,11 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         );
         const result = await insertBatch(
           { ...ctx, warn: () => undefined }, // los avisos van por fila, no en la mutación
-          {
-            workspaceId: input.workspaceId,
-            batch: {
-              source: 'capture',
-              accountId: input.accountId,
-              label: (input.label ?? '').trim(),
-              controlTotalMinor: parsed.control,
-              controlMismatchAccepted: mismatch,
-            },
-            drafts: parsed.valid.map((v) => v.draft),
-          },
+          captureBatch(input, parsed, mismatch),
+          undefined,
+          { ws: parsed.ws, rowWarnings: true },
         );
-        await ctx.audit.record(ctx.tx, {
-          workspaceId: input.workspaceId,
-          action: 'batch_create',
-          entityType: 'batch',
-          entityId: result.batchId,
-          accountId: input.accountId,
-          batchId: result.batchId,
-          message: 'audit.batch.capture',
-          params: {
-            count: parsed.valid.length,
-            sumMinor: parsed.sumMinor,
-            kind: input.kind,
-            source: 'capture',
-            controlTotalMinor: parsed.control,
-            controlMismatchAccepted: mismatch,
-          },
-          changes: [],
-        });
+        await ctx.audit.record(ctx.tx, captureAuditEntry(input.workspaceId, input.accountId, result.batchId, input, parsed, mismatch));
         return {
           status: 'saved',
           batchId: result.batchId,
@@ -385,14 +425,14 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return readTx(deps, (tx) => loadBatch(tx, id));
     },
 
-    async void(id, reason) {
+    async void(id, reason, opts) {
       const why = typeof reason === 'string' && reason.trim() !== '' ? reason.trim() : null;
       const workspaceId = await workspaceOfBatch(deps.driver, id);
       return mutate(deps, workspaceId, 'batches.void', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `${BATCH_TX} WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active' ORDER BY account_id, seq`,
-          { batch: id },
+          `${BATCH_TX} WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active' AND ${ONLY} ORDER BY account_id, seq`,
+          { batch: id, only: onlyOf(opts) },
         );
         if (rows.length === 0) throw new DomainError('already_voided', { batchId: id });
         const effects = await guardRows(ctx.tx, workspaceId, rows, 'voided');
@@ -405,11 +445,11 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run(
           `UPDATE transactions SET status = 'voided', void_reason = :why, voided_at = :now, voided_with_batch = 1, updated_at = :now
-           WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active'`,
-          { why, now, batch: id },
+           WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active' AND ${ONLY}`,
+          { why, now, batch: id, only: onlyOf(opts) },
         );
         const voidedCount = logicalCount(rows);
-        const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, false))];
+        const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, false, rows))];
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'batch_void',
@@ -426,13 +466,13 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       });
     },
 
-    async restore(id) {
+    async restore(id, opts) {
       const workspaceId = await workspaceOfBatch(deps.driver, id);
       return mutate(deps, workspaceId, 'batches.restore', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `${BATCH_TX} WHERE id IN (${batchRowsSql(':batch')}) AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
-          { batch: id },
+          `${BATCH_TX} WHERE id IN (${batchRowsSql(':batch')}) AND status = 'voided' AND voided_with_batch = 1 AND ${ONLY} ORDER BY account_id, seq`,
+          { batch: id, only: onlyOf(opts) },
         );
         if (rows.length === 0) throw new DomainError('not_voided', { batchId: id });
         const effects = await guardRows(ctx.tx, workspaceId, rows, 'active');
@@ -445,11 +485,11 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run(
           `UPDATE transactions SET status = 'active', void_reason = NULL, voided_at = NULL, voided_with_batch = 0, updated_at = :now
-           WHERE id IN (${batchRowsSql(':batch')}) AND status = 'voided' AND voided_with_batch = 1`,
-          { now, batch: id },
+           WHERE id IN (${batchRowsSql(':batch')}) AND status = 'voided' AND voided_with_batch = 1 AND ${ONLY}`,
+          { now, batch: id, only: onlyOf(opts) },
         );
         const restoredCount = logicalCount(rows);
-        const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, true))];
+        const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, true, rows))];
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'batch_restore',
@@ -459,7 +499,14 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           batchId: id,
           message: 'audit.batch.restore',
           params: { count: restoredCount, label: batch.label, source: batch.source },
-          changes: [...rows.map((r) => ({ entityId: r.id, path: 'status', old: 'voided', new: 'active' })), ...linked],
+          changes: [
+            ...rows.flatMap((r) => [
+              { entityId: r.id, path: 'status', old: 'voided', new: 'active' },
+              // Con qué motivo estaba anulado: sin él, volver a anularlo lo dejaría en blanco.
+              ...(r.void_reason === null ? [] : [{ entityId: r.id, path: 'void_reason', old: r.void_reason, new: null }]),
+            ]),
+            ...linked,
+          ],
         });
         ctx.touch('transactions');
         return { restoredCount };

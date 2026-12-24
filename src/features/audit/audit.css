@@ -14,6 +14,7 @@
 .aud-filters__actions > :last-child { flex: 1 1 auto; }
 
 /* ── Días y cambios ── */
+.aud-why { display: block; }
 .aud-list { position: relative; }
 .aud-at { position: absolute; inset-block-start: 0; inset-inline: 0; }
 .aud-day { display: flex; align-items: center; min-block-size: var(--ctl-h); padding-inline: var(--s-4); background: var(--page); font: var(--type-title-sm); }

@@ -1,6 +1,6 @@
 // Mensajes entre wasmDriver (hilo principal) y db.worker.ts. Cada petición lleva un id; la respuesta
 // repite el id con ok/result o con un error serializado que el cliente reconstruye con su clase.
-import type { Row, SqlDriverInfo, SqlParams, SqlStep } from '../../core/ports';
+import type { Row, SqlDriverInfo, SqlParams, SqlStep, SqlValue } from '../../core/ports';
 
 /** Carpeta de opfs-sahpool. */
 export const SAHPOOL_DIRECTORY = '.cuadra-sahpool';
@@ -11,6 +11,7 @@ export type StorageMode = 'opfs' | 'memory-idb' | 'image';
 export type WorkerRequestBody =
   | { op: 'open'; mode: StorageMode; filename: string; image?: Uint8Array; expectBook?: boolean }
   | { op: 'all'; sql: string; params?: SqlParams }
+  | { op: 'allArrays'; sql: string; params?: SqlParams }
   | { op: 'get'; sql: string; params?: SqlParams }
   | { op: 'run'; sql: string; params?: SqlParams }
   | { op: 'runMany'; sql: string; rows: readonly SqlParams[] }
@@ -18,6 +19,8 @@ export type WorkerRequestBody =
   | { op: 'runSeries'; steps: readonly SqlStep[] }
   | { op: 'exec'; sql: string }
   | { op: 'export' }
+  | { op: 'attachImage'; alias: string; image: Uint8Array }
+  | { op: 'detachImage'; alias: string }
   /** Vuelca ya a IndexedDB (modo memory-idb). En OPFS no hace nada. */
   | { op: 'flush' }
   /** Cierra la conexión y libera los access handles de OPFS (pauseVfs) para cederla a otra pestaña. */
@@ -37,12 +40,15 @@ export interface OpenResult {
 export interface WorkerResultMap {
   open: OpenResult;
   all: Row[];
+  allArrays: SqlValue[][];
   get: Row | undefined;
   run: { changes: number };
   runMany: { changes: number };
   runSeries: { changes: number[] };
   exec: undefined;
   export: Uint8Array;
+  attachImage: undefined;
+  detachImage: undefined;
   flush: undefined;
   pause: undefined;
   close: undefined;

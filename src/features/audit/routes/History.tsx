@@ -17,6 +17,9 @@ import { useToday } from '../../../app/state/day';
 import { placeOf } from '../../../app/state/dayList';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
+import { useGo } from '../../../app/registry/navigation';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { useUiStore } from '../../../app/state/uiStore';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDayTitle } from '../../../i18n/format';
@@ -25,8 +28,8 @@ import { HistoryFilters } from '../components/HistoryFilters';
 import { auditDefs } from '../data';
 import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
 import { historySheet } from '../exportAudit';
-import { AUDIT_PERIODS, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoOf, undoReport, type AuditFilters, type Quick } from '../model';
-import { flatten, tell, type StoryItem } from '../story';
+import { AUDIT_PERIODS, changedSince, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoReport, groupUndone, WHOLE_GROUP, type AuditFilters, type ChangeContext, type Quick } from '../model';
+import { flatten, tell, type Story, type StoryItem } from '../story';
 import '../audit.css';
 
 const PAGE = 100;
@@ -52,6 +55,8 @@ export function Component() {
   const closedOn = closing === null ? null : localDay(closing.closedAt);
   const quick = quickOf(filters, closedOn);
   const ctx = useChangeContext();
+  // Solo se mira al abrir los filtros: quien no usa asistente no lo ve ni lo paga.
+  const assisted = useCuadraQuery({ ...queryDefs.audit(wsId, { assisted: true, limit: 1 }), enabled: choosing }).data;
 
   const listed = auditDefs.history(wsId, query, PAGE);
   const pages = useInfiniteQuery({
@@ -87,6 +92,7 @@ export function Component() {
     ...(filters.group === null ? [] : [{ id: 'group', label: t('filter.action'), value: t(`group.${filters.group}`), without: { ...filters, group: null } }]),
     ...(filters.thing === null ? [] : [{ id: 'thing', label: t('filter.thing'), value: t(`thing.${filters.thing}`), without: { ...filters, thing: null } }]),
     ...(filters.accountId === null ? [] : [{ id: 'account', label: t('filter.account'), value: accountName.get(filters.accountId) ?? '', without: { ...filters, accountId: null } }]),
+    ...(filters.assisted ? [{ id: 'who', label: t('filter.who'), value: t('who.assistant'), without: { ...filters, assisted: false } }] : []),
   ];
   // El atajo puesto queda a la vista: en el teléfono la fila se desliza y puede haber quedado fuera.
   const chosen = useCallback((el: HTMLButtonElement | null) => {
@@ -153,7 +159,7 @@ export function Component() {
           row={{ ws: wsId, ctx, accountName: (id) => (id === null ? null : (accountName.get(id) ?? null)) }}
         />
       )}
-      <HistoryFilters open={choosing} filters={filters} accounts={accounts ?? []} modules={modules} onChange={setFilters} onClose={() => setChoosing(false)} />
+      <HistoryFilters open={choosing} filters={filters} accounts={accounts ?? []} modules={modules} assisted={filters.assisted || (assisted?.items.length ?? 0) > 0} onChange={setFilters} onClose={() => setChoosing(false)} />
     </div>
   );
 }
@@ -164,7 +170,7 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const stories = useMemo(() => tell(entries), [entries]);
   const items = useMemo(() => flatten(stories, open), [stories, open]);
-  const undo = useUndo();
+  const undo = useUndo(row.ws, row.ctx);
 
   const rows = useMemo(() => items.filter((it) => it.type !== 'day'), [items]);
   const px = useTokenPx({ row: 'calc(var(--row-h) + 1.5rem)', day: 'var(--ctl-h)', above: 'var(--sticky-top)' });
@@ -173,8 +179,8 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
   const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd: loadMore });
   const toggle = useCallback((key: string) => setOpen((now) => new Set(now.has(key) ? [...now].filter((k) => k !== key) : [...now, key])), []);
   // El botón se apaga mientras deshace y luego se va: el foco vuelve a la entrada que se deshizo.
-  const onUndo = (e: AuditEntry) => undo.mutate(e, { onSuccess: () => { if (document.activeElement === document.body) keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(e.id)}"] a[href]`)?.focus({ preventScroll: true }); } });
-  const ctx: RowContext = { ...row, undoing: undo.isPending ? undo.variables.id : null, onUndo };
+  const onUndo = (story: Story) => undo.mutate(story, { onSuccess: () => { if (document.activeElement === document.body) keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(story.key)}"] .ui-row__main`)?.focus({ preventScroll: true }); } });
+  const ctx: RowContext = { ...row, undoing: undo.isPending ? undo.variables.key : null, onUndo };
 
   return (
     <>
@@ -196,7 +202,7 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
               {item.type === 'story' && item.story.parts.length > 0 ? (
                 <BundleRow story={item.story} place={place} open={open.has(item.key)} onToggle={toggle} row={ctx} />
               ) : (
-                <StoryRow story={item.story} place={place} part={item.type === 'part'} row={ctx} />
+                <StoryRow story={item.story} place={place} part={item.type === 'part'} said={item.type === 'part' && item.said} row={ctx} />
               )}
             </div>
           );
@@ -209,24 +215,36 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
 
 const rowId = (it: StoryItem): string => (it.type === 'day' ? it.key : it.story.key);
 
-/** Deshacer lo que se hizo a varias cosas de una vez. Lo que se tocó después se respeta: eso lo decide el núcleo. */
-function useUndo() {
+/** Deshacer lo que se hizo de una vez. Lo que se tocó después se respeta: eso lo decide el núcleo. */
+function useUndo(ws: string, ctx: ChangeContext) {
   const t = useT();
+  const go = useGo();
+  const pushToast = useUiStore((s) => s.pushToast);
+  const refused = (error: unknown, whole: readonly AuditEntry[]) => {
+    const what = changedSince(error, whole, ctx, ws);
+    if (what === null) return void pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+    const to = what.to;
+    pushToast({ message: 'auditlog.undo.changed', params: { what: what.name }, tone: 'warn', ...(to === null ? {} : { action: { label: 'auditlog.undo.see', run: () => go(to) } }) });
+  };
   return useCuadraMutation(
-    async (c, e: AuditEntry) => {
-      const how = undoOf(e);
-      if (how === 'bulk') {
-        const done = await c.bulk.revert(e.id);
-        return { ...done, value: { done: done.value.changed, kept: done.value.skipped.map((s) => ({ reason: s.reason, count: s.count })) } };
+    async (c, story: Story) => {
+      const { id, group } = story.head;
+      // El grupo entero, no lo que la fila enseña: de ahí salen lo que queda a la vista y lo que cambió.
+      let whole: readonly AuditEntry[] = [];
+      try {
+        if (group === undefined) {
+          const done = await c.undo.action(id);
+          return { ...done, value: undoReport(done.value.done, done.value.kept, t) };
+        }
+        whole = (await c.audit.list(ws, { group, limit: WHOLE_GROUP })).items;
+        const { filed } = await c.undo.outlook(ws, group);
+        const run = await c.undo.group(null, ws, group);
+        return { value: run.status === 'already' ? undoReport(0, [], t) : groupUndone(whole, t, filed), warnings: [], auditActionId: null };
+      } catch (error) {
+        refused(error, whole);
+        throw error;
       }
-      if (how === 'schedules') {
-        const done = await c.schedules.undo(e.id);
-        const kept = done.value.failed.length;
-        return { ...done, value: { done: done.value.done.length, kept: kept === 0 ? [] : [{ reason: 'changed_later', count: kept }] } };
-      }
-      const done = await c.allocation.undo(e.id);
-      return { ...done, value: { done: done.auditActionId === null ? 0 : 1, kept: [] } };
     },
-    { successToast: (o) => undoReport(o.done, o.kept, t) },
+    { successToast: (said) => said, errorToast: false },
   );
 }

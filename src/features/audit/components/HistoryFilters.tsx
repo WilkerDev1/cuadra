@@ -1,4 +1,4 @@
-// Los criterios del historial: qué se hizo, a qué y en qué cuenta. Cada toque se aplica al momento en la lista de detrás.
+// Los criterios del historial: qué se hizo, a qué, con quién y en qué cuenta. Cada toque se aplica al momento en la lista de detrás.
 import type { ReactNode } from 'react';
 import type { Account } from '../../../core';
 import { useT } from '../../../i18n';
@@ -10,11 +10,13 @@ export interface HistoryFiltersProps {
   filters: AuditFilters;
   accounts: readonly Account[];
   modules: readonly string[];
+  /** Si un asistente ha hecho algo en este espacio: sin eso, no se pregunta. */
+  assisted: boolean;
   onChange: (filters: AuditFilters) => void;
   onClose: () => void;
 }
 
-export function HistoryFilters({ open, filters, accounts, modules, onChange, onClose }: HistoryFiltersProps) {
+export function HistoryFilters({ open, filters, accounts, modules, assisted, onChange, onClose }: HistoryFiltersProps) {
   const t = useT('auditlog');
   return (
     <Sheet
@@ -35,6 +37,7 @@ export function HistoryFilters({ open, filters, accounts, modules, onChange, onC
       <div className="aud-filters">
         <Choice title={t('filter.action')} options={ACTION_GROUP_KEYS.map((g) => ({ id: g, label: t(`group.${g}`) }))} value={filters.group} onChange={(group) => onChange({ ...filters, group })} />
         <Choice title={t('filter.thing')} options={offeredThings(modules, filters.thing).map((k) => ({ id: k, label: t(`thing.${k}`) }))} value={filters.thing} onChange={(thing) => onChange({ ...filters, thing })} />
+        {assisted ? <Choice title={t('filter.who')} options={[{ id: 'assistant', label: t('who.assistant') }]} value={filters.assisted ? 'assistant' : null} onChange={(who) => onChange({ ...filters, assisted: who !== null })} /> : null}
         <Choice
           title={t('filter.account')}
           options={offeredAccounts(accounts, filters.accountId).map((a) => ({ id: a.id, label: a.archivedAt === null ? a.name : t('filter.archived', { name: a.name }) }))}

@@ -16,7 +16,7 @@
 // --no-seed  no cargar datos de ejemplo                         --base    URL (por defecto http://localhost:5199)
 // --reset    borra el perfil antes de empezar
 import { chromium } from '@playwright/test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -50,6 +50,8 @@ export async function openApp({ profile, size = '1440x900', scheme = 'light', ba
   const root = join(tmpdir(), 'cuadra-shots');
   mkdirSync(root, { recursive: true });
   const ephemeral = !profile;
+  // Los temporales de una corrida cortada: la carpeta temporal suele estar en memoria.
+  for (const name of readdirSync(root)) if (name.startsWith('tmp-') && Date.now() - statSync(join(root, name)).mtimeMs > 6 * 3_600_000) rmSync(join(root, name), { recursive: true, force: true });
   const dir = ephemeral ? mkdtempSync(join(root, 'tmp-')) : join(root, profile);
   if (reset) rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
