@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { sheet } from './helpers';
+import { keypad, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -147,3 +147,23 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   await expect(main.getByText('60,000.00', { exact: false })).toHaveCount(2);
   await expect(main.getByRole('region', { name: '¿Qué más se debe?' })).toBeVisible();
 });
+
+test('un tope: se toca la categoría, se escribe en las teclas y queda en grande', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
+  const hole = main.getByRole('button', { name: /^Tope de / }).first();
+  const name = ((await hole.getAttribute('aria-label')) ?? '').replace('Tope de ', '');
+  await hole.click();
+  await keypad(page, '5000');
+  await page.getByRole('button', { name: 'Poner tope', exact: true }).click();
+  const piece = main.getByRole('article').filter({ hasText: name });
+  await expect(piece).toContainText('5,000.00');
+  // La que ya tiene tope no se vuelve a ofrecer, y el suyo se quita desde su pieza.
+  await expect(main.getByRole('region', { name: '¿Qué más limitas?' }).getByRole('button', { name, exact: true })).toHaveCount(0);
+  await piece.getByRole('button', { name: `Tope de ${name}` }).click();
+  await page.getByRole('button', { name: 'Quitar tope' }).click();
+  await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
+});
+
