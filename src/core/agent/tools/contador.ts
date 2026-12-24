@@ -1,12 +1,13 @@
 // Las preguntas sobre movimientos, entre quien lleva el negocio y su contador. Se busca por lo que dice la pregunta o
 // por lo que pregunta; con dos que sirven no se elige. Lo cerrado no se toca sin reabrirlo.
+import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from '../../review/parse';
 import { questionState, type Question, type QuestionAnswer } from '../../services/questions';
 import { normalizeSearch } from '../../text';
 import type { TransactionRow } from '../../types';
 import { pick, roleField } from '../names';
 import { argument, count, joined, own, phrase, quote, type Said } from '../out';
 import type { Step } from '../plan';
-import { listOf, object, oneOf, text, type InputOf } from '../schema';
+import { listOf, longText, object, oneOf, text, type InputOf } from '../schema';
 import { badInput, defineWrite, ToolFault, type Desk, type Planned } from '../tool';
 import { atItem, categoriesFor, clean, movement, pickFit, REPEAT } from './writing';
 
@@ -16,9 +17,9 @@ const WHAT = ['preguntar', 'contestar', 'cerrar', 'reabrir'] as const;
 const OPERATION = object(
   {
     que: oneOf(WHAT, 'cerrar: quien preguntó ya vio la respuesta. reabrir: volver sobre una cerrada.'),
-    pregunta: text('Cuál: su referencia (pre_…), lo que dice o el concepto preguntado. Sin ella, la única que sirva.'),
+    pregunta: longText('Cuál: su referencia (pre_…), lo que dice o el concepto preguntado. Sin ella, la única que sirva.', MAX_QUESTION_LENGTH),
     movimientos: listOf(text('Referencia del movimiento (mov_…).'), 'En preguntar: por cuáles.'),
-    texto: text('La pregunta nueva, o la respuesta tal como la dio la persona.'),
+    texto: longText('La pregunta nueva, o la respuesta tal como la dio la persona.', MAX_ANSWER_LENGTH),
     categoria: text('En contestar: si la respuesta dice de qué categoría fue, se le pone.'),
   },
   ['que'],
@@ -84,6 +85,7 @@ async function questionOf(desk: Desk, book: Book, o: Operation & { que: Exclude<
 async function ask(desk: Desk, book: Book, o: Operation, at: (field: string) => Said): Promise<void> {
   const words = clean(o.texto);
   if (words === '') throw badInput(at('texto'), own('Falta la pregunta: di qué se quiere saber en texto.'));
+  if (words.length > MAX_QUESTION_LENGTH) throw badInput(at('texto'), phrase`es demasiado largo: en una pregunta caben ${count(MAX_QUESTION_LENGTH)} letras`);
   if (o.movimientos === undefined || o.movimientos.length === 0) throw badInput(at('movimientos'), own('Di por cuáles movimientos se pregunta: sus referencias, de buscar_movimientos.'));
   const rows: TransactionRow[] = [];
   for (const said of o.movimientos) rows.push(await movement(desk, at('movimientos'), said));
@@ -112,7 +114,7 @@ async function answer(desk: Desk, book: Book, o: Operation, q: Question, at: (fi
   const words = clean(o.texto);
   const category = clean(o.categoria);
   if (words === '' && category === '') throw badInput(at('texto'), phrase`¿Qué se contesta a ${quote(q.text)}? Di texto, o categoria si es de qué fue.`);
-  if (q.answer !== null) book.notes.push(phrase`Antes decía ${quote(q.answer)}.`);
+  if (q.answer !== null) book.notes.push(phrase`Antes decía ${quote(q.answer, MAX_ANSWER_LENGTH)}.`);
   const reply: QuestionAnswer = category === '' ? { text: words } : { ...(await categorized(desk, book, q, category, at)), ...(words === '' ? {} : { text: words }) };
   book.plan.push(['questions.answer', q.id, reply]);
 }

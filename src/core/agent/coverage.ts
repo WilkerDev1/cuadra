@@ -357,7 +357,7 @@ export const COVERAGE = {
     duplicate: escribe('facturar'),
     creditNote: escribe('facturar'),
     collect: pantalla('Cobrar una factura en concreto lo hace la persona. Un abono a quien la debe va en deudas_y_cobros y cubre lo más viejo.'),
-    applyPayment: escribe('deudas_y_cobros'),
+    applyPayment: fuera('Repartir de nuevo un cobro entre facturas: hoy no lo hace ninguna herramienta. Un abono cubre lo más viejo.'),
     issue: DELICADO,
     void: DELICADO,
     correct: DELICADO,

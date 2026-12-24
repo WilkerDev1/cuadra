@@ -1,4 +1,5 @@
 import { monthRange } from '../../dates';
+import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from '../../review/parse';
 import type { AttentionItem, AttentionKind, IsoDate, SignalRule } from '../../types';
 import type { CloseStepKey } from '../../services/month-close';
 import { attentionSide, waitingCount } from '../../services/attention';
@@ -130,10 +131,10 @@ async function questions(desk: Desk): Promise<OutObject> {
     preguntas: rows(
       waiting.map((q) => ({
         ref: desk.ref('pregunta', q.id),
-        pregunta: quote(q.text),
+        pregunta: quote(q.text, MAX_QUESTION_LENGTH),
         hecha_el: moment(q.askedAt),
         estado: wordOf(STATES, questionState(q)),
-        respuesta: quoteOr(q.answer),
+        respuesta: quoteOr(q.answer, MAX_ANSWER_LENGTH),
         sobre: q.movements.slice(0, 5).map((m) => ({ ref: desk.ref('movimiento', m.id), fecha: day(m.date), monto: desk.money(m.amountMinor), concepto: quote(m.description), cuenta: quote(accounts.get(m.accountId) ?? '') })),
         ...(q.movements.length > 5 ? { y_mas_movimientos: count(q.movements.length - 5) } : {}),
       })),

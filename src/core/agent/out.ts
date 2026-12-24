@@ -44,7 +44,7 @@ export function quote(text: string, max = MAX_TEXT): Said {
   return `${OPEN}${clean.length > max ? `${clean.slice(0, max).join('')}…` : clean.join('')}${CLOSE}` as Said;
 }
 /** Igual, o nada si está vacío. */
-export const quoteOr = (text: string | null | undefined): Said | undefined => (text === null || text === undefined || cleanText(text) === '' ? undefined : quote(text));
+export const quoteOr = (text: string | null | undefined, max = MAX_TEXT): Said | undefined => (text === null || text === undefined || cleanText(text) === '' ? undefined : quote(text, max));
 
 export { cleanText };
 

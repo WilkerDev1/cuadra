@@ -56,6 +56,22 @@ describe('responder_al_contador', () => {
     await clean();
   });
 
+  it('preguntas y respuestas caben tan largas como en la app, y salen enteras', async () => {
+    const { key } = await editing();
+    const movimiento = await refOf(key, 'Fundas');
+    const [question, reply] = ['¿De qué fue? '.repeat(38).trim(), 'Fue para las entregas del mes. '.repeat(60).trim()];
+    expect([question.length > 200, question.length <= 500, reply.length > 200]).toEqual([true, true, true]);
+    await refused(key, { que: 'preguntar', movimientos: [movimiento], texto: `${question} ${question}` }, /500 letras/);
+    expect((await call(key, 'responder_al_contador', ops({ que: 'preguntar', movimientos: [movimiento], texto: question }))).code).toBe(EXIT.done);
+    k.clock.advance(60_000);
+    expect((await call(key, 'responder_al_contador', ops({ que: 'contestar', pregunta: question, texto: reply }))).code).toBe(EXIT.proposed);
+    await accept();
+    expect((await all())[0]).toMatchObject({ text: question, answer: reply });
+    const seen = await call(key, 'ver_pendientes', { tema: 'preguntas_del_contador' });
+    expect(seen.text).toContain(question);
+    expect(seen.text).toContain(reply);
+  });
+
   it('si la respuesta dice la categoría, se la pone, y deshacer devuelve saldos e informes', async () => {
     const id = await ask();
     const { key } = await editing();
