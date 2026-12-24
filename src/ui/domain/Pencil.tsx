@@ -21,11 +21,20 @@ export interface PencilCardProps {
   /** Nombre de la tarjeta para un lector de pantalla. */
   label: string;
   busy?: boolean;
+  /** Con muchos renglones, lo que se puede hacer va arriba: abajo no se vería. */
+  top?: boolean;
   children: ReactNode;
   ref?: Ref<HTMLElement> | undefined;
 }
 
-export function PencilCard({ state = 'draft', play = false, notices = [], action, quiet, label, busy = false, children, ref }: PencilCardProps) {
+export function PencilCard({ state = 'draft', play = false, notices = [], action, quiet, label, busy = false, top = false, children, ref }: PencilCardProps) {
+  const actions =
+    action === undefined && quiet === undefined ? null : (
+      <div className="ui-pencil__do">
+        {quiet === undefined ? null : <div className="ui-pencil__quiet">{quiet}</div>}
+        {action}
+      </div>
+    );
   return (
     <article ref={ref} className="ui-pencil" data-state={state} data-play={play || undefined} aria-label={label} aria-busy={busy || undefined}>
       {notices.length === 0 ? null : (
@@ -38,13 +47,9 @@ export function PencilCard({ state = 'draft', play = false, notices = [], action
           ))}
         </ul>
       )}
+      {top ? actions : null}
       {children}
-      {action === undefined && quiet === undefined ? null : (
-        <div className="ui-pencil__do">
-          {quiet === undefined ? null : <div className="ui-pencil__quiet">{quiet}</div>}
-          {action}
-        </div>
-      )}
+      {top ? null : actions}
     </article>
   );
 }

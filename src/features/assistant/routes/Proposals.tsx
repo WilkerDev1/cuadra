@@ -7,6 +7,8 @@ import { errorToast } from '../../../app/data/errorMessage';
 import { useCurrency, usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { proposalDefs, useWaiting } from '../../../app/proposals/data';
+import { useConnections } from '../../../app/proposals/connections';
+import { INSIDE, whoIs } from '../../../app/proposals/who';
 import { Ink } from '../../../app/proposals/Ink';
 import { ProposalCard } from '../../../app/proposals/ProposalCard';
 import { ProgramMark } from '../../../app/proposals/ProgramMark';
@@ -33,14 +35,21 @@ export function Component() {
   const box = useKeepFocus<HTMLDivElement>(root);
   const { groups, waiting, isError, refetch, hold, release } = useWaiting(ws, who);
   const group = groups[0];
-  const name = group?.who.name;
+  const connections = useConnections().data ?? [];
+  // Aceptadas todas, ya no hay grupo; la hoja sigue siendo la suya.
+  const name = group?.who.name ?? whoIs(who === INSIDE ? null : who, '', connections, tAll).name;
+  const known = group !== undefined || connections.some((c) => c.id === who);
   useEffect(() => {
-    if (name === undefined) return;
-    setTitle(t('of.title', { name }));
+    setTitle(known ? t('of.title', { name }) : t('title'));
     return () => setTitle(null);
-  }, [name, setTitle, t]);
+  }, [name, known, setTitle, t]);
 
   const [all, setAll] = useState<{ preview: AgentProposalPreview; group: Id | null; undone: boolean } | null>(null);
+  const accepted = all?.group;
+  // El botón que tenía el foco ya no está: pasa a «Deshacer».
+  useEffect(() => {
+    if (accepted != null) root.current?.querySelector<HTMLElement>('.ui-pencil__quiet button')?.focus({ preventScroll: true });
+  }, [accepted]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<Id>>(new Set());
   // En el orden en que se propusieron: es en el que se repiten al aceptarlas.
@@ -75,7 +84,6 @@ export function Component() {
         haptic('key');
         const preview = { ...ready.preview, entries: out.entries, balances: out.balances };
         await withTransition(() => setAll({ preview, group: out.group, undone: false }));
-        root.current?.querySelector<HTMLElement>('.ui-pencil__quiet button')?.focus({ preventScroll: true });
       } else toast({ message: 'assistant.changedNow', tone: 'warn' });
     } catch (error) {
       toast(errorToast(error, tAll));

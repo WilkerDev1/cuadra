@@ -30,7 +30,7 @@ export default {
 
   'sheet.name': 'Nombre',
   'sheet.nameMissing': 'Ponle un nombre',
-  'sheet.spaces': 'Podrá leer',
+  'sheet.spaces': 'Dónde entra',
   'sheet.spacesMissing': 'Elige al menos uno',
   'sheet.leaves': 'Lo que esa IA lea de tu libro sale de tu aparato: va a su empresa, con las condiciones de tu cuenta allí.',
   'sheet.adds': 'Se añade a {file}',

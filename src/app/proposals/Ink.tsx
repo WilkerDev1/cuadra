@@ -11,6 +11,9 @@ import { useUndoGroup } from '../record/useUndoGroup';
 import { ThingRow } from './Thing';
 import { titleOf, useReader } from './words';
 
+/** Desde aquí «Deshacer» quedaría fuera de la vista. */
+const MANY = 3;
+
 export interface InkProps {
   ws: Id;
   preview: AgentProposalPreview;
@@ -36,6 +39,7 @@ export function Ink({ ws, preview, group, undone, play = false, said, onUndone, 
     <PencilCard
       ref={ref}
       state={undone ? 'undone' : 'ink'}
+      top={things.length > MANY}
       play={play && !undone}
       label={titleOf(view)}
       quiet={
