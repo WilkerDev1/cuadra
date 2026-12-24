@@ -1,4 +1,5 @@
 // Nuevo fijo: en blanco, con lo que diga la dirección o con lo que se vio repetido en el libro.
+import { useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { undoAction } from '../../../app/data/answers';
 import { useWorkspaceId } from '../../../app/data/hooks';
@@ -34,13 +35,17 @@ export function Component() {
     },
     { successToast: (s) => ({ key: 'upcoming.toast.created', params: { name: s.name } }), undo: undoAction },
   );
+  // `saving` llega un instante tarde: dos Enter seguidos crearían dos.
+  const busy = useRef(false);
   if (ask.idea !== undefined && ideas.isPending) return <Skeleton rows={7} />;
   const idea = ideas.data?.find((i) => i.key === ask.idea);
   return (
     <FixedForm
       initial={idea === undefined ? emptyFixed(today, ask) : draftOfIdea(idea, today)}
       saving={create.isPending}
-      onSave={(draft, minor) =>
+      onSave={(draft, minor) => {
+        if (busy.current) return;
+        busy.current = true;
         create.mutate(
           { draft, minor },
           {
@@ -48,9 +53,10 @@ export function Component() {
               sheet.setDirty(false);
               sheet.back();
             },
+            onSettled: () => (busy.current = false),
           },
-        )
-      }
+        );
+      }}
     />
   );
 }

@@ -1,4 +1,5 @@
 // Editar un fijo: lo ya registrado se queda como está; cambia lo que falta por venir.
+import { useRef } from 'react';
 import { useParams } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -36,6 +37,8 @@ function Form({ schedule: s }: { schedule: ScheduleView }) {
     sheet.setDirty(false);
     sheet.back();
   };
+  // `saving` llega un instante tarde: dos Enter seguidos guardarían dos veces.
+  const busy = useRef(false);
   return (
     <FixedForm
       initial={initial}
@@ -44,7 +47,9 @@ function Form({ schedule: s }: { schedule: ScheduleView }) {
       onSave={(draft, minor) => {
         const patch = patchInput(s, initial, draft, minor);
         if (Object.keys(patch).length === 0) return done();
-        save.mutate(patch, { onSuccess: done });
+        if (busy.current) return;
+        busy.current = true;
+        save.mutate(patch, { onSuccess: done, onSettled: () => (busy.current = false) });
       }}
     />
   );

@@ -1,5 +1,5 @@
 // Contestar a una fecha desde la ficha: cuánto fue, cuándo, y «Pagado». O «Esta vez no».
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { doneKey, useLinkNoted, usePost, useSkip } from '../../../app/data/answers';
 import { blockText } from '../../../app/data/blockText';
 import { scheduleText } from '../../../app/data/dueText';
@@ -28,13 +28,17 @@ export function DueBlock({ item, noted, asked }: { item: ScheduleAgendaItem; not
   const [date, setDate] = useState(item.date > today || closed ? today : item.date);
   const [other, setOther] = useState(false);
   const [bad, setBad] = useState(false);
+  // `isPending` llega un instante tarde: dos Enter seguidos lo pagarían dos veces.
+  const posting = useRef(false);
 
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const missing = minor === null || minor <= 0;
     setBad(missing);
     if (missing) return focusFirstInvalid(e.currentTarget);
-    post.mutate({ ...refOf(item), overrides: { ...(minor === item.amountMinor ? {} : { amountMinor: minor }), ...(date === item.date || date === '' ? {} : { date }) } });
+    if (posting.current) return;
+    posting.current = true;
+    post.mutate({ ...refOf(item), overrides: { ...(minor === item.amountMinor ? {} : { amountMinor: minor }), ...(date === item.date || date === '' ? {} : { date }) } }, { onSettled: () => (posting.current = false) });
   };
 
   return (
