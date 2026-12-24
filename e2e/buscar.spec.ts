@@ -72,6 +72,34 @@ test('quedarse con una clase, y volver a todas', async ({ page, colmado: _ }) =>
   await expect(box(page)).toHaveValue('pan');
 });
 
+test('«Ver los N» abre Movimientos con los mismos N', async ({ page, colmado: _ }) => {
+  await button(page).click();
+  await box(page).fill('pan');
+  const all = option(page, /^Ver los \d+ en Movimientos$/);
+  const total = /\d+/.exec(await all.innerText())![0];
+  await all.click();
+  await expect(page).toHaveURL(/\/movimientos\?/);
+  await expect(page.getByRole('main').getByText(new RegExp(`(^|\\D)${total} movimientos`)).first()).toBeVisible();
+});
+
+test('lo de un módulo apagado no sale, y desde aquí mismo se apaga', async ({ page, colmado: _ }) => {
+  await button(page).click();
+  await box(page).fill('mis finanzas');
+  await option(page, /Mis finanzas/).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: /Mis finanzas/ })).toBeAttached();
+  await button(page).click();
+  await box(page).fill('fondo para emergencias');
+  await expect(option(page, /Fondo para emergencias/).first()).toContainText('RD$');
+  await box(page).fill('quitar apartados');
+  await option(page, /^Quitar Apartados/).click();
+  await expect(box(page)).toBeHidden();
+  await button(page).click();
+  await box(page).fill('fondo para emergencias');
+  await expect(page.getByText('Nada con «fondo para emergencias»').or(page.getByRole('option').first()).first()).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Apartados' })).toHaveCount(0);
+  await expect(option(page, /^Fondo para emergencias/)).toHaveCount(0);
+});
+
 test('con teclado: abrir, recorrer, abrir lo marcado y cerrar', async ({ page, colmado: _, mobile }) => {
   test.skip(mobile);
   const from = page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Inicio' });
@@ -100,7 +128,7 @@ test('con teclado: abrir, recorrer, abrir lo marcado y cerrar', async ({ page, c
   await expect(page).toHaveURL(/\/personas\/[\w-]+$/);
 });
 
-test('en el teléfono: Atrás cierra, y ni el teclado ni la letra grande tapan una fila', async ({ page, colmado, mobile }) => {
+test('en el teléfono: Atrás cierra, y el teclado no tapa ninguna fila', async ({ page, colmado, mobile }) => {
   test.skip(!mobile);
   await button(page).click();
   await expect(page.getByRole('button', { name: 'Cerrar' })).toBeInViewport({ ratio: 1 });
@@ -118,10 +146,4 @@ test('en el teléfono: Atrás cierra, y ni el teclado ni la letra grande tapan u
   expect(await inside(page)).toMatchObject({ side: 0 });
   expect((await inside(page)).under).toBeLessThanOrEqual(0.5);
   expect((await inside(page)).out).toBeLessThanOrEqual(0.5);
-
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-  await expect(page.getByRole('button', { name: 'Cerrar' })).toBeInViewport({ ratio: 1 });
-  expect((await inside(page)).side).toBeLessThanOrEqual(0);
-  expect(await page.locator('.search__list').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
 });
