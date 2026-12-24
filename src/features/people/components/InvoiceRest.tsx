@@ -8,7 +8,8 @@ import { RestPanel } from '../../../app/registry/inspector';
 import type { InvoiceOutlook, WaitingInvoice } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Button, PersonMark, tap } from '../../../ui';
+import { Agenda, AmountText, Button, PersonMark, tap } from '../../../ui';
+import { byDue } from '../logic/invoices';
 import { dueText } from '../logic/people';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
 import { usePaperWords, usePlace, useRemind } from '../use';
@@ -18,8 +19,9 @@ const NEXT = 6;
 
 export function InvoiceRest({ outlook }: { outlook: InvoiceOutlook }) {
   const t = useT();
-  const byDue = outlook.waiting.toSorted((a, b) => (a.dueDate ?? '~').localeCompare(b.dueDate ?? '~'));
-  const [first, ...rest] = byDue;
+  const currency = useCurrency();
+  const { open } = usePlace();
+  const [first, ...rest] = outlook.waiting.toSorted(byDue);
   return (
     <RestPanel title={t('contacts.today')}>
       <div className="ppl-today">
@@ -27,7 +29,18 @@ export function InvoiceRest({ outlook }: { outlook: InvoiceOutlook }) {
         {rest.length === 0 ? null : (
           <section aria-labelledby="ppl-next">
             <h3 id="ppl-next">{t('contacts.today.next')}</h3>
-            <ol className="ppl-agenda">{rest.slice(0, NEXT).map((w) => <Next key={w.id} w={w} today={outlook.date} />)}</ol>
+            <Agenda
+              items={rest.slice(0, NEXT).map((w) => ({
+                id: w.id,
+                day: w.dueDate === null ? '·' : formatShortDate(w.dueDate, outlook.date),
+                ...(w.dueDate === null ? {} : { date: w.dueDate }),
+                late: w.overdue,
+                title: w.contact?.name ?? t('invoices.noCustomer'),
+                meta: invoiceTitle({ kind: 'invoice', number: w.number }, t),
+                amount: <AmountText minor={w.pendingMinor} currency={currency} neutral />,
+                ...open(`facturas/${w.id}`),
+              }))}
+            />
           </section>
         )}
       </div>
@@ -61,22 +74,5 @@ function First({ w, today }: { w: WaitingInvoice; today: string }) {
         {!w.overdue || contact === undefined ? null : <Button variant="secondary" icon={BellRing} onClick={() => remind(contact)}>{t('contacts.remind.short')}</Button>}
       </div>
     </div>
-  );
-}
-
-function Next({ w, today }: { w: WaitingInvoice; today: string }) {
-  const t = useT();
-  const currency = useCurrency();
-  const { open } = usePlace();
-  const { href, onOpen } = open(`facturas/${w.id}`);
-  const [day, ...month] = w.dueDate === null ? ['·'] : formatShortDate(w.dueDate, today).split(' ');
-  return (
-    <li>
-      <a className="ui-state" href={href} onClick={tap(onOpen)}>
-        <time {...(w.dueDate === null ? {} : { dateTime: w.dueDate })} data-late={w.overdue || undefined}><strong>{day}</strong> {month.join(' ')}</time>
-        <span className="ppl-agenda__who">{w.contact?.name ?? t('invoices.noCustomer')}<small>{invoiceTitle({ kind: 'invoice', number: w.number }, t)}</small></span>
-        <AmountText minor={w.pendingMinor} currency={currency} neutral />
-      </a>
-    </li>
   );
 }

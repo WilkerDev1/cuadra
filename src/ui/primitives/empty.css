@@ -183,6 +183,6 @@ button.ui-hole:active { border-radius: var(--shape-xl); }
   .ui-piece--drawn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-8); align-items: stretch; }
   .ui-piece--drawn .ui-piece__main { gap: var(--s-6); }
   /* Una sola mide lo que medía la pantalla en blanco: se escribe en el mismo sitio */
-  .ui-pieces__cell:only-child > .ui-piece--drawn { min-block-size: min(100dvh - 15rem, 22rem); }
+  .ui-pieces__cell:only-child > .ui-piece--drawn { min-block-size: min(100dvh - 11rem, 34rem); }
 }
 @container page (width >= 64rem) { .ui-pieces { gap: var(--s-3); } }

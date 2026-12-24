@@ -24,11 +24,13 @@ export function groupInvoice(i: Pick<InvoiceSummary, 'kind' | 'state'>): Invoice
   if (i.state === 'open' && i.kind !== 'invoice') return i.kind === 'quote' ? 'valid' : 'rest';
   return GROUP[i.state];
 }
+/** Lo que vence antes, delante; lo que no tiene fecha, al final. */
+export const byDue = (a: { dueDate: IsoDate | null }, b: { dueDate: IsoDate | null }): number => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999');
 /** Primero lo que hay que hacer. Lo que se espera, por lo que vence antes; lo demás, de lo nuevo a lo viejo. */
 export function groupInvoices(items: readonly InvoiceSummary[]): { id: InvoiceGroupId; items: InvoiceSummary[] }[] {
   return ORDER.map((id) => {
     const own = items.filter((i) => groupInvoice(i) === id);
-    if (id === 'overdue' || id === 'waiting') own.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
+    if (id === 'overdue' || id === 'waiting') own.sort(byDue);
     return { id, items: own };
   }).filter((g) => g.items.length > 0);
 }
