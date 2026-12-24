@@ -23,19 +23,30 @@ const NOUNS: Partial<Record<RefKind, readonly [none: string, many: string]>> = {
 };
 const MAX_OPTIONS = 10;
 
+/** «la ferretería» es «ferretería»: el artículo lo pone quien habla, no el nombre del libro. */
+const SMALL = new Set(['a', 'al', 'de', 'del', 'el', 'en', 'la', 'las', 'lo', 'los', 'mi', 'mis', 'su', 'sus', 'un', 'una', 'y']);
+const terms = (text: string): string[] => {
+  const all = searchTerms(text);
+  const meant = all.filter((w) => !SMALL.has(w));
+  return meant.length === 0 ? all : meant;
+};
+/** Una palabra dentro de otra solo dice algo si tiene cuerpo: «la» está en medio de todo. */
+const inside = (a: string, b: string): boolean => a === b || (Math.min(a.length, b.length) >= 3 && (a.includes(b) || b.includes(a)));
+
 const says = (desk: Pick<Desk, 'refs'> & { ws: Id }, kind: RefKind, n: Named): Said => phrase`${quote(n.name)} (${desk.refs.give(kind === 'espacio' ? n.id : desk.ws, kind, n.id)})`;
 
-/** Los que más se parecen a lo escrito; si ninguno se parece, los primeros. */
-function near(items: readonly Named[], text: string): Named[] {
-  const words = searchTerms(text);
+/** Los que más se parecen a lo escrito; si ninguno se parece, los primeros, y se dice que no se parecen. */
+function near(items: readonly Named[], text: string): { list: Named[]; alike: boolean } {
+  // Más de unas pocas palabras no es un nombre: comparar cada una con cada cosa solo cuesta.
+  const words = terms(text).slice(0, 8);
   const score = (n: Named): number => {
-    const own = searchTerms(n.name);
-    const best = words.map((w) => Math.min(...own.map((o) => (o.includes(w) || w.includes(o) ? 0 : editDistance(w, o) / Math.max(w.length, o.length))), 1));
+    const own = terms(n.name);
+    const best = words.map((w) => Math.min(...own.map((o) => (inside(o, w) ? 0 : editDistance(w, o) / Math.max(w.length, o.length))), 1));
     return best.length === 0 ? 1 : Math.min(...best);
   };
   const ranked = items.map((n) => ({ n, s: score(n) }));
   const close = ranked.filter((r) => r.s <= 0.4).sort((a, b) => a.s - b.s);
-  return (close.length > 0 ? close : ranked).slice(0, MAX_OPTIONS).map((r) => r.n);
+  return { list: (close.length > 0 ? close : ranked).slice(0, MAX_OPTIONS).map((r) => r.n), alike: close.length > 0 };
 }
 
 export function pick<T extends Named>(desk: Pick<Desk, 'refs'> & { ws: Id }, kind: RefKind, field: Said, items: readonly T[], said: string): T {
@@ -51,22 +62,27 @@ export function pick<T extends Named>(desk: Pick<Desk, 'refs'> & { ws: Id }, kin
   const wanted = normalizeSearch(text);
   const exact = items.filter((i) => normalizeSearch(i.name) === wanted);
   if (exact.length === 1) return exact[0]!;
-  const words = searchTerms(text);
+  const words = terms(text);
   const loose = exact.length > 1 ? exact : words.length === 0 ? [] : items.filter((i) => words.every((w) => normalizeSearch(i.name).includes(w)));
   if (loose.length === 1) return loose[0]!;
+  const more = (left: number): Said => (left > 0 ? phrase` y ${count(left)} más` : own(''));
   if (loose.length > 1) {
     const options = loose.slice(0, MAX_OPTIONS).map((i) => says(desk, kind, i));
-    throw new ToolFault('ambiguo', phrase`${many} que se llaman parecido a ${quote(text)}. Pregunta a la persona cuál es o usa su referencia: ${joined(options)}.`, { field, options });
+    const left = loose.length - options.length;
+    throw new ToolFault(
+      'ambiguo',
+      phrase`${many} que se llaman parecido a ${quote(text)}. Pregunta a la persona cuál es o usa su referencia: ${joined(options)}${more(left)}${left > 0 ? own('; escribe el nombre más completo para verlas') : own('')}.`,
+      { field, options },
+    );
   }
-  const options = near(items, text).map((i) => says(desk, kind, i));
+  const found = near(items, text);
+  const options = found.list.map((i) => says(desk, kind, i));
   const rest = items.length - options.length;
-  throw new ToolFault(
-    'no_existe',
-    options.length === 0
-      ? phrase`${none} en este libro.`
-      : phrase`${none} que se llame ${quote(text)}. Hay: ${joined(options)}${rest > 0 ? phrase` y ${count(rest)} más` : own('')}.`,
-    { field, options },
-  );
+  // «Se parecen: X y 22 más» diría que hay 23 parecidos: de los demás solo se dice cuántos son en total.
+  const offer = found.alike
+    ? phrase`Se parecen: ${joined(options)}.${rest > 0 ? phrase` En total hay ${count(items.length)}.` : own('')}`
+    : phrase`Ninguno se le parece. Hay: ${joined(options)}${more(rest)}.`;
+  throw new ToolFault('no_existe', options.length === 0 ? phrase`${none} en este libro.` : phrase`${none} que se llame ${quote(text)}. ${offer}`, { field, options });
 }
 
 export function refFault(field: Said, text: string, is: RefKind | null, wanted: RefKind): ToolFault {

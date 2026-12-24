@@ -81,8 +81,8 @@ describe('coverage.ts', () => {
 
   it('cada herramienta de leer llama a lo que pone, y todo lo que pone', () => {
     const claimed = Object.fromEntries([...READS].map(([name, tools]) => [name, [...tools].sort()]));
-    // La app pregunta sola por los módulos del libro antes de cada llamada.
-    const seen = Object.fromEntries([...called].filter(([name]) => name !== 'templates.list').map(([name, tools]) => [name, [...tools].sort()]));
+    // La app pregunta sola por los módulos del libro antes de cada llamada, y la sesión por el bloqueo: no son de ninguna herramienta.
+    const seen = Object.fromEntries([...called].filter(([name]) => name !== 'templates.list' && name !== 'auth.status').map(([name, tools]) => [name, [...tools].sort()]));
     expect(seen).toEqual(claimed);
   });
 

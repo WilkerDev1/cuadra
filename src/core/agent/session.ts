@@ -8,8 +8,8 @@ import { readerOf, type AnyCuadra, type ReadCuadra } from './coverage';
 import { pick } from './names';
 import { DATA_NOTICE, fixed, isPartial, joined, MAX_CHARS, OPEN, own, phrase, quote, trim, type OutObject } from './out';
 import { RefBook } from './refs';
-import { text, validate, type ObjectSchema, type Property } from './schema';
-import { Desk, moduleName, ToolFault, type AgentTool, type ModuleId, type Phrases, type Piece } from './tool';
+import { MAX_STRING, text, validate, type ObjectSchema, type Property } from './schema';
+import { Desk, moduleOff, ToolFault, type AgentTool, type ModuleId, type Phrases, type Piece } from './tool';
 import { TOOLS } from './tools';
 import { spaceList } from './tools/contexto';
 
@@ -62,7 +62,8 @@ function wrap(value: OutObject, paged = false): string {
   // La página siguiente empezaría después de lo que se acaba de quitar.
   if (cut) delete out['siguiente_pagina'];
   if (cut || (!paged && out['siguiente_pagina'] === undefined && isPartial(fits))) {
-    out['recortado'] = own('No cabía todo. Cada lista dice cuántas filas hay en total. Para ver las demás, acota el periodo o el filtro.');
+    // Lo que diga la herramienta de cómo ver el resto vale más que esto.
+    out['recortado'] ??= own('No cabía todo. Cada lista dice cuántas filas hay en total. Para ver las demás, acota el periodo o el filtro.');
   }
   const text = JSON.stringify(out);
   return text.includes(OPEN) ? JSON.stringify({ ...out, aviso: DATA_NOTICE }) : text;
@@ -92,9 +93,21 @@ export function createAgentSession(host: AgentHost): AgentSession {
     return found.filter((s) => s !== null);
   };
 
+  /**
+   * Bloqueada o prestada, no sale ni un dato. Se pregunta aquí, en cada llamada, y no lo pone quien monta la sesión: así
+   * no se puede olvidar.
+   */
+  const shut = async (): Promise<boolean> => {
+    // Lo atado a una transacción de `compose` no tiene sesión: corre dentro de una llamada que ya se miró.
+    if (!('auth' in host.cuadra)) return false;
+    const s = await host.cuadra.auth.status();
+    return s.locked || s.lent !== null;
+  };
+
   async function run(name: string, input: unknown): Promise<{ value: OutObject; show: readonly Piece[] }> {
     const tool = TOOLS.find((t) => t.name === name);
     if (tool === undefined) throw new ToolFault('no_existe', phrase`No hay ninguna herramienta ${quote(name, 60)}. Hay: ${joined(TOOLS.map((t) => fixed(t.name)))}.`);
+    if (await shut()) throw new ToolFault('libro_no_disponible', own('Cuadra está bloqueada.'));
     const spaces = await allowed();
     if (spaces.length === 0) throw new ToolFault('libro_no_disponible', own('Esta conversación no tiene ningún libro. La persona lo elige en Cuadra.'));
 
@@ -103,7 +116,7 @@ export function createAgentSession(host: AgentHost): AgentSession {
     const { espacio, ...rest } = (isObject ? input : {}) as Record<string, unknown>;
     let space = spaces[0]!;
     if (espacio !== undefined && espacio !== null) {
-      if (typeof espacio !== 'string') throw new ToolFault('datos_invalidos', own('Escribe el nombre del libro o su referencia, como texto.'), { field: own('espacio') });
+      if (typeof espacio !== 'string' || espacio.length > MAX_STRING) throw new ToolFault('datos_invalidos', own('Escribe el nombre del libro o su referencia, como texto.'), { field: own('espacio') });
       space = pick({ refs, ws: '' }, 'espacio', own('espacio'), spaces, espacio);
     } else if (spaces.length > 1) {
       if (tool.anySpace === true) return { value: spaceList(spaces, refs), show: [] };
@@ -113,9 +126,9 @@ export function createAgentSession(host: AgentHost): AgentSession {
 
     const modules = new Set(await host.modulesOf(space));
     if (!usable(tool, modules)) {
-      throw new ToolFault('modulo_apagado', phrase`Este libro no usa el módulo ${moduleName(tool.modules![0]!)}. Lo enciende la persona en Ajustes, Módulos. No hay cifras que dar de esto.`);
+      throw moduleOff(tool.modules![0]!);
     }
-    const read = validate(tool.input, isObject ? rest : input);
+    const read = validate(tool.input, isObject ? (tool.adapt?.(rest) ?? rest) : input);
     if (!read.ok) {
       const list = read.problems.slice(0, 10).map((p) => (p.field === '' ? p.message : phrase`${p.field}: ${p.message}`));
       throw new ToolFault('datos_invalidos', phrase`${joined(list, '. ')}.`, read.problems[0]!.field === '' ? {} : { field: read.problems[0]!.field });
@@ -144,6 +157,8 @@ export function createAgentSession(host: AgentHost): AgentSession {
 
   return {
     async tools() {
+      // Cerrada, la lista es la de siempre: no se mira qué libros hay ni qué llevan.
+      if (await shut()) return TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: t.input }));
       const spaces = await allowed();
       const modules = new Set((await Promise.all(spaces.map((s) => host.modulesOf(s)))).flat());
       return TOOLS.filter((t) => usable(t, modules)).map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: spaces.length > 1 ? withSpace(t) : t.input }));

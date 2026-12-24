@@ -39,6 +39,11 @@ export type InputOf<S> = S extends { properties: infer P; required: readonly (in
 
 // ── Validar ──────────────────────────────────────────────────────────────────────────
 
+/** Ningún nombre, referencia ni búsqueda es más largo, ni ninguna lista más larga: más solo cuesta, o no cabe en la consulta. */
+export const MAX_STRING = 200;
+export const MAX_ITEMS = 200;
+const MAX_PROBLEMS = 10;
+
 /** Qué dato está mal y qué se esperaba, para que el modelo lo corrija solo. */
 export interface Problem {
   /** `campos[0].valor`. Vacío: la entrada entera. */
@@ -71,6 +76,7 @@ function check(schema: Property | ObjectSchema, value: unknown, field: Said, pro
   switch (schema.type) {
     case 'string':
       if (typeof value !== 'string') return wrong(typeof value === 'number' ? own('. Escríbelo entre comillas') : own(''));
+      if (value.length > MAX_STRING) return say(phrase`es demasiado largo: caben ${count(MAX_STRING)} letras`);
       if (schema.enum === undefined || schema.enum.includes(value)) return value;
       return schema.enum.find((v) => fold(v) === fold(value)) ?? say(phrase`no vale ${echo(value)}. Valores posibles: ${listed(schema.enum)}`);
     case 'integer':
@@ -79,12 +85,14 @@ function check(schema: Property | ObjectSchema, value: unknown, field: Said, pro
       return typeof value === 'boolean' ? value : wrong();
     case 'array':
       if (!Array.isArray(value)) return wrong(typeof value === 'object' ? own('') : own('. Ponlo entre corchetes'));
+      if (value.length > MAX_ITEMS) return say(phrase`son demasiados: caben ${count(MAX_ITEMS)}`);
       return value.map((v, i) => check(schema.items, v, phrase`${field}[${count(i)}]`, problems));
     case 'object': {
       if (typeof value !== 'object' || value === null || Array.isArray(value)) return wrong();
       const out: Record<string, unknown> = {};
       const at = (key: Said): Said => (field === '' ? key : phrase`${field}.${key}`);
       for (const [key, v] of Object.entries(value)) {
+        if (problems.length >= MAX_PROBLEMS) break;
         const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
         if (property === undefined) problems.push({ field: at(quote(key, 60)), message: phrase`no existe. Campos posibles: ${listed(Object.keys(schema.properties))}` });
         // Algunos modelos mandan `null` por «no lo pongo».
