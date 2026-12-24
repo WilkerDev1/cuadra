@@ -3,13 +3,13 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { addDays, type Currency, type Id, type IsoDate, type TxKind } from '../../core';
 import { useT } from '../../i18n';
-import { formatShortDate, getLocale } from '../../i18n/format';
+import { formatShortDate, getLocale, shortMonth } from '../../i18n/format';
 import { AmountText, Columns, cx, Meter, Trend, useAmountString } from '../../ui';
 import { queryDefs } from '../data/queryDefs';
 import type { FoundHit, FoundKind } from '../data/search';
 import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useToday } from '../state/day';
-import { around, columnLabels, daysOf, monthsOf, pathOf, shortMonth, timesLike, type Path, type Time } from './searchSeries';
+import { around, columnLabels, daysOf, monthsOf, pathOf, timesLike, type Path, type Time } from './searchSeries';
 
 interface DrawingProps {
   hit: FoundHit;
@@ -44,28 +44,23 @@ function Slot({ children, none = null, low = false }: { children?: ReactNode; no
 
 // ── Cuánto fue cada vez ───────────────────────────────────────────────────────
 
-const BEFORE = { limit: 24, sort: { by: 'date', dir: 'desc' } } as const;
-const AFTER = { limit: 12, sort: { by: 'date', dir: 'asc' } } as const;
+const POSTED = { limit: 24, sort: { by: 'date', dir: 'desc' } } as const;
 
-const kindOf = (hit: FoundHit): TxKind => (hit.amount?.tone === 'in' ? 'income' : hit.amount?.tone === 'out' ? 'expense' : 'transfer');
+const kindOf = (hit: FoundHit): TxKind => hit.txKind ?? 'transfer';
 
 function Movement({ hit, wsId, none, currency }: DrawingProps) {
-  const like = { kinds: [kindOf(hit)], text: hit.title };
-  const day = hit.when ?? undefined;
-  const before = useCuadraQuery({ ...queryDefs.transactions(wsId, { ...like, period: day === undefined ? { preset: 'all' } : { to: day } }, BEFORE), enabled: day !== undefined }).data;
-  const after = useCuadraQuery({ ...queryDefs.transactions(wsId, { ...like, period: day === undefined ? { preset: 'all' } : { from: day } }, AFTER), enabled: day !== undefined }).data;
-  if (day !== undefined && (before === undefined || after === undefined)) return <Slot />;
-  const times = timesLike([...(before?.items ?? []), ...(after?.items ?? [])], hit.title, hit.id);
-  return <Times {...{ hit, times, currency, none }} marked={hit.id} />;
+  const same = useCuadraQuery(queryDefs.namesakes(wsId, { name: hit.title, kind: kindOf(hit), day: hit.when })).data;
+  if (same === undefined) return <Slot />;
+  return <Times {...{ hit, currency, none }} times={timesLike(same, hit.title, hit.id)} marked={hit.id} />;
 }
 
 /** Lo que registró; si aún no registró nada, lo que se anotó a mano con su nombre. */
 function Fixed({ hit, wsId, none, currency }: DrawingProps) {
-  const posted = useCuadraQuery(queryDefs.transactions(wsId, { scheduleId: hit.id, period: { preset: 'all' } }, BEFORE)).data;
+  const posted = useCuadraQuery(queryDefs.transactions(wsId, { scheduleId: hit.id, period: { preset: 'all' } }, POSTED)).data;
   const own = posted === undefined ? undefined : around(posted.items, null);
-  const named = useCuadraQuery({ ...queryDefs.transactions(wsId, { kinds: [kindOf(hit)], text: hit.title, period: { preset: 'all' } }, BEFORE), enabled: own === null }).data;
+  const named = useCuadraQuery({ ...queryDefs.namesakes(wsId, { name: hit.title, kind: kindOf(hit), day: null }), enabled: own === null }).data;
   if (own === undefined || (own === null && named === undefined)) return <Slot />;
-  return <Times {...{ hit, currency, none }} times={own ?? timesLike(named!.items, hit.title, null)} />;
+  return <Times {...{ hit, currency, none }} times={own ?? timesLike(named!, hit.title, null)} />;
 }
 
 function Times({ hit, times, marked, tone, currency, none }: { hit: FoundHit; times: readonly Time[] | null; marked?: Id; tone?: 'in' | 'out'; currency: Currency; none: ReactNode }) {

@@ -139,6 +139,7 @@ export const queryDefs = {
         required: s['capture.required'],
       };
     }),
+  namesakes: (ws: Id, input: Parameters<Cuadra['search']['namesakes']>[1]) => def(['search.namesakes', ws, input], TX_TABLES, (c) => c.search.namesakes(ws, input)),
   transactions: (ws: Id, filter: TxFilter, page: TxPage = {}) =>
     def(['transactions.list', ws, filter, page], TX_TABLES, (c) =>
       c.queries.listTransactions(ws, {

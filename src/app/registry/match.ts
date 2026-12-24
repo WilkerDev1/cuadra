@@ -107,7 +107,7 @@ export function matchReason(item: Matchable, query: string): Reason {
 }
 
 /** Sin trozos pisados: «fac» y «factura» en la misma palabra son uno. */
-function joined(marks: Reason['marks']): Reason['marks'] {
+export function joined(marks: Reason['marks']): Reason['marks'] {
   const out: Reason['marks'] = [];
   for (const [start, end] of marks) {
     const last = out.at(-1);

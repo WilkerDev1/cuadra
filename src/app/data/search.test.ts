@@ -45,6 +45,11 @@ describe('toFound', () => {
     expect(toHit({ ...invoice, state: 'voided' }, ctx, [])!.side).toBeNull();
   });
 
+  it('un saldo inicial no entró ni salió: va sin color y con su signo', () => {
+    const opening = { kind: 'transaction' as const, id: 'o', title: 'Saldo inicial', date: null, amountMinor: 850_00, state: 'active' as const, txKind: 'opening' as const, direction: 'out' as const, account: 'Tarjeta', counterAccount: null, category: null };
+    expect(toHit(opening, ctx, [])).toMatchObject({ txKind: 'opening', amount: { minor: -850_00, tone: 'neutral' } });
+  });
+
   it('un movimiento dice su día, su categoría y su cuenta, con signo, y la lista lleva el mismo filtro', async () => {
     const found = await find('almuerzo diciembre');
     const group = found.groups.find((g) => g.kind === 'transaction')!;
@@ -86,7 +91,8 @@ describe('las etiquetas de lo entendido', () => {
     expect(dateLabel('2026-01-01', '2026-01-31', '2026-12-22')).toBe('enero 2026');
     expect(dateLabel('2025-01-01', '2025-12-31', '2026-12-22')).toBe('2025');
     expect(dateLabel('2026-12-21', '2026-12-21', '2026-12-22')).toMatch(/21 dic/);
-    expect(dateLabel('2026-12-14', '2026-12-20', '2026-12-22')).toMatch(/14 dic.* a .*20 dic/);
+    // Un rango, como en el resto de la app.
+    expect(dateLabel('2026-12-14', '2026-12-20', '2026-12-22')).toBe('14 dic 2026 – 20 dic 2026');
   });
 
   it('el monto como se entendió', () => {

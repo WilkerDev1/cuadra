@@ -4,7 +4,7 @@ import type { AppHit, PaletteItem } from './palette';
 import { entriesOf, startOf, viewOf } from './searchView';
 
 const icon = (() => null) as unknown as PaletteItem['icon'];
-const hit = (kind: FoundKind, id: string): FoundHit => ({ kind, id, to: `/${kind}/${id}`, title: id, marks: [], about: null, when: null, amount: null, side: null, field: null, mark: { icon, tint: 1 }, state: 'active' });
+const hit = (kind: FoundKind, id: string): FoundHit => ({ kind, id, to: `/${kind}/${id}`, title: id, marks: [], about: null, when: null, amount: null, side: null, txKind: null, accountType: null, contactKind: null, usual: null, estimate: false, field: null, mark: { icon, tint: 1 }, state: 'active' });
 const group = (kind: FoundKind, total: number, more: string | null = null): FoundGroup => ({ kind, total, hits: Array.from({ length: Math.min(total, 8) }, (_, i) => hit(kind, `${kind}${i}`)), more });
 const found = (extra: Partial<Found> = {}): Found => ({ query: 'x', pieces: [], best: null, groups: [], without: null, capture: null, ...extra });
 const item = (id: string, section: PaletteItem['section'] = 'go'): PaletteItem => ({ id, section, label: id, icon, run: { type: 'help' } });
@@ -63,6 +63,16 @@ describe('lo que sale al escribir', () => {
     expect(v.total).toBe(0);
   });
 
+  it('lo plegado no se pide aparte: una transferencia sola es una fila y se cuenta una', () => {
+    const one: FoundGroup = { kind: 'transaction', total: 2, folded: 1, hits: [hit('transaction', 't')], more: '/m' };
+    const v = viewOf({ query: 'x', found: found({ groups: [one] }), app: [], only: null });
+    expect([ids(v), v.total]).toEqual([['transaction:t'], 1]);
+  });
+
+  it('de una clase con más de las que llegan se sigue diciendo cuántas hay', () => {
+    expect(viewOf({ query: 'x', found: found({ groups: [group('contact', 60)] }), app: [], only: 'contact' }).kinds).toEqual([{ kind: 'contact', total: 60 }]);
+  });
+
   it('las clases se ofrecen solo si algo se queda sin enseñar', () => {
     const kinds = (...groups: ReturnType<typeof group>[]) => viewOf({ query: 'x', found: found({ groups }), app: [], only: null }).kinds.map((k) => k.kind);
     expect(kinds(group('contact', 1), group('debt', 1))).toEqual([]);
@@ -103,5 +113,16 @@ describe('sin escribir', () => {
   });
   it('sin espacio abierto, los espacios y uno nuevo', () => {
     expect(shape(startOf({ start: none, items, hasSpace: false, quiet: true }))).toEqual([['spaces', ['ws:1', 'app:new-space']]]);
+  });
+});
+
+describe('con una clase elegida', () => {
+  it('sin nada de esa clase, la clase sigue a la vista y se ofrece buscar en todo', () => {
+    const v = viewOf({ query: 'carmen', found: found(), app: [app('Carmen')], only: 'transaction' });
+    expect(v).toMatchObject({ nothing: true, only: 'transaction', kinds: [{ kind: 'transaction', total: 0 }] });
+    expect(v.blocks.flatMap((b) => b.entries.map((e) => e.type))).toEqual(['everywhere']);
+    // Con todo, o sin libro que leer, no hay nada que quitar.
+    expect(viewOf({ query: 'carmen', found: found(), app: [], only: null }).blocks).toEqual([]);
+    expect(viewOf({ query: 'carmen', found: undefined, app: [], only: 'transaction' }).blocks).toEqual([]);
   });
 });

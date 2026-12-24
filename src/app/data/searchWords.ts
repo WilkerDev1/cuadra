@@ -1,25 +1,20 @@
 // Cómo se dice lo que se entendió al escribir: lo usan las fichas del buscador y las de Movimientos.
-import { Money, type Currency, type IsoDate, type QueryPiece } from '../../core';
+import { Money, monthRange, periodLabel, type Currency, type IsoDate, type QueryPiece } from '../../core';
 import { t } from '../../i18n';
-import { formatDate, formatMonthName, formatShortDate, getLocale } from '../../i18n/format';
+import { formatShortDate, getLocale } from '../../i18n/format';
 
-/** El último día de ese mes. */
-const monthEnd = (iso: IsoDate): number => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate();
+/** El rango es de meses enteros. */
+const wholeMonths = (from: IsoDate, to: IsoDate): boolean => from.endsWith('-01') && to === monthRange(to.slice(0, 7)).to;
 
-/** «enero 2026», «2025», «22 dic» o «14 dic a 20 dic». */
+/** Un rango se dice igual que en el resto de la app («enero 2026», «14 dic 2026 – 20 dic 2026»); un día, corto. */
 export function dateLabel(from: IsoDate, to: IsoDate, today: IsoDate): string {
-  if (from === to) return formatShortDate(from, today);
-  const [year, month] = [from.slice(0, 4), from.slice(5, 7)];
-  const whole = from.endsWith('-01') && to.startsWith(year) && Number(to.slice(8)) === monthEnd(to);
-  if (whole && to.slice(5, 7) === month) return `${formatMonthName(Number(month))} ${year}`;
-  if (whole && month === '01' && to.endsWith('-12-31')) return year;
-  return t('search.piece.range', { from: formatDate(from), to: formatDate(to) });
+  return from === to ? formatShortDate(from, today) : periodLabel(from, to);
 }
 
 /** Lo que va delante en una ficha: «el 22 dic», «en enero 2026»; un rango se entiende solo. */
 export function dateLead(from: IsoDate, to: IsoDate): string {
   if (from === to) return t('search.piece.day');
-  return from.endsWith('-01') && Number(to.slice(8)) === monthEnd(to) ? t('search.piece.in') : '';
+  return wholeMonths(from, to) ? t('search.piece.in') : '';
 }
 
 /**

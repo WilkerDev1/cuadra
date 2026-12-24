@@ -31,6 +31,9 @@ function cached<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.Relativ
   return hit;
 }
 
+/** Cuántos hay, con el separador de miles de la app. */
+export const formatCount = (n: number): string => new Intl.NumberFormat(activeLocale).format(n);
+
 export interface MoneyFormatOptions {
   locale?: string;
   currency?: string;
@@ -151,6 +154,14 @@ export function formatRelativeDay(iso: IsoDate, today: IsoDate, locale: string =
 /** `enero` … `diciembre`: `month` de 1 a 12. */
 export function formatMonthName(month: number, locale: string = activeLocale): string {
   return dateFormatter(locale, 'monthName', { month: 'long' }).format(new Date(Date.UTC(2026, month - 1, 15, 12)));
+}
+
+/** Mes corto para ejes: «nov», y «ene 26» al cambiar de año. Vale con «2026-11» o con un día de ese mes. */
+export function shortMonth(key: string, withYear = false, locale: string = activeLocale): string {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(Date.UTC(y ?? 2000, (m ?? 1) - 1, 15));
+  const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(d).replace('.', '');
+  return withYear ? `${month} ${String(y).slice(2)}` : month;
 }
 
 /** `lunes` … `domingo`: `day` de 1 a 7. */

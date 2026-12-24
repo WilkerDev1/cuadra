@@ -1,17 +1,23 @@
 // Con qué se pinta lo que encuentra Buscar: cada cosa, con las mismas piezas que en su pantalla.
 import type { ReactNode } from 'react';
-import { ArrowLeftRight, ArrowRight, Check, CopyPlus, HandCoins, Pencil, PiggyBank, Plus, Wallet, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { Currency, EntityRef, Id } from '../../core';
 import { useT } from '../../i18n';
-import { AmountText, Button, cx, KindBadge, List, ListItem, PersonMark, SpaceMark, tintVars, TintMark, type AmountSize, type Tint } from '../../ui';
-import { hashString } from '../../ui/domain/spaceTint';
+import { formatCount } from '../../i18n/format';
+import { AmountText, Button, cx, KindBadge, List, ListItem, PersonMark, personTint, SpaceMark, tintVars, TintMark, type AmountSize, type Tint } from '../../ui';
+import { dueNow } from '../data/answers';
+import { FixedAmount } from '../data/FixedAmount';
+import { queryDefs, UPCOMING_TABLES } from '../data/queryDefs';
 import type { FoundHit, FoundKind } from '../data/search';
+import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useRelations } from '../record/relations';
+import { verbsOf } from '../record/verbs';
 import { entityPath, type EntityKind } from '../registry/entities';
-import { resolveTo } from '../registry/links';
 import { thingMark } from '../registry/marks';
-import type { RelatedItem } from '../registry/related';
+import { relatedMeta, type RelatedItem } from '../registry/related';
+import { useToday } from '../state/day';
 import type { AppHit } from './palette';
+import { actionsFor, type HitAction } from './searchActions';
 
 type T = ReturnType<typeof useT>;
 
@@ -31,24 +37,25 @@ export function Marked({ text, marks }: { text: string; marks: ReadonlyArray<rea
   );
 }
 
-const txKind = (hit: FoundHit) => (hit.amount?.tone === 'in' ? 'income' : hit.amount?.tone === 'out' ? 'expense' : 'transfer');
-
 /** El distintivo de cada cosa: la inicial de una persona, el sentido de un movimiento, la tinta de lo demás. */
 export function HitMark({ hit, large = false }: { hit: FoundHit; large?: boolean }) {
   if (hit.kind === 'contact') return <PersonMark id={hit.id} name={hit.title} {...(large ? { size: 'lg' } : {})} />;
-  if (hit.kind === 'transaction') return <KindBadge kind={txKind(hit)} iconOnly size="mark" />;
+  if (hit.kind === 'transaction') return <KindBadge kind={hit.txKind ?? 'transfer'} iconOnly size="mark" />;
   return <TintMark {...hit.mark} {...(large ? { size: '3.5rem' } : {})} />;
 }
 
 export function HitAmount({ hit, size = 'row' }: { hit: FoundHit; size?: AmountSize }) {
   if (hit.amount === null) return null;
-  const { minor, currency, tone } = hit.amount;
-  const signed = hit.kind === 'transaction' || (hit.kind === 'schedule' && tone !== 'neutral');
-  return <AmountText minor={minor} currency={currency} size={size} voided={hit.state === 'voided'} {...(signed ? { kind: txKind(hit) } : {})} />;
+  const { minor, currency } = hit.amount;
+  // Un fijo se dice como en Por venir, con su «aprox.» si cambia cada vez.
+  if (hit.kind === 'schedule' && hit.txKind !== null && hit.txKind !== 'opening') return <FixedAmount minor={minor} kind={hit.txKind} estimate={hit.estimate} size={size} />;
+  // Un saldo inicial no entró ni salió: va sin color, con su signo, como en Movimientos.
+  const tone = hit.kind !== 'transaction' || hit.txKind === null ? {} : hit.txKind === 'opening' ? { neutral: true } : { kind: hit.txKind };
+  return <AmountText minor={minor} currency={currency} size={size} voided={hit.state === 'voided'} {...tone} />;
 }
 
 /** La tinta de la pieza: la de la persona, la misma de su inicial, o la de la clase de cosa. */
-export const hitTint = (hit: FoundHit): Tint => (hit.kind === 'contact' ? (((hashString(hit.id) % 8) + 1) as Tint) : hit.mark.tint);
+export const hitTint = (hit: FoundHit): Tint => (hit.kind === 'contact' ? personTint(hit.id) : hit.mark.tint);
 
 /** La segunda línea sin lo que la fila ya dice: «Anulado», con su marca; «Persona», en su grupo; «Efectivo» bajo «Efectivo». */
 export function aboutHit(hit: FoundHit, t: T): string | null {
@@ -137,48 +144,58 @@ export function AppTile({ app }: { app: AppHit }) {
 
 // ── La pieza de una cosa ──────────────────────────────────────────────────────
 
-export interface HitAction {
-  id: 'collect' | 'pay' | 'charge' | 'record' | 'transfer' | 'edit' | 'duplicate' | 'post' | 'open' | 'put';
-  icon: LucideIcon;
-  /** Relativo al espacio. `post` solo va ahí si no se puede registrar de un toque. */
-  to: string;
+interface ActionsProps {
+  hit: FoundHit;
+  wsId: Id;
+  onGo: (to: string) => void;
+  onPost: (scheduleId: Id) => void;
 }
 
-/** Lo que se hace con esa cosa sin abrirla. La primera es la que más se usa. Sin nada propio, tocarla la abre y basta. */
-export function actionsFor(hit: FoundHit): HitAction[] {
-  if (hit.state !== 'active') return [];
-  const id = encodeURIComponent(hit.id);
-  const settle = (whose: string): HitAction[] =>
-    hit.side === null ? [] : [{ id: hit.side === 'owe' ? 'pay' : 'collect', icon: Wallet, to: `personas/cobrar?${whose}=${id}${whose === 'persona' ? `&lado=${hit.side}` : ''}` }];
-  switch (hit.kind) {
-    case 'contact':
-      return [...settle('persona'), { id: 'charge', icon: HandCoins, to: `personas/fiar?persona=${id}` }];
-    case 'debt':
-      return settle('deuda');
-    case 'invoice':
-      return settle('factura');
-    case 'account':
-      return [{ id: 'record', icon: Plus, to: `nuevo?cuenta=${id}` }, { id: 'transfer', icon: ArrowLeftRight, to: `transferencia?cuenta=${id}` }];
-    case 'transaction':
-      return [{ id: 'edit', icon: Pencil, to: `nuevo?editar=${id}` }, { id: 'duplicate', icon: CopyPlus, to: `nuevo?desde=${id}` }];
-    case 'schedule':
-      return [{ id: 'post', icon: Check, to: `fijos/${id}` }, { id: 'open', icon: ArrowRight, to: `fijos/${id}` }];
-    case 'goal':
-      return [{ id: 'put', icon: PiggyBank, to: `apartados/${id}?mover=apartar` }];
-    default:
-      return [];
-  }
+export function HitActions(props: ActionsProps) {
+  const { hit, wsId } = props;
+  if (hit.state !== 'active') return null;
+  // Lo que pide preguntar al libro pregunta aparte; mientras llega guarda el sitio.
+  if (hit.kind === 'transaction') return <MovementActions key={hit.id} {...props} />;
+  if (hit.kind === 'schedule') return <ScheduleActions key={hit.id} {...props} />;
+  if (hit.kind === 'account' && hit.accountType === 'card') return <CardActions key={hit.id} {...props} />;
+  return <Buttons {...props} actions={actionsFor(hit, wsId)} />;
 }
 
-export function HitActions({ hit, wsId, onGo, onPost }: { hit: FoundHit; wsId: Id; onGo: (to: string) => void; onPost: (scheduleId: Id) => void }) {
+const waiting = <div className="search__do search__do--wait" />;
+
+/** Editar y duplicar, con las mismas reglas que en su ficha: ni en un saldo inicial ni en un periodo cerrado. */
+function MovementActions(props: ActionsProps) {
+  const { hit, wsId } = props;
+  const { related, locks, ready } = useRelations({ type: 'movement', id: hit.id });
+  if (!ready || hit.txKind === null) return waiting;
+  return <Buttons {...props} actions={actionsFor(hit, wsId, { verbs: verbsOf({ kind: hit.txKind, status: 'active' }, related, locks) })} />;
+}
+
+function ScheduleActions(props: ActionsProps) {
+  const { hit, wsId } = props;
+  const today = useToday();
+  const due = useCuadraQuery({ key: ['search.due', wsId, hit.id, today], tables: UPCOMING_TABLES, fn: (c) => dueNow(c, wsId, hit.id, today) });
+  if (due.isPending) return waiting;
+  return <Buttons {...props} actions={actionsFor(hit, wsId, { due: (due.data ?? null) !== null })} />;
+}
+
+/** «Pagar» con lo que falta del corte, como en su ficha; sin corte puesto, con todo lo que debe. */
+function CardActions(props: ActionsProps) {
+  const { hit, wsId } = props;
+  const card = useCuadraQuery(queryDefs.card(wsId, hit.id));
+  if (card.isPending) return waiting;
+  const owed = card.data?.bill?.leftMinor ?? Math.max(0, -(hit.amount?.minor ?? 0));
+  return <Buttons {...props} actions={actionsFor(hit, wsId, { owed })} />;
+}
+
+function Buttons({ hit, actions, onGo, onPost }: ActionsProps & { actions: readonly HitAction[] }) {
   const t = useT();
-  const actions = actionsFor(hit);
   if (actions.length === 0) return null;
   return (
     <div className="search__do" role="group" aria-label={hit.title}>
       {actions.map((a, i) => (
-        <Button key={a.id} icon={a.icon} variant={i === 0 && actions.length > 1 ? 'filled' : 'secondary'} onClick={() => (a.id === 'post' ? onPost(hit.id) : onGo(resolveTo('workspace', a.to, wsId)))}>
-          {t(`common.search.do.${a.id}`)}
+        <Button key={a.id} icon={a.icon} variant={i === 0 && actions.length > 1 ? 'filled' : 'secondary'} onClick={() => (a.id === 'post' ? onPost(hit.id) : onGo(a.to))}>
+          {t(a.label)}
         </Button>
       ))}
     </div>
@@ -235,7 +252,7 @@ function RelatedList({ refTo, wsId, currency, listed, onGo }: { refTo: EntityRef
             key={`${item.kind}:${item.id}`}
             lead={<RelatedMark item={item} />}
             title={item.label}
-            meta={item.state ?? t(`common.entity.${item.kind}`)}
+            meta={relatedMeta(item, t)}
             {...(item.amountMinor === undefined ? {} : { trailing: <AmountText minor={Math.abs(item.amountMinor)} currency={currency} {...(item.kind === 'transaction' ? { kind: item.amountMinor < 0 ? 'expense' : 'income' } : {})} /> })}
             onOpen={() => onGo(entityPath(wsId, item.kind, item.id)!)}
           />
@@ -293,7 +310,7 @@ export function KindCard({ kind, total }: { kind: FoundKind; total: number }) {
         <TintMark {...mark} size="3.5rem" />
         <span className="search__card-name">{t(`common.search.kind.${kind}`)}</span>
       </div>
-      <span className="search__card-count num">{total}</span>
+      <span className="search__card-count num">{formatCount(total)}</span>
     </div>
   );
 }

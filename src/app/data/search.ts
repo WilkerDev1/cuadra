@@ -1,13 +1,14 @@
 // El contrato del buscador con su pantalla: aquí se pregunta al núcleo y se deja cada resultado listo para pintar (qué
 // dice, a dónde lleva, con qué marca). La pantalla pinta; no consulta.
 import { useEffect, useMemo, useState } from 'react';
-import { withoutPiece, type Currency, type DebtSide, type Id, type IsoDate, type Minor, type QueryPiece, type SearchHit, type SearchKind, type SearchResults, type TableName } from '../../core';
+import { withoutPiece, type AccountType, type ContactKind, type Currency, type DebtSide, type Id, type IsoDate, type Minor, type QueryPiece, type SearchHit, type SearchKind, type SearchResults, type TableName, type TxKind } from '../../core';
 import { fold } from '../../core/quicktext/text';
 import { t } from '../../i18n';
 import { formatShortDate } from '../../i18n/format';
 import { ACCOUNT_ICON, DEFAULT_CURRENCY } from '../../ui';
 import { entityIcon, entityPath, type EntityKind } from '../registry/entities';
 import { useModules } from '../registry/hooks';
+import { joined } from '../registry/match';
 import { hrefFor, resolveTo } from '../registry/links';
 import { thingMark, type ThingMark } from '../registry/marks';
 import { useToday } from '../state/day';
@@ -32,6 +33,15 @@ export interface FoundHit {
   amount: { minor: Minor; currency: Currency; tone: 'in' | 'out' | 'neutral' } | null;
   /** De qué lado está lo que falta: `owed` se cobra, `owe` se paga. `null`: no falta nada, o no es de nadie. */
   side: DebtSide | null;
+  /** Qué es: de un movimiento o de un fijo. */
+  txKind: TxKind | null;
+  /** De una cuenta. */
+  accountType: AccountType | null;
+  /** De una persona: qué es y, sin nada pendiente, lo que más se hace con ella al contado. */
+  contactKind: ContactKind | null;
+  usual: 'income' | 'expense' | null;
+  /** De un fijo: su monto cambia cada vez. */
+  estimate: boolean;
   /** De una categoría, la lista a la que pertenece: hace falta para filtrar por ella. */
   field: Id | null;
   /** Lo que necesita `thingMark`. Una persona se pinta con su inicial (su `title`). */
@@ -42,6 +52,8 @@ export interface FoundHit {
 export interface FoundGroup {
   kind: FoundKind;
   total: number;
+  /** De esos, los que van dentro de otra fila (la entrada de una transferencia). */
+  folded?: number;
   hits: readonly FoundHit[];
   /** La lista con ese mismo filtro (hoy, solo la de Movimientos). Las demás se amplían con `only`. */
   more: string | null;
@@ -82,14 +94,7 @@ export function marksOf(title: string, pieces: readonly QueryPiece[]): Array<[nu
     if (term === '') continue;
     for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + term.length)) found.push([at, at + term.length]);
   }
-  found.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const out: Array<[number, number]> = [];
-  for (const [start, end] of found) {
-    const last = out.at(-1);
-    if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
-    else out.push([start, end]);
-  }
-  return out;
+  return joined(found.sort((a, b) => a[0] - b[0] || a[1] - b[1]));
 }
 
 const said = (...parts: ReadonlyArray<string | null>): string | null => parts.filter((p) => p !== null && p !== '').join(', ') || null;
@@ -121,7 +126,7 @@ function aboutOf(h: SearchHit, today: IsoDate): string | null {
       return said(t(`search.debt.${h.side}`), due);
     }
     case 'schedule':
-      return said(t(h.subscription ? 'search.subscription' : 'search.fixed'), h.account);
+      return said(t(h.subscription ? 'search.subscription' : 'search.fixed'), h.account, h.date === null ? null : t(h.date < today ? 'search.debt.overdue' : 'search.debt.due', { date: day(h.date) }));
     case 'goal':
       return said(off, t('search.goal'));
     case 'san':
@@ -168,6 +173,8 @@ export function toHit(h: SearchHit, ctx: FoundContext, pieces: readonly QueryPie
   if (to === null) return null;
   const title = titleOf(h).normalize('NFC');
   const kind = h.kind === 'transaction' || h.kind === 'schedule' ? h.txKind : null;
+  // Un saldo inicial no entró ni salió: va sin color, con su signo (en una tarjeta, lo que se debía).
+  const minor = h.amountMinor !== null && h.kind === 'transaction' && h.txKind === 'opening' && h.direction === 'out' ? -h.amountMinor : h.amountMinor;
   return {
     kind: h.kind,
     id: h.id,
@@ -176,8 +183,13 @@ export function toHit(h: SearchHit, ctx: FoundContext, pieces: readonly QueryPie
     marks: marksOf(title, pieces),
     about: aboutOf(h, ctx.today),
     when: h.date,
-    amount: h.amountMinor === null ? null : { minor: h.amountMinor, currency: ctx.currency, tone: kind === 'income' ? 'in' : kind === 'expense' ? 'out' : 'neutral' },
+    amount: minor === null ? null : { minor, currency: ctx.currency, tone: kind === 'income' ? 'in' : kind === 'expense' ? 'out' : 'neutral' },
     side: sideOf(h),
+    txKind: kind,
+    accountType: h.kind === 'account' ? h.accountType : null,
+    contactKind: h.kind === 'contact' ? h.contactKind : null,
+    usual: h.kind === 'contact' ? h.usual : null,
+    estimate: h.kind === 'schedule' && h.estimate,
     field: h.kind === 'category' ? h.fieldId : null,
     mark: markFor(h),
     state: h.state,
@@ -195,6 +207,7 @@ export function toFound(results: SearchResults, ctx: FoundContext): Found {
     groups: results.groups.map((g) => ({
       kind: g.kind,
       total: g.total,
+      ...(g.folded === undefined ? {} : { folded: g.folded }),
       hits: present(g.hits, ctx, results.pieces),
       more:
         g.kind === 'transaction'

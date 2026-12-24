@@ -1,6 +1,6 @@
 // De lo que ya está anotado a lo que se dibuja en la ficha de Buscar. Puro: elige, ordena y rotula; ningún monto se calcula.
 import { diffDays, normalizeSearch, type Direction, type Id, type IsoDate, type Minor, type SummaryGroup } from '../../core';
-import { formatMonthName } from '../../i18n/format';
+import { shortMonth } from '../../i18n/format';
 
 /** Lo que hace falta de un movimiento. */
 export interface Time {
@@ -45,9 +45,6 @@ export function columnLabels(dates: readonly IsoDate[]): Array<{ label: string; 
   return dates.map((d, i) => ({ label: d === dates[i - 1] ? '' : String(Number(d.slice(8, 10))), under: month(d) === month(dates[i - 1]) ? '' : shortMonth(d) }));
 }
 
-/** «dic». Vale también con «2026-12». */
-export const shortMonth = (date: string): string => formatMonthName(Number(date.slice(5, 7))).slice(0, 3);
-
 export interface Balance {
   date: IsoDate;
   minor: Minor;
@@ -72,11 +69,21 @@ export function pathOf(lines: readonly Balance[], today: IsoDate): Path | null {
 }
 const STEPS = 24;
 
-/** Un saldo día a día, desde que la cuenta tiene algo. `null` si no se movió. */
+/** Con más cambios que estos, la línea día a día es un temblor que no dice nada. */
+const BUSY = 40;
+
+/**
+ * Un saldo día a día, desde que la cuenta tiene algo; si se mueve mucho, cómo cerró cada semana, contando hacia atrás
+ * desde hoy. `null` si no se movió.
+ */
 export function daysOf(series: ReadonlyArray<{ key: string; balanceMinor: Minor }>): Path | null {
   const days = series.slice(Math.max(0, series.findIndex((d) => d.balanceMinor !== 0)));
   if (new Set(days.map((d) => d.balanceMinor)).size < 2) return null;
-  return { points: days.map((d, i) => ({ date: d.key, minor: d.balanceMinor, at: i / (days.length - 1) })), from: days[0]!.key, to: days.at(-1)!.key };
+  const changes = days.filter((d, i) => i > 0 && d.balanceMinor !== days[i - 1]!.balanceMinor).length;
+  const last = days.length - 1;
+  const points = days.map((d, i) => ({ date: d.key, minor: d.balanceMinor, at: i / last }));
+  // El primer día se queda: ahí empieza la línea.
+  return { points: changes > BUSY ? points.filter((_, i) => i === 0 || (last - i) % 7 === 0) : points, from: days[0]!.key, to: days.at(-1)!.key };
 }
 
 /** Los últimos meses de una categoría, del lado en que se mueve. `null` si solo hay uno: con él no se compara nada. */

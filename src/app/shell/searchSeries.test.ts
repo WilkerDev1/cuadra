@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SummaryGroup } from '../../core';
+import { addDays, type SummaryGroup } from '../../core';
 import { around, columnLabels, daysOf, monthsOf, pathOf, timesLike, type Time } from './searchSeries';
 
 const time = (id: string, date: string, extra: Partial<Time> = {}): Time => ({ id, date, seq: Number(id.slice(1)) || 0, direction: 'out', description: 'Luz, agua e internet', amountMinor: 1000, ...extra });
@@ -56,6 +56,14 @@ describe('un saldo', () => {
     expect(p.points.map((x) => x.minor)).toEqual([500, 500, 200]);
     expect([p.from, p.points.at(-1)!.at]).toEqual(['2026-12-03', 1]);
     expect(daysOf([{ key: '2026-12-01', balanceMinor: 5 }, { key: '2026-12-02', balanceMinor: 5 }])).toBeNull();
+  });
+  it('con muchos cambios, cómo cerró cada semana, y el último punto sigue siendo hoy', () => {
+    const series = Array.from({ length: 90 }, (_, i) => ({ key: addDays('2026-09-26', i), balanceMinor: 1000 + i }));
+    const p = daysOf(series)!;
+    expect(p.points.map((x) => x.date).slice(-3)).toEqual(['2026-12-10', '2026-12-17', '2026-12-24']);
+    expect([p.points.length, p.points[0]!.date, p.points.at(-1)!.minor, p.points.at(-1)!.at]).toEqual([14, '2026-09-26', 1089, 1]);
+    // Cuarenta cambios todavía se leen día a día.
+    expect(daysOf(series.slice(0, 41))!.points).toHaveLength(41);
   });
 });
 

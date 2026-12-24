@@ -55,6 +55,8 @@
 /* Al pie: aparecer o irse no mueve la lista, y en el teléfono queda junto al pulgar, encima del teclado */
 .search__kinds { flex: none; display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; padding: var(--s-2) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); scroll-padding-inline: var(--s-4); }
 .search__kinds::-webkit-scrollbar { display: none; }
+/* Con ratón no hay dedo que arrastre la fila: las que no caben pasan abajo. */
+.search:not([data-full]) .search__kinds { flex-wrap: wrap; overflow-x: visible; }
 .search__pieces { flex: none; display: flex; gap: var(--s-2); margin-inline: var(--s-2); }
 /* Solas al pie, con el mismo hueco que con las clases al lado */
 .search__in > .search__pieces { margin: 0; padding: var(--s-2) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; }
@@ -66,6 +68,7 @@
 .search__list { min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom)); scroll-padding-block: var(--s-10); --above: 0rem; --below: 0rem; mask-image: linear-gradient(to bottom, transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
 .search__list[data-above] { --above: var(--s-4); }
 .search__list[data-below] { --below: var(--s-10); }
+.search__related { inline-size: 100%; }
 .search__block > h2, .search__related > h3 { margin: 0; padding: var(--s-4) var(--s-4) var(--s-2); font: var(--type-label-lg-em); color: var(--c-on-surface-variant); }
 .search [role="listbox"] > .search__block:first-child > h2 { padding-block-start: var(--s-1); }
 .search__block + .search__block:not(:has(> h2)) { margin-block-start: var(--s-4); }
@@ -101,7 +104,7 @@
 }
 .search__tile-name { margin-block-start: var(--s-2); font: var(--type-title-md); overflow-wrap: anywhere; }
 .search__tile-about { font: var(--type-body-sm); }
-.search__tile > .ui-amount { grid-row: -2; margin-block-start: var(--s-1); justify-self: end; font: var(--type-title-md-em); }
+.search__tile > :is(.ui-amount, .up-amount) { grid-row: -2; margin-block-start: var(--s-1); justify-self: end; font: var(--type-title-md-em); }
 /* Sobre su propia tinta, el distintivo va en el tono fuerte */
 :is(.search__tile, .search__best-open, .search__card-head) > .ui-person { --mark-bg: var(--mark) !important; color: var(--c-on-primary); }
 .search__opt--tile[aria-selected="true"] > .search__tile, .search__opt--tile:active > .search__tile { border-radius: var(--shape-lg); }
@@ -117,7 +120,9 @@
 /* ───────────── La pieza de una cosa ───────────── */
 .search__best { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); margin-block-end: var(--s-2); padding: var(--s-4); border-radius: var(--shape-xl); background-color: var(--tint-soft); }
 .search__best-open { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--s-3); }
-.search__best-open > .ui-amount { grid-column: 1 / -1; margin-block-start: var(--s-2); }
+/* La cifra, en su renglón y a la derecha; la de un fijo que cambia cada vez llega envuelta con su «aprox.». */
+.search__best-open > :is(.ui-amount, .up-amount) { grid-column: 1 / -1; margin-block-start: var(--s-2); }
+.search__best-open > .up-amount { justify-self: end; }
 .search__best { --state: 0%; background-image: linear-gradient(color-mix(in srgb, currentColor var(--state), transparent) 0 0); transition: --state var(--motion-effects-fast); }
 .search__best:has(> [aria-selected="true"]) { --state: var(--state-hover); }
 /* La segunda línea, en una: dos solo si con la letra grande no queda sitio */
@@ -127,6 +132,8 @@
 .search__card-about { font: var(--type-body-md); text-wrap: balance; }
 .search__card-text > .ui-row__void { margin: var(--s-1) 0; }
 .search__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* Mientras el libro dice qué se puede hacer: los botones no empujan lo de debajo al llegar. */
+.search__do--wait { min-block-size: var(--ctl-h); }
 .search__best .search__do > .ui-btn { flex: 1 1 auto; }
 /* Sobre una tinta, el botón callado va de su mismo color, como en `Banner` */
 :is(.search__best, .search__card:not(.search__card--plain)) .ui-btn--secondary { background-color: color-mix(in srgb, currentColor 14%, transparent); color: inherit; }
@@ -155,6 +162,9 @@
 .search__draw { display: grid; inline-size: 100%; }
 .search__card > .search__draw { flex: 1 0 10rem; }
 .search__card > .search__draw--low { flex: none; align-content: end; gap: var(--s-2); min-block-size: 3.5rem; }
+/* En el teléfono, lo que se llama justo así se dibuja solo si no hay nada más debajo. */
+.search__best > .search__draw { block-size: 10rem; }
+.search__best > .search__draw--low { block-size: auto; align-content: end; gap: var(--s-2); min-block-size: 3.5rem; }
 .search__draw .ui-trend { --line: var(--tint); }
 .search__draw .ui-columns--neutral { --bar: var(--tint); }
 .search__draw > .ui-meter { block-size: var(--s-6); background: color-mix(in srgb, currentColor 14%, transparent); --mt: var(--tint); }

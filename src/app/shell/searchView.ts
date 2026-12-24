@@ -10,6 +10,8 @@ export type Entry =
   | { type: 'more'; id: string; kind: FoundKind; total: number; to: string | null }
   /** Con todo no hay nada: lo mismo sin el trozo que sobra. */
   | { type: 'without'; id: string; query: string; dropped: UnderstoodPiece; total: number }
+  /** Nada de la clase elegida: lo mismo en todo. */
+  | { type: 'everywhere'; id: string }
   | { type: 'capture'; id: string; text: string; to: string };
 
 export interface Block {
@@ -68,18 +70,25 @@ export function viewOf({ query, found, app, only }: ViewSources): View {
   if (whole.length > 0) blocks.push({ id: 'whole', title: null, entries: whole.map(appEntry) });
 
   const room = only !== null ? Infinity : groups.length + (best === null ? 0 : 1) > 1 ? FEW : MANY;
+  /** Cuántos se dicen de cada clase: los que hay o, si ya están todos a la vista, las filas. */
+  const said = new Map<FoundKind, number>();
   for (const g of groups) {
+    const rows = g.total - (g.folded ?? 0);
     // Una fila que dijera «Ver los 4» ocupa lo mismo que el cuarto.
-    const hits = g.hits.slice(0, g.total === room + 1 ? g.total : room);
-    const rest = g.total > hits.length && (only === null || g.more !== null);
+    const hits = g.hits.slice(0, rows === room + 1 ? rows : room);
+    const cropped = rows > hits.length;
+    const rest = cropped && (only === null || g.more !== null);
+    const total = cropped ? g.total : hits.length;
+    said.set(g.kind, total);
     blocks.push({
       id: g.kind,
-      title: { kind: g.kind, total: g.total },
-      entries: [...hits.map(hitEntry), ...(rest ? [{ type: 'more', id: `more:${g.kind}`, kind: g.kind, total: g.total, to: g.more } as const] : [])],
+      title: { kind: g.kind, total },
+      entries: [...hits.map(hitEntry), ...(rest ? [{ type: 'more', id: `more:${g.kind}`, kind: g.kind, total, to: g.more } as const] : [])],
     });
   }
 
-  const cut = blocks.some((b) => b.entries.some((e) => e.type === 'more')) || groups.reduce((n, g) => n + g.total, 0) > PLENTY;
+  const counted = [...said.values()].reduce((n, total) => n + total, 0);
+  const cut = blocks.some((b) => b.entries.some((e) => e.type === 'more')) || counted > PLENTY;
   const inBook = best !== null || groups.length > 0;
   // Un espacio es un libro, no una pantalla: va en su grupo.
   const rest = only === null ? app.filter((a) => !a.whole) : [];
@@ -87,7 +96,8 @@ export function viewOf({ query, found, app, only }: ViewSources): View {
   if (spaces.length > 0) blocks.push({ id: 'spaces', title: 'spaces', entries: spaces.map(appEntry) });
   const others = rest.filter((a) => a.item.section !== 'workspaces').slice(0, inBook ? APP_FEW : APP_MANY);
   if (others.length > 0) blocks.push({ id: 'app', title: 'app', entries: others.map(appEntry) });
-  const next = [...without, ...capture];
+  const everywhere: Entry[] = only !== null && found !== undefined && !inBook ? [{ type: 'everywhere', id: 'everywhere' }] : [];
+  const next = [...everywhere, ...without, ...capture];
   // Sin nada en el libro, lo que se puede hacer va delante de lo que haya en la app.
   if (next.length > 0) blocks.splice(inBook ? blocks.length : whole.length > 0 ? 1 : 0, 0, { id: 'next', title: null, entries: next });
 
@@ -97,11 +107,12 @@ export function viewOf({ query, found, app, only }: ViewSources): View {
     query,
     // Sin nada, lo que sobra ya se quita desde la lista.
     pieces: nothing ? [] : (found?.pieces ?? []).filter((p) => p.type !== 'word'),
-    kinds: only !== null || (groups.length > 1 && cut) ? groups.map(({ kind, total }) => ({ kind, total })) : [],
+    // La clase elegida se queda a la vista aunque no tenga nada: si no, no hay cómo quitarla ni saber que está puesta.
+    kinds: only !== null ? [{ kind: only, total: said.get(only) ?? 0 }] : groups.length > 1 && cut ? groups.map(({ kind }) => ({ kind, total: said.get(kind)! })) : [],
     only,
     best,
     blocks,
-    total: (best === null ? 0 : 1) + groups.reduce((n, g) => n + g.total, 0) + shown,
+    total: (best === null ? 0 : 1) + counted + shown,
     nothing,
   };
 }

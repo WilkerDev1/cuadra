@@ -1,8 +1,9 @@
 import { ArrowLeft, ChevronRight, PenLine, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { useParams } from 'react-router';
 import type { Currency, Id } from '../../core';
 import { useT } from '../../i18n';
+import { formatCount } from '../../i18n/format';
 import { Banner, Button, Chip, cx, IconButton, List, ListItem, LoadingIndicator, tintVars } from '../../ui';
 import { htmlAttrs, lightDismissFallback } from '../../ui/lib';
 import { dueNow, usePost } from '../data/answers';
@@ -105,6 +106,7 @@ export function CommandPalette() {
   /** Cierra y, cuando la entrada de Atrás ya no está, hace lo suyo. Al irse a otra página no se anima: ya se anima ella. */
   const leaveTo = useCallback(
     (then: () => void) => {
+      deafToRepeat();
       if (ref.current !== null) ref.current.dataset['gone'] = '';
       const left = release.current?.();
       close();
@@ -132,6 +134,20 @@ export function CommandPalette() {
       {live ? <SearchBody key={turn} input={input} breakpoint={breakpoint} open={open} close={close} leaveTo={leaveTo} /> : null}
     </dialog>
   );
+}
+
+/** Lo que puede tardar en llegar el segundo clic de un doble clic. */
+const REPEAT_MS = 500;
+
+/** El botón ya no está: el segundo clic de un doble clic caería en la página de detrás. Ese no cuenta. */
+function deafToRepeat(): void {
+  const swallow = (e: MouseEvent) => {
+    if (e.detail < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener('click', swallow, true);
+  window.setTimeout(() => window.removeEventListener('click', swallow, true), REPEAT_MS);
 }
 
 /** Pone el panel donde está su botón. En el teléfono, en lo que el teclado deja a la vista. */
@@ -268,8 +284,11 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
   const post = usePost();
   const cuadra = useCuadra();
   const today = useToday();
+  // Dos toques son un solo registro: el segundo llegaría a pedir la misma fecha.
+  const registering = useRef(false);
   const register = (scheduleId: Id) => {
-    if (wsId === undefined) return;
+    if (wsId === undefined || registering.current) return;
+    registering.current = true;
     const open = entityPath(wsId, 'schedule', scheduleId);
     void dueNow(cuadra, wsId, scheduleId, today)
       .catch(() => null)
@@ -282,6 +301,7 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
     if (entry.type === 'hit') goTo(entry.hit.to);
     else if (entry.type === 'capture') goTo(entry.to);
     else if (entry.type === 'app') run(entry.app.item.run);
+    else if (entry.type === 'everywhere') choose(null);
     else if (entry.type === 'more') {
       if (entry.to === null) choose(entry.kind);
       else goTo(entry.to);
@@ -325,6 +345,11 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
 
   const hover = useRef(0);
   useEffect(() => () => window.clearTimeout(hover.current), []);
+  // Marca donde el puntero se queda: cruzar filas de camino a un botón no cambia lo marcado.
+  const aim = (id: string) => (e: PointerEvent) => {
+    window.clearTimeout(hover.current);
+    if (keys && e.pointerType === 'mouse') hover.current = window.setTimeout(() => setCursor(id), HOVER_MS);
+  };
   const option = (entry: Entry, className: string, children: ReactNode) => (
     <div
       key={entry.id}
@@ -333,10 +358,8 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
       aria-selected={entry.id === marked?.id}
       className={cx('search__opt', className)}
       onClick={() => act(entry)}
-      onPointerEnter={(e) => {
-        window.clearTimeout(hover.current);
-        if (keys && e.pointerType === 'mouse') hover.current = window.setTimeout(() => setCursor(entry.id), HOVER_MS);
-      }}
+      onPointerEnter={aim(entry.id)}
+      onPointerMove={aim(entry.id)}
       onPointerLeave={() => window.clearTimeout(hover.current)}
     >
       {children}
@@ -434,11 +457,16 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
           {book.failed ? (
             <Banner tone="error" title={t('common.search.failed')} action={<Button onClick={retry}>{t('common.search.retry')}</Button>} />
           ) : null}
-          {view?.nothing === true && !book.failed ? <p className="search__nothing">{t('common.search.nothing', { query: view.query })}</p> : null}
+          {view?.nothing === true && !book.failed ? (
+            <p className="search__nothing">
+              {view.only === null ? t('common.search.nothing', { query: clip(view.query) }) : t('common.search.nothingIn', { kind: t(`common.search.kind.${view.only}`), query: clip(view.query) })}
+            </p>
+          ) : null}
           {card ? (
             <div className="search__best" style={tintVars(hitTint(best))}>
               {option({ type: 'hit', id: hitId(best), hit: best }, 'search__best-open', <><HitFacts hit={best} /><HitAmount hit={best} size="l" /></>)}
               {wsId === undefined ? null : <HitActions hit={best} wsId={wsId} onGo={goTo} onPost={register} />}
+              {wsId === undefined || space === undefined || view?.blocks.length !== 0 ? null : <Alone hit={best} wsId={wsId} currency={space.currency} open={open} />}
             </div>
           ) : null}
           <div id={listId} role="listbox" aria-label={t('common.nav.search')} aria-owns={owns.join(' ')}>
@@ -459,12 +487,12 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
           {compact ? pieces : null}
           {view.only === null
             ? view.kinds.map((k) => (
-                <Chip key={k.kind} value={k.total} onClick={() => choose(k.kind)}>
+                <Chip key={k.kind} value={<span className="num">{formatCount(k.total)}</span>} onClick={() => choose(k.kind)}>
                   {t(`common.search.kind.${k.kind}`)}
                 </Chip>
               ))
             : (
-                <Chip variant="filter" value={view.kinds[0]?.total ?? 0} onRemove={() => choose(null)}>
+                <Chip variant="filter" value={<span className="num">{formatCount(view.kinds[0]?.total ?? 0)}</span>} onRemove={() => choose(null)}>
                   {t(`common.search.kind.${view.only}`)}
                 </Chip>
               )}
@@ -482,12 +510,13 @@ function EntryRow({ entry, compact, keys }: { entry: Entry; compact: boolean; ke
   const masculine = (kind: FoundKind) => MASCULINE.includes(kind);
   if (entry.type === 'hit') return <HitRow hit={entry.hit} wrap={compact} />;
   if (entry.type === 'app') return <AppRow app={entry.app} keys={keys} wrap={compact} />;
-  if (entry.type === 'capture') return <ListItem lead={<SearchIcon icon={PenLine} />} title={t('common.search.capture', { text: entry.text })} wrap />;
+  if (entry.type === 'capture') return <ListItem lead={<SearchIcon icon={PenLine} />} title={t('common.search.capture', { text: clip(entry.text) })} wrap />;
+  if (entry.type === 'everywhere') return <ListItem lead={<SearchIcon icon={Search} />} title={t('common.search.everywhere')} wrap />;
   if (entry.type === 'without')
     return (
       <ListItem
         lead={<SearchIcon icon={Search} />}
-        title={t(`common.search.without.${entry.dropped.type}`, { query: entry.query, dropped: entry.dropped.raw })}
+        title={t(`common.search.without.${entry.dropped.type}`, { query: clip(entry.query), dropped: clip(entry.dropped.raw) })}
         meta={t('common.palette.results', { n: entry.total })}
         wrap
       />
@@ -500,7 +529,17 @@ function EntryRow({ entry, compact, keys }: { entry: Entry; compact: boolean; ke
     </span>
   );
 }
-const MASCULINE: readonly FoundKind[] = ['transaction', 'schedule', 'goal', 'count', 'closing', 'batch', 'san', 'report'];
+const MASCULINE: readonly FoundKind[] = ['transaction', 'schedule', 'goal', 'san', 'report'];
+
+/** Un mensaje pegado entero no se repite en la letra de un título. */
+const QUOTE_MAX = 60;
+const clip = (text: string): string => (text.length <= QUOTE_MAX ? text : `${text.slice(0, QUOTE_MAX - 1).trimEnd()}…`);
+
+/** En el teléfono, el dibujo de lo que se llama justo así cuando es lo único que hay. */
+function Alone({ hit, wsId, currency, open }: { hit: FoundHit; wsId: Id; currency: Currency; open: boolean }) {
+  const rested = useLate(open, 2 * HOVER_MS, hit.id);
+  return <Drawing {...{ hit, wsId, currency, rested }} none={null} />;
+}
 
 /** Al lado de la lista, en ancho: la ficha de lo marcado, con lo que se hace con ello y lo que tiene alrededor. */
 function Beside({ entry, keys, wsId, currency, listed, open, onGo, onPost }: { entry: Entry; keys: boolean; wsId: string | undefined; currency: Currency | undefined; listed: ReadonlySet<string>; open: boolean; onGo: (to: string) => void; onPost: (scheduleId: Id) => void }) {

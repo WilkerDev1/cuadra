@@ -87,7 +87,7 @@ export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';
-export { PersonMark } from './domain/PersonMark';
+export { PersonMark, personTint } from './domain/PersonMark';
 export { personInitials } from './domain/personInitials';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
