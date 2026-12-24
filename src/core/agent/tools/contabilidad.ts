@@ -103,6 +103,7 @@ async function flow(desk: Desk, range: Range, comparar: Input['comparar']): Prom
     ...(f.openingBalances.minor === 0 ? {} : { saldos_iniciales_puestos: figure(desk, f.openingBalances) }),
     cambio: figure(desk, f.net),
     dinero_al_terminar: figure(desk, f.closing),
+    ...(f.scheduledMinor === 0 ? {} : { con_fecha_futura_y_sin_contar: desk.money(f.scheduledMinor) }),
   };
 }
 async function trial(desk: Desk, range: Range): Promise<OutObject> {

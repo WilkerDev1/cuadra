@@ -4,7 +4,7 @@ import type { DebtStatus } from '../../services/debt-store';
 import type { InvoiceSummary } from '../../services/invoices';
 import type { ContactSummary } from '../../services/contacts';
 import type { SanView } from '../../services/sans';
-import { PERIOD_PROPERTIES, rangeOf, readPeriod } from '../filter';
+import { PERIOD_PROPERTIES, rangeOf, readPeriod, sayRange } from '../filter';
 import { fromRef, optionsOf, pick, roleField } from '../names';
 import { count, day, dayOr, own, phrase, quote, quoteOr, rows, wordOf, type OutObject, type Said } from '../out';
 import { RefBook } from '../refs';
@@ -25,25 +25,34 @@ const INVOICE_STATES: Record<InvoiceState, string> = {
   expired: 'cotización vencida',
 };
 const DOCUMENTS: Record<InvoiceKind, string> = { invoice: 'factura', quote: 'cotización', credit_note: 'nota de crédito' };
+/** Emitidas y sin más que decir: la factura está por cobrar; la cotización y la nota de crédito no (StateWord, en la pantalla). */
+const OPEN: Record<InvoiceKind, string> = { invoice: INVOICE_STATES.open, quote: 'vigente: es una oferta, no se debe', credit_note: 'aplicada: resta de lo facturado' };
+const stateWord = (i: { kind: InvoiceKind; state: InvoiceState }): Said => (i.state === 'open' ? wordOf(OPEN, i.kind) : wordOf(INVOICE_STATES, i.state));
 const BUCKETS: Record<AgingBucket, string> = { current: 'sin_vencer', d30: 'de_1_a_30_dias', d60: 'de_31_a_60_dias', d90: 'de_61_a_90_dias', older: 'mas_de_90_dias' };
 
-const balance = (desk: Desk, c: Pick<ContactSummary, 'owedMinor' | 'oweMinor' | 'owedOverdueMinor' | 'oweOverdueMinor' | 'owedCreditMinor' | 'oweCreditMinor'>): OutObject => ({
-  le_debe_a_la_persona: desk.money(c.owedMinor),
-  ...(c.owedOverdueMinor === 0 ? {} : { de_eso_vencido: desk.money(c.owedOverdueMinor) }),
-  la_persona_le_debe: desk.money(c.oweMinor),
-  ...(c.oweOverdueMinor === 0 ? {} : { de_lo_que_debe_vencido: desk.money(c.oweOverdueMinor) }),
-  ...(c.owedCreditMinor === 0 ? {} : { pago_de_mas: desk.money(c.owedCreditMinor) }),
-  ...(c.oweCreditMinor === 0 ? {} : { se_le_pago_de_mas: desk.money(c.oweCreditMinor) }),
+type Balance = Pick<ContactSummary, 'owedMinor' | 'oweMinor' | 'owedOverdueMinor' | 'oweOverdueMinor' | 'owedCreditMinor' | 'oweCreditMinor'>;
+/** Lo pagado de más, como lo dice la pantalla: a favor de quien lo pagó. */
+const credit = (desk: Desk, c: Pick<Balance, 'owedCreditMinor' | 'oweCreditMinor'>): OutObject => ({
+  ...(c.owedCreditMinor === 0 ? {} : { pagaron_de_mas_y_tienen_a_su_favor: desk.money(c.owedCreditMinor) }),
+  ...(c.oweCreditMinor === 0 ? {} : { pague_de_mas_y_tengo_a_mi_favor: desk.money(c.oweCreditMinor) }),
 });
-const totals = (desk: Desk, t: { owedMinor: number; oweMinor: number }): OutObject => ({ me_deben: desk.money(t.owedMinor), debo: desk.money(t.oweMinor) });
-
-const contactRow = (desk: Desk, c: ContactSummary): OutObject => ({
-  ref: desk.ref('persona', c.id),
-  nombre: quote(c.name),
+const balance = (desk: Desk, c: Balance): OutObject => ({
   me_debe: desk.money(c.owedMinor),
   ...(c.owedOverdueMinor === 0 ? {} : { me_debe_vencido: desk.money(c.owedOverdueMinor) }),
   le_debo: desk.money(c.oweMinor),
   ...(c.oweOverdueMinor === 0 ? {} : { le_debo_vencido: desk.money(c.oweOverdueMinor) }),
+  ...credit(desk, c),
+});
+const totals = (desk: Desk, t: Pick<Balance, 'owedMinor' | 'oweMinor'> & Partial<Balance>): OutObject => ({
+  me_deben: desk.money(t.owedMinor),
+  debo: desk.money(t.oweMinor),
+  ...credit(desk, { owedCreditMinor: t.owedCreditMinor ?? 0, oweCreditMinor: t.oweCreditMinor ?? 0 }),
+});
+
+const contactRow = (desk: Desk, c: ContactSummary): OutObject => ({
+  ref: desk.ref('persona', c.id),
+  nombre: quote(c.name),
+  ...balance(desk, c),
   vence: dayOr(c.nextDueDate),
   ultima_actividad: dayOr(c.lastDate),
   ...(c.active ? {} : { desactivada: true }),
@@ -67,7 +76,7 @@ const invoiceRow = (desk: Desk, i: InvoiceSummary): OutObject => ({
   cliente: i.contact === null ? undefined : quote(i.contact.name),
   fecha: day(i.issueDate),
   vence: dayOr(i.dueDate),
-  estado: wordOf(INVOICE_STATES, i.state),
+  estado: stateWord(i),
   total: desk.money(i.totalMinor),
   ...(i.kind === 'invoice' ? { falta_por_cobrar: desk.money(i.pendingMinor) } : {}),
   ...(i.daysLate === 0 ? {} : { dias_de_atraso: count(i.daysLate) }),
@@ -107,6 +116,10 @@ async function sheet(desk: Desk, id: string): Promise<Result> {
       deudas: rows(c.debts.filter((d) => d.settledAt === null).map((d) => debtRow(desk, d))),
       ...(c.invoices.count === 0 ? {} : { facturas: rows(c.invoices.items.map((i) => invoiceRow(desk, i)), c.invoices.count) }),
       ultimos_movimientos: rows(await movementRows(desk, c.movements.latest), c.movementCount),
+      // La ficha no tiene periodo ni filtro que acotar: se dice dónde está el resto.
+      ...(c.movementCount > c.movements.latest.length || c.invoices.count > c.invoices.items.length
+        ? { recortado: own('De movimientos y facturas van solo los últimos. Para ver los demás: buscar_movimientos con personas, o el tema facturas con persona.') }
+        : {}),
     },
     show: [{ kind: 'entity', ref: { type: 'contact', id: c.id } }],
   };
@@ -115,12 +128,18 @@ async function sheet(desk: Desk, id: string): Promise<Result> {
 async function statement(desk: Desk, id: string, input: Input): Promise<Result> {
   const period = readPeriod(desk, input);
   const range = period === null ? null : await rangeOf(desk, period);
-  const s = await desk.cuadra.contacts.statement(id, { ...(input.lado === undefined ? {} : { side: SIDES[input.lado] }), ...(range === null ? {} : { from: range.from, ...(range.to === null ? {} : { to: range.to }) }) });
+  const asked = range === null ? {} : { from: range.from, ...(range.to === null ? {} : { to: range.to }) };
+  const [s, c] = await Promise.all([desk.cuadra.contacts.statement(id, { ...(input.lado === undefined ? {} : { side: SIDES[input.lado] }), ...asked }), desk.cuadra.contacts.get(id)]);
   const owed = s.side === 'owed';
+  const name = (side: DebtSide): Said => (side === 'owed' ? own('lo que me debe') : own('lo que le debo'));
+  // La pantalla ofrece cambiar de lado cuando hay deudas de los dos: aquí se dice cuánto es el otro.
+  const otherSide: DebtSide = owed ? 'owe' : 'owed';
+  const other = c.debts.some((d) => d.side === otherSide) ? await desk.cuadra.contacts.statement(id, { side: otherSide, ...asked }) : null;
   return {
     value: {
       persona: quote(s.contact.name),
-      cuenta_de: owed ? own('lo que me debe') : own('lo que le debo'),
+      cuenta_de: name(s.side),
+      ...(other === null ? {} : { ademas_hay_otra_cuenta: { cuenta_de: name(otherSide), saldo_final: desk.money(other.closingMinor), como_verla: owed ? own('pídela con lado debo') : own('pídela con lado me_deben') } }),
       desde: dayOr(s.from) ?? own('desde el principio, o desde que estuvo en cero'),
       hasta: day(s.to),
       saldo_anterior: desk.money(s.openingMinor),
@@ -168,11 +187,21 @@ async function debts(desk: Desk, input: Input): Promise<Result> {
     };
   }
   const who = input.persona === undefined ? null : (await person(desk, input.persona)).id;
+  const side = input.lado === undefined ? null : SIDES[input.lado];
   const [list, all] = await Promise.all([
-    cuadra.debts.list(ws, input.lado === undefined ? {} : { side: SIDES[input.lado] }),
+    cuadra.debts.list(ws, side === null ? {} : { side }),
     cuadra.debts.totals(ws, who === null ? {} : { contactId: who }),
   ]);
-  return { value: { ...totals(desk, all), deudas: rows(list.filter((d) => who === null || d.contactId === who).map((d) => debtRow(desk, d))) } };
+  const mine = (d: DebtStatus): boolean => who === null || d.contactId === who;
+  // Una deuda pagada de más es del otro lado, pero ese dinero se debe: pidiendo un lado, va aparte.
+  const paidOver = side === null || (side === 'owe' ? all.owedCreditMinor : all.oweCreditMinor) === 0 ? [] : (await cuadra.debts.list(ws)).filter((d) => mine(d) && d.side !== side && d.settledAt === null && d.balanceMinor < 0);
+  return {
+    value: {
+      ...totals(desk, all),
+      deudas: rows(list.filter(mine).map((d) => debtRow(desk, d))),
+      ...(paidOver.length === 0 ? {} : { fuera_de_la_lista_por_saldo_a_favor: rows(paidOver.map((d) => debtRow(desk, d))) }),
+    },
+  };
 }
 
 async function invoices(desk: Desk, input: Input): Promise<Result> {
@@ -203,34 +232,37 @@ async function invoices(desk: Desk, input: Input): Promise<Result> {
           cliente: i.contact === null ? undefined : quote(i.contact.name),
           fecha: day(i.issueDate),
           vence: dayOr(i.dueDate),
-          estado: wordOf(INVOICE_STATES, i.state),
+          estado: stateWord(i),
           comprobante: quoteOr(i.fiscalNumber),
           subtotal: desk.money(i.subtotalMinor),
           descuento: i.discountMinor === 0 ? undefined : desk.money(i.discountMinor),
           impuestos: desk.money(i.taxMinor),
           total: desk.money(i.totalMinor),
-          cobrado: desk.money(i.paidMinor),
-          falta_por_cobrar: desk.money(i.pendingMinor),
+          // Solo una factura se cobra: ni la cotización ni la nota de crédito.
+          ...(i.kind === 'invoice' ? { cobrado: desk.money(i.paidMinor), falta_por_cobrar: desk.money(i.pendingMinor) } : {}),
           ...(i.daysLate === 0 ? {} : { dias_de_atraso: count(i.daysLate) }),
           nota: quoteOr(i.notes),
         },
         lineas: rows(i.lines.map((l) => ({ que: quote(l.description), cantidad: phrase`${count(l.quantityMilli / 1000)}`, precio: desk.money(l.unitPriceMinor), total: desk.money(l.totalMinor) }))),
-        cobros: rows(i.payments.map((p) => ({ fecha: day(p.date), monto: desk.money(p.amountMinor), movimiento: desk.refOr('movimiento', p.transactionId), ...(p.creditNote === null ? {} : { con_nota_de_credito: true }) }))),
+        ...(i.kind !== 'invoice' ? {} : { cobros: rows(i.payments.map((p) => ({ fecha: day(p.date), monto: desk.money(p.amountMinor), movimiento: desk.refOr('movimiento', p.transactionId), ...(p.creditNote === null ? {} : { con_nota_de_credito: true }) }))) }),
       },
       show: [{ kind: 'entity', ref: { type: 'invoice', id: i.id } }],
     };
   }
-  const who = input.persona === undefined ? null : (await person(desk, input.persona)).id;
+  const who = input.persona === undefined ? null : await person(desk, input.persona);
   const period = readPeriod(desk, input);
   const range = period === null ? null : await rangeOf(desk, period);
-  const page = await cuadra.invoices.list(ws, {
-    ...(who === null ? {} : { contactId: who }),
+  const filter = {
+    ...(who === null ? {} : { contactId: who.id }),
     ...(range?.from == null ? {} : { from: range.from }),
     ...(range?.to == null ? {} : { to: range.to }),
-    limit: 50,
-  });
+  };
+  const [page, quotes] = await Promise.all([cuadra.invoices.list(ws, { ...filter, limit: 50 }), cuadra.invoices.list(ws, { ...filter, kinds: ['quote'], limit: 0 })]);
   return {
     value: {
+      ...(range === null ? {} : { periodo: sayRange(range) }),
+      ...(who === null ? {} : { persona: quote(who.name) }),
+      ...(quotes.count === 0 ? {} : { nota: phrase`En la lista hay ${count(quotes.count)} que son cotizaciones: no entran en facturado ni en falta_por_cobrar.` }),
       facturado: desk.money(page.totals.billedMinor),
       impuestos: desk.money(page.totals.taxMinor),
       falta_por_cobrar: desk.money(page.totals.pendingMinor),
@@ -250,7 +282,16 @@ async function late(desk: Desk, input: Input): Promise<Result> {
       al: day(a.date),
       total: desk.money(a.totals.totalMinor),
       ...buckets(a.totals),
-      por_persona: rows(a.rows.map((r) => ({ ref: r.contactId === null ? desk.ref('deuda', r.debtId) : desk.ref('persona', r.contactId), nombre: quote(r.name), total: desk.money(r.totalMinor), ...buckets(r), vence_desde: dayOr(r.oldestDueDate) }))),
+      por_persona: rows(
+        a.rows.map((r) => ({
+          ref: r.contactId === null ? desk.ref('deuda', r.debtId) : desk.ref('persona', r.contactId),
+          nombre: quote(r.name),
+          total: desk.money(r.totalMinor),
+          ...buckets(r),
+          // «Vence desde» una fecha que no ha llegado se leería como atrasado.
+          ...(r.oldestDueDate !== null && r.oldestDueDate >= a.date ? { vence_el: day(r.oldestDueDate) } : { vence_desde: dayOr(r.oldestDueDate) }),
+        })),
+      ),
       nota: own('Va por cuántos días hace que venció. sin_vencer también tiene lo que no lleva fecha.'),
     },
   };
@@ -347,13 +388,23 @@ export const personas = defineTool({
         return sans(desk, input.cual);
       case 'personas': {
         if (input.persona !== undefined) return sheet(desk, (await person(desk, input.persona)).id);
-        const list = await desk.cuadra.contacts.list(desk.ws, { ...(input.buscar === undefined ? {} : { text: input.buscar }), ...(input.lado === undefined ? {} : { side: SIDES[input.lado] }) });
-        const nameless = list.unnamed.owedMinor !== 0 || list.unnamed.oweMinor !== 0;
+        const side = input.lado === undefined ? null : SIDES[input.lado];
+        const text = input.buscar === undefined ? {} : { text: input.buscar };
+        const list = await desk.cuadra.contacts.list(desk.ws, { ...text, ...(side === null ? {} : { side }) });
+        const nameless = [list.unnamed.owedMinor, list.unnamed.oweMinor, list.unnamed.owedCreditMinor, list.unnamed.oweCreditMinor].some((n) => n !== 0);
+        // La pantalla, filtrada por un lado, solo pone a quien tiene una deuda abierta de ese lado. Quien pagó de más no la
+        // tiene, pero ese dinero es suyo: sin él, «¿a quién le debo?» se contestaría que a nadie.
+        const paidOver =
+          side === null || (side === 'owe' ? list.totals.owedCreditMinor : list.totals.oweCreditMinor) === 0
+            ? []
+            : (await desk.cuadra.contacts.list(desk.ws, text)).items.filter((c) => (side === 'owe' ? c.owedCreditMinor > 0 && c.oweMinor === 0 : c.oweCreditMinor > 0 && c.owedMinor === 0));
         return {
           value: {
             en_todo_el_libro: totals(desk, list.totals),
             ...(nameless ? { de_eso_sin_persona_ver_tema_deudas: totals(desk, list.unnamed) } : {}),
             personas: rows(list.items.map((c) => contactRow(desk, c))),
+            ...(paidOver.length === 0 ? {} : { fuera_de_la_lista_por_saldo_a_favor: rows(paidOver.map((c) => contactRow(desk, c))) }),
+            ...(list.items.length === 0 && paidOver.length === 0 && input.buscar !== undefined ? { si_no_aparece: own('Nadie anotado como persona coincide. Puede no estar anotado como persona: prueba buscar_movimientos con texto.') } : {}),
             orden: own('primero lo vencido, después quien más debe'),
           },
         };

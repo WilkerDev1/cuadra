@@ -82,7 +82,7 @@ describe.each(BOOKS)('%s', (name) => {
     const { ws, seen, ask } = b();
     const home = await seen(queryDefs.dashboard(ws, { period: { preset: 'this_month' } }));
     same(await ask('contexto_del_libro', {}), { total: cash(home.balance.totalMinor), disponible_sin_tarjetas_ni_metas: cash(home.balance.availableMinor), hoy: home.today });
-    same(await ask('resumir_dinero', { comparar: true }), {
+    same(await ask('resumir_dinero', { comparar: 'periodo_anterior' }), {
       entro: cash(home.period.totals.inMinor),
       salio: cash(home.period.totals.outMinor),
       'periodo_anterior.entro': cash(home.previousPeriod!.totals.inMinor),
@@ -145,7 +145,8 @@ describe.each(BOOKS)('%s', (name) => {
     for (const [groupBy, agrupar_por] of groups) {
       const shown = await seen(queryDefs.summary(ws, { filter: { period: { preset: 'this_year' } }, groupBy }));
       const reply = await ask('resumir_dinero', { periodo: 'este_año', agrupar_por });
-      same(reply, { entro: cash(shown.totals.inMinor), salio: cash(shown.totals.outMinor), diferencia: cash(shown.totals.netMinor), movimientos: shown.totals.count });
+      // La cuenta de la pantalla es la de los grupos (sumGroups): la de los totales lleva además transferencias y saldos iniciales.
+      same(reply, { entro: cash(shown.totals.inMinor), salio: cash(shown.totals.outMinor), diferencia: cash(shown.totals.netMinor), movimientos: shown.groups.reduce((n, g) => n + g.count, 0) });
       const moved = shown.groups.filter((g) => groupBy.by === 'period' || g.count > 0).map((g) => String([cash(g.inMinor), cash(g.outMinor), g.count]));
       const said = pickRows(reply, 'reparto', ['entro', 'salio', 'movimientos']).map(String);
       expect(valueAt(reply, 'reparto.total')).toBe(moved.length);
@@ -155,7 +156,7 @@ describe.each(BOOKS)('%s', (name) => {
     }
     const range = { from: '2026-01-01', to: '2026-12-31' };
     const before = await seen(queryDefs.summary(ws, { filter: { period: sameDaysBefore(range, TODAY, CALENDAR) }, groupBy: { by: 'kind' } }));
-    same(await ask('resumir_dinero', { periodo: 'este_año', comparar: true }), { 'periodo_anterior.entro': cash(before.totals.inMinor), 'periodo_anterior.salio': cash(before.totals.outMinor) });
+    same(await ask('resumir_dinero', { periodo: 'este_año', comparar: 'periodo_anterior' }), { 'periodo_anterior.entro': cash(before.totals.inMinor), 'periodo_anterior.salio': cash(before.totals.outMinor) });
   });
 
   it('Informes: lo que entró y salió el mes pasado es lo del informe', async () => {
@@ -236,7 +237,7 @@ describe.each(BOOKS)('%s', (name) => {
     expect(pickRows(await ask('consultar_personas', { tema: 'sanes' }), 'sanes', ['nombre', 'cuota'])).toEqual(sans.map((s) => [s.name, cash(s.terms.quotaMinor)]));
     for (const c of people.items.filter((x) => x.owedMinor + x.oweMinor > 0).slice(0, 3)) {
       const [card, account] = [await seen(queryDefs.contact(ws, c.id)), await seen(queryDefs.contactStatement(ws, c.id))];
-      same(await ask('consultar_personas', { persona: c.name }), { le_debe_a_la_persona: cash(card.owedMinor), la_persona_le_debe: cash(card.oweMinor), 'este_año.entro_de_ella': cash(card.yearInMinor), 'este_año.salio_hacia_ella': cash(card.yearOutMinor), movimientos_en_total: card.movementCount });
+      same(await ask('consultar_personas', { persona: c.name }), { me_debe: cash(card.owedMinor), le_debo: cash(card.oweMinor), 'este_año.entro_de_ella': cash(card.yearInMinor), 'este_año.salio_hacia_ella': cash(card.yearOutMinor), movimientos_en_total: card.movementCount });
       same(await ask('consultar_personas', { tema: 'estado_de_cuenta', persona: c.name }), { saldo_final: cash(account.closingMinor), cargos: cash(account.chargesMinor), abonos: cash(account.paymentsMinor), 'lineas.total': account.lines.length });
     }
   });
@@ -250,7 +251,9 @@ describe.each(BOOKS)('%s', (name) => {
     expect(rows.map((r) => [r['total'], r['numero']])).toEqual(list.items.slice(0, rows.length).map((i) => [cash(i.totalMinor), i.number ?? undefined]));
     for (const [at, i] of list.items.slice(0, 3).entries()) {
       const whole = await seen(queryDefs.invoice(ws, i.id));
-      same(await ask('consultar_personas', { tema: 'facturas', cual: rows[at]!['ref'] }), { 'factura.total': cash(whole.totalMinor), 'factura.cobrado': cash(whole.paidMinor), 'factura.falta_por_cobrar': cash(whole.pendingMinor), 'factura.impuestos': cash(whole.taxMinor), 'lineas.total': whole.lines.length });
+      // Una cotización o una nota de crédito no se cobra: de ellas no se dice ni lo cobrado.
+      const paid = whole.kind === 'invoice' ? { 'factura.cobrado': cash(whole.paidMinor), 'factura.falta_por_cobrar': cash(whole.pendingMinor) } : {};
+      same(await ask('consultar_personas', { tema: 'facturas', cual: rows[at]!['ref'] }), { 'factura.total': cash(whole.totalMinor), ...paid, 'factura.impuestos': cash(whole.taxMinor), 'lineas.total': whole.lines.length });
     }
     const aging = await t.cuadra.invoices.aging(ws, { side: 'owed' });
     same(await ask('consultar_personas', { tema: 'atrasos' }), { total: cash(aging.totals.totalMinor), sin_vencer: cash(aging.totals.current), mas_de_90_dias: cash(aging.totals.older) });
@@ -276,7 +279,11 @@ describe.each(BOOKS)('%s', (name) => {
       const fixes = await ask('consultar_impuestos', { tema: 'por_arreglar', mes: m.month });
       expect(Number(valueAt(fixes, 'por_arreglar.total')) + ('falta_su_rnc' in fixes ? 1 : 0)).toBe(fixesOf(m).length);
       const papers = await seen(taxDefs.documents(ws, m.month));
-      same(await ask('consultar_impuestos', { tema: 'comprobantes', mes: m.month }), { 'ventas.total': papers.filter((d) => d.side === 'sale').length, 'compras.total': papers.filter((d) => d.side === 'purchase').length });
+      // Lo informado en un mes anterior vuelve solo por la retención, y va en su lista.
+      const here = papers.filter((d) => d.reportMonth >= m.month);
+      const said = await ask('consultar_impuestos', { tema: 'comprobantes', mes: m.month });
+      same(said, { 'ventas.total': here.filter((d) => d.side === 'sale').length, 'compras.total': here.filter((d) => d.side === 'purchase').length });
+      expect(valueAt(said, 'de_meses_anteriores_solo_por_la_retencion.total') ?? 0).toBe(papers.length - here.length);
     }
   });
 

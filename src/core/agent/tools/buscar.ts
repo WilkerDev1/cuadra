@@ -1,7 +1,7 @@
 import { DomainError } from '../../errors';
 import type { TxSort } from '../../types';
 import type { LockedOp, RelationRole } from '../../services/relations';
-import { clamp, FILTER_PROPERTIES, movementFilter, rangeOf, sayRange, type FilterInput } from '../filter';
+import { clamp, FILTER_PROPERTIES, type FilterInput, movementFilter, NOT_FOUND, rangeOf, sayRange } from '../filter';
 import { fromRef } from '../names';
 import { count, dayOr, joined, moment, own, quote, quoteOr, rate, rows, wordOf, type OutObject } from '../out';
 import { integer, object, oneOf, text } from '../schema';
@@ -123,12 +123,14 @@ export const buscar = defineTool({
       return { page: found, rows: await movementRows(desk, found.items) };
     });
     const { totals, cash } = page;
-    const total = filter.status === 'voided' ? totals.voidedCount : filter.status === 'all' ? totals.count + totals.voidedCount : totals.count;
+    // Con status 'all', count ya lleva los anulados dentro.
+    const total = filter.status === 'voided' ? totals.voidedCount : totals.count;
     return {
       value: {
         periodo: sayRange(await rangeOf(desk, filter.period!)),
         buscado: said,
         movimientos: rows(items, total),
+        ...(total === 0 && filter.text !== undefined ? { si_no_aparece: own(NOT_FOUND) } : {}),
         ...(page.nextCursor === null ? {} : { siguiente_pagina: desk.refs.page(ws, { tool: TOOL, input: wanted, cursor: page.nextCursor }) }),
         // Lo mismo que dice arriba la lista de Movimientos: hasta hoy, y aparte lo que ya tiene fecha futura.
         de_todos_ellos: {

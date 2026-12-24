@@ -22,7 +22,7 @@ const CALLS: Record<(typeof READ_TOOLS)[number], readonly object[]> = {
   buscar_movimientos: [{}, { texto: 'gasolina', limite: 50 }, { orden: 'monto_mayor', limite: 50 }, { periodo: 'este_año', tipos: ['salida'], monto_min: '1500' }],
   resumir_dinero: [
     {}, { periodo: 'todo', agrupar_por: 'categoria' }, { periodo: 'todo', agrupar_por: 'persona' }, { periodo: 'todo', agrupar_por: 'mes' }, { periodo: 'este_año', agrupar_por: 'dia' },
-    { periodo: 'este_año', agrupar_por: 'categoria', comparar: true }, { periodo: 'ultimos_12_meses', agrupar_por: 'gastos_pequeños' }, { texto: 'cafe', periodo: 'todo' },
+    { periodo: 'este_año', agrupar_por: 'categoria', comparar: 'periodo_anterior' }, { periodo: 'ultimos_12_meses', agrupar_por: 'gastos_pequeños' }, { texto: 'cafe', periodo: 'todo' },
   ],
   mirar_adelante: [{ tema: 'proximos' }, { tema: 'fijos' }, { tema: 'saldo_previsto', dias: 90 }, { tema: 'hasta_el_cobro' }, { tema: 'presupuesto' }, { tema: 'metas' }, { tema: 'suscripciones' }],
   ver_pendientes: [{}, { tema: 'cierre_del_mes' }, { tema: 'preguntas_del_contador' }, { tema: 'cosas_raras' }],

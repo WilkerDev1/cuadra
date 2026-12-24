@@ -1,11 +1,11 @@
 import { cashEnd, resolvePeriod } from '../../recipes';
-import { sameDaysBefore } from '../../dates';
+import { addMonths, diffDays, sameDaysBefore } from '../../dates';
 import { normalizeSearch } from '../../text';
-import type { GroupBy, SummaryGroup, TxFilter } from '../../types';
-import { FILTER_PROPERTIES, movementFilter, rangeOf, sayRange, type FilterInput } from '../filter';
+import type { GroupBy, IsoDate, SummaryGroup, TxFilter } from '../../types';
+import { edgeDay, FILTER_PROPERTIES, firstDay, movementFilter, noField, NOT_FOUND, rangeOf, sayRange, type FilterInput } from '../filter';
 import { roleField } from '../names';
-import { count, joined, own, period, phrase, quote, rows, wordOf, type OutObject } from '../out';
-import { flag, object, oneOf, text } from '../schema';
+import { count, MAX_ROWS, own, period, phrase, quote, rows, wordOf, type OutObject } from '../out';
+import { object, oneOf, text } from '../schema';
 import { badInput, defineTool, ToolFault, type Desk } from '../tool';
 
 const UNITS = { dia: 'day', semana: 'week', mes: 'month', trimestre: 'quarter', año: 'year' } as const;
@@ -22,9 +22,9 @@ async function groupBy(desk: Desk, by: Exclude<GroupName, 'gastos_pequeños'>, c
   if (by === 'campo') {
     if (campo === undefined) throw badInput(own('campo'), own('Di también campo: el nombre del campo por el que agrupar.'));
     const field = fields.find((f) => normalizeSearch(f.label) === normalizeSearch(campo));
-    if (field === undefined) {
-      const names = fields.filter((f) => f.active).map((f) => quote(f.label));
-      throw new ToolFault('no_existe', phrase`No hay ningún campo ${quote(campo)}. Hay: ${joined(names.slice(0, 20))}.`, { field: own('campo'), options: names });
+    if (field === undefined) throw noField(fields, own('campo'), campo);
+    if (field.type === 'number') {
+      throw badInput(own('campo'), phrase`${quote(field.label)} es un campo de número y Resumen no agrupa por él: juntaría los que tienen el mismo número, sin sumarlos.`);
     }
     return { by: 'field', fieldId: field.id };
   }
@@ -83,41 +83,87 @@ async function smallSpend(desk: Desk, asked: FilterInput): Promise<{ value: OutO
   };
 }
 
+type DateRangeRead = { from: IsoDate | null; to: IsoDate | null };
+const UNIT_DAYS: Record<(typeof UNITS)[keyof typeof UNITS], number> = { day: 1, week: 7, month: 30.4, quarter: 91.3, year: 365.25 };
+/** Hasta aquí las cajas son las de Resumen, vacías incluidas: un año día por día cabe. */
+const WIDE = 400;
+/** Diez años día por día. Más no lo lee nadie y cuesta segundos. */
+const MOST = 3700;
+
+/**
+ * Las cajas de tiempo de un periodo muy ancho van del primer movimiento al último: las de antes y las de después solo
+ * cuestan. `null`: no hay ninguno, y no hay nada que repartir.
+ */
+async function buckets(desk: Desk, filter: TxFilter, unit: keyof typeof UNIT_DAYS, range: DateRangeRead): Promise<TxFilter | null> {
+  if (range.from === null || diffDays(range.from, range.to ?? desk.today) / UNIT_DAYS[unit] <= WIDE) return filter;
+  const [first, last] = await Promise.all([edgeDay(desk, filter, 'asc'), edgeDay(desk, filter, 'desc')]);
+  if (first === null || last === null) return null;
+  if (diffDays(first, last) / UNIT_DAYS[unit] > MOST) throw badInput(own('agrupar_por'), own('Son demasiados tramos: agrupa por mes o por año, o acorta el periodo.'));
+  return { ...filter, period: { from: first, to: last } };
+}
+
+/** De una serie de tiempo que no cabe se enseña el final, que es lo que se suele preguntar: hasta lo último que tiene algo. */
+function latest(groups: readonly SummaryGroup[]): readonly SummaryGroup[] {
+  if (groups.length <= MAX_ROWS) return groups;
+  let end = groups.length;
+  while (end > 0 && groups[end - 1]!.count === 0) end -= 1;
+  return end === 0 ? groups.slice(-MAX_ROWS) : groups.slice(Math.max(0, end - MAX_ROWS), end);
+}
+
+const COMPARE = ['periodo_anterior', 'año_pasado'] as const;
+
 export const resumir = defineTool({
   name: 'resumir_dinero',
   title: 'Resumir dinero',
   description:
-    'Cuánto entró, cuánto salió y la diferencia en un periodo que ya pasó o va corriendo, con los filtros que quieras y repartido por categoría, persona, cuenta, mes u otro campo. Úsala para «en qué se me fue el dinero», «cuánto vendí en mayo», «cuánto le he pagado a alguien». Puede comparar con el periodo anterior. Sin periodo, este mes. Lo que tiene fecha futura va aparte y las transferencias entre cuentas propias no cuentan. No trae los movimientos uno a uno (buscar_movimientos), ni lo que está por venir, el presupuesto o las metas (mirar_adelante), ni lo que se debe (consultar_personas).',
+    'Cuánto entró, salió y la diferencia en un periodo que ya pasó o va corriendo, con filtros y repartido por categoría, persona, cuenta, mes u otro campo. Úsala para «en qué se me fue el dinero», «cuánto vendí en mayo», «cuánto le he pagado a alguien». Entrada no es venta: incluye cobros de fiado, aportes y préstamos, y lo fiado entra al cobrarse; para ventas filtra por sus categorías. Puede comparar con el periodo anterior o con el año pasado. Sin periodo, este mes. Las transferencias entre cuentas propias no cuentan. No trae los movimientos uno a uno (buscar_movimientos), lo que está por venir, el presupuesto o las metas (mirar_adelante), ni lo que se debe (consultar_personas).',
   input: object({
     agrupar_por: oneOf(GROUPS, 'Cómo repartirlo. Por defecto, nada. gastos_pequeños junta café, colmado y otros gastos menudos que se repiten.'),
-    campo: text('Con agrupar_por "campo": el nombre del campo propio del libro, por ejemplo Fondo.'),
-    comparar: flag('true: añade las mismas cifras del periodo anterior. Si el periodo va a medias, compara los mismos días.'),
+    campo: text('Con agrupar_por "campo": el nombre del campo propio del libro, por ejemplo Fondo o Método de pago. Los de número no agrupan.'),
+    comparar: oneOf(COMPARE, 'Añade las mismas cifras de otro periodo: el anterior (mayo contra abril) o las mismas fechas del año pasado. Si el periodo va a medias, compara los mismos días.'),
     ...FILTER_PROPERTIES,
   }),
   risk: 'read',
+  // Antes comparar era sí o no.
+  adapt: ({ comparar, ...rest }) => (comparar === undefined || comparar === false ? rest : { ...rest, comparar: comparar === true ? 'periodo_anterior' : comparar }),
   async run(desk, input) {
     const { cuadra, ws } = desk;
     const { agrupar_por: name = 'nada', campo, comparar, ...asked } = input;
     if (name === 'gastos_pequeños') return smallSpend(desk, asked);
     if (asked.estado === 'anulados') throw badInput(own('estado'), own('Lo anulado no suma. Para verlo, usa buscar_movimientos.'));
+    // Con «todos» las sumas son las mismas: se quita, para no decir que se contó algo anulado.
+    if (asked.estado === 'todos') delete asked.estado;
+    // Pedir solo lo que nunca suma daría 0.00 con movimientos, que se lee como que no hubo nada.
+    if (asked.tipos?.some((t) => t === 'transferencia' || t === 'saldo_inicial') === true) {
+      throw badInput(own('tipos'), own('Las transferencias entre cuentas propias y los saldos iniciales no son dinero que entre ni salga: no se suman. Para verlos usa buscar_movimientos.'));
+    }
     const by = await groupBy(desk, name, campo);
     const { filter, said } = await movementFilter(desk, asked, { preset: 'this_month' });
     const clock = await desk.clock();
     const range = resolvePeriod(filter.period, clock);
     const counted = cashEnd(range, desk.today);
     let before: TxFilter | null = null;
-    if (comparar === true) {
+    if (comparar !== undefined) {
       if (range.from === null || range.to === null) throw badInput(own('comparar'), own('Para comparar hace falta un periodo con principio y fin.'));
-      before = { ...filter, period: sameDaysBefore({ from: range.from, to: range.to }, counted!, clock.rules) };
+      const period = comparar === 'año_pasado' ? { from: addMonths(range.from, -12), to: addMonths(counted!, -12) } : sameDaysBefore({ from: range.from, to: range.to }, counted!, clock.rules);
+      before = { ...filter, period };
     }
-    const [now, prev] = await Promise.all([cuadra.queries.summarize(ws, { filter, groupBy: by }), before === null ? null : cuadra.queries.summarize(ws, { filter: before, groupBy: by })]);
+    const spread = by.by === 'period' ? await buckets(desk, filter, by.unit, range) : filter;
+    const [now, prev, first] = await Promise.all([
+      cuadra.queries.summarize(ws, spread === null ? { filter, groupBy: { by: 'kind' } } : { filter: spread, groupBy: by }),
+      // De lo anterior solo salen los totales cuando el reparto es por tiempo.
+      before === null ? null : cuadra.queries.summarize(ws, { filter: before, groupBy: by.by === 'period' ? { by: 'kind' } : by }),
+      before === null ? null : firstDay(desk),
+    ]);
 
     const old = new Map(prev?.groups.map((g) => [g.key, g]) ?? []);
     // Una categoría en la que antes se gastaba y ahora no también es una diferencia.
     const gone = by.by === 'period' ? [] : (prev?.groups ?? []).filter((g) => !now.groups.some((n) => n.key === g.key)).map((g) => ({ ...g, inMinor: 0, outMinor: 0, netMinor: 0, count: 0 }));
-    const all = [...now.groups, ...gone].filter((g) => by.by === 'period' || g.count > 0 || old.has(g.key));
-    const groups = by.by === 'period' ? all : all.toSorted((a, b) => weight(b) - weight(a));
-    const totalOf = (r: typeof now): OutObject => figures(desk, { ...r.totals });
+    const all = spread === null ? [] : [...now.groups, ...gone].filter((g) => by.by === 'period' || g.count > 0 || old.has(g.key));
+    const groups = by.by === 'period' ? latest(all) : all.toSorted((a, b) => weight(b) - weight(a));
+    // «movimientos» son los que suman, como en Resumen: la cuenta de los totales lleva además transferencias y saldos iniciales.
+    const totalOf = (r: typeof now): OutObject => figures(desk, { ...r.totals, count: r.groups.reduce((n, g) => n + g.count, 0) });
+    const partial = before !== null && first !== null && resolvePeriod(before.period, clock).from! < first;
     return {
       value: {
         periodo: sayRange(range),
@@ -126,6 +172,8 @@ export const resumir = defineTool({
         ...totalOf(now),
         ...(now.scheduled === null ? {} : { con_fecha_futura_y_sin_contar: { entrara: desk.money(now.scheduled.inMinor), saldra: desk.money(now.scheduled.outMinor) } }),
         ...(prev === null ? {} : { periodo_anterior: { ...sayRange(resolvePeriod(before!.period, clock)), ...totalOf(prev) } }),
+        ...(partial ? { ojo_al_comparar: phrase`El libro tiene anotado desde el ${period(first!)}: el periodo con el que se compara no está completo. No saques conclusiones de la diferencia.` } : {}),
+        ...(filter.text !== undefined && now.groups.every((g) => g.count === 0) ? { si_no_aparece: own(NOT_FOUND) } : {}),
         ...(name === 'nada' ? {} : {
           reparto: rows(
             groups.map((g) => {
@@ -136,8 +184,10 @@ export const resumir = defineTool({
                 ...(prev === null || by.by === 'period' ? {} : { antes: { entro: desk.money(was?.inMinor ?? 0), salio: desk.money(was?.outMinor ?? 0) } }),
               };
             }),
+            all.length,
           ),
-          orden: by.by === 'period' ? own('por fecha') : own('primero lo que más dinero movió'),
+          orden: by.by !== 'period' ? own('primero lo que más dinero movió') : groups.length < all.length ? own('por fecha; no caben todos y van los últimos que tienen algo') : own('por fecha'),
+          ...(name === 'campo' || name === 'categoria' || name === 'persona' ? { que_es_diferencia: own('Lo que entró menos lo que salió en este periodo. No es un saldo ni lo que queda: no cuenta saldos iniciales ni traspasos, y lo que hay está en las cuentas (contexto_del_libro).') } : {}),
         }),
       },
       show: [{ kind: 'movements', filter, label: own('Ver en Movimientos') }],

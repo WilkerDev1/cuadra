@@ -187,7 +187,7 @@
     {
       "name": "resumir_dinero",
       "title": "Resumir dinero",
-      "description": "Cuánto entró, cuánto salió y la diferencia en un periodo que ya pasó o va corriendo, con los filtros que quieras y repartido por categoría, persona, cuenta, mes u otro campo. Úsala para «en qué se me fue el dinero», «cuánto vendí en mayo», «cuánto le he pagado a alguien». Puede comparar con el periodo anterior. Sin periodo, este mes. Lo que tiene fecha futura va aparte y las transferencias entre cuentas propias no cuentan. No trae los movimientos uno a uno (buscar_movimientos), ni lo que está por venir, el presupuesto o las metas (mirar_adelante), ni lo que se debe (consultar_personas).",
+      "description": "Cuánto entró, salió y la diferencia en un periodo que ya pasó o va corriendo, con filtros y repartido por categoría, persona, cuenta, mes u otro campo. Úsala para «en qué se me fue el dinero», «cuánto vendí en mayo», «cuánto le he pagado a alguien». Entrada no es venta: incluye cobros de fiado, aportes y préstamos, y lo fiado entra al cobrarse; para ventas filtra por sus categorías. Puede comparar con el periodo anterior o con el año pasado. Sin periodo, este mes. Las transferencias entre cuentas propias no cuentan. No trae los movimientos uno a uno (buscar_movimientos), lo que está por venir, el presupuesto o las metas (mirar_adelante), ni lo que se debe (consultar_personas).",
       "risk": "read",
       "modules": [],
       "anySpace": false,
@@ -214,11 +214,15 @@
           },
           "campo": {
             "type": "string",
-            "description": "Con agrupar_por \"campo\": el nombre del campo propio del libro, por ejemplo Fondo."
+            "description": "Con agrupar_por \"campo\": el nombre del campo propio del libro, por ejemplo Fondo o Método de pago. Los de número no agrupan."
           },
           "comparar": {
-            "type": "boolean",
-            "description": "true: añade las mismas cifras del periodo anterior. Si el periodo va a medias, compara los mismos días."
+            "type": "string",
+            "enum": [
+              "periodo_anterior",
+              "año_pasado"
+            ],
+            "description": "Añade las mismas cifras de otro periodo: el anterior (mayo contra abril) o las mismas fechas del año pasado. Si el periodo va a medias, compara los mismos días."
           },
           "periodo": {
             "type": "string",
@@ -393,7 +397,7 @@
     {
       "name": "ver_pendientes",
       "title": "Ver pendientes",
-      "description": "Lo que alguien tiene que atender o revisar en este libro: cobros y pagos vencidos, fijos sin anotar, cuentas en negativo, posibles duplicados, preguntas del contador, declaraciones que vencen y qué falta para cerrar el mes. Es la misma lista de pendientes que ve la persona. Úsala para «qué tengo pendiente», «hay algo raro», «qué me falta para cerrar mayo». Para la agenda completa de pagos y cobros futuros usa mirar_adelante; para todo lo que debe una persona, consultar_personas.",
+      "description": "Lo que alguien tiene que atender o revisar en este libro: cobros y pagos vencidos, fijos sin anotar, cuentas en negativo, posibles duplicados, preguntas del contador, declaraciones que vencen y qué falta para cerrar el mes. Es la misma lista de pendientes que ve la persona. Úsala para «qué tengo pendiente», «hay algo raro», «cuadró la caja», «qué me falta para cerrar mayo». Para la agenda completa de pagos y cobros futuros usa mirar_adelante; para todo lo que debe una persona, consultar_personas.",
       "risk": "read",
       "modules": [],
       "anySpace": false,
@@ -408,7 +412,7 @@
               "preguntas_del_contador",
               "cosas_raras"
             ],
-            "description": "Por defecto, todo. cierre_del_mes: los pasos que faltan. preguntas_del_contador: lo que preguntó quien lleva la contabilidad, y lo contestado. cosas_raras: movimientos o conteos que conviene mirar."
+            "description": "Por defecto, todo. cierre_del_mes: los pasos que faltan. preguntas_del_contador: lo que preguntó quien lleva la contabilidad, y lo contestado. cosas_raras: movimientos que conviene mirar y los últimos conteos de caja con su diferencia."
           },
           "mes": {
             "type": "string",
@@ -495,7 +499,7 @@
     {
       "name": "consultar_impuestos",
       "title": "Consultar impuestos",
-      "description": "Los impuestos de un negocio en República Dominicana según lo anotado: cuánto ITBIS (el impuesto a las ventas, 18 %) toca pagar un mes y de dónde sale, qué hay que declarar a la DGII (la oficina de impuestos) y cuándo vence, qué comprobantes están mal y qué tasas se usan. No presenta ni paga nada. Para calcular el impuesto de un monto suelto usa calcular.",
+      "description": "Los impuestos de un negocio en República Dominicana según lo anotado: cuánto ITBIS (el impuesto a las ventas, 18 %) toca pagar un mes y de dónde sale, qué hay que declarar a la DGII (la oficina de impuestos), cuándo vence y si ya se presentó, qué comprobantes están mal y qué tasas se usan. No presenta ni paga nada. Para calcular el impuesto de un monto suelto usa calcular.",
       "risk": "read",
       "modules": [
         "taxes"

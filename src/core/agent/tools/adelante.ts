@@ -1,4 +1,5 @@
 import { addDays } from '../../dates';
+import { isSpendable, leavesSpendable } from '../../payday';
 import type { AgendaItem, ScheduleKind, ScheduleRule } from '../../types';
 import type { ScheduleView, ScheduleAgendaItem } from '../../services/schedules';
 import type { SubscriptionStatus } from '../../services/subscriptions';
@@ -60,20 +61,32 @@ const STATUS: Record<ScheduleView['status'], string> = { active: 'en marcha', pa
 /** Los tramos que mira la proyección. */
 const horizonOf = (days: number): 30 | 60 | 90 => (days <= 30 ? 30 : days <= 60 ? 60 : 90);
 
+/** La agenda no lleva impuestos: quien pregunta qué le toca pagar tiene que saberlo. */
+const noTaxes = (desk: Desk): OutObject =>
+  desk.modules.has('taxes') ? { sin_impuestos: own('Aquí no van el ITBIS, las retenciones ni la TSS, salvo que estén anotados como fijos. Cuándo vencen está en consultar_impuestos.') } : {};
+
+/**
+ * Lo que sale es lo que deja el efectivo y el banco, con la misma regla que «Hasta que cobres»: una sola cuenta de «lo que
+ * hay que pagar». Los gastos que van a la tarjeta o salen de ahorros se dan aparte, para no contarlos dos veces.
+ */
 async function upcoming(desk: Desk, days: number): Promise<OutObject> {
   // La lista de Por venir sale de la proyección y no de la agenda: así no cuenta lo que está en pausa.
-  const [view, nameOf] = await Promise.all([desk.cuadra.forecast.get(desk.ws, { days: horizonOf(days) }), accountNames(desk)]);
+  const [view, nameOf, accounts] = await Promise.all([desk.cuadra.forecast.get(desk.ws, { days: horizonOf(days) }), accountNames(desk), desk.accounts()]);
   const to = addDays(desk.today, days);
   const items = view.items.filter((i) => i.date <= to);
-  const sum = (kind: ScheduleKind) => desk.money(items.reduce((n, i) => (i.kind === kind ? n + i.amountMinor : n), 0));
+  const pool = new Set(accounts.filter((a) => a.archivedAt === null && a.heldFor === undefined && isSpendable(a)).map((a) => a.id));
+  const total = (list: readonly ScheduleAgendaItem[]) => desk.money(list.reduce((n, i) => n + i.amountMinor, 0));
+  const aside = items.filter((i) => i.kind === 'expense' && !leavesSpendable(i, pool));
   return {
     desde: day(desk.today),
     hasta: day(to),
-    entrara: sum('income'),
-    saldra: sum('expense'),
+    entrara: total(items.filter((i) => i.kind === 'income')),
+    saldra: total(items.filter((i) => leavesSpendable(i, pool))),
+    ...(aside.length === 0 ? {} : { ademas_se_carga_a_tarjeta_o_sale_de_ahorros: total(aside) }),
     ...(items.some((i) => i.amountIsEstimate) ? { algun_monto_es_aproximado: true } : {}),
-    lista: rows(items.map((i) => agendaRow(desk, i, nameOf))),
-    nota: own('Lo atrasado va primero y está incluido en las sumas.'),
+    lista: rows(items.map((i) => ({ ...agendaRow(desk, i, nameOf), ...(i.kind === 'transfer' && leavesSpendable(i, pool) ? { cuenta_en_saldra: true } : {}) }))),
+    ...noTaxes(desk),
+    nota: own('Lo atrasado va primero y está incluido en las sumas. saldra es lo que deja el efectivo y las cuentas de banco, como en «Hasta que cobres»: entra el pago de la tarjeta y lo que pasa a ahorros o a un san, y no lo que se carga a la tarjeta.'),
   };
 }
 
@@ -131,14 +144,17 @@ async function forecast(desk: Desk, days: number): Promise<OutObject> {
     ...(f.firstBelowReserved === null ? {} : { primer_dia_en_que_toca_lo_apartado: day(f.firstBelowReserved), habria_que_sacar_de_lo_apartado: desk.money(f.reservedShortfallMinor) }),
     ...(f.approximate ? { aproximado: true } : {}),
     lo_que_se_cuenta: rows(f.items.map((i) => agendaRow(desk, i, nameOf))),
+    ...noTaxes(desk),
     nota: own('Sale de lo ya anotado, los fijos, las deudas con fecha y las tarjetas. No adivina gastos nuevos.'),
   };
 }
 
 async function payday(desk: Desk): Promise<OutObject> {
   const [p, nameOf] = await Promise.all([desk.cuadra.payday.get(desk.ws), accountNames(desk)]);
+  // No es el total de contexto_del_libro, y hay que decirlo: si no, parecen dos saldos distintos.
+  const pool = own('disponible_hoy es lo que se puede usar del efectivo y las cuentas de banco: no cuenta ahorros, tarjetas, dinero de un san ni lo apartado en metas.');
   if (p.next === null) {
-    return { proximo_cobro: own('No hay ningún ingreso fijo anotado, así que no se sabe cuándo es el próximo cobro.'), disponible_hoy: desk.money(p.availableMinor), ingresos_atrasados: rows(p.waiting.map((i) => agendaRow(desk, i, nameOf))) };
+    return { proximo_cobro: own('No hay ningún ingreso fijo anotado, así que no se sabe cuándo es el próximo cobro.'), disponible_hoy: desk.money(p.availableMinor), ingresos_atrasados: rows(p.waiting.map((i) => agendaRow(desk, i, nameOf))), nota: pool };
   }
   return {
     proximo_cobro: agendaRow(desk, p.next, nameOf),
@@ -150,6 +166,7 @@ async function payday(desk: Desk): Promise<OutObject> {
     ...(p.approximate ? { aproximado: true } : {}),
     pagos_antes_del_cobro: rows(p.outs.map((i) => agendaRow(desk, i, nameOf))),
     ...(p.waiting.length === 0 ? {} : { ingresos_atrasados_sin_contar: rows(p.waiting.map((i) => agendaRow(desk, i, nameOf))) }),
+    nota: pool,
   };
 }
 

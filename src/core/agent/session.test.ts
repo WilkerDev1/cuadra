@@ -236,7 +236,7 @@ describe('lo que escribió alguien', () => {
       expect(text, text).not.toMatch(UUID);
       expect(text).not.toMatch(/Minor|_id"|undefined|NaN|\[object/);
       // Una cifra suelta solo cuenta cosas: días, movimientos, partes, porcentaje.
-      const numbers = [...text.matchAll(/"(\p{L}[\p{L}_]*)":(-?\d[\d.]*)/gu)].filter(([, key]) => !/^(mostradas|total|movimientos|movimientos_en_total|cuantas|cuantas_opciones|cuantos|veces|faltan|numero|numeros|dias_de_credito|sin_contestar|dias_de_atraso|ronda|porcentaje|dias|dias_que_faltan|dias_que_quedan|por_atender_ahora|pasos_sin_terminar|cosas_por_arreglar|terminados|cerradas|fotos_o_pdf|fechas_atrasadas|mas_cambios|se_paso_dias)$/.test(key!));
+      const numbers = [...text.matchAll(/"(\p{L}[\p{L}_]*)":(-?\d[\d.]*)/gu)].filter(([, key]) => !/^(mostradas|total|movimientos|movimientos_en_total|cuantas|cuantas_opciones|cuantos|veces|faltan|numero|numeros|dias_de_credito|sin_contestar|dias_de_atraso|ronda|porcentaje|dias|dias_que_faltan|dias_que_quedan|por_atender_ahora|pasos_sin_terminar|cosas_por_arreglar|terminados|cerradas|fotos_o_pdf|fechas_atrasadas|mas_cambios|mas_movimientos|cuantos_otros_campos|lineas_del_banco_sin_resolver|se_paso_dias)$/.test(key!));
       expect(numbers.map(([all]) => all), c.herramienta).toEqual([]);
     }
   });
