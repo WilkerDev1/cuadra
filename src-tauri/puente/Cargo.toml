@@ -1,6 +1,6 @@
 [package]
 name = "cuadra-puente"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 description = "El puente entre Cuadra y las IA de fuera: MCP y terminal"
 license = "MIT"
 edition = "2021"
@@ -17,7 +17,7 @@ tokio = { version = "1", features = ["rt", "macros", "io-util", "net", "io-std",
 toml_edit = "0.25"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
 
 [dev-dependencies]
 rmcp = { version = "=3.17.0", default-features = false, features = ["client", "transport-child-process"] }
