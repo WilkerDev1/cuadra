@@ -15,9 +15,6 @@ import { useUiStore } from '../../app/state/uiStore';
 import { whatsAppUrl } from './logic/people';
 import { paperWords, type PaperWords } from './paper/sheet';
 
-/** Con menos sitio, la tabla no cabe entera y van filas. */
-export const TABLE_REM = 52;
-
 /** Ir a una pantalla del espacio y su `href`, para las filas que son enlaces. */
 export function usePlace(): { go: (path: string, replace?: boolean) => void; href: (path: string) => string; open: (path: string) => { href: string; onOpen: () => void } } {
   const ws = useWorkspaceId();

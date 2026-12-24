@@ -20,7 +20,8 @@ export interface SumPart {
   /** «Vencido», «Esta semana». */
   label: string;
   minor: Minor;
-  tone: SumTone;
+  /** Sin banda ni dibujo donde se vea ese color, sin él: una muestra que no señala nada confunde. */
+  tone?: SumTone;
   /** De más a menos urgente. Unas diez como mucho; el resto, juntas en una sin marca. Sin ninguna en ninguna parte, no hay banda: el dibujo es otro (`SumBands drawing`). */
   pieces: readonly SumPiece[];
 }
@@ -76,7 +77,7 @@ export function SumBand({ label, minor, currency, way, parts, swatch, note, pres
         {parts.map((p) => {
           const body = (
             <>
-              <span className="ui-sum__key" data-tone={p.tone} aria-hidden="true" />
+              {p.tone === undefined ? null : <span className="ui-sum__key" data-tone={p.tone} aria-hidden="true" />}
               <span className="ui-sum__name">{p.label}</span>
               {/* Con una sola parte, su cifra es la de arriba. */}
               {parts.length < 2 ? null : <AmountText minor={p.minor} currency={currency} size="table" neutral />}
