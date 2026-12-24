@@ -94,7 +94,8 @@ export type BridgeReason =
   | 'reported_later' // es de este mes y se informa en otro
   | 'reported_here' // es de otro mes y se informa en este
   | OutsideReason
-  | 'other';
+  | 'card_withheld' // lo que retuvo la tarjeta: no está en ningún movimiento
+  | 'other'; // la alarma: no debería salir nunca
 /** Un paso de la cifra por fecha a la de la hoja. */
 export interface BridgeStep {
   reason: BridgeReason;
@@ -442,6 +443,8 @@ function bridgeOf(b: MonthBook, sheet: It1Sheet): Pick<MonthVat, 'byDateMinor' |
   const proportional = purchases.filter((p) => p.reportMonth === b.month && p.vatProportionalMinor !== 0);
   const kept = Object.values(sheet.paid).reduce((s, column) => s + (column.find((x) => x.box === 'A55')?.amountMinor ?? 0), 0);
   step('proportional', proportional.reduce((s, p) => s + (isCreditNote(p.voucher) ? -1 : 1) * p.vatProportionalMinor, 0) - kept, proportional.flatMap((p) => b.rows.refs.get(p.id) ?? []));
+  // Se anota aparte, con lo que dice la Oficina Virtual: el libro no lo tiene por fecha.
+  step('card_withheld', -(b.rows.cardWithheldMinor ?? 0), []);
   const left = bySheetMinor - byDateMinor - steps.reduce((s, x) => s + x.effectMinor, 0);
   // La hoja calcula sobre el total del mes y cada comprobante, por su lado: medio centavo por línea.
   step(Math.abs(left) <= Math.max(1, Math.ceil(reported.lines.length / 2)) ? 'rounding' : 'other', left, []);

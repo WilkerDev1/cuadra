@@ -127,3 +127,13 @@ describe('un comprobante con cosas de dos meses y parte del ITBIS al costo', () 
     expect([await boxes(k, '2026-05', '25'), await reasons(k, '2026-05'), await reasons(k, '2026-06')]).toEqual([[90_000], [['reported_here', -45_000]], [['reported_later', 45_000]]]);
   });
 });
+
+describe('lo que retiene la tarjeta', () => {
+  it('tiene su motivo en el puente', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    await k.sell(1_000_000, { voucher: ncf('B02', 1), date: '2026-06-05', account: 'caja', pay: 'tarjeta_credito' });
+    expect(await reasons(k, '2026-06')).toEqual([]);
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-06', 23_600);
+    expect(await reasons(k, '2026-06')).toEqual([['card_withheld', -23_600]]);
+  });
+});
