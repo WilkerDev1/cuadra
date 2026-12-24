@@ -1,5 +1,7 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type HtmlTagDescriptor, type IndexHtmlTransformContext, type Plugin } from 'vite';
+import { defineConfig, runnerImport, type HtmlTagDescriptor, type IndexHtmlTransformContext, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
@@ -84,6 +86,30 @@ function bootHints(): Plugin {
   };
 }
 
+/**
+ * Las herramientas del asistente en un archivo, para quien no puede importarlas (el puente nativo y la documentación). Va
+ * en el repositorio y solo se escribe si cambió; `catalog.test.ts` falla si se quedó atrás.
+ */
+function agentCatalog(): Plugin {
+  const file = fileURLToPath(new URL('./src/core/agent/catalogo.json', import.meta.url));
+  return {
+    name: 'cuadra-agent-catalog',
+    apply: 'build',
+    async buildStart() {
+      // Con el motor de Vite: el núcleo usa `import.meta.glob`, que en este archivo no existe.
+      const { module } = await runnerImport<{ renderCatalog: () => string }>(fileURLToPath(new URL('./src/core/agent/catalog.ts', import.meta.url)));
+      const next = module.renderCatalog();
+      let now = '';
+      try {
+        now = readFileSync(file, 'utf8');
+      } catch {
+        // Todavía no existe.
+      }
+      if (now !== next) writeFileSync(file, next);
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   // Versión de package.json para los respaldos (src/app/boot.ts → CuadraDeps.appVersion).
@@ -91,6 +117,7 @@ export default defineConfig({
   plugins: [
     react(),
     bootHints(),
+    agentCatalog(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
