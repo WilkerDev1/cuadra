@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AttentionGroup, AttentionLine } from '../../../app/data/attention';
 import type { AttentionItem } from '../../../core';
-import { arrange, inPlace, isAnswer, isWorthTotalling, resolvedBetween } from './pending';
+import { arrange, inPlace, isAnswer, isWorthTotalling, resolvedBetween, sendOff } from './pending';
 
 const line = (id: string, group: AttentionGroup, patch: Partial<AttentionLine> = {}): AttentionLine =>
   ({ id, group, side: null, minor: 100, items: [{ key: id } as AttentionItem], ...patch }) as AttentionLine;
@@ -49,6 +49,17 @@ describe('lo que se acaba de resolver', () => {
     expect(ids(inPlace([a, c], [b], [a, b, c]))).toEqual(['a', 'b', 'c']);
     expect(ids(inPlace([b, c], [a], [a, b, c]))).toEqual(['a', 'b', 'c']);
     expect(ids(inPlace([], [a, b], [a, b]))).toEqual(['a', 'b']);
+  });
+
+  it('al irse deja lo demás donde estaba', () => {
+    const shown = { lines: inPlace([a, c], [b], [a, b, c]), done: [b] };
+    expect(sendOff(shown, shown)).toEqual({ lines: [a, c], done: [] });
+  });
+
+  it('si la lista cambió mientras se iba, la de antes no trae de vuelta lo que se pospuso', () => {
+    const asked = { lines: inPlace([a, c], [b], [a, b, c]), done: [b] };
+    const now = { lines: [a], done: [] };
+    expect(sendOff(now, asked)).toBe(now);
   });
 });
 
