@@ -126,7 +126,8 @@ export interface CaptureSheetDraft {
   mode: PaperMode;
   /** Lo que se repite en todas, por campo. */
   values: Record<Id, string>;
-  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[] }>;
+  /** `proposal`: la propuesta de una IA de la que salió; al guardar la fila se quita. */
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[]; proposal?: Id }>;
   /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
   papers: Array<{ id: string; name: string; text?: string }>;
   /** El lote que ya se guardó a medias: lo que queda se le añade. */

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentProposal, AgentProposalPreview, AuditEntry, Id } from '../../core';
 import { useT } from '../../i18n';
-import { Button, haptic, PencilCard, PencilRows, withTransition } from '../../ui';
+import { Button, haptic, PencilCard, PencilOpen, PencilRows, withTransition } from '../../ui';
 import { useCuadra } from '../data/CuadraProvider';
 import { errorMessage, errorToast } from '../data/errorMessage';
 import { usePushToast } from '../data/hooks';
@@ -119,6 +119,8 @@ export function ProposalCard({ proposal: p, onHold, onRelease }: ProposalCardPro
     );
 
   const [only] = view.things;
+  const open = to === null || same || phase.at === 'going' ? undefined : <PencilOpen href={hrefOf(to)} label={t('changeIt', { name: titleOf(view) })} onOpen={() => go(to)} />;
+  const voids = view.things.every((x) => x.deed === 'void');
   return (
     <div data-row={p.id} style={phase.at === 'going' ? { viewTransitionName: `pencil-${p.id}` } : undefined}>
       <PencilCard
@@ -126,18 +128,13 @@ export function ProposalCard({ proposal: p, onHold, onRelease }: ProposalCardPro
         label={titleOf(view)}
         busy={phase.at === 'going'}
         notices={[...(broken === null ? [] : [broken]), ...(same ? [t('same')] : []), ...(changed ? [t('changed')] : []), ...view.doubts]}
-        {...(broken !== null || same ? {} : { action: <Button variant="filled" size="lg" loading={phase.at === 'going'} onClick={() => void accept()}>{word}</Button> })}
-        quiet={
-          <>
-            {to === null || same ? null : <a className="ui-btn ui-btn--ghost" href={hrefOf(to)} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go(to); }}><span className="ui-btn__label">{t('change')}</span></a>}
-            <Button variant="ghost" disabled={phase.at === 'going'} onClick={discard}>{t(same ? 'remove' : 'discard')}</Button>
-          </>
-        }
+        {...(broken !== null || same ? {} : { action: <Button variant={voids ? 'danger' : 'filled'} size="lg" loading={phase.at === 'going'} onClick={() => void accept()}>{word}</Button> })}
+        quiet={<Button variant="ghost" size="lg" disabled={phase.at === 'going'} onClick={discard}>{t(same ? 'remove' : 'discard')}</Button>}
       >
         {view.things.length > 1 ? (
-          <PencilRows>{view.things.map((x) => <div key={x.id}><ThingRow thing={x} /></div>)}</PencilRows>
+          <PencilRows title={t('many', { n: view.things.length })} open={open}>{view.things.map((x) => <div key={x.id}><ThingRow thing={x} /></div>)}</PencilRows>
         ) : only === undefined ? null : (
-          <ThingEntry thing={only} />
+          <ThingEntry thing={only} open={open} />
         )}
       </PencilCard>
     </div>

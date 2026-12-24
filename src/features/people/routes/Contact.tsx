@@ -11,6 +11,7 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
+import { useProposed } from '../../../app/proposals/useProposed';
 import { hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
 import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, type ContactDetail } from '../../../core';
@@ -160,10 +161,14 @@ function Facts({ c }: { c: ContactDetail }) {
   const save = (patch: Parameters<typeof cuadra.contacts.update>[1], opts?: Parameters<typeof cuadra.contacts.update>[2]) => cuadra.contacts.update(c.id, patch, opts);
   /** El que se acaba de pedir: sale vacío y abierto. */
   const [adding, setAdding] = useState<string | null>(null);
-  const open = (id: string) => (adding === id ? { startOpen: true } : {});
+  // Lo que propone una IA llega escrito y abierto en su dato; guardarlo lo cierra como si se hubiera tecleado.
+  const { pending, proposed, onSaved } = useProposed();
+  const said = (id: string): string | null => { const v = proposed?.changeOf(c.id, `contact:${id}`); return typeof v === 'string' ? v : null; };
+  const open = (id: string) => { const text = said(id); return text !== null ? { startOpen: true, startText: text } : adding === id ? { startOpen: true } : {}; };
+  if (pending) return null;
   const taxId = c.taxId === null ? '' : formatTaxId(c.taxId);
   const text = (id: 'phone' | 'email' | 'address' | 'legalName'): DetailRow => ({
-    id, label: t(`contacts.${id}`), value: <EditableField label={t(`contacts.${id}`)} value={c[id]} placeholder={t(`contacts.${id}.add`)} {...open(id)} onSave={(v) => save({ [id]: v })} />,
+    id, label: t(`contacts.${id}`), value: <EditableField label={t(`contacts.${id}`)} value={c[id]} placeholder={t(`contacts.${id}.add`)} {...open(id)} onSave={async (v) => { await save({ [id]: v }); if (said(id) !== null) onSaved(); }} />,
   });
   const rows: DetailRow[] = [
     text('phone'),

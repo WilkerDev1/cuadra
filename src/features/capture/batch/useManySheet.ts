@@ -101,7 +101,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     const { rows, papers, ...rest } = data;
     const written = rows.filter((r) => !isBlank(r));
     const nothing = written.length === 0 && papers.length === 0 && data.paper.trim() === '';
-    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line, paper, taxes }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }), ...(taxes === undefined ? {} : { taxes }) })) });
+    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line, paper, taxes, proposal }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }), ...(taxes === undefined ? {} : { taxes }), ...(proposal === undefined ? {} : { proposal }) })) });
   }, [data, onDraft]);
 
   const yes = tGlobal('ui.yes');

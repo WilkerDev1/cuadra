@@ -34,6 +34,8 @@ export interface SheetRow extends GridRow {
   photo?: string;
   /** Los impuestos de la fila del lote que se repite. */
   taxes?: readonly TaxInput[];
+  /** La propuesta de una IA de la que salió. */
+  proposal?: Id;
 }
 
 /** Lo que se dice una vez para todas. */

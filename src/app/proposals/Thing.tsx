@@ -61,7 +61,7 @@ const TITLE = new Set(['description', 'name', 'contact:name', 'label']);
 /** Si lo que cambia es el nombre, el viejo va tachado en su mismo sitio y no se repite debajo. */
 const renameIn = (x: ProposedThing) => (x.deed === 'edit' ? x.lines.find((l) => TITLE.has(l.path) && l.new === x.title) : undefined);
 
-export function ThingEntry({ thing: x }: { thing: ProposedThing }) {
+export function ThingEntry({ thing: x, open }: { thing: ProposedThing; open?: ReactNode }) {
   const t = useT('assistant');
   const money = useMoneyFormat();
   const currency = useCurrency();
@@ -93,6 +93,7 @@ export function ThingEntry({ thing: x }: { thing: ProposedThing }) {
       })}
       changes={changes}
       quote={x.reason}
+      open={open}
     />
   );
 }

@@ -6,6 +6,9 @@ import type { ProposalView } from './read';
 
 export const PROPOSAL_PARAM = 'propuesta';
 
+/** Los datos de una persona que se escriben en su sitio tal como son. De uno en uno: cada uno se guarda solo. */
+const IN_PLACE = new Set(['contact:phone', 'contact:email', 'contact:address']);
+
 export function editPath(ws: Id, proposalId: Id, { things }: Pick<ProposalView, 'things'>): string | null {
   const [thing] = things;
   if (thing === undefined) return null;
@@ -24,6 +27,6 @@ export function editPath(ws: Id, proposalId: Id, { things }: Pick<ProposalView, 
   }
   if (deed !== 'edit' || entityId === null) return null;
   if (type === 'transaction') return to('nuevo', { editar: entityId });
-  if (type === 'option' && thing.contact) return to(`personas/${entityId}`);
+  if (type === 'option' && thing.contact && thing.lines.length === 1 && IN_PLACE.has(thing.lines[0]!.path)) return to(`personas/${entityId}`);
   return null;
 }

@@ -3,6 +3,7 @@ import { isOpenAccount } from '../../../core';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { bornWith, useProposed } from '../../../app/proposals/useProposed';
 import { useAskedFor } from '../../../app/registry/sheet';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -32,7 +33,8 @@ function Transfer() {
   useEffect(() => clearInbox(delivered), [delivered]);
   const dup = useCuadraQuery({ ...captureDefs.duplicate(ws, fromTx ?? ''), enabled: fromTx !== null });
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
-  if (accounts.isPending || defaults.isPending || (fromTx !== null && dup.isPending)) return <Loading />;
+  const { pending, proposed, onSaved } = useProposed();
+  if (accounts.isPending || defaults.isPending || pending || (fromTx !== null && dup.isPending)) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   if (fromTx !== null && dup.isError) return <LoadError error={dup.error} onRetry={() => void dup.refetch()} />;
   const active = accounts.data.filter((a) => isOpenAccount(a));
@@ -45,6 +47,16 @@ function Transfer() {
     return (
       <TransferForm
         initial={{ fromId: pair.fromId, toId: pair.toId, expr: exprFromMinor(d.amountMinor, currency.minorDigits), date: d.date, description: d.description, notes: d.notes ?? '' }}
+      />
+    );
+  }
+  const asked = proposed?.things[0];
+  if (proposed != null && asked?.minor != null) {
+    const pair = defaultPair(accounts.data, asked.accountId, asked.toAccountId);
+    return (
+      <TransferForm
+        initial={{ fromId: pair.fromId, toId: pair.toId, expr: exprFromMinor(asked.minor, currency.minorDigits), date: asked.date ?? today, description: asked.title, notes: bornWith(proposed, asked.entityId ?? '').notes }}
+        onSaved={onSaved}
       />
     );
   }

@@ -86,6 +86,8 @@ export interface EntryFormProps {
   original?: Transaction;
   /** Solo al crear desde cero: la entrada de texto y lo que ya traiga puesto. Es también cuando se rellena lo habitual. */
   quick?: EntryQuick;
+  /** Ya quedó guardado, antes de cerrar. */
+  onSaved?: () => void;
 }
 
 export interface EntryQuick {
@@ -100,7 +102,7 @@ export interface EntryQuick {
   open: boolean;
 }
 
-export function EntryForm({ initial, accountSaid: asked = false, kindSaid: askedKind = false, parts, original, quick }: EntryFormProps) {
+export function EntryForm({ initial, accountSaid: asked = false, kindSaid: askedKind = false, parts, original, quick, onSaved }: EntryFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const go = useGo();
@@ -504,6 +506,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
         const accountId = state.accountId ?? original.accountId;
         if (!isEmptyPatch(p) || accountId !== original.accountId) await update.mutateAsync({ tx: original, patch: p, accountId });
         setDirty(false);
+        onSaved?.();
         sheet.back();
         return;
       }
@@ -519,6 +522,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
         const read = paper !== null && paper.known === null ? paper : null;
         ({ saved, group } = (await createWithPaper.mutateAsync({ d, ready: await readyPapers(files), read })).value);
       } else saved = lines !== null ? (await createSplit.mutateAsync(splitDraft(d, lines, category?.id))).value.parts[0]! : tax.on ? (await tax.pay(d)).value.payment : (await create.mutateAsync(d)).value;
+      onSaved?.();
       if (accountSaid) void saveLastAccount(d.accountId).catch(() => undefined);
       // Anotado antes de que el QR se dejara leer: se le pone al acabar, como a cualquiera ya anotado.
       if (paper === null && invoice.searching) void backMovement(saved.id, files, group);

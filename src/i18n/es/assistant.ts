@@ -14,7 +14,7 @@ export default {
   'do.accept': 'Aceptar',
   'do.addMany': 'Anotar los {n}',
   'do.acceptMany': 'Aceptar los {n} cambios',
-  change: 'Cambiar',
+  changeIt: 'Cambiar {name}',
   discard: 'Descartar',
   remove: 'Quitar',
   undo: 'Deshacer',

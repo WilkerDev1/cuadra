@@ -1,7 +1,7 @@
 // Lo que todavía no está en el libro: la misma fila que quedará en él, a lápiz. El distintivo va solo en su contorno y el
 // renglón, punteado; al pasar a tinta se rellena y la raya se vuelve continua. No sabe de propuestas ni de quién las hizo.
 import type { ReactNode, Ref } from 'react';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Pencil as PencilIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
 
@@ -16,7 +16,7 @@ export interface PencilCardProps {
   notices?: readonly ReactNode[];
   /** El botón que dice lo que hace. */
   action?: ReactNode;
-  /** Los callados: Cambiar, Descartar. */
+  /** Lo callado, en su misma línea: Descartar. */
   quiet?: ReactNode;
   /** Nombre de la tarjeta para un lector de pantalla. */
   label: string;
@@ -41,8 +41,8 @@ export function PencilCard({ state = 'draft', play = false, notices = [], action
       {children}
       {action === undefined && quiet === undefined ? null : (
         <div className="ui-pencil__do">
-          {action}
           {quiet === undefined ? null : <div className="ui-pencil__quiet">{quiet}</div>}
+          {action}
         </div>
       )}
     </article>
@@ -74,6 +74,33 @@ export interface PencilEntryProps {
   changes?: readonly PencilChange[];
   /** Por qué, dicho por quien lo propone. */
   quote?: string | null;
+  /** `<PencilOpen>`: tocarla en cualquier parte la abre para cambiarla. */
+  open?: ReactNode;
+}
+
+export interface PencilOpenProps {
+  href: string;
+  /** «Cambiar Botellones de agua». */
+  label: string;
+  onOpen: () => void;
+}
+
+/** El lápiz de la esquina. El enlace cubre la cosa entera, como el de una fila; con Ctrl se abre aparte. */
+export function PencilOpen({ href, label, onOpen }: PencilOpenProps) {
+  return (
+    <a
+      className="ui-pencil__open"
+      href={href}
+      aria-label={label}
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        onOpen();
+      }}
+    >
+      <PencilIcon aria-hidden="true" />
+    </a>
+  );
 }
 
 function Title({ was, struck, children }: { was: ReactNode; struck: boolean; children: ReactNode }) {
@@ -104,15 +131,13 @@ function Changes({ list }: { list: readonly PencilChange[] }) {
 }
 
 /** Una sola cosa, entera: qué es, cuánto y, si algo cambia, lo que decía tachado. */
-export function PencilEntry({ mark, title, was, meta, figure, figureWas, struck = false, parts = [], changes = [], quote = null }: PencilEntryProps) {
+export function PencilEntry({ mark, title, was, meta, figure, figureWas, struck = false, parts = [], changes = [], quote = null, open }: PencilEntryProps) {
   return (
     <div className="ui-pencil__entry">
-      <div className="ui-pencil__who">
-        <span className="ui-pencil__mark">{mark}</span>
-        <div className="ui-pencil__name">
-          <Title was={was} struck={struck}>{title}</Title>
-          {meta === undefined ? null : <p className="ui-pencil__meta">{meta}</p>}
-        </div>
+      <span className="ui-pencil__mark">{mark}</span>
+      <div className="ui-pencil__name">
+        <Title was={was} struck={struck}>{title}</Title>
+        {meta === undefined ? null : <p className="ui-pencil__meta">{meta}</p>}
       </div>
       {figure === undefined ? null : (
         <div className="ui-pencil__figure">
@@ -133,6 +158,7 @@ export function PencilEntry({ mark, title, was, meta, figure, figureWas, struck 
       )}
       <Changes list={changes} />
       {quote === null ? null : <p className="ui-pencil__quote">«{quote}»</p>}
+      {open}
     </div>
   );
 }
@@ -169,11 +195,17 @@ export function PencilRow({ mark, title, was, meta, amount, amountWas, struck = 
   );
 }
 
-/** Varias, un renglón cada una. */
-export function PencilRows({ children, label }: { children: ReactNode; label?: string }) {
+/** Varias, un renglón cada una. Si se pueden cambiar, arriba va cuántas son con su lápiz (`PencilOpen`). */
+export function PencilRows({ children, title, open }: { children: ReactNode; title?: ReactNode; open?: ReactNode }) {
+  const rows = <div className="ui-pencil__rows">{children}</div>;
+  if (open === undefined) return rows;
   return (
-    <div className="ui-pencil__rows" role={label === undefined ? undefined : 'group'} aria-label={label}>
-      {children}
+    <div className="ui-pencil__set">
+      <div className="ui-pencil__head">
+        <h3 className="ui-pencil__title">{title}</h3>
+        {open}
+      </div>
+      {rows}
     </div>
   );
 }
