@@ -2,7 +2,7 @@
 // del PDF dice sin duda) entra donde no se había escrito nada; lo que falta se queda vacío y se marca, nunca se inventa.
 // Puro: el papel lo mira components/usePhotoInvoice.
 import { evaluateExpression } from '../../../ui/domain/amountLogic';
-import { normalizeSearch, type Field, type FieldOption, type FieldValue, type FieldValues, type Id, type IsoDate, type Minor, type PaperReading, type Tax, type TaxInput, type TxDraft } from '../../../core';
+import { normalizeSearch, paperFits, type Field, type FieldOption, type FieldValue, type FieldValues, type Id, type IsoDate, type Minor, type PaperReading, type Tax, type TaxInput, type TxDraft } from '../../../core';
 import { exprFromMinor } from './amount';
 import { fieldValueEquals, type EntryState } from './entry';
 import { valueFits } from './quick';
@@ -26,6 +26,8 @@ export interface FillInvoice extends InvoiceContext {
   force?: boolean;
   /** Otra anotación de una factura ya anotada: su número se queda en la primera. */
   again?: boolean;
+  /** El tipo lo dijo la persona o el enlace, y no es solo el de siempre. */
+  kindSaid?: boolean;
 }
 
 /** Los comprobantes fiscales van en pesos: en un libro en otra moneda ese total no es el del libro. */
@@ -123,9 +125,10 @@ function paperValues(r: PaperReading, fields: InvoiceContext['fields']): Array<{
   return out;
 }
 
-export function fillInvoice(state: EntryState, r: PaperReading, { fields, currency, openedOn, closedThrough, taxRules, force = false, again = false }: FillInvoice): EntryState {
-  // Sin el RNC propio no se sabe si es compra o venta: se queda el tipo que tenía puesto.
-  const kind = r.draft.warnings.includes('own_unknown') ? state.kind : r.kind;
+export function fillInvoice(state: EntryState, r: PaperReading, { fields, currency, openedOn, closedThrough, taxRules, force = false, again = false, kindSaid = false }: FillInvoice): EntryState {
+  // Sin el RNC propio el papel no sabe de qué lado está: vale lo que dijo la persona y, si no dijo nada, lo que es casi
+  // siempre un papel que se guarda, una compra. Nunca el tipo que más se anota.
+  const kind = kindSaid && paperFits(r, state.kind) ? state.kind : r.kind;
   const values: FieldValues = {};
   for (const [id, v] of Object.entries(state.values)) if (kind === state.kind || valueFits(fields, id, v, kind)) values[id] = v;
   const number = again ? fieldOf(fields, 'reference')?.id : undefined;
@@ -159,12 +162,14 @@ export interface InvoiceMarks {
   other: readonly PaperPart[];
   /** El total del papel cuando el libro va en otra moneda: no se pone, pero se dice. */
   pesos: Minor | null;
+  /** El papel es de este otro tipo: su número, de quién es y su ITBIS no van en el que está puesto. */
+  turn: 'income' | 'expense' | null;
 }
 
-export const NO_MARKS: InvoiceMarks = { read: new Set(), fromPdf: new Set(), missing: [], other: [], pesos: null };
+export const NO_MARKS: InvoiceMarks = { read: new Set(), fromPdf: new Set(), missing: [], other: [], pesos: null, turn: null };
 
 /** Cómo va el formulario frente al papel. Sale de lo que hay puesto ahora: al rellenar o corregir algo, su marca cambia. */
-export function invoiceMarks(state: EntryState, r: PaperReading, { fields, currency, closedThrough, taxRules, taxes }: InvoiceContext & { /** El espacio lleva impuestos. */ taxes: boolean }): InvoiceMarks {
+export function invoiceMarks(state: EntryState, r: PaperReading, { fields, currency, closedThrough, taxRules, taxes, again = false }: InvoiceContext & Pick<FillInvoice, 'again'> & { /** El espacio lleva impuestos. */ taxes: boolean }): InvoiceMarks {
   const read = new Set<PaperPart>();
   const fromPdf = new Set<PaperPart>();
   const missing: PaperPart[] = [];
@@ -187,10 +192,16 @@ export function invoiceMarks(state: EntryState, r: PaperReading, { fields, curre
   if (state.description.trim() === '') missing.push('description');
   // Un concepto propio no contradice al papel: solo se marca el que salió de él.
   else if (concept !== null && state.description === concept) compare('description', true, false, true, true);
+  const pesos = amount === null ? r.amountMinor : null;
+  // Puesto en el otro sentido, de lo demás no hay nada que marcar ni que discutir: se dice qué es el papel.
+  if (!paperFits(r, state.kind)) return { read, fromPdf, missing, other: [], pesos, turn: r.kind };
   const who = whoOf(r, fields);
+  const number = again ? fieldOf(fields, 'reference')?.id : undefined;
   for (const { id, value } of paperValues(r, fields)) {
     // Un nombre leído que aún no tiene ficha no falta: se ofrece crearla.
     if (id === who?.id && state.values[id] === undefined && newContactName(r, fields) !== null) continue;
+    // Otra anotación de la misma factura va sin su número a propósito.
+    if (id === number) continue;
     compare(`field:${id}`, value !== null, state.values[id] === undefined, value !== null && fieldValueEquals(state.values[id], value), id === who?.id && who.fromPdf);
   }
   const vat = amount === null ? null : paperTaxes(r, taxRules, state.kind, r.draft.date ?? state.date);
@@ -203,5 +214,5 @@ export function invoiceMarks(state: EntryState, r: PaperReading, { fields, curre
   }
   // El de una factura de consumo no se adelanta: no hace falta copiarlo.
   else if (taxes && vat === null && r.draft.vatMinor > 0 && !r.draft.warnings.includes('no_credit') && chosen.length === 0) missing.push('taxes');
-  return { read, fromPdf, missing, other, pesos: amount === null ? r.amountMinor : null };
+  return { read, fromPdf, missing, other, pesos, turn: null };
 }

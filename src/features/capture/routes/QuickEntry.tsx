@@ -68,13 +68,18 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, ...(defaults.data?.accountIds ?? [])]);
   if (accountId === null) return <NoAccounts />;
-  const kind = params.kind === 'income' || params.kind === 'expense' ? params.kind : (defaults.data?.kind ?? 'expense');
+  const usual = defaults.data?.kind ?? 'expense';
+  const asked = params.kind === 'income' || params.kind === 'expense' ? params.kind : null;
+  // Nacida de un papel, lo que se anota es casi siempre una salida: el tipo que más se usa no dice nada de él.
+  const kind = asked ?? (file !== null ? 'expense' : usual);
   const expr = monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '';
   return (
     <EntryForm
       key={textMode ? 'texto' : 'campos'}
       initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
       accountSaid={params.accountId === accountId}
+      // El botón «Anotar» también pone el tipo en la dirección: si es el de siempre, nadie lo ha elegido.
+      kindSaid={asked !== null && asked !== usual}
       quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, file, open: textMode }}
     />
   );

@@ -399,7 +399,7 @@ export {
   type TaxRules,
   printedTaxes,
 } from './tax-math';
-export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
+export { isCreditNote, looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
 export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
 export {
   AGING_BUCKETS,
@@ -574,7 +574,7 @@ export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
 export type { It1Check, It1Sheet } from './fiscal/do/sheets/it1';
 export type { SheetBox } from './fiscal/do/sheets/sheet';
-export type { EcfWarning } from './fiscal/do/ecf/draft';
+export { paperFits, type EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';

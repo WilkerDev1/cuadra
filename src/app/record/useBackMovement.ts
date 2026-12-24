@@ -2,7 +2,7 @@
 // mismo monto, al momento y con «Deshacer»; con otro, se dice y se deja a mano. Si el papel no trae factura no se dice nada.
 import { useCallback } from 'react';
 import { DEFAULT_CURRENCY } from '../../ui';
-import { isDomainError, Money, type EcfReading, type Id, type Minor, type Transaction } from '../../core';
+import { isDomainError, Money, paperFits, type EcfReading, type Id, type Minor, type Transaction } from '../../core';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
 import { useCuadra } from '../data/CuadraProvider';
@@ -22,7 +22,7 @@ export type Fit = 'known' | 'same' | 'other_amount' | null;
 export function fitOf(tx: Pick<Transaction, 'kind' | 'status' | 'amountMinor'>, r: EcfReading, hasVoucher: boolean, splitMinor: Minor | null = null): Fit {
   if (tx.status !== 'active' || (tx.kind !== 'income' && tx.kind !== 'expense')) return null;
   if (r.known !== null) return 'known';
-  if (hasVoucher || (r.kind !== tx.kind && !r.draft.warnings.includes('own_unknown'))) return null;
+  if (hasVoucher || !paperFits(r, tx.kind)) return null;
   const amount = splitMinor ?? tx.amountMinor;
   return amount === r.amountMinor || amount === r.document.totalMinor ? 'same' : 'other_amount';
 }

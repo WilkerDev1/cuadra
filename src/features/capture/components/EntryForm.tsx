@@ -26,7 +26,7 @@ import { backWithEcf, knownPath } from '../../../app/record/ecfPhoto';
 import { useBackMovement } from '../../../app/record/useBackMovement';
 import { isPdf } from '../../../app/record/pdfPaper';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { computeTaxes, electronicExempts, formatTaxId, isDomainError, isOpenAccount, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { computeTaxes, electronicExempts, formatTaxId, isDomainError, isOpenAccount, paperFits, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { ACCOUNT_ICON, Button, ButtonGroup, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
@@ -78,6 +78,8 @@ export interface EntryFormProps {
   initial: EntryState;
   /** La cuenta la pidió la persona o el enlace, y no es solo la de siempre. */
   accountSaid?: boolean;
+  /** El tipo lo pidió el enlace, y no es solo el que más se usa. */
+  kindSaid?: boolean;
   /** Las partes de la compra dividida que se duplica. */
   parts?: readonly PartLine[];
   /** Editar: el movimiento tal como está guardado. */
@@ -98,7 +100,7 @@ export interface EntryQuick {
   open: boolean;
 }
 
-export function EntryForm({ initial, accountSaid: asked = false, parts, original, quick }: EntryFormProps) {
+export function EntryForm({ initial, accountSaid: asked = false, kindSaid: askedKind = false, parts, original, quick }: EntryFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const go = useGo();
@@ -121,6 +123,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     return draft === undefined ? initial : fillEntry(initial, draft, quick!.reading!.fields, currency.minorDigits);
   });
   const [accountSaid, setAccountSaid] = useState(asked || said.accountId !== initial.accountId);
+  const [kindSaid, setKindSaid] = useState(askedKind);
   const [declined, setDeclined] = useState<ReadonlySet<ProposedPart>>(NOTHING);
   const [lines, setLines] = useState<readonly PartLine[] | null>(parts ?? null);
   const [files, setFiles] = useState<readonly File[]>(() => (quick?.file == null ? [] : [quick.file]));
@@ -271,8 +274,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       return;
     }
     if (kind === state.kind) return;
-    // Al crear, las categorías de un tipo no sirven para el otro: se vacían. Al editar se conservan.
-    patch(editing ? { kind } : { kind, values: {} });
+    setKindSaid(true);
+    if (editing) patch({ kind });
+    else turnKind(kind);
     setLines(null);
   };
 
@@ -304,28 +308,47 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const [again, setAgain] = useState<PaperReading | null>(null);
   const closingQuery = useCuadraQuery(queryDefs.closing(ws));
   const closedThrough = closingQuery.data?.closing?.throughDate ?? null;
+  /** Para poner el ITBIS que diga un PDF. */
+  const taxRules = taxesOn ? allTaxes : undefined;
+  const paperContext = { fields, currency, openedOn: baseline.date, closedThrough, taxRules };
   /** `anyway`: aunque ya esté anotada. */
   const putPaper = (read: PaperReading | null, { force = false, anyway = false } = {}) => {
     const last = paperBy.current;
     const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
-    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { fields, currency, openedOn: baseline.date, closedThrough, taxRules, force, again: read.known !== null });
+    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { ...paperContext, force, again: read.known !== null, kindSaid });
     paperBy.current = after === before ? null : { before, after };
     setSaid(after);
     setMinor(minorOf(after.expr));
     setErrors([]);
     setSaveError(null);
   };
-  /** Para poner el ITBIS que diga un PDF. */
-  const taxRules = taxesOn ? allTaxes : undefined;
   // Con el cierre a la vista antes de leer: una fecha de entonces no llega a ponerse.
   const invoice = usePhotoInvoice({ files, ready: !editing && schema.data !== undefined && closingQuery.data !== undefined && (!taxesOn || allTaxes !== undefined), wanted: !editing && currency.code === 'DOP', onReading: putPaper });
   const repeated = invoice.reading !== null && invoice.reading.known !== null && again !== invoice.reading;
   const paper = repeated ? null : invoice.reading;
-  const marks = paper === null ? NO_MARKS : invoiceMarks(state, paper, { fields, currency, closedThrough, taxRules, taxes: taxesOn });
+  const marks = paper === null ? NO_MARKS : invoiceMarks(state, paper, { ...paperContext, taxes: taxesOn, again: paper.known !== null });
+  /**
+   * Cambiar de tipo al crear: las categorías de uno no sirven para el otro y se vacían. Con una factura puesta, su número,
+   * de quién es y su ITBIS solo valen en su sentido: al otro no van y, al volver, vuelven.
+   */
+  const turnKind = (kind: 'income' | 'expense') => {
+    const turned: EntryState = { ...latest.current, kind, values: {} };
+    const last = paperBy.current;
+    if (paper !== null && last !== null && paperFits(paper, kind)) {
+      const after = fillInvoice(turned, paper, { ...paperContext, again: paper.known !== null, kindSaid: true });
+      paperBy.current = { before: { ...last.before, kind }, after };
+      setSaid(after);
+    } else {
+      // Los impuestos que puso el papel se van con él; los que marcó la persona, no.
+      if (last !== null && turned.taxes === last.after.taxes && last.after.taxes !== last.before.taxes) delete turned.taxes;
+      setSaid(turned);
+    }
+    setSaveError(null);
+  };
   const fromPdfFile = invoice.file !== null && isPdf(invoice.file);
   const mark = (part: PaperPart) => (marks.read.has(part) || marks.missing.includes(part) ? <PaperMark part={part} marks={marks} pdf={fromPdfFile} /> : undefined);
   /** El ITBIS con los montos del PDF, mientras el monto y los impuestos sigan siendo los suyos. */
-  const paperTax = paper === null || minor === null ? null : paperTaxes(paper, taxRules, state.kind, paper.draft.date ?? day);
+  const paperTax = paper === null || minor === null || !paperFits(paper, state.kind) ? null : paperTaxes(paper, taxRules, state.kind, paper.draft.date ?? day);
   const paperLines = useMemo(() => {
     if (!paperApplies(paperTax, minor, state.taxes) || allTaxes === undefined) return undefined;
     return computeTaxes('total', minor!, paperTax.inputs, new Map(allTaxes.map((x) => [x.id, x]))).lines;
@@ -497,6 +520,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
 
   /** El número ya va en su campo; esto dice que salió del QR, la fecha del papel y de quién es. */
   const backWithPaper = (id: Id, read: PaperReading) => {
+    // El número de una compra no respalda una entrada, ni al revés.
+    if (!paperFits(read, state.kind)) return;
     const written = referenceId === undefined ? undefined : state.values[referenceId];
     // Se corrigió a mano: manda lo escrito.
     if (written !== undefined && (written.type !== 'text' || written.value.trim().toUpperCase() !== read.draft.voucher)) return;
@@ -647,6 +672,11 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       nameOf={nameOfPart}
       paper={marks.other.map(onPaper).join(' · ')}
       onUsePaper={() => putPaper(paper, { force: true, anyway: true })}
+      onTurn={(kind) => {
+        changeKind(kind);
+        // El botón se va con el aviso: el foco vuelve al monto.
+        setFocusSignal((n) => n + 1);
+      }}
       onPart={goToPart}
       create={toCreate === null || contactId === undefined ? null : { name: toCreate, run: async () => setValue(contactId, { type: 'list', optionId: await createContact(toCreate) }) }}
       onReplace={(next) => setFiles(files.map((f) => (f === shown ? next : f)))}

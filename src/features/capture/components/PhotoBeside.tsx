@@ -7,7 +7,7 @@ import { CircleAlert, CircleDashed, FileText, QrCode, UserPlus } from 'lucide-re
 import { PdfPassword } from '../../../app/record/PdfPassword';
 import { isPdf } from '../../../app/record/pdfPaper';
 import { PendingViewer, usePhotoUrl } from '../../../app/record/Receipts';
-import type { EcfWarning } from '../../../core';
+import { isCreditNote, type EcfWarning } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate, formatMoney } from '../../../i18n/format';
 import { Button, Chip, LoadingIndicator } from '../../../ui';
@@ -30,6 +30,8 @@ export interface PhotoBesideProps {
   /** Lo del papel que no coincide con lo escrito. */
   paper: string;
   onUsePaper: () => void;
+  /** Pasar al tipo del papel. */
+  onTurn: (kind: 'income' | 'expense') => void;
   onPart: (part: PaperPart) => void;
   onReplace: (file: File) => void;
   onRemove: () => void;
@@ -45,7 +47,7 @@ export interface PhotoBesideProps {
   create: { name: string; run: () => Promise<void> } | null;
 }
 
-export function PhotoBeside({ invoice, marks, keypad, nameOf, paper, onUsePaper, onPart, onReplace, onRemove, repeated, nudge, closed, fieldsBelow, create }: PhotoBesideProps) {
+export function PhotoBeside({ invoice, marks, keypad, nameOf, paper, onUsePaper, onTurn, onPart, onReplace, onRemove, repeated, nudge, closed, fieldsBelow, create }: PhotoBesideProps) {
   const t = useT('capture');
   const tc = useT('common');
   const [open, setOpen] = useState(false);
@@ -64,7 +66,7 @@ export function PhotoBeside({ invoice, marks, keypad, nameOf, paper, onUsePaper,
   const detail = reading === null ? '' : [reading.draft.voucher, reading.contact?.name ?? reading.paper?.name].filter(Boolean).join(' · ');
   const offered = repeated === null ? create : null;
   // En el teléfono, el monto, el concepto y la fecha ya se ven en el papel: aquí va solo lo que no está a la vista.
-  const lacks = keypad && !fieldsBelow && marks.other.length === 0 ? marks.missing.filter((part) => part === 'taxes' || part.startsWith('field:')) : [];
+  const lacks = keypad && !fieldsBelow && marks.other.length === 0 && marks.turn === null ? marks.missing.filter((part) => part === 'taxes' || part.startsWith('field:')) : [];
   const enlarge = () => setOpen(true);
   const enlargeLabel = t(pdf ? 'invoice.enlargePdf' : 'invoice.enlarge');
   const shown = url === null ? <LoadingIndicator label={tc('receipt.preparing')} /> : <img src={url} alt="" decoding="async" draggable={false} />;
@@ -130,6 +132,14 @@ export function PhotoBeside({ invoice, marks, keypad, nameOf, paper, onUsePaper,
       {warning === undefined ? null : <Note>{t(`fiscal.ecf.${warning}`)}</Note>}
       {marks.pesos === null ? null : <Note>{t('invoice.differs', { paper: formatMoney(marks.pesos, { currency: 'DOP' }) })}</Note>}
       {problem === null ? null : <Note>{problem}</Note>}
+      {marks.turn === null ? null : (
+        <Note>
+          {t(isCreditNote(reading?.draft.voucher ?? null) ? 'invoice.isNote' : marks.turn === 'expense' ? 'invoice.isPurchase' : 'invoice.isSale')}{' '}
+          <button type="button" className="cap-photo__link" onClick={() => onTurn(marks.turn!)}>
+            {t(`invoice.turn.${marks.turn}`)}
+          </button>
+        </Note>
+      )}
       {marks.other.length === 0 ? null : (
         <Note>
           {t('invoice.differs', { paper })}{' '}

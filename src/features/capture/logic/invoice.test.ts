@@ -26,7 +26,7 @@ describe('una factura leída de su foto', () => {
     expect(s).toMatchObject({ kind: 'expense', expr: '11800', date: '2026-11-05', description: '', values: { ref: { type: 'text', value: 'E310000000451' } } });
     expect(s.values['who']).toBeUndefined();
     expect(s.taxes).toBeUndefined();
-    expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), fromPdf: new Set(), missing: ['description', 'field:who', 'taxes'], other: [], pesos: null });
+    expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), fromPdf: new Set(), missing: ['description', 'field:who', 'taxes'], other: [], pesos: null, turn: null });
   });
 
   it('si el libro lleva la fecha de la factura, también la pone; y si el QR no la trae, no la pide dos veces', () => {
@@ -70,12 +70,38 @@ describe('una factura leída de su foto', () => {
     expect(fill(s, r, true)).toMatchObject({ expr: '11800', date: '2026-11-05', description: 'Gomas' });
   });
 
-  it('una venta mía pasa a entrada y suelta la categoría de gasto; sin mi RNC no se adivina', () => {
+  it('una venta mía pasa a entrada y suelta la categoría de gasto', () => {
     const luz = said({ values: { cat: { type: 'list', optionId: 'luz' } } });
     expect(fill(luz, reading({ kind: 'income' }))).toMatchObject({ kind: 'income' });
     expect(fill(luz, reading({ kind: 'income' })).values['cat']).toBeUndefined();
-    const entrada = said({ kind: 'income', values: { cat: { type: 'list', optionId: 'ventas' } } });
-    expect(fill(entrada, reading({ warnings: ['own_unknown'] }))).toMatchObject({ kind: 'income', values: { cat: { optionId: 'ventas' } } });
+  });
+
+  it('sin mi RNC vale lo que dijo la persona; si no dijo nada es una compra, no el tipo que más se anota', () => {
+    const r = reading({ warnings: ['own_unknown'] });
+    const usual = said({ kind: 'income', values: { cat: { type: 'list', optionId: 'ventas' } } });
+    const bought = fill(usual, r);
+    expect(bought.kind).toBe('expense');
+    expect(bought.values['cat']).toBeUndefined();
+    expect(fillInvoice(usual, r, { fields, currency, openedOn: TODAY, kindSaid: true })).toMatchObject({ kind: 'income', values: { cat: { optionId: 'ventas' } } });
+    // Lo dicho solo vale si el papel no lo sabe.
+    expect(fillInvoice(usual, reading(), { fields, currency, openedOn: TODAY, kindSaid: true }).kind).toBe('expense');
+  });
+
+  it('puesto en el otro sentido dice de qué es el papel y no ofrece su número', () => {
+    const r = reading({ contact: true });
+    const turned = { ...fill(said(), r), kind: 'income' as const, values: {} };
+    expect(marks(turned, r)).toMatchObject({ turn: 'expense', other: [], missing: ['description'], read: new Set(['amount', 'date']) });
+    // Sin mi RNC no se sabe: no hay nada que decir de su tipo.
+    expect(marks(turned, reading({ warnings: ['own_unknown'] })).turn).toBeNull();
+  });
+
+  it('otra anotación de una factura repetida no discute el número que dejó fuera', () => {
+    const r = reading();
+    const s = fillInvoice(said(), r, { fields, currency, openedOn: TODAY, again: true });
+    expect(s.values['ref']).toBeUndefined();
+    const m = invoiceMarks(s, r, { fields, currency, taxes: false, again: true });
+    expect(m.other).toEqual([]);
+    expect(m.missing).not.toContain('field:ref');
   });
 
   it('en un libro en otra moneda no pone el total, pero lo dice: son pesos', () => {
