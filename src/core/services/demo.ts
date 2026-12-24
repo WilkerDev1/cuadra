@@ -593,6 +593,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
             transactionCount += item.rows;
             batchCount += 1;
             done += item.rows;
+            if (batchCount % 16 === 0) report('movements', done, total);
           }
 
           const now = clock.now().toISOString();
@@ -807,6 +808,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
             clock.at(st.at, st.minutes);
             const loaded = await loadOne(tx, st.id);
             const applied = await applyChangeInTx(uowLike, loaded, wsCtx, st.id, st.verb, st.build, { skipWarnings: true });
+            done += 1;
+            report('history', done, total);
             if (applied.auditEntry === null) continue;
             const entry = applied.auditEntry;
             const actionId = deps.ids.next();
@@ -886,21 +889,18 @@ export function createDemoService(deps: CoreDeps): DemoService {
             }),
           });
           n += 1;
-          done += 1;
           continue;
         }
         if (s.t === 'void') {
           const id = ref(s.ref);
           txStepQueue.push({ at: s.at, minutes, id, verb: 'void', build: buildVoidChange(id, s.reason) });
           n += 1;
-          done += 1;
           continue;
         }
         if (s.t === 'restore') {
           const id = ref(s.ref);
           txStepQueue.push({ at: s.at, minutes, id, verb: 'restore', build: buildRestoreChange(id) });
           n += 1;
-          done += 1;
           continue;
         }
         await flushTxSteps();
