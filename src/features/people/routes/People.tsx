@@ -1,7 +1,8 @@
-// Personas: cuánto te deben y cuánto debes, y quién. Primero lo vencido y luego lo que más falta (el orden lo da el núcleo).
-import { useDeferredValue, useMemo, useState } from 'react';
+// Personas: cuánto te deben y cuánto debes, para cuándo y quién. Primero lo que urge; en ancho, con su ficha al lado o, sin
+// nadie elegido, lo que toca hoy. La tabla del contador es la misma lista vista de otra forma (`?vista=tabla`).
+import { useDeferredValue, useId, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { HandCoins, Search, UserPlus } from 'lucide-react';
+import { HandCoins, List as ListIcon, Search, ShoppingBasket, Table2, UserPlus } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useCurrency, useMoneyFormat, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -10,15 +11,19 @@ import { useReversible } from '../../../app/data/useReversible';
 import { useOpenCard } from '../../../app/registry/open';
 import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
-import { useRoom } from '../../../app/state/useRoom';
-import type { ContactSummary, DebtSide } from '../../../core';
+import { DUE_WHEN, type ContactSummary, type DueWhen } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, cx, EmptyState, FEW, InOut, Input, List, ListGroup, ListItem, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
-import { creditText, creditTexts, crowdOf, dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
+import { AmountText, Banner, Button, EmptyState, FEW, IconButton, Input, LongList, PageHeader, PersonMark, Pieces, Skeleton, SplitButton, WideRow, type ListItemProps } from '../../../ui';
+import { peopleView, partText, type PeopleFilter, type PersonRow } from '../logic/agenda';
+import { creditTexts, crowdOf, positionOf, remindedText } from '../logic/people';
+import { PeopleHead } from '../components/PeopleHead';
+import { PeopleExport, PeopleTable } from '../components/PeopleTable';
 import { PersonPiece } from '../components/PersonPiece';
-import { StartPeople } from '../components/StartPeople';
-import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
+import { StartPeople, useHome } from '../components/StartPeople';
+import { TodayPanel } from '../components/TodayPanel';
+import { WhoMark } from '../components/WhoMark';
+import { sideWord, usePlace } from '../use';
 import '../people.css';
 
 /** Con menos, se ven todas de un vistazo. */
@@ -31,150 +36,172 @@ export function Component() {
   const today = useToday();
   const currency = useCurrency();
   const money = useMoneyFormat();
-  const [room, wide] = useRoom(TABLE_REM);
   const [params, setParams] = useSearchParams();
-  const asked = params.get('lado');
-  const side: DebtSide | null = asked === 'owed' || asked === 'owe' ? asked : null;
+  const [lado, cuando] = [params.get('lado'), params.get('cuando')];
+  const side = lado === 'owed' || lado === 'owe' ? lado : null;
+  const when = side === null ? null : (DUE_WHEN.find((w) => w === cuando) ?? null);
+  const table = params.get('vista') === 'tabla';
   const [text, setText] = useState('');
   const query = useDeferredValue(text.trim());
   const everyone = useCuadraQuery(queryDefs.contacts(ws));
-  const q = useCuadraQuery({ ...queryDefs.contacts(ws, { ...(side === null ? {} : { side }), ...(query === '' ? {} : { text: query }) }), keepPrevious: true });
+  const found = useCuadraQuery({ ...queryDefs.contacts(ws, query === '' ? {} : { text: query }), keepPrevious: true });
+  const outlook = useCuadraQuery(queryDefs.peopleOutlook(ws));
   const [reminded] = useWorkspaceSetting('contacts.reminded');
-  const opened = useOpenCard('personas');
-  const keys = useListKeys({ rows: q.data?.items.map((c) => c.id) ?? [], ...(opened === null ? {} : { onMove: (id: string) => go(`personas/${id}`, true) }) });
+  const card = useOpenCard('personas');
+  const debt = useOpenCard('deudas');
+  const opened = card ?? debt;
 
-  const filter = (next: DebtSide) =>
+  const view = useMemo(() => (found.data === undefined || outlook.data === undefined ? null : peopleView(found.data.items, outlook.data, { side, when }, query)), [found.data, outlook.data, side, when, query]);
+  const pending = view?.sections.flatMap((s) => s.rows) ?? [];
+  const paths = new Map([...pending.map((r) => [r.id, r.contactId === null ? `deudas/${r.debtId}` : `personas/${r.contactId}`] as const), ...(view?.clear ?? []).map((c) => [c.id, `personas/${c.id}`] as const)]);
+  const keys = useListKeys({ rows: [...paths.keys()], ...(opened === null ? {} : { onMove: (id: string) => go(paths.get(id)!, true) }) });
+
+  const put = (next: Record<string, string | null>) =>
     setParams(
       (p) => {
         const out = new URLSearchParams(p);
-        if (side === next) out.delete('lado');
-        else out.set('lado', next);
+        for (const [k, v] of Object.entries(next)) {
+          if (v === null) out.delete(k);
+          else out.set(k, v);
+        }
         return out;
       },
       { replace: true },
     );
+  const filter = (next: PeopleFilter) => put({ lado: next.side, cuando: next.when });
 
-  const crowd = everyone.data === undefined ? 'many' : crowdOf(everyone.data.items, everyone.data.unnamed, FEW);
-  const header = <PageHeader title={t('contacts.title')} create={{ label: t('contacts.new'), icon: UserPlus, onSelect: () => go('personas/nueva') }} />;
-  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('contacts.error')}</Banner></>;
-  if (q.data === undefined || everyone.isPending) return <><PageHeader title={t('contacts.title')} /><Skeleton rows={6} /></>;
+  if (found.isError || everyone.isError || outlook.isError) {
+    const again = () => void Promise.all([found.refetch(), everyone.refetch(), outlook.refetch()]);
+    return <><PageHeader title={t('contacts.title')} /><Banner tone="error" action={<Button onClick={again}>{t('contacts.retry')}</Button>}>{t('contacts.error')}</Banner></>;
+  }
+  if (view === null || found.data === undefined || everyone.data === undefined || outlook.data === undefined) return <><PageHeader title={t('contacts.title')} /><Skeleton rows={6} /></>;
 
-  const { items, totals, unnamed } = q.data;
-  const loose = query === '' ? positionOf(unnamed, side) : null;
-  const facts = (c: ContactSummary): string => {
-    const standing = standingOf(c);
-    if (standing === 'clear') return [...creditTexts(c, money, t), c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) })].filter((x) => x !== null).join(' · ');
-    const other = side === null && c.owedMinor > 0 && c.oweMinor > 0 ? t('contacts.also', { amount: money(c.oweMinor) }) : null;
-    return [dueText(c.nextDueDate, today, t), c.owedMinor > 0 ? remindedText(reminded?.[c.id], today, t) : null, other].filter((x) => x !== null).join(' · ');
-  };
-  const act = (c: ContactSummary) => {
-    const p = positionOf(c, side);
-    if (p === null) return undefined;
+  const all = everyone.data;
+  const sums = outlook.data;
+  const crowd = crowdOf(all.items, all.unnamed, FEW);
+
+  const act = (r: Pick<PersonRow, 'side' | 'contactId' | 'debtId' | 'name'>) => (
+    <Button size="sm" aria-label={t(r.side === 'owed' ? 'contacts.collectFrom' : 'contacts.payTo', { name: r.name })} onClick={() => go(r.contactId === null ? `personas/cobrar?deuda=${r.debtId}` : `personas/cobrar?persona=${r.contactId}&lado=${r.side}`)}>
+      {t(r.side === 'owed' ? 'contacts.collect' : 'contacts.pay')}
+    </Button>
+  );
+  const last = (c: ContactSummary | null) => (c === null || c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) }));
+  const owing = (r: PersonRow, place?: ListItemProps['place']) => {
+    // Con parte vencida y parte no, se dice cuánto es lo que urge.
+    const some = r.part.amountMinor === r.minor ? null : t(`contacts.part.${r.part.when as DueWhen}`, { amount: money(r.part.amountMinor) });
+    const other = r.otherMinor === 0 ? null : t(r.side === 'owed' ? 'contacts.also' : 'contacts.alsoOwes', { amount: money(r.otherMinor) });
+    const more = [some, r.side === 'owed' ? remindedText(reminded?.[r.who], today, t) : null, other].filter((x) => x !== null).join(' · ');
     return (
-      <Button size="sm" aria-label={t(p.side === 'owed' ? 'contacts.collectFrom' : 'contacts.payTo', { name: c.name })} onClick={() => go(`personas/cobrar?persona=${c.id}&lado=${p.side}`)}>
-        {t(p.side === 'owed' ? 'contacts.collect' : 'contacts.pay')}
-      </Button>
-    );
-  };
-  const row = (c: ContactSummary) => {
-    const p = positionOf(c, side);
-    const meta = facts(c);
-    return (
-      <ListItem
-        key={c.id}
-        rowId={c.id}
-        wrap
-        title={c.name}
-        muted={!c.active}
-        selected={opened === c.id}
-        {...(meta === '' ? {} : { meta })}
-        {...(p === null ? {} : { trailing: <AmountText minor={p.minor} currency={currency} neutral />, trailingMeta: sideWord(p.side), control: act(c) })}
-        {...open(`personas/${c.id}`)}
+      <WideRow
+        key={r.id}
+        rowId={r.id}
+        lead={<WhoMark contactId={r.contactId} name={r.name} />}
+        title={r.name}
+        cells={[
+          { id: 'when', value: partText(r.part, today, money, t), ...(r.part.when === 'overdue' ? { tone: 'warn' as const } : {}) },
+          more === '' ? { id: 'more', value: last(r.contact), wide: true } : { id: 'more', value: more },
+        ]}
+        muted={r.contact?.active === false}
+        selected={opened === (r.contactId ?? r.debtId)}
+        minor={r.minor}
+        currency={currency}
+        trailingMeta={sideWord(r.side)}
+        action={act(r)}
+        {...(place === undefined ? {} : { place })}
+        {...open(paths.get(r.id)!)}
       />
     );
   };
-  if (crowd !== 'many' && everyone.data !== undefined) {
-    const inPiece = everyone.data.items.filter((c) => positionOf(c) !== null);
-    const others = everyone.data.items.filter((c) => positionOf(c) === null);
-    return (
-      <div className="ppl">
-        {crowd === 'blank' ? <PageHeader title={t('contacts.title')} /> : header}
-        {crowd === 'blank' ? <StartPeople /> : null}
-        {/* Con una sola, el total es ella. */}
-        {inPiece.length < 2 ? null : <InOut inLabel={t('contacts.side.owed.many')} outLabel={t('contacts.side.owe.many')} inMinor={everyone.data.totals.owedMinor} outMinor={everyone.data.totals.oweMinor} currency={currency} {...overdueMeta(everyone.data.totals, money, t)} />}
-        <Alike />
-        {inPiece.length === 0 ? null : <Pieces label={t('contacts.title')}>{inPiece.map((c) => <PersonPiece key={c.id} c={c} alone={inPiece.length === 1} />)}</Pieces>}
-        {crowd === 'few' ? <StartPeople more /> : null}
-        {others.length === 0 ? null : <List><ListGroup label={t('contacts.group.clear')}>{others.map(row)}</ListGroup></List>}
-      </div>
-    );
-  }
-  const looseRow = loose === null ? null : (
-    <ListItem
-      title={t('contacts.unnamed')}
-      trailing={<AmountText minor={loose.minor} currency={currency} neutral />}
-      trailingMeta={sideWord(loose.side)}
-      {...open(`deudas?lado=${loose.side}`)}
+  const quiet = (c: ContactSummary, place?: ListItemProps['place']) => (
+    <WideRow
+      key={c.id}
+      rowId={c.id}
+      lead={<PersonMark id={c.id} name={c.name} />}
+      title={c.name}
+      cells={[{ id: 'last', value: [...creditTexts(c, money, t), last(c)].filter((x) => x !== null).join(' · ') }]}
+      muted={!c.active}
+      selected={opened === c.id}
+      {...(place === undefined ? {} : { place })}
+      {...open(`personas/${c.id}`)}
     />
   );
+  const clear = view.clear.length === 0 ? null : <Group title={t('contacts.group.clear')} tiles items={view.clear} render={quiet} />;
 
-  const columns: TableColumn<ContactSummary>[] = [
-    { key: 'name', header: t('contacts.col.name'), grow: true, render: (c) => <a className="ppl-link truncate" {...linkIn(open(`personas/${c.id}`))}>{c.name}</a> },
-    ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor, 'owed', c.owedCreditMinor), footer: total(totals.owedMinor) }]),
-    ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor, 'owe', c.oweCreditMinor), footer: total(totals.oweMinor) }]),
-    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : dueCell(c.nextDueDate, today, t)}</span> },
-    { key: 'last', header: t('contacts.col.last'), width: '7rem', render: (c) => (c.lastDate === null ? '' : formatShortDate(c.lastDate, today)) },
-    { key: 'act', header: t('contacts.col.act'), align: 'end', width: '6.5rem', render: (c) => <span onClick={(e) => e.stopPropagation()}>{act(c)}</span> },
-  ];
-  // Lo pagado de más va en la columna de su lado: es dinero, no una fecha.
-  function cell(minor: number, of: DebtSide, creditMinor: number) {
-    if (minor !== 0) return <AmountText minor={minor} currency={currency} size="table" neutral />;
-    return creditMinor > 0 ? <span className="ppl-owes">{creditText(of, money(creditMinor), t)}</span> : '';
-  }
-  function total(minor: number) {
-    return query !== '' ? null : <AmountText minor={minor} currency={currency} size="table" neutral />;
+  if (crowd === 'blank') return <div className="ppl"><PageHeader title={t('contacts.title')} /><StartPeople /></div>;
+  if (crowd === 'few' && !table) {
+    const inPiece = all.items.filter((c) => positionOf(c) !== null);
+    return (
+      <div className="ppl">
+        <PageHeader title={t('contacts.title')} />
+        {/* Con una sola, el total es ella. */}
+        {inPiece.length < 2 ? null : <PeopleHead outlook={outlook.data} />}
+        <Alike />
+        {inPiece.length === 0 ? null : <Pieces label={t('contacts.title')}>{inPiece.map((c) => <PersonPiece key={c.id} c={c} alone={inPiece.length === 1} />)}</Pieces>}
+        <StartPeople more />
+        <div ref={keys.ref}>{clear}</div>
+      </div>
+    );
   }
 
-  const groups = groupPeople(items);
+  const nobody = pending.length === 0 && view.clear.length === 0;
   return (
-    <div className="ppl" ref={room}>
-      {header}
-      <InOut
-        inLabel={t('contacts.side.owed.many')}
-        outLabel={t('contacts.side.owe.many')}
-        inMinor={totals.owedMinor}
-        outMinor={totals.oweMinor}
-        currency={currency}
-        pressed={side === 'owed' ? 'in' : side === 'owe' ? 'out' : null}
-        onOpenIn={() => filter('owed')}
-        onOpenOut={() => filter('owe')}
-        {...overdueMeta(totals, money, t)}
+    <div className="ppl">
+      <PageHeader
+        title={t('contacts.title')}
+        actions={<>{table ? <PeopleExport list={found.data} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => put({ vista: table ? null : 'tabla' })} /></>}
       />
-      {side === null && query === '' ? <Alike /> : null}
-      {/* Fiar es lo de todos los días: con su nombre, junto a buscar. */}
+      {table ? null : <PeopleHead outlook={outlook.data} filter={{ side, when }} onFilter={filter} />}
+      {side === null && query === '' && !table ? <Alike /> : null}
       <div className="ppl-bar ppl-bar--find">
-        <Button icon={HandCoins} onClick={() => go('personas/fiar')}>{t('contacts.charge')}</Button>
-        {(everyone.data?.items.length ?? 0) < SEARCH_FROM ? null : (
+        {all.items.length < SEARCH_FROM ? null : (
           <Input type="search" className="ppl-search" aria-label={t('contacts.search')} placeholder={t('contacts.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />
         )}
+        <Begin />
       </div>
       <div ref={keys.ref}>
-        {items.length === 0 && looseRow === null ? (
-          <EmptyState message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} />
-        ) : wide ? (
-          items.length === 0 ? null : <Table variant="summary" caption={t('contacts.title')} columns={columns} rows={items} rowKey={(c) => c.id} selectedKey={opened} scroll={false} footer={query === '' && looseRow === null} onRowClick={(c) => go(`personas/${c.id}`)} />
+        {nobody ? (
+          <EmptyState message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} {...(side === null ? {} : { action: <Button onClick={() => filter({ side: null, when: null })}>{t('contacts.all')}</Button> })} />
+        ) : table ? (
+          <PeopleTable list={found.data} whole={query === ''} selected={opened} />
         ) : (
-          <div role="list" aria-label={t('contacts.title')}>
-            {groups.map((g) => (
-              <ListGroup key={g.id} label={t(`contacts.group.${g.id}`)}>
-                {g.items.map(row)}
-              </ListGroup>
+          <>
+            {view.sections.map((s) => (
+              <Group key={s.id} title={t(`contacts.when.${s.id}`)} items={s.rows} render={owing} {...(side === null || query !== '' ? {} : { total: <AmountText minor={sums[side].when[s.id]} currency={currency} size="table" neutral /> })} />
             ))}
-          </div>
+            {clear}
+          </>
         )}
-        {looseRow === null ? null : <List className="ppl-loose">{looseRow}</List>}
       </div>
+      {table ? null : <TodayPanel outlook={outlook.data} items={all.items} />}
     </div>
+  );
+}
+
+/** Un trozo de la lista con su nombre arriba, que se queda a la vista al bajar. `tiles`: con sitio, varios por renglón. */
+function Group<T extends { id: string }>({ title, total, tiles = false, items, render }: { title: string; total?: ReactNode; tiles?: boolean; items: readonly T[]; render: (item: T, place?: ListItemProps['place']) => ReactNode }) {
+  const id = useId();
+  return (
+    <section className="ui-listgroup ppl-group" data-tiles={tiles || undefined} aria-labelledby={id}>
+      <div className="ui-listgroup__head">
+        <h2 id={id}>{title}</h2>
+        {total === undefined ? null : <span className="ui-listgroup__total">{total}</span>}
+      </div>
+      <LongList items={items} keyOf={(x) => x.id} label={title} estimate={76}>{render}</LongList>
+    </section>
+  );
+}
+
+/** Empezar algo con alguien, en un solo sitio: lo de todos los días a la vista y lo demás en su flecha. */
+function Begin() {
+  const t = useT();
+  const { go } = usePlace();
+  const home = useHome();
+  const person = { id: 'person', label: t('contacts.new'), icon: UserPlus, onSelect: () => go('personas/nueva') };
+  const owe = { id: 'owe', label: t(home ? 'contacts.start.owe' : 'contacts.owe.title'), icon: ShoppingBasket, onSelect: () => go(home ? 'deudas/nueva?lado=owe' : 'personas/fiar?lado=owe') };
+  return (
+    <SplitButton icon={HandCoins} menuLabel={t('contacts.more.people')} items={[owe, person]} onClick={() => go(home ? 'deudas/nueva?lado=owed' : 'personas/fiar')}>
+      {t(home ? 'contacts.lend' : 'contacts.charge')}
+    </SplitButton>
   );
 }
 

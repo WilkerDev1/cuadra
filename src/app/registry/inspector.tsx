@@ -55,6 +55,28 @@ export interface InspectorPanelProps {
   children?: ReactNode;
 }
 
+/**
+ * Lo que enseña el sitio del panel cuando no hay ninguna ficha abierta: lo que toca hoy, no un hueco. La página lo pinta y
+ * se aparta solo al abrir una ficha, así que la lista no cambia de ancho. Donde la ficha es una hoja (< 1280 px) no sale:
+ * lo que diga tiene que estar también en la página.
+ */
+export function RestPanel({ title, children }: { title: string; children: ReactNode }) {
+  const { mode, target, claim, open } = useContext(InspectorContext);
+  const titleId = useId();
+  const fits = mode === 'inspector' && target !== null;
+  useEffect(() => (fits ? claim() : undefined), [fits, claim]);
+  if (!fits) return null;
+  return createPortal(
+    <section className="inspector__panel inspector__rest" aria-labelledby={titleId} hidden={open !== null}>
+      <header className="inspector__bar">
+        <h2 id={titleId} className="inspector__title">{title}</h2>
+      </header>
+      <div className="inspector__body">{children}</div>
+    </section>,
+    target,
+  );
+}
+
 /** Un nodo suelto que cambia de sitio en el documento con lo que lleva dentro. */
 function looseNode(): HTMLElement {
   const node = document.createElement('div');

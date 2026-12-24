@@ -300,6 +300,9 @@ export const queryDefs = {
   contact: (ws: Id, id: Id) => def(['contacts.get', ws, id], PEOPLE_TABLES, (c) => c.contacts.get(id)),
   contactStatement: (ws: Id, id: Id, opts: NonNullable<Parameters<Cuadra['contacts']['statement']>[1]> = {}) =>
     def(['contacts.statement', ws, id, opts], PEOPLE_TABLES, (c) => c.contacts.statement(id, opts)),
+  /** Qué falta, cuándo y de quién: la cabecera de Personas y lo que toca hoy. */
+  peopleOutlook: (ws: Id) => def(['contacts.outlook', ws], PEOPLE_TABLES, (c) => c.contacts.outlook(ws)),
+  contactHabits: (ws: Id, id: Id) => def(['contacts.habits', ws, id], PEOPLE_TABLES, (c) => c.contacts.habits(id)),
   contactDuplicates: (ws: Id) => def(['contacts.duplicates', ws], PEOPLE_TABLES, (c) => c.contacts.duplicates(ws)),
   debts: (ws: Id, opts: NonNullable<Parameters<Cuadra['debts']['list']>[1]> = {}) => def(['debts.list', ws, opts], PEOPLE_TABLES, (c) => c.debts.list(ws, opts)),
   debt: (ws: Id, id: Id) => def(['debts.get', ws, id], PEOPLE_TABLES, (c) => c.debts.get(id)),

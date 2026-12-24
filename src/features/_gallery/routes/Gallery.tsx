@@ -9,9 +9,9 @@ import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
   Hole, PeriodPicker, PersonMark, PickGrid, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  StartLead, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
+  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type SumPart, type TableColumn, type TableSort,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -497,6 +497,26 @@ function Sheets() {
   );
 }
 
+/** Con cara: la de una persona o un negocio. */
+function FaceSheet() {
+  return (
+    <div className="gal-detail">
+      <Detail
+        face={<PersonMark id="c" name="Doña Carmen" size="lg" />}
+        kind="Te debe"
+        title="Doña Carmen"
+        amount={<AmountText currency={DOP} minor={287_000} neutral size="l" />}
+        meta="Vence el 29 dic"
+        actions={[{ id: 'c', label: 'Cobrar', icon: Check, onSelect: noop }, { id: 'f', label: 'Fiar', icon: Plus, onSelect: noop }, { id: 'm', label: 'Mandar cuenta', icon: Copy, onSelect: noop }]}
+        more={MENU}
+      >
+        <MonthBars title="Lo que te ha comprado" currency={DOP} tint={2} months={MONTHS} />
+      </Detail>
+    </div>
+  );
+}
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((label, i) => ({ id: label, label, minor: [0, 90, 70, 40, 0, 210, 60, 180, 260, 110, 190, 150][i]! * 1_000 }));
+
 const TASK = ['archivo', 'columnas', 'revisar', 'listo'] as const;
 function Tasks() {
   const task = useTask(TASK);
@@ -511,6 +531,12 @@ function Tasks() {
       </TaskFrame>
   );
 }
+
+const WIDE = [
+  { id: 'a', name: 'Julio, el del taller', when: 'Venció hace 4 días', more: 'Se lo recordaste ayer', minor: 340_000, late: true },
+  { id: 'b', name: 'Distribuidora de Alimentos y Provisiones del Este (ejemplo)', when: 'Vence el 30 dic', more: 'Última vez, 18 dic', minor: 98_765_432_100, late: false },
+  { id: 'c', name: 'Doña Carmen', when: 'Vence mañana', more: '', minor: 287_000, late: false },
+];
 
 function Lists() {
   const [open, setOpen] = useState<string | null>('t2');
@@ -533,6 +559,24 @@ function Lists() {
           />
         ))}
       </ListGroup>
+      <Row label="Fila ancha: en el teléfono, dos líneas; con sitio, en columnas" column>
+        <List label="Quién debe">
+          {WIDE.map((w) => (
+            <WideRow
+              key={w.id}
+              lead={<PersonMark id={w.id} name={w.name} />}
+              title={w.name}
+              cells={[{ id: 'when', value: w.when, ...(w.late ? { tone: 'warn' as const } : {}) }, { id: 'more', value: w.more, wide: true }]}
+              minor={w.minor}
+              currency={DOP}
+              trailingMeta="Te debe"
+              action={<Button size="sm">Cobrar</Button>}
+              selected={open === w.id}
+              onOpen={() => setOpen(w.id)}
+            />
+          ))}
+        </List>
+      </Row>
       <Row label="Lista de ajustes" column>
         <List label="Ajustes">
           <ListItem icon={Tag} title="Campos y listas" meta="8 activos" chevron onOpen={noop} />
@@ -557,6 +601,28 @@ function Lists() {
   );
 }
 
+const face = (name: string) => <PersonMark id={name} name={name} />;
+const OWED: readonly SumPart[] = [
+  { id: 'overdue', label: 'Vencido', minor: 340_000, tone: 'late', pieces: [{ id: 'j', minor: 340_000, mark: face('Julio') }] },
+  { id: 'soon', label: 'Esta semana', minor: 437_000, tone: 'now', pieces: [{ id: 'c', minor: 287_000, mark: face('Carmen') }, { id: 'r', minor: 150_000, mark: face('Rafelito') }] },
+  { id: 'later', label: 'Después', minor: 158_000, tone: 'next', pieces: [{ id: 'y', minor: 158_000, mark: face('Yuleisy') }] },
+];
+const OWE: readonly SumPart[] = [
+  { id: 'later', label: 'Después', minor: 3_850_000, tone: 'next', pieces: [{ id: 'd', minor: 3_850_000, mark: face('Distribuidora') }] },
+  { id: 'undated', label: 'Sin fecha', minor: 29_200_000, tone: 'open', pieces: [{ id: 'n', minor: 29_200_000, mark: <TintMark tint={7} icon={House} soft /> }] },
+];
+function Sums() {
+  const [on, setOn] = useState<string | null>('owed:overdue');
+  const press = (side: string) => (part: string) => setOn((v) => (v === `${side}:${part}` ? null : `${side}:${part}`));
+  const pressed = (side: string) => (on?.startsWith(`${side}:`) === true ? on.slice(side.length + 1) : null);
+  return (
+    <SumBands>
+      <SumBand label="Te deben" way="in" minor={935_000} currency={DOP} parts={OWED} note={<a href="#/_ui">RD$3,400.00 de Julio</a>} pressed={pressed('owed')} onPress={press('owed')} />
+      <SumBand label="Debes" way="out" minor={33_050_000} currency={DOP} parts={OWE} pressed={pressed('owe')} onPress={press('owe')} />
+    </SumBands>
+  );
+}
+
 function Amounts() {
   const [n, setN] = useState(34653000);
   return (
@@ -564,6 +630,7 @@ function Amounts() {
       <HeroAmount currency={DOP} label="Saldo total" minor={n} meta="en 3 cuentas" action={<InfoTip>Suma de las cuentas activas.</InfoTip>}>
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
+      <Sums />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>
@@ -742,21 +809,25 @@ function Keypad() {
 
 function LedgerTable() {
   const [selected, setSelected] = useState<string | null>('t2');
+  const [sort, setSort] = useState<TableSort | null>(null);
+  const columns: TableColumn<(typeof ROWS)[number]>[] = [
+    { key: 'date', header: 'Fecha', sortBy: (r) => r.date, render: (r) => `${r.date.slice(8)} nov`, footer: 'Total' },
+    { key: 'title', header: 'Concepto', grow: true, sortBy: (r) => r.title, render: (r) => r.title },
+    { key: 'in', header: 'Entra', align: 'end', numeric: true, sortBy: (r) => (r.kind === 'income' ? r.minor : null), render: (r) => (r.kind === 'income' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="income" symbol={false} /> : null), footer: <AmountText currency={DOP} minor={5340050} size="table" symbol={false} /> },
+    { key: 'out', header: 'Sale', align: 'end', numeric: true, sortBy: (r) => (r.kind === 'expense' ? r.minor : null), render: (r) => (r.kind === 'expense' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="expense" symbol={false} voided={r.voided === true} /> : null), footer: <AmountText currency={DOP} minor={185000} size="table" symbol={false} /> },
+  ];
   return (
     <Table
       caption="Movimientos de noviembre"
-      rows={ROWS}
+      rows={sortRows(ROWS, columns, sort)}
+      sort={sort}
+      onSort={setSort}
+      columns={columns}
       rowKey={(r) => r.id}
       selectedKey={selected}
       onRowClick={(r) => setSelected(r.id)}
       isVoided={(r) => r.voided === true}
       footer
-      columns={[
-        { key: 'date', header: 'Fecha', render: (r) => `${r.date.slice(8)} nov`, footer: 'Total' },
-        { key: 'title', header: 'Concepto', grow: true, render: (r) => r.title },
-        { key: 'in', header: 'Entra', align: 'end', numeric: true, render: (r) => (r.kind === 'income' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="income" symbol={false} /> : null), footer: <AmountText currency={DOP} minor={5340050} size="table" symbol={false} /> },
-        { key: 'out', header: 'Sale', align: 'end', numeric: true, render: (r) => (r.kind === 'expense' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="expense" symbol={false} voided={r.voided === true} /> : null), footer: <AmountText currency={DOP} minor={185000} size="table" symbol={false} /> },
-      ]}
     />
   );
 }
@@ -767,7 +838,7 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Elegir', () => <Choices />],
   ['Listas', () => <Lists />],
   ['Marcar', () => <Marking />],
-  ['Ficha', () => <Sheets />],
+  ['Ficha', () => <><Sheets /><FaceSheet /></>],
   ['Tarea con pasos', () => <Tasks />],
   ['Teclado de montos', () => <Keypad />],
   ['Campos', () => <Fields />],

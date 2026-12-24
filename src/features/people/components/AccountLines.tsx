@@ -4,7 +4,7 @@ import { useMoneyFormat } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, List, ListItem, type RowAction } from '../../../ui';
+import { AmountText, LeafRows, List, ListItem, type RowAction } from '../../../ui';
 import { debtLineLabel, statementLabel } from '../logic/people';
 import { usePlace } from '../use';
 
@@ -22,6 +22,16 @@ interface Line {
   actions?: readonly RowAction[];
 }
 
+/** Lo que sube o baja la cuenta, con su signo. */
+function Move({ minor, down, currency, voided = false }: { minor: Minor; down: boolean; currency: Currency; voided?: boolean }) {
+  return (
+    <span className="ppl-line" data-down={down || undefined}>
+      <span aria-hidden="true">{down ? '−' : '+'}</span>
+      <AmountText minor={minor} currency={currency} neutral voided={voided} />
+    </span>
+  );
+}
+
 /** Una cuenta línea a línea: qué, cuándo, cuánto subió o bajó y cuánto quedó. */
 function Lines({ lines, currency, label }: { lines: readonly Line[]; currency: Currency; label: string }) {
   const t = useT();
@@ -37,10 +47,7 @@ function Lines({ lines, currency, label }: { lines: readonly Line[]; currency: C
           meta={l.meta}
           voided={l.voided === true}
           trailing={
-            <span className="ppl-line" data-down={l.down || undefined}>
-              <span aria-hidden="true">{l.down ? '−' : '+'}</span>
-              <AmountText minor={l.minor} currency={currency} neutral voided={l.voided === true} />
-            </span>
+            <Move minor={l.minor} down={l.down} currency={currency} voided={l.voided === true} />
           }
           {...(l.voided === true ? {} : { trailingMeta: l.leftMinor < 0 ? t('contacts.line.credit', { amount: money(-l.leftMinor) }) : t('contacts.line.left', { amount: money(l.leftMinor) }) })}
           {...(l.actions === undefined ? {} : { actions: l.actions })}
@@ -51,22 +58,22 @@ function Lines({ lines, currency, label }: { lines: readonly Line[]; currency: C
   );
 }
 
-/** La cuenta de una persona, con todas sus deudas juntas. */
+/** La cuenta de una persona, con todas sus deudas juntas: renglones de libreta, de lo último a lo primero. */
 export function AccountLines({ lines, currency, label }: { lines: readonly ContactStatementLine[]; currency: Currency; label: string }) {
   const t = useT();
   const today = useToday();
+  const money = useMoneyFormat();
+  const { open } = usePlace();
   return (
-    <Lines
+    <LeafRows
       label={label}
-      currency={currency}
-      lines={lines.map((l, i) => ({
-        key: `${l.date}-${i}`,
+      className="ppl-account"
+      rows={lines.map((l, i) => ({
+        id: `${l.date}-${i}`,
         title: statementLabel(l, t),
-        meta: formatShortDate(l.date, today),
-        down: l.chargeMinor === 0,
-        minor: l.chargeMinor === 0 ? l.paymentMinor : l.chargeMinor,
-        leftMinor: l.balanceMinor,
-        to: l.invoiceId !== null ? `facturas/${l.invoiceId}` : l.transactionId !== null ? `movimientos/${l.transactionId}` : `deudas/${l.debtId}`,
+        meta: `${formatShortDate(l.date, today)} · ${l.balanceMinor < 0 ? t('contacts.line.credit', { amount: money(-l.balanceMinor) }) : t('contacts.line.left', { amount: money(l.balanceMinor) })}`,
+        amount: <Move minor={l.chargeMinor === 0 ? l.paymentMinor : l.chargeMinor} down={l.chargeMinor === 0} currency={currency} />,
+        ...open(l.invoiceId !== null ? `facturas/${l.invoiceId}` : l.transactionId !== null ? `movimientos/${l.transactionId}` : `deudas/${l.debtId}`),
       }))}
     />
   );

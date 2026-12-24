@@ -2139,6 +2139,8 @@ export interface ContactsService {
   list(ws: Id, filter?: { text?: string; kind?: ContactKind; side?: DebtSide; includeInactive?: boolean }): Promise<ContactList>;
   get(id: Id): Promise<ContactDetail>;                 // deudas, facturas, fijos y últimos movimientos, con el filtro para verlos todos, y a qué libreta irá lo próximo que se fíe (`chargeTo`)
   statement(id: Id, opts?: { side?: DebtSide; from?: IsoDate | null; to?: IsoDate }): Promise<ContactStatement>;
+  outlook(ws: Id): Promise<PeopleOutlook>;             // lo pendiente de cada lado por cuándo (vencido, siete días, después, sin fecha) y de quién
+  habits(id: Id): Promise<ContactHabits>;              // cada cuánto paga, qué suele llevar y lo comprado, mes a mes
   duplicates(ws: Id): Promise<DuplicatePair[]>;        // para juntarlos: fields.mergeOptions(drop.id, keep.id)
   create(input: ContactPatch & { workspaceId: Id; name: string }, opts?: { acceptTaxId?: boolean }): Promise<Mutation<Contact>>;
   update(id: Id, patch: ContactPatch, opts?: { acceptTaxId?: boolean }): Promise<Mutation<Contact>>;
@@ -2146,6 +2148,7 @@ export interface ContactsService {
 // Puro: statementText(estado, { contact, issuer, footer }, { t, money, date }) da el estado de cuenta para mandarlo por mensaje.
 ```
 
+- `outlook` y `habits` son `src/core/people.ts`, puro, sobre lo mismo que ya suman `debts` y `duesOf`: los totales de `outlook` son los de `debts.totals`. Una deuda sin contacto sale con su nombre, y la que no tiene fecha dice su próxima cuota. Con menos de cuatro pagos no hay ritmo: sería una casualidad. Lo fiado cuenta como compra el día que se fió, no otra vez al pagarse.
 - El RNC y la cédula se reconocen por su largo (9 y 11 dígitos) y se comprueba el último. Si no cuadra, `tax_id_invalid` con `reason: 'digit'`; repetir con `acceptTaxId: true` lo guarda, porque hay documentos reales que no cumplen. El largo no se perdona. La regla de la cédula (Luhn) es la que se usa en la práctica: no se encontró un documento oficial que la publique.
 - El estado de cuenta, sin `from`, empieza donde la cuenta estuvo en cero por última vez, que es lo que explica lo que se debe hoy. `from: null` lo da entero.
 - Juntar dos fichas y desactivar una son operaciones del campo (`fields.mergeOptions`, `fields.deactivateOption`). Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Desactivar a alguien con saldo avisa (`contact_has_balance`). Una factura emitida sigue apuntando a quien se le emitió, y al leer se sigue la fusión.

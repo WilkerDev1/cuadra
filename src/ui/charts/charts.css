@@ -86,3 +86,15 @@
 .ui-proj__tag .ui-amount { color: inherit; }
 .ui-proj__name { position: absolute; inset-block-start: var(--y); inset-inline-end: 0; translate: 0 -100%; font: var(--type-label-sm); color: var(--c-tertiary); background: var(--card); padding-inline: var(--s-1); border-radius: var(--shape-xs); }
 .ui-proj__axis { display: flex; justify-content: space-between; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+
+/* Mes a mes: doce columnas bajas; la de este mes, llena de color. */
+.ui-monthbars { gap: 0; }
+.ui-monthbars ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.ui-monthbars li { display: grid; grid-template-rows: 4.5rem auto; align-items: end; gap: var(--s-1); min-inline-size: 0; }
+.ui-monthbars li > span { border-radius: var(--shape-xs); background: var(--tint-soft, var(--c-primary-container)); min-block-size: 0.25rem; transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; }
+.ui-monthbars li:last-child > span { background: var(--tint, var(--c-primary)); }
+.ui-monthbars li > span[data-none] { background: var(--c-outline-variant); min-block-size: 0.125rem; }
+.ui-monthbars small { text-align: center; font: var(--type-label-sm); color: var(--c-on-surface-variant); }
+@keyframes ui-month-grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-month-grow { from { opacity: 0; } } }
+@media (forced-colors: active) { .ui-monthbars li > span { background: CanvasText; } }
