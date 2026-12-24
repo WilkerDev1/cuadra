@@ -107,7 +107,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
       ) : null}
       <FieldGroup>
         <Field label={t('upcoming.form.name')} {...bad('name')}>
-          <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" enterKeyHint="next" />
+          <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" autoFocus={original === undefined} enterKeyHint="next" />
         </Field>
         {usualNames.length < 3 ? null : (
           <Shelf

@@ -83,7 +83,7 @@ function Form({ accounts, contacts }: { accounts: readonly AccountWithBalance[];
     <form className="sans-form" onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate>
       <FieldGroup>
         <Field label={t('sans.form.name')} {...err('name', 'sans.form.nameEmpty')}>
-          <Input value={name} maxLength={60} placeholder={t('sans.form.namePlaceholder')} autoComplete="off" onChange={(e) => dirty(setName)(e.target.value)} />
+          <Input value={name} maxLength={60} placeholder={t('sans.form.namePlaceholder')} autoComplete="off" autoFocus onChange={(e) => dirty(setName)(e.target.value)} />
         </Field>
         <Field lead label={t('sans.form.quota')} {...err('quota', 'sans.form.quotaBad')}>
           <MoneyInput value={quota} onChange={dirty(setQuota)} />

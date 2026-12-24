@@ -76,7 +76,7 @@ function Form({ accounts }: { accounts: readonly AccountWithBalance[] }) {
     <form className="up-form" onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate>
       <FieldGroup>
         <Field label={t('upcoming.goal.name')} {...bad(name.trim() === '', 'upcoming.goal.bad.name')}>
-          <Input value={name} onChange={(e) => touched(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" />
+          <Input value={name} onChange={(e) => touched(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" autoFocus />
         </Field>
         <Shelf label={t('upcoming.form.usual')} items={usual} value={name} onChange={touched(setName)} onClear={() => touched(setName)('')} />
         <Field lead label={t('upcoming.goal.target')} aside={t('upcoming.optional')} {...bad(wrong(target), 'upcoming.form.bad.amount')}>
