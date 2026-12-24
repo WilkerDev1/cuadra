@@ -191,6 +191,8 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
       return `/e/${ws}/importar`;
     case 'period_open':
       return `/e/${ws}/cierres`;
+    case 'integrity_failed':
+      return `/e/${ws}/verificar`;
     case 'forecast_short':
       return `/e/${ws}/por-venir/proyeccion`;
     case 'goal_over_balance':

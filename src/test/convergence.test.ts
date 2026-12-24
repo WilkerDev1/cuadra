@@ -62,7 +62,7 @@ describe('funciones', () => {
     demo: ['plan'],
     fiscal: ['profileHistory'],
     goals: ['propose', 'putMany', 'reorder'],
-    integrity: ['issueCode', 'verify', 'verifyCode'],
+    integrity: ['issueCode'],
     invoices: ['aging', 'applyPayment'],
     notices: ['rings'],
     questions: ['counts', 'get', 'reopen'],

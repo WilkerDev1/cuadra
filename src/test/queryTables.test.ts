@@ -17,6 +17,7 @@ import { booksDefs } from '../features/books/data';
 import { captureDefs } from '../features/capture/data';
 import { closingDefs } from '../features/closing/data';
 import { signalDefs } from '../features/signals/data';
+import { verifyDefs } from '../features/verify/data';
 import { connectionDefs } from '../features/connections/data';
 import { ledgerDefs } from '../features/ledger/data';
 import { reportsDefs } from '../features/reports/data';
@@ -27,7 +28,7 @@ import { workspacesDefs } from '../features/workspaces/data';
 import { createTestCuadra, type TestCuadra } from './harness';
 import { recordTables } from './tablesRead';
 
-const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, signalDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs, connectionDefs };
+const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, signalDefs, verifyDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs, connectionDefs };
 type Groups = typeof GROUPS;
 /** Las llamadas de cada consulta, con los parámetros que cambian lo que lee. `null`: no es una consulta. */
 type Cases = { [G in keyof Groups]: { [K in keyof Groups[G]]: Groups[G][K] extends (...args: never[]) => QueryDef<unknown> ? QueryDef<unknown>[] : null } };
@@ -55,6 +56,7 @@ interface Space {
   /** Una línea del banco de cada conciliación. */
   bankLines: Array<{ id: Id; statementId: Id }>;
   closings: Id[];
+  codes: string[];
   batches: Id[];
   adjustments: Id[];
   attachments: Id[];
@@ -110,6 +112,7 @@ async function space(ws: Id): Promise<Space> {
     statements: await of('statements'),
     bankLines: await k.driver.all<{ id: Id; statementId: Id }>('SELECT MIN(l.id) AS id, l.statement_id AS statementId FROM statement_lines l JOIN statements s ON s.id = l.statement_id WHERE s.workspace_id = ? GROUP BY l.statement_id LIMIT 4', [ws]),
     closings: await of('period_closings'),
+    codes: await ids('SELECT code AS id FROM verification_codes WHERE workspace_id = ? LIMIT 4', ws),
     batches: await of('batches'),
     adjustments: await of('journal_entries'),
     attachments: await of('attachments'),
@@ -403,6 +406,11 @@ function casesFor(): Cases {
       review: each((w) => closingDefs.review(w.id, RANGE.to)),
     },
     signalDefs: { list: each((w) => signalDefs.list(w.id)) },
+    verifyDefs: {
+      run: each((w) => verifyDefs.run(w.id)),
+      check: each((w) => w.codes.map((code) => verifyDefs.check(code))),
+      closing: each((w) => w.codes.map((code) => verifyDefs.closing(w.id, code))),
+    },
     backupDefs: {
       template: each((w) => backupDefs.template(w.id, ['san', 'invoices'])),
       copies: [backupDefs.copies()],

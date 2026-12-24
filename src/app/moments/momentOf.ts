@@ -16,6 +16,7 @@ const LEVEL = {
   batch_balanced: 'confirm',
   import_done: 'confirm',
   backup_verified: 'confirm',
+  book_verified: 'confirm',
   setup_done: 'confirm',
   cash_matched: 'confirm',
   statement_balanced: 'confirm',
@@ -71,6 +72,9 @@ export function importDone(result: Pick<ImportResult, 'batchId' | 'imported' | '
 /** El respaldo se guardó. `verified`: se volvió a leer y trae lo mismo que el libro. `first`: es el primero de este libro. */
 export const backupVerified = ({ verified, first }: { verified: boolean; first: boolean }): Moment =>
   moment('backup_verified', { stamp: verified, announce: first ? 'moments.backup_first' : 'moments.backup_verified' });
+
+/** El libro, o un papel suyo, se volvió a calcular y da lo mismo. `subjectId`: el espacio, o el código del papel. */
+export const bookVerified = (subjectId: Id): Moment => moment('book_verified', { subjectId, stamp: true });
 
 /** El espacio quedó creado y se puede anotar. */
 export const setupDone = (workspaceId: Id): Moment => moment('setup_done', { subjectId: workspaceId });
