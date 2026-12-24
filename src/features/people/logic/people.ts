@@ -23,6 +23,10 @@ export function positionOf(c: ContactBalance, side: DebtSide | null = null): Pos
   return c.owedMinor > 0 ? of('owed') : c.oweMinor > 0 ? of('owe') : null;
 }
 
+/** Quién va en su pieza: el que tiene algo pendiente, y delante quien te debe, como en la cabecera. */
+export const inPieces = <T extends ContactBalance>(items: readonly T[]): T[] =>
+  items.filter((c) => positionOf(c) !== null).sort((a, b) => Number(b.owedMinor > 0) - Number(a.owedMinor > 0));
+
 /** Lo pagado de más, dicho: a favor de quien lo pagó. `amount` llega ya escrito. */
 export const creditText = (side: DebtSide, amount: string, t: TFunction): string => t(side === 'owed' ? 'contacts.credit' : 'contacts.credit.mine', { amount });
 
