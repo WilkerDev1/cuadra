@@ -18,6 +18,8 @@ import { useWords } from './words';
 
 /** Sin meta no hay borde al que llegar: se ve que hay algo, no cuánto falta. */
 const OPEN_LEVEL = 0.4;
+/** Hasta tantas franjas se notan enteras; con más se reparten, para que el fondo no tape lo escrito. */
+const FULL_LAYERS = 4;
 
 export interface VesselProps {
   g: GoalView;
@@ -33,11 +35,12 @@ function Inside({ g, paceMinor = g.paceMinor, bare = false }: VesselProps & { ba
   const words = useWords();
   const month = monthKey(useToday());
   const at = progressOf(g) ?? OPEN_LEVEL;
+  const tops = layers(g);
   const marks = wallMarks(g, paceMinor ?? 0, month, { most: 3, dueAside: bare });
   return (
     <>
       <span className="up-jar__fill" aria-hidden="true">
-        {layers(g).map((y, i) => <i key={i} style={{ '--y': (g.targetMinor === null ? y * OPEN_LEVEL : y) / Math.max(at, 0.001) } as CSSProperties} />)}
+        {tops.map((y, i) => <i key={i} style={{ '--k': Math.min(1, FULL_LAYERS / tops.length), '--y': (g.targetMinor === null ? y * OPEN_LEVEL : y) / Math.max(at, 0.001) } as CSSProperties} />)}
       </span>
       <ol className="up-jar__wall" aria-hidden="true">
         {marks.map((m, i) => (

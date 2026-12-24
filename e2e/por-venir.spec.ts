@@ -296,7 +296,7 @@ test('presupuesto: lo que falta en una categoría sale de otra, solo este mes', 
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/presupuesto`);
   const main = page.getByRole('main');
-  const rows = main.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Tope de / }) });
+  const rows = main.locator('.up-row').filter({ has: page.getByRole('button', { name: /^Tope de / }) });
   await expect(rows.first()).toBeVisible();
   const names: string[] = [];
   for (const row of await rows.all()) if (minorOf(await row.innerText()) > 10_000) names.push(/^Tope de (.+?): /.exec((await row.getByRole('button', { name: /^Tope de / }).getAttribute('aria-label')) ?? '')![1]!);

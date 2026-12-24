@@ -55,7 +55,7 @@ export function AskCard({ asks, paying = false, onCut }: { asks: readonly Ask[];
   const button = (label: string, onClick: () => void, more: { name?: string; loading?: boolean; main?: boolean } = {}) => (
     <Button key={label} size="sm" variant={more.main === true ? 'filled' : 'secondary'} onClick={onClick} {...(more.loading === undefined ? {} : { loading: more.loading })} {...(more.name === undefined ? {} : { 'aria-label': more.name })}>{label}</Button>
   );
-  const gone = (s: SubscriptionView) => button(t('upcoming.sub.cancel'), cancel(s));
+  const gone = (s: SubscriptionView) => button(t('upcoming.sub.cancel'), cancel(s), { name: `${t('upcoming.sub.cancel')}: ${s.description}` });
   const names = new Intl.ListFormat('es');
 
   const [name, title, meta, answers]: [string, string, string, ReactNode] = (() => {

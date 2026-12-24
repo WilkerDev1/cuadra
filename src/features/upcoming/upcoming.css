@@ -317,7 +317,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-jars:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
 /* Un vaso: más redondo por abajo. */
 .up-jar {
-  --liquid: color-mix(in oklab, var(--tint) 34%, var(--tint-soft));
+  /* En oscuro, menos: encima va texto claro. */
+  --liquid: light-dark(color-mix(in oklab, var(--tint) 34%, var(--tint-soft)), color-mix(in oklab, var(--tint) 16%, var(--tint-soft)));
   --mark: color-mix(in oklab, var(--tint) 62%, var(--c-on-surface));
   container: jar / inline-size; position: relative; isolation: isolate; overflow: clip; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); min-block-size: 18rem; padding: var(--s-4);
   border-radius: var(--shape-xl) var(--shape-xl) var(--shape-xxl) var(--shape-xxl); background: var(--tint-soft); color: var(--c-on-surface); transition: box-shadow var(--motion-effects);
@@ -330,8 +331,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-jar:is([data-state="completed"], [data-dry]) .up-jar__fill::before { display: none; }
 /* El distintivo trae su propio aire: se pega al borde del texto. */
 .up-jar > .ui-tint { margin: -0.3rem; }
-/* Cada mes que se metió algo, una franja: de la suya hacia abajo se oscurece un punto. */
-.up-jar__fill > i { position: absolute; inset: auto 0 0; block-size: calc(100% * var(--y)); background: color-mix(in srgb, var(--tint) 9%, transparent); }
+/* Cada mes que se metió algo, una franja: de la suya hacia abajo cambia un punto. Con muchas, menos cada una (`--k`). */
+.up-jar__fill > i { position: absolute; inset: auto 0 0; block-size: calc(100% * var(--y)); background: light-dark(color-mix(in srgb, var(--tint) calc(9% * var(--k)), transparent), color-mix(in srgb, var(--tint) calc(4% * var(--k)), transparent)); }
 @keyframes up-fill { from { block-size: 0; } }
 /* La pared: rayas de vaso de medir, con el mes en que se llegará a cada una. */
 .up-jar__wall { position: absolute; z-index: -1; inset: 0 0 0 auto; margin: 0; padding: 0; list-style: none; font: var(--type-label-md); color: var(--mark); }
