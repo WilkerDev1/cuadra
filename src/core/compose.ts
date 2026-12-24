@@ -32,7 +32,8 @@ export type Bound<S> = S & { readonly [BOUND]: true };
 export type ComposeOptions =
   | { workspaceId: Id; mode: 'rehearse' }
   /** `expect`: la huella (`print`) del ensayo que la persona vio. `null`: se guarda a la primera, sin haberlo enseñado y sin decir los saldos. */
-  | { workspaceId: Id; mode: 'commit'; expect: string | null; also?: Also };
+  /** `join`: se suma a un grupo ya guardado, y se deshace con él. Para lo que llega tarde (el QR de la foto, leído al rato). */
+  | { workspaceId: Id; mode: 'commit'; expect: string | null; join?: Id; also?: Also };
 
 /**
  * Lo que se apunta en la misma transacción que lo guardado, y solo si se guarda: entran las dos cosas o ninguna. Devuelve
@@ -327,7 +328,7 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
   return async <T>(actor: Actor | null, fn: (cuadra: Bound<S>) => Promise<T>, opts: ComposeOptions): Promise<ComposeResult<T>> => {
     const { workspaceId } = opts;
     const shown = opts.mode === 'commit' && opts.expect !== null ? readPrint(opts.expect) : null;
-    const group = shown?.group ?? deps.ids.next();
+    const group = shown?.group ?? (opts.mode === 'commit' ? opts.join : undefined) ?? deps.ids.next();
     const today = deps.clock.today();
     const events: ChangeEvent[] = [];
     const more = new Set<TableName>();

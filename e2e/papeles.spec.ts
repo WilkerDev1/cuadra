@@ -245,6 +245,23 @@ test('anotado antes de que se lea el QR, la factura se le pone al acabar', async
   await expect(page.getByText('Factura E310000000666 puesta de comprobante')).toBeVisible({ timeout: 30_000 });
 });
 
+test('el tipo que se toca mientras se lee el QR manda, y la factura se dice de qué es', async ({ page, colmado, mobile }) => {
+  await withTaxes(page, colmado);
+  await slowWorker(page, 'qr.worker', 3_000);
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000468', total: '11,800.00', date: ago(2) });
+  await kindRadio(page, 'Entrada').click();
+  await expect(readFrom(page, 'E310000000468')).toBeVisible({ timeout: 30_000 });
+  await expect(kindRadio(page, 'Entrada')).toBeChecked();
+  await expect(page.getByText('El papel es una compra.')).toBeVisible();
+  await expectAmount(page, mobile, '11,800');
+  if (!mobile) await expect(page.getByRole('textbox', { name: /^Comprobante/ })).toHaveValue('');
+  // Y de un toque queda como la compra que es, con su número.
+  await page.getByRole('button', { name: 'Poner Salida', exact: true }).click();
+  await expect(kindRadio(page, 'Salida')).toBeChecked();
+  if (!mobile) await expect(page.getByRole('textbox', { name: /^Comprobante/ })).toHaveValue('E310000000468');
+});
+
 test('una foto se pega o se suelta sobre Nuevo, y al quitarla el foco no se pierde', async ({ page, colmado }) => {
   await openNew(page, colmado);
   const base64 = (await invoicePhoto(page.context(), { voucher: 'E310000000123', total: '590.00', date: ago(1) })).toString('base64');
@@ -764,8 +781,10 @@ test('pasar a transferencia con el papel puesto pregunta antes de soltarlo', asy
   await expect(page).toHaveURL(/\/transferencia/);
 });
 
-test('con un aviso bajo la factura, las categorías no quedan debajo de las teclas', async ({ page, colmado, mobile }) => {
+for (const size of [undefined, { width: 390, height: 667 }, { width: 360, height: 720 }])
+test(`con un aviso bajo la factura, las categorías no quedan debajo de las teclas${size === undefined ? '' : ` a ${size.width}×${size.height}`}`, async ({ page, colmado, mobile }) => {
   test.skip(!mobile, 'Las teclas propias son del teléfono');
+  if (size !== undefined) await page.setViewportSize(size);
   await go(page, `/e/${colmado}/cierres`);
   await page.getByRole('main').getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
   await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
@@ -783,6 +802,9 @@ test('con un aviso bajo la factura, las categorías no quedan debajo de las tecl
   const settled = async () => {
     await expect(categories.getByRole('button', { name: 'Todas' })).toBeVisible();
     await expect.poll(covered).toEqual([]);
+    // Sin deslizar: la hoja está arriba del todo y «Anotar» a la vista.
+    expect(await page.locator('.ui-sheet__body:has(.cap-entry--keypad)').evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(save(page)).toBeInViewport({ ratio: 1 });
   };
 
   // De un mes cerrado.
@@ -791,11 +813,26 @@ test('con un aviso bajo la factura, las categorías no quedan debajo de las tecl
   await expect(page.getByText(/un mes cerrado/)).toBeVisible();
   await settled();
   // Con otra cosa ya escrita.
+  if (size !== undefined) {
+    // En un teléfono bajo caben un aviso y lo demás: este se prueba con la hoja limpia, sin el borrador del primero.
+    await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+  }
   await openNew(page, colmado);
   await keypad(page, '75');
   await addPhoto(page, { voucher: 'E310000000471', total: '590.00', date: ago(0) });
   await expect(page.getByText(/^El papel dice /)).toBeVisible();
   await settled();
+  if (size !== undefined) {
+    // Sin ningún aviso, que es lo de cada día: tampoco.
+    await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+    await openNew(page, colmado);
+    await addPhoto(page, { voucher: 'E310000000473', total: '1,250.00', date: ago(0) });
+    await expect(readFrom(page, 'E310000000473')).toBeVisible();
+    await settled();
+    return;
+  }
   // Y con las dos a la vez.
   await openNew(page, colmado);
   await keypad(page, '75');

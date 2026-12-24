@@ -109,3 +109,27 @@ test('cambiar el ancho de la ventana a mitad de un formulario no borra lo escrit
     await expect(page.getByRole('dialog', { name: '¿Descartar los cambios?' })).toBeVisible({ timeout: 1_000 });
   }).toPass();
 });
+
+for (const height of [undefined, 667])
+  test(`tras «Anotar y otro», el aviso no tapa el monto de la hoja siguiente${height === undefined ? '' : ` a 390×${height}`}`, async ({ page, colmado, mobile }) => {
+    test.skip(!mobile, 'En escritorio el aviso sale fuera del formulario');
+    if (height !== undefined) await page.setViewportSize({ width: 390, height });
+    await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+    const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+    await keypad(page, '75');
+    await form.getByRole('button', { name: 'Anotar y otro', exact: true }).click();
+    const notice = page.locator('.ui-toast', { hasText: 'Anotado' });
+    await expect(notice).toBeVisible();
+    // Antes de teclear el siguiente (ahí el aviso ya se quita solo): el visor entero, con su cero y lo que va anotado,
+    // queda por encima.
+    const display = form.locator('.ui-keypad__display');
+    await expect(display).toContainText('1 anotado');
+    await expect
+      .poll(async () => {
+        const [d, n] = [await display.boundingBox(), await notice.boundingBox()];
+        return Math.round(n!.y - (d!.y + d!.height));
+      })
+      .toBeGreaterThanOrEqual(0);
+    await notice.getByRole('button', { name: 'Deshacer' }).click();
+    await expect(notice).toBeHidden();
+  });
