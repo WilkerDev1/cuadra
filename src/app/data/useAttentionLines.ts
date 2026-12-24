@@ -1,18 +1,20 @@
-// Lo pendiente en este espacio, listo para pintar. Lo leen la tarjeta de Inicio y la hoja de Pendientes: las
+// Lo pendiente en este espacio, listo para pintar. Lo leen la tarjeta de Inicio y la pantalla de Pendientes: las
 // mismas líneas y el mismo número.
 import { useMemo } from 'react';
-import type { AttentionItem, IsoDate, OccurrenceRef, ScheduleAgendaItem } from '../../core';
+import { isWaiting, type AttentionItem, type IsoDate, type OccurrenceRef, type ScheduleAgendaItem } from '../../core';
 import { useDestinations } from '../registry/hooks';
 import { resolveTo } from '../registry/links';
 import { useToday } from '../state/day';
 import { attentionLines, postable, waitingLines, type AttentionLine, type Landing } from './attention';
-import { useAttention, useWorkspaceId } from './hooks';
+import { useCurrency, useWorkspaceId } from './hooks';
 import { queryDefs } from './queryDefs';
 import { useCuadraMutation } from './useCuadraMutation';
 import { useCuadraQuery } from './useCuadraQuery';
 
 export interface Pending {
   lines: AttentionLine[];
+  /** Lo que se pospuso y aún no vuelve. */
+  later: AttentionLine[];
   /** Lo que cuenta la insignia. */
   waiting: number;
 }
@@ -22,26 +24,29 @@ export function useAttentionLines(): { data: Pending | undefined; isError: boole
   const ws = useWorkspaceId();
   const today = useToday();
   const destinations = useDestinations();
-  const { data: items, isError, refetch } = useAttention();
+  const { minorDigits } = useCurrency();
+  const { data: items, isError, refetch } = useCuadraQuery(queryDefs.attention(ws));
   const data = useMemo(() => {
     if (items === undefined) return undefined;
     const landing: Landing = (id) => {
       const d = destinations.find((x) => x.id === id);
       return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
     };
-    return { lines: attentionLines(ws, items, landing, today), waiting: waitingLines(items, landing) };
-  }, [items, destinations, ws, today]);
+    const now = items.filter(isWaiting);
+    const read = (some: readonly AttentionItem[]) => attentionLines(ws, some, landing, today, minorDigits);
+    return { lines: read(now), later: read(items.filter((it) => !isWaiting(it))), waiting: waitingLines(now, landing) };
+  }, [items, destinations, ws, today, minorDigits]);
   return { data, isError, refetch: () => void refetch() };
 }
 
 const dateKey = (ref: OccurrenceRef): string => `${ref.scheduleId}:${ref.dueDate}`;
 
-/** Las fechas que se pueden anotar tal cual, sin las que parecen ya anotadas: esas se preguntan en su ficha. */
-export function usePostable(): (line: Pick<AttentionLine, 'items'>) => OccurrenceRef[] {
+/** Las fechas que se pueden anotar tal cual, sin las que parecen ya anotadas: esas se preguntan en su ficha. `null`: aún no se sabe. */
+export function usePostable(): (line: Pick<AttentionLine, 'items'>) => OccurrenceRef[] | null {
   const noted = useCuadraQuery(queryDefs.noted(useWorkspaceId())).data;
   return useMemo(() => {
-    // Mientras no se sepa, no se ofrece: anotarlo dos veces es peor que esperar un momento.
-    if (noted === undefined) return (): OccurrenceRef[] => [];
+    // Mientras no se sepa, no se anota: hacerlo dos veces es peor que esperar un momento.
+    if (noted === undefined) return () => null;
     const seen = new Set(noted.map(dateKey));
     return (line: Pick<AttentionLine, 'items'>) => postable(line).filter((ref) => !seen.has(dateKey(ref)));
   }, [noted]);
@@ -66,10 +71,10 @@ export function toldIn(items: readonly AttentionItem[]): (row: Pick<ScheduleAgen
   };
 }
 
-/** Aparta unos asuntos hasta un día, y «Deshacer» los deja como estaban. */
+/** Aparta unos asuntos hasta un día, o los trae de vuelta (`null`), y «Deshacer» los deja como estaban. */
 export function useSnooze() {
   const ws = useWorkspaceId();
-  return useCuadraMutation((c, i: { keys: readonly string[]; until: IsoDate; toast: { key: string; params: Record<string, string> } }) => c.attention.snooze(ws, i.keys, i.until), {
+  return useCuadraMutation((c, i: { keys: readonly string[]; until: IsoDate | null; toast: { key: string; params: Record<string, string> } }) => c.attention.snooze(ws, i.keys, i.until), {
     successToast: (_, i) => i.toast,
     undo: async (c, before) => {
       const byDay = new Map<IsoDate | null, string[]>();

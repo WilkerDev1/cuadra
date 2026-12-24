@@ -91,6 +91,16 @@
   .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) ~ * { display: none; }
   .rec-line .ui-row__control > .ui-btn { min-inline-size: 5.5rem; padding-inline: var(--s-4); }
 }
+.rec-accept__mark { display: none; inline-size: 1.375rem; block-size: 1.375rem; }
+/* En el teléfono, categoría, aceptar y más en un solo renglón: el botón se queda en su marca, y su nombre lo dice entero */
+@container (18rem <= width < 30rem) {
+  .rec-line .ui-row__control:has(> .rec-cat) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-2) var(--s-1); padding-inline-start: var(--s-3); }
+  .rec-line .ui-row__control:has(> .rec-cat) > .ui-btn { grid-column: 2; min-inline-size: var(--touch); inline-size: var(--touch); padding-inline: 0; }
+  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) { grid-column: 1 / -1; }
+  .rec-cat ~ .ui-btn .rec-accept__mark { display: block; }
+  .rec-cat ~ .ui-btn .rec-accept__word { display: none; }
+  .rec-cat .ui-edit__text { white-space: normal; text-align: start; }
+}
 /* Letra muy grande: cada cosa en su renglón */
 @container (width < 18rem) {
   .rec-line .ui-row__control { row-gap: var(--s-2); padding-inline-start: var(--s-4); }

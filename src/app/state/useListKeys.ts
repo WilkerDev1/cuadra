@@ -33,9 +33,9 @@ const FOCUSABLE = 'a[href], button:not([data-mark]), [tabindex="0"]';
 
 export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: ListKeysOptions): { ref: RefObject<E | null>; focus: (id: string) => void } {
   const ref = useRef<E>(null);
-  const goTo = useRef<(id: string, index: number) => void>(() => undefined);
+  const goTo = useRef<(id: string, index: number, by: number) => void>(() => undefined);
   /** Lleva el foco a una fila: la que ocupa el sitio de la que se acaba de ir. */
-  const focus = useCallback((id: string) => goTo.current(id, now.current.rows.indexOf(id)), []);
+  const focus = useCallback((id: string) => goTo.current(id, now.current.rows.indexOf(id), 1), []);
   const now = useRef(options);
   now.current = options;
   /** La última fila enfocada: `J` sigue desde ahí aunque el foco esté en otra parte. */
@@ -52,7 +52,7 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
       return row != null && ref.current?.contains(row) === true ? (row.dataset['row'] ?? null) : null;
     };
     let frame = 0;
-    const focusRow = (id: string, index: number) => {
+    const focusRow = (id: string, index: number, by: number) => {
       cancelAnimationFrame(frame);
       last.current = id;
       const attempt = (tries: number) => {
@@ -65,6 +65,9 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
           el?.scrollIntoView({ block: 'nearest' });
           return;
         }
+        // La fila está y no hay qué enfocar en ella (no lleva a ninguna parte): se sigue a la de al lado.
+        const next = now.current.rows[index + by];
+        if (el !== null && next !== undefined) return focusRow(next, index + by, by);
         if (tries === 0) return;
         now.current.scrollTo?.(index);
         frame = requestAnimationFrame(() => attempt(tries - 1));
@@ -110,7 +113,7 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
           if (!selection.active && here !== undefined) selection.toggle(here);
           selection.extend(next);
         }
-        focusRow(next, index);
+        focusRow(next, index, command.by < 0 ? -1 : 1);
         if (from !== index && !command.extend) onMove?.(next);
         return;
       }

@@ -2,7 +2,7 @@
 // propuesta, reconocer lo que ya está anotado, probar un cambio antes de guardarlo y repartir lo que llegó.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import type { Id, IsoDate } from '../types';
+import type { AuditAction, Id, IsoDate } from '../types';
 import { codeOf, countRows, seedAccount, seedWorkspace } from './movements.testkit';
 import type { CreateScheduleInput } from './schedules';
 
@@ -38,7 +38,7 @@ describe('deshacer lo que se hizo con una fecha', () => {
     expect((await h.cuadra.transactions.get(m.value.transaction.id)).status).toBe('voided');
     expect(await due()).toEqual([['Internet', '2026-06-05', 'confirm']]);
     expect(await available(bank)).toBe(1_000_000);
-    expect((await h.cuadra.audit.forEntity('schedule', id))[0]).toMatchObject({ action: 'restore', message: 'audit.schedule.undo', params: { count: 1, description: 'Internet', dueDate: '2026-06-05' } });
+    expect((await h.cuadra.audit.forEntity('schedule', id))[0]).toMatchObject({ action: 'void', message: 'audit.schedule.undo', params: { count: 1, description: 'Internet', dueDate: '2026-06-05' } });
     // Y se puede volver a registrar.
     await S().post(id, '2026-06-05', { amountMinor: 190_000 });
     expect((await S().get(id)).occurrences).toMatchObject([{ status: 'posted', amountMinor: 190_000, voided: false }]);
@@ -83,6 +83,52 @@ describe('deshacer lo que se hizo con una fecha', () => {
     expect(await due()).toEqual([]);
     await S().undo(many.auditActionId!);
     expect(await due()).toHaveLength(2);
+  });
+
+  const two = (scheduleId: Id) => ['2026-05-05', '2026-06-05'].map((dueDate) => ({ scheduleId, dueDate }));
+  const entryOf = async (actionId: Id, actions?: AuditAction[]) => (await h.cuadra.audit.list(ws, actions ? { actions } : {})).items.find((e) => e.id === actionId);
+
+  it('deshacer otra vez no toca lo que se volvió a registrar después', async () => {
+    const id = await make({ rule: { freq: 'month', startDate: '2026-05-05' } });
+    const first = await S().postMany(ws, two(id));
+    await S().undo(first.auditActionId!);
+    await S().postMany(ws, two(id));
+    expect(await S().undo(first.auditActionId!)).toMatchObject({ auditActionId: null, value: { done: [], failed: [] } });
+    expect(await due()).toEqual([]);
+    expect(await available(bank)).toBe(630_000);
+    await clean();
+  });
+
+  it('lo anulado y vuelto a anotar a mano se queda, y consta que se deshizo en parte', async () => {
+    const id = await make({ rule: { freq: 'month', startDate: '2026-05-05' } });
+    const batch = await S().postMany(ws, two(id));
+    await h.cuadra.transactions.void(batch.value.done[0]!.transaction.id);
+    const mine = await S().post(id, '2026-05-05', { amountMinor: 750_000 });
+    const back = await S().undo(batch.auditActionId!);
+    expect(back.value).toMatchObject({ done: [{ dueDate: '2026-06-05' }], failed: [{ dueDate: '2026-05-05', reason: 'occurrence_resolved' }] });
+    expect((await h.cuadra.transactions.get(mine.value.transaction.id)).status).toBe('active');
+    expect(await entryOf(batch.auditActionId!)).toMatchObject({ reverted: 'part' });
+    await clean();
+  });
+
+  it('una fecha omitida otra vez ya no es la que se deshizo', async () => {
+    const id = await make();
+    const first = await S().skip(id, '2026-06-05');
+    await S().undo(first.auditActionId!);
+    await S().skip(id, '2026-06-05');
+    await S().undo(first.auditActionId!);
+    expect(await due()).toEqual([]);
+  });
+
+  it('cambiar de cuenta el movimiento no impide deshacer su «Pagado», y la entrada queda marcada aunque se filtre', async () => {
+    const id = await make();
+    const m = await S().post(id, '2026-06-05');
+    const moved = await h.cuadra.transactions.moveToAccount(m.value.transaction.id, savings);
+    expect((await entryOf(m.auditActionId!))?.reverted).toBeUndefined();
+    await S().undo(m.auditActionId!);
+    expect((await h.cuadra.transactions.get(moved.value.id)).status).toBe('voided');
+    expect(await entryOf(m.auditActionId!, ['post'])).toMatchObject({ reverted: 'all' });
+    await clean();
   });
 
   it('no deshace otra cosa, ni lo de un periodo cerrado', async () => {

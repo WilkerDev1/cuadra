@@ -1,5 +1,5 @@
 // Una línea del banco sin resolver: lo que dice el banco, lo que propone Cuadra y un botón para aceptarlo.
-import { ArrowLeftRight, CalendarPlus, EyeOff, Handshake, Link2, ListPlus, Unlink } from 'lucide-react';
+import { ArrowLeftRight, CalendarPlus, Check, EyeOff, Handshake, Link2, ListPlus, Unlink } from 'lucide-react';
 import { memo, useEffect, useRef, type ReactNode } from 'react';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { OptionPicker } from '../../../app/data/pickers';
@@ -110,7 +110,8 @@ export const LineRow = memo(function LineRow({ desk, line, editable, about, sele
               <>
                 {withCategory && desk.category !== null ? <CategoryCell desk={desk} line={line} /> : null}
                 <Button data-accept="" loading={waiting} disabled={verb === 'record' && nowhere} aria-label={`${t(`reconciliation.do.${verb}`)}: ${name}`} onClick={act}>
-                  {t(`reconciliation.do.${verb}`)}
+                  {withCategory ? <Check className="rec-accept__mark" aria-hidden="true" /> : null}
+                  <span className="rec-accept__word">{t(`reconciliation.do.${verb}`)}</span>
                 </Button>
                 <Menu label={t('reconciliation.do.more', { name })} items={more} />
               </>

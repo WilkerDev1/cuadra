@@ -12,7 +12,7 @@ import { escapeLike, normalizeSearch } from '../text';
 import type { FieldValue, FieldValues, Id, Minor, Mutation, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { isBulkMove, moveInBulk, revertMove, type BulkMove } from './bulk-moves';
-import { loadByIds, selectUnits, STEPS_PER_TRIP, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
+import { leftBy, loadByIds, revertedOf, selectUnits, STEPS_PER_TRIP, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
 import { assertValues, fieldValueEquals, loadWorkspaceContext, normalizeValues, type WorkspaceContext } from './validation';
 import { canonicalVouchers, syncVoucherWrites } from './voucher-store';
 
@@ -271,7 +271,9 @@ export function createBulkService(deps: CoreDeps): BulkService {
         );
         const before = new Map<Id, Record<Id, FieldValue | null>>();
         const later = new Set<Id>();
+        const gone = await revertedOf(ctx.tx, workspaceId, actionId);
         for (const l of lines) {
+          if (gone.has(l.entity_id)) continue;
           const wanted = before.get(l.entity_id) ?? {};
           before.set(l.entity_id, wanted);
           wanted[l.path.slice('field:'.length)] = followMerge(ws.options, historyValue(l.old_value));
@@ -280,7 +282,7 @@ export function createBulkService(deps: CoreDeps): BulkService {
         const units = await loadByIds(ctx.tx, workspaceId, [...before.keys()]);
         // Lo conciliado entra: su categoría ya se cambió con este mismo bloque.
         const p = await planChange(ctx.tx, ws, units, (r) => before.get(r.id) ?? {}, { include: ['reconciled'], touchedLater: (r) => later.has(r.id), checkApplies: false });
-        await save(ctx, ws, p, MESSAGE.revert, { reverts: actionId, ...(typeof what === 'string' ? { what } : {}) });
+        await save(ctx, ws, p, MESSAGE.revert, { reverts: actionId, ...leftBy(p.result), ...(typeof what === 'string' ? { what } : {}) });
         return p.result;
       });
     },

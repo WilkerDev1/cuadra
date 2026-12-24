@@ -116,7 +116,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   const known = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = content.current;
-    const body = el?.parentElement;
+    const body = el?.closest<HTMLElement>('.inspector__body, .ui-sheet__body');
     if (el === null || body === null || body === undefined) return;
     const scroller = elementScroller(body);
     const before = known.current;

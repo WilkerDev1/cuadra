@@ -142,8 +142,6 @@ export default {
   'accounts.card.set': 'Poner corte y fecha límite',
   'accounts.card.edit': 'Cambiar corte y fecha límite',
   'accounts.card.closes': 'Corta el {date}',
-  'accounts.card.open': 'Paga antes del {date}',
-  'accounts.card.late': 'Venció el {date}',
   'accounts.card.paid': 'Corte pagado',
   'accounts.card.none': 'Sin deuda en el último corte',
   'accounts.card.bill': 'Corte del {date}: {amount}',

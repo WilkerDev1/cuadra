@@ -240,6 +240,12 @@
   .rail__nav li[data-destination="settings"] { margin-block-start: auto; }
   .rail__foot { inline-size: 100%; }
 }
+@container page (37.5rem <= width < 64rem) {
+  /* Si caben, los botones van en la fila de las pestañas; si no, debajo y al mismo borde */
+  .sections { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; margin-inline-end: 0; }
+  .sections ul { flex: 1 1 max-content; padding-inline-end: 0; }
+  .sections__actions { padding-inline: var(--gutter) 0; }
+}
 @container page (width >= 64rem) {
   .shell, .shell-center { --gutter: var(--s-8); }
   .rail__brand { display: flex; align-items: center; gap: var(--s-2); }
@@ -311,6 +317,7 @@
 .inspector__bar:has(> .ui-iconbtn:first-child) { padding-inline-start: var(--s-2); }
 .inspector__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
 .inspector__title:focus, .ui-sheet__title:focus-visible { outline: none; }
+.inspector__loose { display: contents; }
 .inspector__body { --gutter: var(--s-4); --sheet-bg: var(--c-surface-container); flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
 .inspector__footer { flex: none; padding: var(--s-3) var(--s-4); }
 

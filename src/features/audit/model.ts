@@ -1,9 +1,11 @@
-// Historial general: lógica pura (filtros ⇄ URL, agrupar por día, texto legible de cada cambio, enlaces).
+// Historial general: lógica pura (filtros ⇄ URL, atajos, texto de cada entrada, enlaces). Cómo se juntan, en `story.ts`.
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
+import type { Account, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
+import { movementsHref } from '../../app/data/txFilterUrl';
+import { entityPath } from '../../app/registry/entities';
 import { hrefFor } from '../../app/registry/links';
-import { dayDiff } from '../../i18n/format';
+import type { ModuleId } from '../../app/registry/modules';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
 
@@ -20,28 +22,53 @@ export const ACTION_GROUPS = {
 export type ActionGroup = keyof typeof ACTION_GROUPS;
 export const ACTION_GROUP_KEYS = Object.keys(ACTION_GROUPS) as ActionGroup[];
 
-/** Tipos de elemento que escribe el núcleo en el historial de un espacio. */
-export const ENTITY_TYPES = [
-  'transaction', 'transfer', 'split', 'batch', 'account', 'cash_count', 'statement', 'closing', 'schedule', 'budget', 'goal', 'debt', 'invoice', 'san',
-  'ledger_account', 'journal_entry', 'tax', 'voucher', 'filing', 'fiscal_profile', 'fiscal_sequence', 'field_option', 'question', 'review', 'signal', 'code',
-  'field', 'option', 'view', 'workspace', 'settings',
-] as const;
-export type EntityKey = (typeof ENTITY_TYPES)[number];
+/**
+ * De qué cosas, juntadas como las piensa quien busca. Con `module`, solo se ofrece si el espacio lo lleva. Aquí está cada
+ * tipo que escribe el núcleo en el historial de un espacio, una sola vez.
+ */
+export const THINGS = {
+  movements: { types: ['transaction', 'transfer', 'split', 'batch'] },
+  accounts: { types: ['account', 'cash_count', 'statement'] },
+  schedules: { types: ['schedule'] },
+  debts: { types: ['debt'] },
+  san: { types: ['san'], module: 'san' },
+  invoices: { types: ['invoice'], module: 'invoices' },
+  budget: { types: ['budget'], module: 'budget' },
+  goals: { types: ['goal'], module: 'goals' },
+  taxes: { types: ['tax', 'voucher', 'filing', 'fiscal_profile', 'fiscal_sequence', 'field_option'], module: 'taxes' },
+  books: { types: ['ledger_account', 'journal_entry'], module: 'books' },
+  review: { types: ['closing', 'question', 'review', 'signal', 'code'] },
+  lists: { types: ['option', 'field'] },
+  setup: { types: ['view', 'workspace', 'settings'] },
+} as const satisfies Record<string, { types: readonly string[]; module?: ModuleId }>;
+export type Thing = keyof typeof THINGS;
+export const THING_KEYS = Object.keys(THINGS) as Thing[];
+
+/** Las que se ofrecen: las de los módulos que el espacio lleva, y la que ya esté puesta. */
+export const offeredThings = (modules: readonly string[], chosen: Thing | null): Thing[] =>
+  THING_KEYS.filter((k) => {
+    const def: { types: readonly string[]; module?: ModuleId } = THINGS[k];
+    return def.module === undefined || modules.includes(def.module) || k === chosen;
+  });
+
+/** Las archivadas también tienen historia: van detrás. La que guarda el dinero de un san, solo si ya está puesta. */
+export const offeredAccounts = (accounts: readonly Account[], chosen: Id | null): Account[] =>
+  accounts.filter((a) => a.heldFor === undefined || a.id === chosen).sort((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
 
 export interface AuditFilters {
   period: DateRange;
   accountId: Id | null;
   group: ActionGroup | null;
-  entity: EntityKey | null;
+  thing: Thing | null;
 }
 
-export const NO_FILTERS: AuditFilters = { period: { preset: 'all' }, accountId: null, group: null, entity: null };
+export const NO_FILTERS: AuditFilters = { period: { preset: 'all' }, accountId: null, group: null, thing: null };
 
 /** Periodos del selector del historial. */
 export const AUDIT_PERIODS: readonly PeriodPreset[] = ['today', 'last_30_days', 'this_month', 'last_month', 'this_year', 'all'];
 
 export function isFiltered(f: AuditFilters): boolean {
-  return !('preset' in f.period && f.period.preset === 'all') || f.accountId !== null || f.group !== null || f.entity !== null;
+  return !('preset' in f.period && f.period.preset === 'all') || f.accountId !== null || f.group !== null || f.thing !== null;
 }
 
 export function filtersFromParams(p: URLSearchParams): AuditFilters {
@@ -60,8 +87,8 @@ export function filtersFromParams(p: URLSearchParams): AuditFilters {
   if (account !== null && account !== '') f.accountId = account;
   const group = p.get('accion');
   if (group !== null && (ACTION_GROUP_KEYS as string[]).includes(group)) f.group = group as ActionGroup;
-  const entity = p.get('elemento');
-  if (entity !== null && (ENTITY_TYPES as readonly string[]).includes(entity)) f.entity = entity as EntityKey;
+  const thing = p.get('elemento');
+  if (thing !== null) f.thing = THING_KEYS.find((k) => k === thing) ?? null;
   return f;
 }
 
@@ -75,7 +102,7 @@ export function filtersToParams(f: AuditFilters): URLSearchParams {
   }
   if (f.accountId !== null) p.set('cuenta', f.accountId);
   if (f.group !== null) p.set('accion', f.group);
-  if (f.entity !== null) p.set('elemento', f.entity);
+  if (f.thing !== null) p.set('elemento', f.thing);
   return p;
 }
 
@@ -84,7 +111,7 @@ export interface AuditQuery {
   to?: IsoDate;
   accountId?: Id;
   actions?: AuditAction[];
-  entityType?: string;
+  entityTypes?: string[];
 }
 
 /** Filtros → entrada de `audit.list` (el periodo preestablecido se resuelve contra `today`). */
@@ -95,31 +122,37 @@ export function toQuery(f: AuditFilters, today: IsoDate, rules?: PeriodRules): A
     ...(range.to === null ? {} : { to: range.to }),
     ...(f.accountId === null ? {} : { accountId: f.accountId }),
     ...(f.group === null ? {} : { actions: [...ACTION_GROUPS[f.group]] }),
-    ...(f.entity === null ? {} : { entityType: f.entity }),
+    ...(f.thing === null ? {} : { entityTypes: [...THINGS[f.thing].types] }),
   };
 }
 
-// ── Agrupar por día ─────────────────────────────────────────────────────────────────────
+// ── De un toque ─────────────────────────────────────────────────────────────────────────
 
-export interface DayGroup {
-  day: IsoDate;
-  entries: AuditEntry[];
+/** Lo que un contador mira primero: qué se anuló este mes y qué se tocó desde que se cerró. */
+export type Quick = 'voided' | 'sinceClosing';
+
+/** Los filtros de cada atajo. `closedOn`: el día en que se cerró por última vez. */
+export function quickFilters(quick: Quick, closedOn: IsoDate): AuditFilters {
+  return quick === 'voided' ? { ...NO_FILTERS, period: { preset: 'this_month' }, group: 'void' } : { ...NO_FILTERS, period: { from: closedOn } };
 }
+
+/**
+ * El atajo que está puesto. «Anulado este mes» es justo eso; «desde el cierre» es un corte en el tiempo, y lo demás que se
+ * filtre lo acota sin quitarlo.
+ */
+export function quickOf(f: AuditFilters, closedOn: IsoDate | null): Quick | null {
+  if (filtersToParams(f).toString() === filtersToParams(quickFilters('voided', '')).toString()) return 'voided';
+  return closedOn !== null && !('preset' in f.period) && f.period.from === closedOn && f.period.to === undefined ? 'sinceClosing' : null;
+}
+
+/** Desde el cierre es desde que se cerró, no desde esa mañana: el núcleo filtra por días. */
+export const sinceClosed = (entries: readonly AuditEntry[], quick: Quick | null, closedAt: string | null): readonly AuditEntry[] =>
+  quick === 'sinceClosing' && closedAt !== null ? entries.filter((e) => e.at >= closedAt) : entries;
+
+// ── Días ────────────────────────────────────────────────────────────────────────────────
 
 /** Día de calendario local de una marca de tiempo UTC. */
 export const localDay = (at: string): IsoDate => toIsoDate(new Date(at));
-
-/** Agrupa (en el mismo orden, de lo más reciente a lo más antiguo) por día local. */
-export function groupByDay(entries: readonly AuditEntry[]): DayGroup[] {
-  const groups: DayGroup[] = [];
-  for (const e of entries) {
-    const day = localDay(e.at);
-    const last = groups.at(-1);
-    if (last?.day === day) last.entries.push(e);
-    else groups.push({ day, entries: [e] });
-  }
-  return groups;
-}
 
 /** Une páginas sin repetir ids (una página nueva puede solaparse si llegó una acción entre dos lecturas). */
 export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): AuditEntry[] {
@@ -137,13 +170,25 @@ export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): Audit
 
 // ── Qué dice cada entrada ───────────────────────────────────────────────────────────────
 
+/** Cobrar una factura o abonar una deuda no lo dice en `kind`: lo dice de qué lado está. */
+function paidKind(e: AuditEntry): TxKind | undefined {
+  if (e.message === 'audit.invoice.collect') return 'income';
+  if (e.message !== 'audit.debt.payment' && e.message !== 'audit.debt.link_payment') return undefined;
+  return e.params?.['side'] === 'owed' ? 'income' : 'expense';
+}
+
+const MOVEMENTS: ReadonlySet<string> = new Set(['transaction', 'transfer', 'split', 'batch']);
+const PAYMENTS: ReadonlySet<string> = new Set(['audit.schedule.post', 'audit.schedule.auto', 'audit.schedule.link', 'audit.debt.payment', 'audit.debt.link_payment', 'audit.invoice.collect']);
+/** Dinero que de verdad se movió: va con su signo y su color. El monto de un fijo o de una deuda que se crea es un dato. */
+export const movedMoney = (e: Pick<AuditEntry, 'entityType' | 'message'>): boolean => MOVEMENTS.has(e.entityType) || PAYMENTS.has(e.message);
+
 /**
  * Monto que acompaña a la entrada: el del movimiento o el total de un lote de un solo sentido. Un lote sin sentido
  * (datos de ejemplo, importaciones mixtas) suma entradas y salidas: ese total no significa nada y no se muestra.
  */
 export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undefined } | null {
   const p = e.params ?? {};
-  const kindParam = p['kind'];
+  const kindParam = p['kind'] ?? paidKind(e);
   const kind = kindParam === 'income' || kindParam === 'expense' || kindParam === 'transfer' || kindParam === 'opening' ? kindParam : undefined;
   const single = typeof p['amountMinor'] === 'number' ? p['amountMinor'] : null;
   const total = typeof p['sumMinor'] === 'number' && kind !== undefined ? p['sumMinor'] : null;
@@ -152,53 +197,78 @@ export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undef
   return { minor, kind };
 }
 
-/** Cabecera de un día: «Hoy», «Ayer» o el día de la semana; la fecha completa va aparte, una sola vez. */
-export function dayHeading(day: IsoDate, today: IsoDate): string {
-  const diff = dayDiff(day, today);
-  if (diff === 0) return 'Hoy';
-  if (diff === -1) return 'Ayer';
-  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
-  return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
-}
-
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact' | 'journal' | 'statement';
+/** Más de estos no caben en una dirección: entonces la entrada no lleva a la lista. */
+const MAX_IDS = 60;
 
 /** A qué pantalla lleva la entrada; `null` si no hay a dónde. */
-export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
+export function entryTarget(e: AuditEntry, wsId: Id): string | null {
+  const { entityId: id } = e;
   switch (e.entityType) {
-    case 'transaction':
-      return e.entityId === null ? null : { to: hrefFor({ type: 'movement', id: e.entityId }, wsId), kind: 'transaction' };
+    case 'transaction': {
+      if (id !== null) return hrefFor({ type: 'movement', id }, wsId);
+      // Un cambio a varios a la vez: la lista de esos mismos, también los que se anularon.
+      const ids = [...new Set(e.changes.flatMap((c) => c.entityId ?? []))];
+      return ids.length === 0 || ids.length > MAX_IDS ? null : movementsHref(wsId, { period: { preset: 'all' }, ids, status: 'all' });
+    }
     // Un grupo no tiene pantalla propia: se abre por uno de sus movimientos.
     case 'split':
     case 'transfer': {
       const side = e.changes.find((c) => c.entityId !== null)?.entityId ?? null;
-      return side === null ? null : { to: hrefFor({ type: 'movement', id: side }, wsId), kind: e.entityType === 'split' ? 'transaction' : 'transfer' };
+      return side === null ? null : hrefFor({ type: 'movement', id: side }, wsId);
     }
     case 'batch': {
-      const id = e.batchId ?? e.entityId;
-      return id === null ? null : { to: hrefFor({ type: 'batch', id }, wsId), kind: 'batch' };
+      const batch = e.batchId ?? id;
+      return batch === null ? null : hrefFor({ type: 'batch', id: batch }, wsId);
     }
-    case 'account':
-      return e.entityId === null ? null : { to: hrefFor({ type: 'account', id: e.entityId }, wsId), kind: 'account' };
-    case 'schedule':
-      return e.entityId === null ? null : { to: hrefFor({ type: 'schedule', id: e.entityId }, wsId), kind: 'schedule' };
-    case 'goal':
-      return e.entityId === null ? null : { to: hrefFor({ type: 'goal', id: e.entityId }, wsId), kind: 'goal' };
     case 'journal_entry':
-      return e.entityId === null ? null : { to: hrefFor({ type: 'journal', id: e.entityId }, wsId), kind: 'journal' };
-    case 'cash_count':
-      return e.entityId === null ? null : { to: hrefFor({ type: 'count', id: e.entityId }, wsId), kind: 'count' };
+      return id === null ? null : hrefFor({ type: 'journal', id }, wsId);
+    case 'account':
+    case 'schedule':
+    case 'goal':
     case 'debt':
+    case 'san':
+    case 'closing':
+      return id === null ? null : entityPath(wsId, e.entityType, id);
+    // El arqueo y la conciliación abren la suya; sin su id, la cuenta.
+    case 'cash_count':
+    case 'statement': {
+      const own = id === null ? null : entityPath(wsId, e.entityType === 'statement' ? 'reconciliation' : 'count', id);
+      return own ?? (e.accountId === null ? null : entityPath(wsId, 'account', e.accountId));
+    }
+    // Un borrador descartado ya no tiene ficha.
     case 'invoice':
-    case 'statement':
-      return e.entityId === null ? null : { to: hrefFor({ type: e.entityType, id: e.entityId }, wsId), kind: e.entityType };
-    // Una persona es una opción de su lista: la distingue lo que dice la entrada.
-    case 'option':
-      return e.entityId === null || !e.message.startsWith('audit.contact.') ? null : { to: hrefFor({ type: 'contact', id: e.entityId }, wsId), kind: 'contact' };
+      return id === null || e.message.endsWith('.discard') ? null : entityPath(wsId, 'invoice', id);
+    // Una persona es una opción de su lista: la distingue lo que dice la entrada. Las demás viven en su campo.
+    case 'option': {
+      if (isContact(e)) return id === null ? null : entityPath(wsId, 'contact', id);
+      const field = e.params?.['fieldId'];
+      return typeof field === 'string' ? `/e/${wsId}/ajustes/campos/${field}` : null;
+    }
+    case 'field':
+      return id === null || e.message === 'audit.field.delete' ? null : `/e/${wsId}/ajustes/campos/${id}`;
     default:
       return null;
   }
 }
 
+export const isContact = (e: Pick<AuditEntry, 'message'>): boolean => e.message.startsWith('audit.contact.');
+
+// ── Deshacer ────────────────────────────────────────────────────────────────────────────
+
+/** Con qué se deshace desde aquí. Solo lo que se hizo a varias cosas de una vez: una sola se deshace en su ficha. */
+export function undoOf(e: AuditEntry): 'bulk' | 'schedules' | 'allocation' | null {
+  if (e.message.startsWith('audit.bulk.') && e.message !== 'audit.bulk.revert') return 'bulk';
+  if (e.message === 'audit.schedule.post_many' || e.message === 'audit.schedule.skip_many') return 'schedules';
+  return e.message === 'audit.allocation.apply' ? 'allocation' : null;
+}
+
+/** Lo que se dice al deshacer. Si algo se quedó como está, cuánto y por qué, con las palabras del cambio en bloque. */
+export function undoReport(done: number, kept: ReadonlyArray<{ reason: string; count: number }>, t: (key: string, params?: Record<string, string | number>) => string): { key: string; params?: Record<string, string | number> } {
+  const n = kept.reduce((sum, k) => sum + k.count, 0);
+  if (n === 0) return { key: done > 0 ? 'auditlog.undo.done' : 'auditlog.undo.nothing' };
+  const why = kept.map((k) => t(`ledger.bulk.skip.${k.reason}`)).join(', ');
+  return done === 0 ? { key: 'auditlog.undo.kept', params: { n, why } } : { key: 'auditlog.undo.some', params: { n: done, rest: t('ledger.bulk.left', { n }), why } };
+}
+
 // Qué cambió, en palabras: es la misma traducción que usa el pie de cada ficha.
-export { actionLabelKey, changeLines, describeChange, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';
+export { actionLabelKey, changeLines, describeChange, entryName, entryParts, newsLines, says, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';
