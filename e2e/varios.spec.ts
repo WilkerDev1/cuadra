@@ -1,5 +1,6 @@
 // «Anotar varios»: la hoja donde se escribe, se pega o se fotografía y se compara con el papel. Todo inventado.
 import type { Locator, Page } from '@playwright/test';
+import { facturePdf, sample } from '../scripts/gen-facturas';
 import { invoicePhoto } from './factura';
 import { expect, go, test } from './fixtures';
 import { balanceOf, chooseItem, expectBalance } from './helpers';
@@ -193,6 +194,24 @@ test('la foto de un recibo con su QR llena el monto y el comprobante', async ({ 
   await save(page).click();
   await expect(page.getByRole('region', { name: 'Anotado' })).toContainText('1 anotado');
   await expectBalance(page, colmado, 'Caja', cash - 590_000);
+});
+
+test('un PDF con contraseña la pide junto a la hoja y, con la buena, se ve como papel', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/captura`);
+  const bytes = await facturePdf(sample('2026-01-15', 'E320000000123'), { password: 'clave-de-ejemplo' });
+  await page.locator('input[data-paper="file"]').setInputFiles({ name: 'cerrada.pdf', mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
+
+  const paper = page.getByRole('region', { name: 'Tu papel' });
+  const password = paper.getByLabel('Contraseña del PDF');
+  await expect(password).toBeFocused();
+  await expect(paper.getByText('cerrada.pdf')).toBeVisible();
+  await password.fill('otra');
+  await password.press('Enter');
+  await expect(paper.getByText('No es esa contraseña.')).toBeVisible();
+  await password.fill('clave-de-ejemplo');
+  await paper.getByRole('button', { name: 'Abrir' }).click();
+  await expect(password).toHaveCount(0);
+  await expect(paper.getByRole('list', { name: 'Texto pegado' })).toContainText('E320000000123');
 });
 
 test('el aviso de lo guardado a medias sale abajo y no tapa dónde se escribe, la suma ni el botón', async ({ page, colmado, mobile }) => {

@@ -179,6 +179,11 @@ dialog.ui-sheet[open][data-toast-above='side'] > .ui-toasts.ui-toasts { inset-in
 .bt-parts__mode { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; border-block-start: 1px solid var(--line); font: var(--type-label-md); color: var(--c-on-surface-variant); }
 
 /* El papel */
+.bt-lock { display: grid; gap: var(--s-2); align-content: start; min-inline-size: 0; padding: var(--s-3) var(--s-4) var(--s-4); border-radius: var(--shape-xl); background: var(--card); }
+.bt-lock__head { display: flex; align-items: center; gap: var(--s-3); font: var(--type-title-sm); }
+.bt-lock__head > svg { flex: none; inline-size: 1.25rem; block-size: 1.25rem; color: var(--c-on-surface-variant); }
+.bt-lock__name { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.bt--slim > .bt-lock { flex: none; margin: 0 var(--gutter) var(--s-2); }
 .bt-view { position: relative; overflow: hidden; min-block-size: 0; border-radius: var(--shape-xl); background: var(--c-surface-container-highest); display: grid; }
 .bt-photo { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; border-radius: inherit; }
 .bt-photo.is-held { cursor: grabbing; }
