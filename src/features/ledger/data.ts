@@ -113,7 +113,7 @@ export const ledgerDefs = {
   bulkPreview: (ws: Id, select: BulkSelection, call: BulkCall, reconciled: boolean) =>
     def(['bulk.preview', ws, select, call, reconciled], tablesOf('filter' in select ? filteredTables(select.filter) : TX_TABLES, LINKED_TABLES, 'debts', 'invoices', 'period_closings'), async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
   filterNames: (ws: Id, { taxIds = [], debtId, invoiceId, scheduleId, batchId }: TxFilter) =>
-    def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], tablesOf(PEOPLE_TABLES, 'batches', 'schedule_occurrences'), async (c) => {
+    def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], tablesOf(PEOPLE_TABLES, 'batches', 'schedule_occurrences', 'transactions', 'transaction_groups', 'audit_log'), async (c) => {
       const found = new Map<string, string>();
       // Un enlace viejo puede traer un id que ya no está: ese se queda sin nombre.
       const add = async (id: Id | undefined, read: (id: Id) => Promise<string | null>) => {
@@ -127,8 +127,8 @@ export const ledgerDefs = {
       await add(batchId, async (id) => (await c.batches.get(id)).label);
       return found;
     }),
-  batches: (ws: Id) => def<Batch[]>(['ledger.batches', ws], ['batches', 'transactions', 'transaction_groups'], (c) => c.batches.list(ws, { limit: 1000 })),
-  batch: (ws: Id, id: Id) => def<Batch>(['ledger.batch', ws, id], [...TX_TABLES], (c) => c.batches.get(id)),
+  batches: (ws: Id) => def<Batch[]>(['ledger.batches', ws], ['batches', 'transactions', 'transaction_groups', 'audit_log'], (c) => c.batches.list(ws, { limit: 1000 })),
+  batch: (ws: Id, id: Id) => def<Batch>(['ledger.batch', ws, id], tablesOf(TX_TABLES, 'audit_log'), (c) => c.batches.get(id)),
 };
 
 /** Los nombres de lo que un filtro solo trae por su id: «de la deuda Juana», «del lote Caja 22 dic». */

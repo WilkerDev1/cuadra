@@ -61,6 +61,7 @@ export default {
 
   // ── Lotes, importación y datos de ejemplo ──
   'audit.batch.capture': '{count, plural, one {Se guardó un lote de # movimiento} other {Se guardó un lote de # movimientos}}',
+  'audit.batch.append': '{count, plural, one {Se añadió # movimiento al lote «{label}»} other {Se añadieron # movimientos al lote «{label}»}}',
   'audit.batch.import': '{count, plural, one {Se importó # movimiento} other {Se importaron # movimientos}}',
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',
@@ -177,6 +178,7 @@ export default {
   'audit.quote.issue': 'Se emitió la cotización n.º {number} a «{name}»',
   'audit.quote.void': 'Se anuló la cotización n.º {number} de «{name}»: {reason}',
   'audit.contact.create': 'Se añadió a «{name}»',
+  'audit.contact.retire': 'Se retiró a «{name}»',
   'audit.contact.edit': 'Se cambiaron los datos de «{name}»',
   'audit.credit.create': 'Se empezó una nota de crédito para «{name}»',
   'audit.credit.edit': 'Se cambió el borrador de nota de crédito de «{name}»',

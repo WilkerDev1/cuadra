@@ -90,6 +90,10 @@ const RELATED_TABLES: TableName[] = tablesOf(
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
   INVOICE_TABLES, 'invoice_lines', TAX_TABLES, 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
 );
+/** De lo que sale un mes fiscal: casi todo lo que se anota. */
+export const FISCAL_TABLES: TableName[] = tablesOf(
+  TX_TABLES, 'fiscal_profiles', 'period_closings', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_lines', 'invoice_payments',
+);
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = tablesOf(
   'contacts', FIELD_TABLES, 'debts', 'debt_entries', 'debt_entry_taxes', 'transactions', TAX_TABLES, 'transaction_field_values', 'transaction_groups', 'accounts',
@@ -100,6 +104,7 @@ const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedul
 const ATTENTION_TABLES: TableName[] = tablesOf(
   TX_TABLES, LINKED_TABLES, GOAL_TABLES, 'schedules', 'schedule_field_values', 'debts', 'card_terms', 'invoices', 'period_closings', 'signal_reviews', 'questions', 'question_items',
   'fiscal_profiles', 'filings',
+  'audit_log', // con qué suma se aceptó un lote descuadrado de antes
 );
 
 export interface TxPage {
@@ -252,8 +257,10 @@ export const queryDefs = {
     def(['views.list', ws, kind], tablesOf('saved_views', FIELD_TABLES, 'workspaces'), (c) => c.views.list(ws, kind)),
   audit: (
     ws: Id,
-    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
+    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; group?: Id; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** Qué pasará al deshacer un grupo, con lo que ya va en algo presentado. */
+  undoOutlook: (ws: Id, group: Id) => def(['undo.outlook', ws, group], tablesOf('audit_log', FISCAL_TABLES), (c) => c.undo.outlook(ws, group)),
   /** null si el libro es de este equipo; si no, la marca de copia para revisar. */
   bookCopy: (ws: Id) => def(['reviews.copyOf', ws], ['settings', 'workspaces', 'audit_log'], (c) => c.reviews.copyOf(ws)),
   /** Lo que se devolvería al dueño del libro. */

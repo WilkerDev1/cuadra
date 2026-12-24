@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
+import type { Batch, Field, TransactionRow, TxFilter } from '../../../core';
 import { t as translate } from '../../../i18n';
+import { paperSum, type BatchPaper, type PaperItem, type PaperRule } from '../../../core';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
@@ -208,7 +209,12 @@ describe('filterChips', () => {
 });
 
 describe('batch', () => {
-  const totals: Totals = { inMinor: 0, outMinor: 1264000, netMinor: -1264000, transfersInMinor: 0, transfersOutMinor: 0, openingsMinor: 0, count: 6, voidedCount: 0 };
+  const paper = (items: PaperItem[], controlMinor: number | null, rule: PaperRule = 'net'): BatchPaper => {
+    const sum = paperSum(items, 'a1', rule);
+    return { ...sum, rule, controlMinor, differenceMinor: controlMinor === null ? null : sum.sumMinor - controlMinor, accepted: false, items };
+  };
+  const out = (amountMinor: number): PaperItem => ({ kind: 'expense', accountId: 'a1', amountMinor });
+  const inn = (amountMinor: number): PaperItem => ({ kind: 'income', accountId: 'a1', amountMinor });
   const batch: Batch = {
     id: 'b',
     workspaceId: 'w',
@@ -217,43 +223,50 @@ describe('batch', () => {
     label: 'Lote',
     controlTotalMinor: 1500000,
     controlMismatchAccepted: true,
+    paper: paper([out(1264000)], 1500000),
     createdAt: '',
     activeCount: 6,
     voidedCount: 0,
     restorableCount: 0,
   };
   it('descuadre y acciones', () => {
-    expect(batchBalance(batch, totals)).toEqual({
+    expect(batchBalance(batch)).toEqual({
       sumMinor: 1264000,
       controlMinor: 1500000,
-      differenceMinor: -236000,
+      gap: { status: 'missing', gapMinor: 236000 },
       balanced: false,
       canVoid: true,
       canRestore: false,
       restorableCount: 0,
     });
-    const voided = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 6, controlTotalMinor: null }, { ...totals, outMinor: 0 });
-    expect([voided.differenceMinor, voided.balanced, voided.canVoid, voided.canRestore]).toEqual([null, true, false, true]);
+    const voided = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 6, paper: paper([], null) });
+    expect([voided.gap, voided.balanced, voided.canVoid, voided.canRestore]).toEqual([null, true, false, true]);
   });
   it('restaurar sigue disponible si se revivió a mano parte de un lote anulado', () => {
     // Lote de 7 anulado; luego se restauró uno a mano: 1 activo y 6 anulados con el lote.
-    const partial = batchBalance({ ...batch, activeCount: 1, voidedCount: 6, restorableCount: 6 }, { ...totals, outMinor: 284000 });
+    const partial = batchBalance({ ...batch, activeCount: 1, voidedCount: 6, restorableCount: 6, paper: paper([out(284000)], 1500000) });
     expect([partial.canVoid, partial.canRestore, partial.restorableCount]).toEqual([true, true, 6]);
   });
   it('lo anulado a mano no se restaura con el lote', () => {
-    const byHand = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 0 }, { ...totals, outMinor: 0 });
+    const byHand = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 0, paper: paper([], 1500000) });
     expect([byHand.canVoid, byHand.canRestore]).toEqual([false, false]);
   });
   it('fila de la lista: monto con signo y estado del cuadre', () => {
-    expect(batchRowSummary(batch, totals)).toEqual({ amount: { minor: 1264000, kind: 'expense' }, status: 'missing', gapMinor: 236000 });
-    const sales = { ...totals, inMinor: 2477500, outMinor: 0, netMinor: 2477500 };
-    expect(batchRowSummary({ ...batch, controlTotalMinor: 2477500 }, sales)).toEqual({ amount: { minor: 2477500, kind: 'income' }, status: 'balanced', gapMinor: null });
-    expect(batchRowSummary({ ...batch, controlTotalMinor: 2000000 }, sales).status).toBe('extra');
-    expect(batchRowSummary({ ...batch, controlTotalMinor: null }, sales).status).toBe('noControl');
-    expect(batchRowSummary({ ...batch, activeCount: 0, voidedCount: 6 }, { ...totals, outMinor: 0 })).toEqual({ amount: null, status: 'voided', gapMinor: null });
+    expect(batchRowSummary(batch)).toEqual({ amount: { minor: 1264000, kind: 'expense' }, status: 'missing', gapMinor: 236000 });
+    const sales = (control: number | null) => batchRowSummary({ ...batch, paper: paper([inn(2477500)], control) });
+    expect(sales(2477500)).toEqual({ amount: { minor: 2477500, kind: 'income' }, status: 'balanced', gapMinor: null });
+    expect(sales(2000000).status).toBe('extra');
+    expect(sales(null).status).toBe('noControl');
+    expect(batchRowSummary({ ...batch, activeCount: 0, voidedCount: 6 })).toEqual({ amount: null, status: 'voided', gapMinor: null });
     // Solo saldos iniciales: suma neutra, sin signo de entrada o salida.
-    const openings = { ...totals, outMinor: 0, openingsMinor: 500000 };
-    expect(batchRowSummary({ ...batch, controlTotalMinor: null }, openings).amount).toEqual({ minor: 500000, kind: null });
+    const openings = paper([{ kind: 'opening', direction: 'in', accountId: 'a1', amountMinor: 500000 }], null);
+    expect(batchRowSummary({ ...batch, paper: openings }).amount).toEqual({ minor: 500000, kind: null });
+  });
+  it('con mezcla dice lo que queda, y los lotes de antes comprueban sin signo como entonces', () => {
+    const mixed = batchRowSummary({ ...batch, paper: paper([inn(1000), out(1600)], -600) });
+    expect(mixed).toEqual({ amount: { minor: 600, kind: 'expense' }, status: 'balanced', gapMinor: null });
+    const old = batchRowSummary({ ...batch, paper: paper([inn(1000), out(1600)], 2600, 'unsigned') });
+    expect(old).toEqual({ amount: { minor: 600, kind: 'expense' }, status: 'balanced', gapMinor: null });
   });
 });
 

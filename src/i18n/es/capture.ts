@@ -141,6 +141,8 @@ export default {
   'capture.tape.squareLabel': 'La suma cuadra con el control',
 
   'capture.batches.open': 'Ver lotes',
+  'capture.refused.label': 'No se guardaron',
+  'capture.refused.kept': '{n, plural, one {# línea no se guardó y sigue aquí.} other {# líneas no se guardaron y siguen aquí.}}',
   'capture.draft.resumed': '{n, plural, one {Quedó # línea} other {Quedaron # líneas}} sin guardar.',
 
   'capture.text.open': 'Escribir o pegar',

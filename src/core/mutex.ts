@@ -1,6 +1,6 @@
 // Serializa trabajo asíncrono sobre una sola conexión: cada tarea empieza cuando la anterior
 // terminó (bien o mal). Lo usan todos los adaptadores para que una transacción no se mezcle
-// con llamadas sueltas de otra parte de la app.
+// con llamadas sueltas de otra parte de la app; y `compose`, dentro de la suya.
 
 export class Mutex {
   #tail: Promise<unknown> = Promise.resolve();

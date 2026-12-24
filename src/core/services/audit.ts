@@ -18,25 +18,28 @@ import { readTx, type CoreDeps } from '../uow';
 
 export type { AuditAction, AuditEntry } from '../types';
 
+/** Qué parte del historial. Todo se combina con «y». */
+export interface AuditFilter {
+  from?: IsoDate;
+  to?: IsoDate;
+  accountId?: Id;
+  actions?: AuditAction[];
+  entityType?: string;
+  /** Alguno de estos tipos de cosa. */
+  entityTypes?: readonly string[];
+  /** Solo lo que hizo el asistente o un programa conectado. */
+  assisted?: boolean;
+  /** Solo lo de un grupo. */
+  group?: Id;
+}
 export interface AuditService {
-  list(
-    workspaceId: Id,
-    input: {
-      from?: IsoDate;
-      to?: IsoDate;
-      accountId?: Id;
-      actions?: AuditAction[];
-      entityType?: string;
-      /** Alguno de estos tipos de cosa. */
-      entityTypes?: readonly string[];
-      limit?: number;
-      cursor?: string;
-    },
-  ): Promise<Page<AuditEntry>>;
+  list(workspaceId: Id, input: AuditFilter & { limit?: number; cursor?: string }): Promise<Page<AuditEntry>>;
+  /** Cuántas entradas cumplen, sin leerlas. */
+  count(workspaceId: Id, input: AuditFilter): Promise<number>;
   forEntity(entityType: string, entityId: Id): Promise<AuditEntry[]>;
 }
 
-export type AuditRecordInput = Omit<AuditEntry, 'id' | 'at' | 'changes' | 'reverted'> & {
+export type AuditRecordInput = Omit<AuditEntry, 'id' | 'at' | 'changes' | 'reverted' | 'author' | 'group' | 'undoes'> & {
   changes: Array<{ entityId?: Id; path: string; old?: unknown; new?: unknown }>;
 };
 
@@ -45,8 +48,8 @@ export interface AuditWriter {
   record(tx: SqlExecutor, entry: AuditRecordInput): Promise<Id>;
 }
 
-/** Escribe audit_log + audit_log_changes con el tx recibido. `old`/`new` undefined → NULL. */
-export function createAuditWriter(deps: { clock: Clock; ids: IdGen }): AuditWriter {
+/** Escribe audit_log + audit_log_changes con el tx recibido. `old`/`new` undefined → NULL. `meta`, de author.ts. */
+export function createAuditWriter(deps: { clock: Clock; ids: IdGen; meta?: string }): AuditWriter {
   return {
     async record(tx, entry) {
       const id = deps.ids.next();
@@ -63,7 +66,7 @@ export function createAuditWriter(deps: { clock: Clock; ids: IdGen }): AuditWrit
           batch_id: entry.batchId,
           message: entry.message,
           params: entry.params === null ? null : toJson(entry.params),
-          meta: null,
+          meta: deps.meta ?? null,
         }),
       );
       if (entry.changes.length > 0) {
@@ -137,7 +140,7 @@ const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const BATCH_CREATE_ACTIONS: readonly AuditAction[] = ['batch_create', 'import', 'demo_seed', 'template_apply'];
 
 /** Entradas con sus líneas (opcionalmente solo las de ciertas entidades). Orden de `records`. */
-async function withChanges(
+export async function withChanges(
   ex: SqlExecutor,
   records: readonly AuditLogRecord[],
   onlyEntities?: readonly Id[],
@@ -178,11 +181,23 @@ export async function transactionHistory(ex: SqlExecutor, id: Id): Promise<Audit
      WHERE (a.entity_type = 'transaction' AND a.entity_id IN (${marks(sides.length)}))
         OR (a.entity_type = 'transfer' AND a.entity_id = ?)
         OR a.id IN (SELECT c.action_id FROM audit_log_changes c WHERE c.entity_id IN (${marks(sides.length)}))
-        OR (a.batch_id = ? AND a.action IN (${marks(BATCH_CREATE_ACTIONS.length)}))
+        OR (a.batch_id = ? AND a.action IN (${marks(BATCH_CREATE_ACTIONS.length)}) AND a.message <> 'audit.batch.append'
+            AND NOT EXISTS (SELECT 1 FROM audit_log_changes c JOIN audit_log p ON p.id = c.action_id
+              WHERE c.entity_id IN (${marks(sides.length)}) AND c.path = '*' AND p.message = 'audit.batch.append'))
      ORDER BY a.at DESC, a.id DESC`,
-    [...sides, tx.transfer_group_id, ...sides, tx.batch_id, ...BATCH_CREATE_ACTIONS],
+    [...sides, tx.transfer_group_id, ...sides, tx.batch_id, ...BATCH_CREATE_ACTIONS, ...sides],
   );
   return withChanges(ex, records, sides);
+}
+
+/** De estos grupos, los que ya se deshicieron. */
+export async function undoneGroups(ex: SqlExecutor, workspaceId: Id, groups: readonly Id[]): Promise<Set<Id>> {
+  const rows = await ex.all<{ id: Id }>(
+    `SELECT DISTINCT meta ->> '$.deshace' AS id FROM audit_log
+     WHERE workspace_id = ? AND meta ->> '$.deshace' IN (SELECT value FROM json_each(?))`,
+    [workspaceId, JSON.stringify(groups)],
+  );
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Lo que otra acción ya deshizo. Se mira en todo el historial: ni los filtros ni las páginas lo cambian. */
@@ -195,6 +210,12 @@ async function withReverted(ex: SqlExecutor, workspaceId: Id, items: AuditEntry[
   );
   // La última vuelta atrás dice cómo quedó.
   const by = new Map(rows.map((r) => [r.id, r.rest === null ? ('all' as const) : ('part' as const)]));
+  // Un grupo se deshace entero. Solo se pregunta si la página trae alguno.
+  const groups = [...new Set(items.flatMap((e) => e.group ?? []))];
+  if (groups.length > 0) {
+    const undone = await undoneGroups(ex, workspaceId, groups);
+    for (const e of items) if (e.group !== undefined && undone.has(e.group)) by.set(e.id, 'all');
+  }
   return items.map((e) => (by.has(e.id) ? { ...e, reverted: by.get(e.id)! } : e));
 }
 
@@ -216,49 +237,60 @@ function localDayStart(iso: IsoDate): string {
   return fromIsoDate(iso).toISOString();
 }
 
+/** Las condiciones de `list` y de `count`: las mismas para las dos. */
+function auditWhere(workspaceId: Id, input: AuditFilter): { where: string[]; params: Record<string, SqlValue> } {
+  const where: string[] = ['a.workspace_id = :ws'];
+  const params: Record<string, SqlValue> = { ws: workspaceId };
+  if (input.from !== undefined) {
+    if (!isIsoDate(input.from)) throw new DomainError('invalid_date', { from: input.from });
+    where.push('a.at >= :from');
+    params['from'] = localDayStart(input.from);
+  }
+  if (input.to !== undefined) {
+    if (!isIsoDate(input.to)) throw new DomainError('invalid_date', { to: input.to });
+    where.push('a.at < :to');
+    params['to'] = localDayStart(addDays(input.to, 1));
+  }
+  if (input.actions && input.actions.length > 0) {
+    const keys = input.actions.map((action, i) => {
+      params[`act${i}`] = action;
+      return `:act${i}`;
+    });
+    where.push(`a.action IN (${keys.join(', ')})`);
+  }
+  if (input.entityType !== undefined) {
+    where.push('a.entity_type = :et');
+    params['et'] = input.entityType;
+  }
+  if (input.entityTypes && input.entityTypes.length > 0) {
+    const keys = input.entityTypes.map((type, i) => {
+      params[`et${i}`] = type;
+      return `:et${i}`;
+    });
+    where.push(`a.entity_type IN (${keys.join(', ')})`);
+  }
+  if (input.assisted === true) where.push("a.meta ->> '$.via' IS NOT NULL");
+  if (input.group !== undefined) {
+    where.push("a.meta ->> '$.grupo' = :grp");
+    params['grp'] = input.group;
+  }
+  if (input.accountId !== undefined) {
+    // La cuenta de la acción, la de cualquier movimiento que la acción tocó (otro lado de una
+    // transferencia, filas de un lote anulado) o la de los movimientos de un lote multi-cuenta.
+    where.push(`(a.account_id = :acc
+      OR EXISTS (SELECT 1 FROM audit_log_changes c JOIN transactions t ON t.id = c.entity_id
+                 WHERE c.action_id = a.id AND t.account_id = :acc)
+      OR (a.account_id IS NULL AND a.batch_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM transactions t WHERE t.batch_id = a.batch_id AND t.account_id = :acc)))`);
+    params['acc'] = input.accountId;
+  }
+  return { where, params };
+}
+
 export function createAuditService(deps: CoreDeps): AuditService {
   return {
     async list(workspaceId, input) {
-      const where: string[] = ['a.workspace_id = :ws'];
-      const params: Record<string, SqlValue> = { ws: workspaceId };
-      if (input.from !== undefined) {
-        if (!isIsoDate(input.from)) throw new DomainError('invalid_date', { from: input.from });
-        where.push('a.at >= :from');
-        params['from'] = localDayStart(input.from);
-      }
-      if (input.to !== undefined) {
-        if (!isIsoDate(input.to)) throw new DomainError('invalid_date', { to: input.to });
-        where.push('a.at < :to');
-        params['to'] = localDayStart(addDays(input.to, 1));
-      }
-      if (input.actions && input.actions.length > 0) {
-        const keys = input.actions.map((action, i) => {
-          params[`act${i}`] = action;
-          return `:act${i}`;
-        });
-        where.push(`a.action IN (${keys.join(', ')})`);
-      }
-      if (input.entityType !== undefined) {
-        where.push('a.entity_type = :et');
-        params['et'] = input.entityType;
-      }
-      if (input.entityTypes && input.entityTypes.length > 0) {
-        const keys = input.entityTypes.map((type, i) => {
-          params[`et${i}`] = type;
-          return `:et${i}`;
-        });
-        where.push(`a.entity_type IN (${keys.join(', ')})`);
-      }
-      if (input.accountId !== undefined) {
-        // La cuenta de la acción, la de cualquier movimiento que la acción tocó (otro lado de una
-        // transferencia, filas de un lote anulado) o la de los movimientos de un lote multi-cuenta.
-        where.push(`(a.account_id = :acc
-          OR EXISTS (SELECT 1 FROM audit_log_changes c JOIN transactions t ON t.id = c.entity_id
-                     WHERE c.action_id = a.id AND t.account_id = :acc)
-          OR (a.account_id IS NULL AND a.batch_id IS NOT NULL
-              AND EXISTS (SELECT 1 FROM transactions t WHERE t.batch_id = a.batch_id AND t.account_id = :acc)))`);
-        params['acc'] = input.accountId;
-      }
+      const { where, params } = auditWhere(workspaceId, input);
       const cursor = decodeCursor(input.cursor);
       if (cursor) {
         where.push('(a.at < :cat OR (a.at = :cat AND a.id < :cid))');
@@ -278,6 +310,11 @@ export function createAuditService(deps: CoreDeps): AuditService {
         const last = page[page.length - 1];
         return { items, nextCursor: records.length > limit && last ? encodeCursor(last) : null };
       });
+    },
+
+    async count(workspaceId, input) {
+      const { where, params } = auditWhere(workspaceId, input);
+      return readTx(deps, async (tx) => Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_log a WHERE ${where.join(' AND ')}`, params))?.n ?? 0));
     },
 
     async forEntity(entityType, entityId) {

@@ -1,8 +1,8 @@
 // Un lote: en su fila, en su pieza con la cinta de lo que se sumó, y cómo se empieza uno.
 import type { ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ClipboardPaste, FileDown, PencilLine } from 'lucide-react';
-import { Money, type Batch } from '../../../core';
-import { useSpaceProfile, useTotals, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { paperSum, type Batch } from '../../../core';
+import { useSpaceProfile, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
@@ -25,12 +25,10 @@ const LINES = 5;
 function useBatch(batch: Batch) {
   const t = useT();
   const currency = useCurrency();
-  // Misma consulta (y misma clave de caché) que el cuadre de BatchDetail.
-  const totals = useTotals({ batchId: batch.id, period: { preset: 'all' } });
-  const summary = totals.data === undefined ? null : batchRowSummary(batch, totals.data);
+  const summary = batchRowSummary(batch);
   const voided = batch.activeCount === 0 && batch.voidedCount > 0;
   const gap =
-    summary === null || (summary.status !== 'missing' && summary.status !== 'extra') ? null : (
+    summary.status !== 'missing' && summary.status !== 'extra' ? null : (
       <span className="lg-batches__warn">
         {t(summary.status === 'missing' ? 'ledger.batch.missingAmount' : 'ledger.batch.extraAmount')} <AmountText minor={summary.gapMinor ?? 0} currency={currency} size="table" neutral />
       </span>
@@ -53,7 +51,7 @@ export function BatchRow({ batch }: { batch: Batch }) {
   const go = useGo();
   const to = `/e/${useWorkspaceId()}/lotes/${batch.id}`;
   const { summary, voided, gap, meta, currency, name } = useBatch(batch);
-  const status = gap ?? (summary?.status === 'balanced' ? <span className="lg-batches__ok">{t('ledger.batches.balanced')}</span> : null);
+  const status = gap ?? (summary.status === 'balanced' ? <span className="lg-batches__ok">{t('ledger.batches.balanced')}</span> : null);
   return (
     <div role="listitem">
       <ListItem
@@ -63,7 +61,7 @@ export function BatchRow({ batch }: { batch: Batch }) {
         meta={meta.join(' · ')}
         muted={batch.activeCount === 0}
         voided={voided}
-        {...(summary?.amount == null ? {} : { trailing: <AmountText minor={summary.amount.minor} currency={currency} size="row" {...(summary.amount.kind === null ? { neutral: true } : { kind: summary.amount.kind })} /> })}
+        {...(summary.amount === null ? {} : { trailing: <AmountText minor={summary.amount.minor} currency={currency} size="row" {...(summary.amount.kind === null ? { neutral: true } : { kind: summary.amount.kind })} /> })}
         {...(status === null ? {} : { trailingMeta: status })}
         href={hrefOf(to)}
         onOpen={() => go(to)}
@@ -78,7 +76,7 @@ export function BatchPiece({ batch, alone }: { batch: Batch; alone: boolean }) {
   const go = useGo();
   const to = `/e/${useWorkspaceId()}/lotes/${batch.id}`;
   const { summary, gap, meta, currency, name } = useBatch(batch);
-  const tint: Tint = summary?.amount?.kind == null ? 8 : TINTS[summary.amount.kind];
+  const tint: Tint = summary.amount?.kind == null ? 8 : TINTS[summary.amount.kind];
   return (
     <Piece
       tint={tint}
@@ -86,7 +84,7 @@ export function BatchPiece({ batch, alone }: { batch: Batch; alone: boolean }) {
       name={name}
       href={hrefOf(to)}
       onOpen={() => go(to)}
-      {...(summary?.amount == null ? {} : { amount: <AmountText minor={summary.amount.minor} currency={currency} size="m" neutral animate /> })}
+      {...(summary.amount === null ? {} : { amount: <AmountText minor={summary.amount.minor} currency={currency} size="m" neutral animate /> })}
       meta={alone || gap === null ? meta : [...meta, gap]}
       {...(alone && batch.activeCount > 0 ? { drawing: <Tape batch={batch} gap={gap} /> } : {})}
     />
@@ -168,7 +166,7 @@ export function Unfinished() {
   const n = sheet?.rows.length ?? grid?.rows.length ?? keypad?.lines.length ?? 0;
   if (n === 0) return null;
   // Solo las teclas de antes eran todas de un lado: en lo demás se mezclan entradas y salidas y aquí no se suman.
-  const sum = keypad === undefined ? null : Money.sum(keypad.lines.map((l) => l.minor));
+  const sum = keypad === undefined ? null : paperSum(keypad.lines.map((l) => ({ kind: keypad.kind, accountId: keypad.accountId, amountMinor: l.minor })), keypad.accountId, 'net').sumMinor;
   return (
     <List label={t('ledger.batches.unfinished')}>
       <div role="listitem">

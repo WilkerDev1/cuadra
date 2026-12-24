@@ -57,7 +57,8 @@ describe('createMany', () => {
     expect(batch).toMatchObject({ source: 'demo', accountId: null, activeCount: 4, voidedCount: 1 });
     const [action] = (await t.cuadra.audit.list(ws, {})).items;
     expect(action).toMatchObject({ action: 'demo_seed', entityType: 'batch', batchId: m.value.batchId, message: 'audit.demo.seed' });
-    expect(action!.params).toMatchObject({ profile: 'colmado', count: 5, sumMinor: 126_700 });
+    // Con mezcla, lo que suma el papel: entradas menos salidas; lo anulado al nacer no está en él.
+    expect(action!.params).toMatchObject({ profile: 'colmado', count: 5, sumMinor: 104_000 });
     expect(await countRows(t.driver, 'audit_log')).toBe(1);
     expect(events).toHaveLength(1);
     expect(new Set(events[0]!.tables)).toEqual(new Set(['batches', 'transactions', 'accounts', 'audit_log']));
@@ -114,7 +115,7 @@ describe('createMany', () => {
       return r;
     });
     expect(m.value.transactions.map((x) => x.seq)).toEqual([1, 2]);
-    expect(m.value.sumMinor).toBe(4_000);
+    expect(m.value.sumMinor).toBe(-2_000);
     expect(m.warnings).toEqual([{ code: 'negative_balance', accountId: cash, balanceAfterMinor: -2_000 }]);
     expect(await countRows(t.driver, 'audit_log')).toBe(1);
   });

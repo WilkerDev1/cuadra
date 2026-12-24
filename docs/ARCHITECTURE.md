@@ -80,6 +80,17 @@ cuadra/
     │   ├── text.ts              # normalizeSearch (minúsculas, sin tildes)
     │   ├── events.ts            # ChangeEvent, EventBus
     │   ├── uow.ts               # unidad de trabajo: transacción + auditoría + eventos
+    │   ├── compose.ts           # varias operaciones como una: ensayarla, y guardarla si da lo mismo (3.18)
+    │   ├── gate.ts              # el driver de fuera: si `compose` se cuelga, lo que esperaba turno no se hace (3.18)
+    │   ├── undo.ts              # la inversa de cada acción del historial, y deshacer un grupo (3.18)
+    │   ├── author.ts            # con quién se hizo: lo que va en `audit_log.meta`
+    │   ├── agent/               # las herramientas del asistente (3.19)
+    │   │   ├── coverage.ts      # qué se hace con cada método de Cuadra; no compila si falta uno
+    │   │   ├── session.ts       # quien las corre: valida, recorta y convierte los fallos en algo corregible
+    │   │   ├── out.ts, schema.ts, refs.ts, filter.ts   # lo que sale, lo que entra, las referencias y el filtro
+    │   │   ├── tools/           # una por archivo
+    │   │   └── catalogo.json    # lo mismo como dato; lo escribe `pnpm build`
+    │   ├── mutex.ts             # serializa llamadas y transacciones; lo usan `compose` y los adaptadores
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
     │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
     │   ├── signals.ts           # umbrales de las señales y su cálculo puro
@@ -143,7 +154,6 @@ cuadra/
     │   │   ├── 008_fiscal.sql         # detalle del perfil fiscal y de los comprobantes, cifras de lo presentado
     │   │   └── 009_fijos.sql          # deshacer un «Pagado» vuelve a pedir la fecha; se restaura lo que fue suscripción (dos disparadores)
     │   ├── copies.ts            # las copias automáticas en IndexedDB (`cuadra-copias`), aparte del libro
-    │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
     │   ├── sha256.ts            # checksum de migraciones en JS puro (crypto.subtle no existe en http://ip-lan)
@@ -255,7 +265,7 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 | Capa | Puede importar | No puede importar |
 |---|---|---|
 | `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `tabular/csv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
-| `data/**` | `core/ports`, `core/errors`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
+| `data/**` | `core/ports`, `core/errors`, `core/mutex`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
 | `ui/**` | `core/types`, `core/money`, `core/dates` (puros), `i18n/**`, `lucide-react`, `motion` | `core/services/**`, `core/index` (fachada), `app/**`, `features/**`, `data/**` |
@@ -489,7 +499,7 @@ CREATE TABLE audit_log (
   batch_id      TEXT,
   message       TEXT NOT NULL,                       -- clave i18n: 'audit.tx.edit', 'audit.option.merge'...
   params        TEXT CHECK (params IS NULL OR json_valid(params)),  -- parámetros del mensaje
-  meta          TEXT CHECK (meta IS NULL OR json_valid(meta))       -- p. ej. ids afectados por una fusión
+  meta          TEXT CHECK (meta IS NULL OR json_valid(meta))       -- con quién se hizo y en qué grupo (3.18); NULL si lo hizo la persona
 ) STRICT;
 CREATE INDEX audit_ws_at    ON audit_log (workspace_id, at);
 CREATE INDEX audit_entity   ON audit_log (entity_type, entity_id, at);
@@ -732,6 +742,9 @@ export interface Cuadra {
   readonly backup: BackupService;
   readonly importCsv: ImportCsvService;  // CSV y Excel (.xlsx): el nombre se conserva por compatibilidad
   readonly demo: DemoService;
+  /** Varias operaciones como una sola, y ensayarla antes de guardar (3.18). */
+  readonly compose: Compose<Services>;
+  readonly undo: UndoService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -1103,11 +1116,19 @@ export type CaptureResult =
   | { status: 'nothing_to_save'; rowErrors: Array<{ index: number; error: ErrorCode | MoneyParseError }> };
 
 export interface BatchesService {
-  /** F-44/45/46: valida por fila; filas vacías se ignoran; total de control sobre filas válidas. */
+  /** F-44/45/46: filas de una sola clase y cuenta. Es un caso de `save` (ver «El papel de un lote»). */
   capture(input: CaptureInput): Promise<CaptureResult>;
-  /** Calcula suma/diferencia sin guardar (para el pie de la tabla en vivo). */
+  /** Es `preview` para las filas de `capture` (el pie de la tabla en vivo). */
   previewCapture(input: CaptureInput): Promise<{ sumMinor: Minor; differenceMinor: Minor | null;
     rowErrors: Array<{ index: number; error: string }>; validCount: number }>;
+  /** Filas de cualquier clase y cuenta; `batchId` completa un lote. Guarda lo que está bien y devuelve lo demás. */
+  save(input: BatchInput): Promise<Mutation<BatchSaveResult>>;
+  /** Lo que pasaría al guardar, sin escribir. */
+  preview(input: BatchInput): Promise<BatchPreview>;
+  /** Repetir: las filas que siguen valiendo, con el monto como propuesta. */
+  repeat(batchId: Id, opts?: { date?: IsoDate }): Promise<BatchRepeat>;
+  /** Los lotes anotados a mano que se repiten por su nombre. */
+  recurring(workspaceId: Id, opts?: { limit?: number }): Promise<RecurringBatch[]>;
   list(workspaceId: Id, opts?: { source?: Batch['source']; limit?: number }): Promise<Batch[]>;
   get(id: Id): Promise<Batch>;
   /** Anula todos los activos del lote (marca voided_with_batch=1). Una sola acción de historial. */
@@ -1489,7 +1510,7 @@ export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string
   fn: (ctx: UowCtx) => Promise<T>): Promise<Mutation<T>>;
 ```
 
-Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento.
+Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento. Un mensaje nuevo en el historial pide su línea en `INVERSES` (3.18). Dentro de `compose` hay un solo evento para todo, tras el COMMIT.
 
 **Hechos (0.2).** Lo que la acción no cuenta por sí sola va en `event.facts`: `debt_cleared`, `invoice_paid`, `statement_balanced`, `goal_reached`, `batch_balanced`. `core/facts.ts` tiene una función pura por hecho: recibe la cifra de antes y la de después, que el servicio ya leyó, y devuelve null si no se cruzó nada; el servicio hace `ctx.fact(goalReached(goal, antes, después))`. Reglas: solo al cruzar, no por estar ya cruzado; ninguna lectura de más; salen tras el COMMIT, y si se deshace no salen. Cerrar un mes, saldar una deuda o terminar una conciliación ya lo dice `event.action`. Quien avise o celebre mira `reason`: `schedules.runDue`, `import.*`, `demo.*` y `backup.*` no se cuentan uno por uno.
 
@@ -1589,6 +1610,14 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Vistas.** Una vista nunca ensancha su filtro: ver la regla en 3.4. Aviso nuevo `{ code: 'option_missing'; fieldId; optionId }`, con su texto en `errors.warning.option_missing`.
 
 **Lotes.** `Batch.restorableCount` cuenta las filas anuladas con el lote (`voided_with_batch = 1`). «Restaurar lote» se ofrece mientras sea mayor que 0, aunque haya filas activas. `batches.restore` devuelve `restoredCount` en movimientos lógicos (una transferencia cuenta 1), así que con transferencias los dos números pueden no coincidir.
+
+**El papel de un lote.** Una sola cuenta dice lo que suma (`core/paper-sum.ts`, `paperSum`): la usan la vista previa, el guardado, `batches.list/get` (`Batch.paper`), los avisos, la ficha, las pantallas y `createMany`. Nadie más suma un lote. El papel se lee desde sus cuentas: la de arriba o, si no la hay, las de sus entradas y salidas; una entrada suma, una salida resta, una transferencia cuenta con su signo en esas cuentas y entre dos de ellas no cambia nada. Si todo es de un lado, la cifra es esa suma; con mezcla, entradas menos salidas; sin cuenta y solo con transferencias, lo que se pasó. `mode` (`net` | `in` | `out`) elige mirar solo un lado. Una compra dividida suma por sus partes; la propina y el ITBIS van dentro del monto; con retención cuenta lo que se movió; el 0.15 % del banco se anota en el lote y queda fuera; un monto en otra moneda no se entiende y es un error de fila.
+
+Lo que hay que recordar va en `batches.meta.control` (`services/batch-paper.ts`), sin migración: `mode`, `negative` (la columna guarda el total sin signo), `accepted` (las sumas con las que se aceptó que no cuadraba) y `aside`. Un lote anterior, con total y sin `meta.control`, suma sin signo, como se comprobó al guardarlo, y si se aceptó vale la suma que anotó su entrada del historial. Un descuadre aceptado calla en Inicio y Pendientes mientras la suma sea una de las aceptadas; la ficha lo sigue diciendo, y si algo cambia después (una fila anulada o corregida) vuelve a avisar.
+
+**Guardar un lote** (`services/batch-save.ts`) es `batches.save`; `capture` es un caso suyo y comparte `insertBatch` con `createMany`, que sigue siendo todo o nada. Lo que está bien entra en una transacción con una acción; lo demás vuelve con su fila y su motivo, también lo que solo se sabe al escribir. El total de un lote nuevo se compara con todo lo que se quiere guardar; si no cuadra ni así y no se aceptó, no se guarda nada (`control_mismatch`). Con filas fuera, el descuadre no queda aceptado. Completar (`batchId`) añade al mismo lote con su total y su modo (mensaje `audit.batch.append`); si el lote se quedó sin movimientos, nace otro igual. Deshacer lo añadido anula solo eso, y deshacer el guardado original no se lleva lo añadido. Con `draft`, lo guardado sale del borrador en la misma transacción. «Cuadra» (`BatchPreview.squared`) exige total, suma igual y ninguna fila a medias, con error ni propuesta; `hint` dice la única explicación del descuadre (cifras cambiadas de sitio, fila repetida o signo al revés), y calla si hay dos.
+
+**Repetir** (`services/batch-repeat.ts`): los movimientos vivos en el orden en que se escribieron, una transferencia una vez y las partes de una compra sueltas; sin comprobante, notas, fechas, total ni 0.15 %. Lo archivado, desactivado o fuera de fecha no se arrastra y se dice; lo fusionado pasa a la opción de ahora. `recurring` agrupa los lotes a mano por su nombre sin fecha ni número (`batchNameStem`) y ofrece los que hay al menos dos veces.
 
 **Traer datos (0.2).** `features/import` es una sola pantalla. `source.ts` reconoce el archivo por su contenido y da una tabla o un texto; `importCsv.preview` propone; `core/importing/review.ts` guarda las decisiones de la persona como una lista y las repite sobre cada lectura, así que cambiar de hoja, de columna o de cuenta no pierde lo contestado. Un archivo del banco se lee según la cuenta (lo conciliado, el signo de una tarjeta): al cambiarla se vuelve a abrir (`reread`), sus filas siguen en el mismo puesto y lo puesto a mano se conserva, salvo lo que ya no le vale a la fila (una categoría de entradas en una salida, un «está bien» sobre otro lado). `DOUBTS` es el orden en que se pregunta, y una respuesta vale para las filas iguales (`equalRows`). Se importa con un solo `commit`, así que «Deshacer» es `batches.void`, que también devuelve las deudas a su saldo. Si se marcó un fijo como pagado, antes va `schedules.undo`: anular el movimiento no vuelve a pedir la fecha.
 
@@ -2351,7 +2380,7 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 **Un comprobante, varios movimientos.** `loadTaxDocuments` reparte el ITBIS al costo entre todo lo que respalda (`TaxDocument.toCost`), también lo que cae fuera de lo pedido, con el mismo orden que los libros. Unir suma los importes propios del que se anula y separar los resta, sin bajar de cero; queda en el historial. La copia anulada conserva sus enlaces y sus importes: con eso se sabe qué puso cada cosa.
 
-**Lo anulado de un papel unido.** El papel enseña solo lo de lo que sigue vivo, la misma cuenta que separar. Al anular algo de él (movimiento, cargo o factura), lo suyo se aparta en `details.aside` dentro de la misma acción de historial, y al restaurarlo o deshacerlo vuelve igual. Los movimientos pasan todos por la guarda de vínculos (`movement-guard.ts`); los cargos y las facturas, por `releaseVouchers`. Con el mes del papel cerrado no se puede anular ni restaurar (`period_closed`): lo declarado cambiaría. Separar, unir y cambiarle el número a una mitad parten del papel entero (`wholeVouchers`) y lo vuelven a repartir (`settleVouchers`). Volver a ponerle el número de antes a la mitad (también deshaciendo el cambio) no la une sola: quedan dos con el mismo número y «Por arreglar» ofrece juntarlas.
+**Lo anulado de un papel unido.** El papel enseña solo lo de lo que sigue vivo, la misma cuenta que separar. Al anular algo de él (movimiento, cargo o factura), lo suyo se aparta en `details.aside` dentro de la misma acción de historial, y al restaurarlo o deshacerlo vuelve igual. Los movimientos pasan todos por la guarda de vínculos (`movement-guard.ts`); los cargos y las facturas, por `releaseVouchers`. Con el mes del papel cerrado no se puede anular ni restaurar (`period_closed`): lo declarado cambiaría. Separar, unir y cambiarle el número a una mitad parten del papel entero (`wholeVouchers`) y lo vuelven a repartir (`settleVouchers`). Volver a ponerle el número de antes a la mitad a mano no la une sola: quedan dos con el mismo número y «Por arreglar» ofrece juntarlas. Deshacer un grupo sí la une: la separación queda en la entrada que cambió el número, con sus enlaces y sus importes (§3.18).
 
 **Lo que tiene que cuadrar siempre.** `fiscal-invariants.test.ts` arma libros al azar y comprueba, mes a mes, que lo retenido, el ISR, el costo, el saldo a favor y lo pendiente son la misma cifra en todas partes, y que lo cerrado no se mueve. Cada libro empieza con los casos que ya han fallado, para no depender de que el azar los traiga. Quien añada una cifra que ya sale en otro sitio la suma ahí, y un caso que falle, al principio. En la batería van unos pocos libros; para muchos:
 
@@ -2389,7 +2418,86 @@ SEMILLAS=20 DESDE=1000 pnpm exec vitest run --project unit fiscal-invariants
 
 Lo pospuesto suena el día que vuelve. Lo demás se ve en Pendientes y no suena. Un `Ring` lleva nombres, números y periodos, nunca un monto: la lista de lo que puede llevar está en `FACTS`.
 
+### 3.18 Ensayar, firmar y deshacer un grupo (0.2)
+
+Lo que usa un asistente para proponer algo, enseñarlo y guardarlo solo si la persona acepta. Aquí no hay herramientas ni pantallas de asistente: solo el núcleo.
+
+```ts
+cuadra.compose(actor, async (c) => { … }, { workspaceId, mode: 'rehearse' })            // { status: 'rehearsed', print, entries, balances, warnings }
+cuadra.compose(actor, async (c) => { … }, { workspaceId, mode: 'commit', expect: print }) // 'committed' | 'changed' | 'already'
+cuadra.undo.group(actor, workspaceId, group)                                              // 'undone' | 'already'
+```
+
+- **Ensayar es hacerlo.** `fn` corre con los servicios de siempre dentro de una sola transacción, y al final `ROLLBACK TO`. Las transacciones de los servicios pasan a ser `SAVEPOINT`. No queda un byte ni sale un evento.
+- **Aceptar es repetirlo.** Se guarda solo si sale lo mismo que se enseñó: acciones, movimientos, avisos y saldos. La huella (`print`) cambia los ids nacidos en el ensayo por su orden y las horas por una marca. Si algo salió distinto no se guarda nada y vuelve `changed`, con qué y con la huella nueva. Aceptar dos veces guarda una: `already`. `expect: null` guarda a la primera, sin saldos.
+- **`c` no es `cuadra`.** El de fuera esperaría para siempre el cerrojo que tiene `compose`. El tipo (`Bound`) impide pasarlo, pero no usarlo por un cierre: por eso, a los 5 s sin tocar la base se corta, se deshace y lo que esperaba turno no se hace (`gate.ts`), tampoco las operaciones que leen antes de escribir. Eso incluye lo que justo entonces esperara desde otra parte de la app, que recibe un error. Lo que `fn` pida por fuera **sin esperarlo** no se distingue de lo que anota la persona a la vez, y se guarda: la defensa es que las herramientas solo reciben `ComposedCuadra`, y `architecture.test.ts` impide que `core/agent` tome el de fuera. Dentro no hay sesión, respaldos, ejemplos ni otro `compose`. Nada que espere a la red o a la persona va dentro: el libro entero está parado.
+- **Solo entra lo que se enseña.** Se rechaza todo el grupo si al volver `fn` queda una llamada sin contestar (falta un `await`); si algún paso escribe sin dejar historial (ajustes que no van a él, reordenar, descartar avisos, marcar o soltar líneas del banco, emparejar una línea a solas o casarla con `record` con algo que ya estaba anotado); o si toca lo que la persona ya había resuelto en el extracto: omitir o casar una línea casada u omitida, o juntar líneas con un movimiento que tenía marcado (`statement_line_settled`).
+- **Con quién se hizo.** `audit_log.meta` lleva `via` (`assistant`, `mcp`, `cli` o `android`: quién actúa y por dónde entró), `cliente`, `modelo` y `grupo`, y `deshace` en una vuelta atrás. Entra en el sello y en el respaldo. Lo que la persona pidió con sus palabras no se guarda. Sale en `AuditEntry` como `author`, `group` y `undoes`. Sin asistente, `meta` es NULL; el historial solo hace una consulta de más, al abrir los filtros, para saber si hay algo que filtrar.
+
+**Deshacer.** Los pasos salen del propio historial, que ya guarda lo de antes; no hay otra lista. `INVERSES` tiene todos los mensajes, cada uno con su paso, hecho con los servicios de siempre, o con su motivo para no tenerlo:
+
+| Motivo | Qué es |
+|---|---|
+| `person` | Habla con la DGII, cierra algo o es de ajustes: lo hace la persona en su pantalla |
+| `undo` | Ya era una vuelta atrás |
+| `missing` | No tiene inversa: contestar una pregunta, anular un cargo o un abono sueltos |
+| `nothing` | El grupo no anotó nada: un arqueo que cuadró. Junto a otra cosa no estorba |
+
+- El grupo se deshace entero o nada, del último paso al primero. Si algo suyo cambió después no se pisa: `changed_later`, con qué y quién lo cambió. Lo que cambió y volvió a su sitio no estorba. Si un paso no tiene vuelta, `not_undoable`.
+- Apoyarse en algo cuenta como cambiarlo: un abono, un fijo que paga la deuda, datos en un campo, o una pareja o marca del extracto (no dejan historial: se miran en la base). Lo que el grupo volvió a abrir (cuenta, deuda, san, apartado, fijo o campo) no se cierra si desde entonces se usó; cambiarle el nombre no cuenta.
+- Cambiar de cuenta crea otro movimiento, y volver, otro más: los pasos anteriores del grupo pasan a hablar del que hay, las marcas de una conciliación abierta vuelven con él y lo que salió de una cuenta archivada vuelve a ella. Al final nada de lo que el grupo anotó puede seguir contando.
+- Vuelven los saldos y los informes, no los bytes: nada se borra. Los movimientos quedan anulados; una cuenta, archivada; un san o un apartado, cerrados; un fijo, terminado; una persona, retirada (`fields.retireOption`, que se niega si ya está en uso). `undoOutlook(entries)` lo dice antes.
+- `contar_caja` es la excepción declarada: se anulan sus ajustes y el arqueo se queda, porque se contó.
+- Quitar dinero a una deuda saldada la reabre; al deshacerlo vuelve a quedar saldada como estaba, con la fecha del día en que se deshace.
+- De un lote se toca solo lo que la acción anuló o recuperó, y lo que estaba anulado con su lote vuelve a ser cosa del lote, con su motivo.
+- Un comprobante que se anuló porque su parte se juntó conserva el enlace con ella y revive si la parte vuelve con su número.
+- Cambiar o quitar el número de algo de un papel unido lo separa, y la entrada de ese cambio lleva también las líneas `link:` y de importes del papel. Deshacerlo vuelve a unir y comprueba los importes: si no vuelven (al quitar el número, lo propio se fue con el papel anulado) no se deshace nada (`not_undoable`).
+- Lo que la persona una, separe o renumere después en un papel que el grupo tocó, o una corrección de su proporcionalidad, cuenta como cambiado: `changed_later`.
+- Corregir el saldo o la fecha de una conciliación que el grupo abrió no deja historial: se comparan con los que quedaron anotados al empezarla. Lo desemparejado o desmarcado a mano después no deja rastro y se va con la conciliación.
+- Lo que ya va en algo marcado como presentado después se deshace igual, pero se dice antes: `undo.outlook(workspaceId, group)` es `undoOutlook` más `filed` (obligación y mes). `GroupUndo` no lo repite.
+- `undo.action(id)` es lo de siempre para lo hecho a varias cosas de una vez (`bulk.revert`, `schedules.undo`, `allocation.undo`): deshace lo que puede y cuenta lo que no.
+
+**En pantalla.** El Historial enseña un grupo como una entrada que se despliega, con «Con Claude» («Desde la terminal» o «Desde el teléfono» si entró por ahí) y un solo «Deshacer». `?con=asistente` lo filtra; el filtro solo se ofrece si hay algo. El botón se decide con el grupo entero, que se lee aparte: con un filtro puesto dice cuántos cambios deshace, y un grupo sin vuelta dice por qué en lugar de ofrecerlo. Si algo cambió después, el aviso lo nombra y lleva a su ficha. La hoja exportada lleva la columna «Hecho con» solo si hace falta.
+
 ---
+
+### 3.19 Las herramientas de leer (0.2)
+
+Lo que un modelo puede preguntarle a un libro. Aquí no hay modelo, ni red, ni pantalla, ni permisos por conexión; escribir viene después, sobre `compose` (3.18).
+
+```ts
+const s = agentSession({ cuadra, spaces: () => [ws], clock }); // app/data/agent.ts; una por conversación o conexión
+await s.tools();                                               // las que valen para esos libros
+await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, show }. Nunca lanza
+```
+
+| Herramienta | Para qué |
+|---|---|
+| `contexto_del_libro` | Cuentas con su saldo, categorías, campos, módulos y hasta dónde está cerrado |
+| `buscar_movimientos` | La lista con cualquier filtro, o todo lo de uno |
+| `resumir_dinero` | Lo que entró y salió, repartido y comparado |
+| `mirar_adelante` | Próximos pagos, fijos, proyección, presupuesto, apartados y suscripciones |
+| `ver_pendientes` | Pendientes, cierre del mes, preguntas del contador, señales y conteos de caja |
+| `consultar_personas` | Quién debe, fichas, estados de cuenta, deudas, facturas y sanes |
+| `consultar_impuestos` | El mes fiscal, lo que falta, comprobantes y tasas. Con el módulo |
+| `consultar_contabilidad` | Los estados, el mayor y la revisión. Con el módulo |
+| `ver_historial` | Qué cambió y quién lo hizo |
+| `calcular` | Cuentas exactas, para que el modelo no las haga de cabeza |
+
+- **Ninguna suma por su cuenta.** Cada una llama a la consulta que ya pinta la pantalla. `screens.test.ts` compara las dos en los libros de ejemplo y en dos generados. Cuando hay que separar algo, la regla es la de la pantalla: lo que «sale» en los próximos días es lo de «Hasta que cobres» (`leavesSpendable`, `core/payday.ts`), una nota de crédito resta y solo una factura está «por cobrar».
+- **Lo que se entiende cuenta tanto como la cifra** (`answers.test.ts`, una prueba por cada vez que una respuesta se leyó mal). Lo que queda fuera de una cifra se dice al lado: cuentas archivadas, fechas futuras, saldo a favor, impuestos que la agenda no lleva, un periodo de comparación a medias. Los nombres van desde quien lleva el libro (`me_debe`, `le_debo`).
+- **Bloqueada o prestada no sale nada.** La sesión mira `auth.status()` en cada llamada, antes de tocar un libro; quien la monta no puede olvidarlo.
+- **`coverage.ts` decide cada método** de cada servicio: lo lee tal herramienta, lo escribirá tal otra, lo hace la persona en su pantalla, o queda fuera y por qué. Un método nuevo sin decidir no compila. De ahí sale `ReadCuadra`, que en ejecución tampoco tiene más que lo de leer.
+- **Lo que escribió una persona es un dato.** Sale entre `⟦ ⟧`, y la respuesta avisa de que no se obedece. No depende de acordarse: `out.ts` no deja compilar un texto ni un número sin procedencia. El dinero va como «1250.00 DOP», nunca en centavos.
+- **Referencias, no ids.** `mov_3` vale en su libro y en su sesión, y un id de verdad no existe. Cada sesión numera desde 1: una referencia traída de otra conversación no existe solo si esta aún no dio ese número, así que quien guarde un hilo ha de guardar también su sesión (pendiente antes de escribir). `spaces()` se pregunta en cada llamada: quitar un libro vale desde la siguiente.
+- **Topes.** De entrada, 200 letras por texto, 200 elementos por lista y fechas de 1900 a 2999 (antes o después, en un periodo, es «sin principio» o «sin fin»). De salida, 50 filas y 20 000 caracteres. Lo que no cabe se dice, con el total de todo lo encontrado; las listas largas siguen con `continuar`.
+- **Los errores se pueden corregir.** Dicen qué campo, qué se esperaba y qué hay. Un fallo del programa solo dice que falló y va a `onFault`.
+- **Archivado:** se lee y se dice. **Módulo apagado:** la herramienta no se ofrece y, si se pide, dice dónde se enciende.
+- **`show`** es para la pantalla y lleva ids de verdad: no se le da al modelo.
+- **Sin temporizadores ni React:** contesta con la ventana cerrada.
+- **La costura con el buscador** es `filter.ts`: `texto` pasa tal cual a `TxFilter.text`. Si el buscador entiende montos o fechas dentro del texto, se traducen ahí, y buscar y resumir lo heredan.
+
+**Tiempos.** El tope es de 300 ms de procesador en calma con 50 000 movimientos (`agent.perf.test.ts`). Casi todas quedan muy por debajo; las que leen el libro entero, cerca. Las cifras están en [RENDIMIENTO.md](RENDIMIENTO.md).
 
 ## 4. Invariantes y pruebas (tests-first)
 
@@ -2565,6 +2673,12 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 104. `misma semilla y misma fecha ancla → mismo plan (hash idéntico)`
 105. `colmado cubre 14 meses, tiene transferencias, lotes y anulados, y cumple I-1..I-9`
 
+**`src/core/agent/`** (3.19)
+- `questions.test.ts`: cuarenta preguntas con su respuesta exacta, y las sumas repetidas con SQL escrito a mano.
+- `screens.test.ts`: cada cifra contra la consulta de su pantalla.
+- `session.test.ts`: un libro no se ve desde otro, topes, marcas, archivado, solo lectura byte a byte y sin temporizadores.
+- `coverage.test.ts`: cada herramienta llama a lo que `coverage.ts` dice, y a nada más. `catalog.test.ts`: `catalogo.json` está al día.
+
 Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/copies.test.ts` (copias de este equipo), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo. Conciliación (3.12): `core/statements/*.test.ts` (cada formato con su muestra, archivos hostiles, emparejado al azar) y `core/services/reconciliation.test.ts` (de abrir a terminar, lo que queda fijo y deshacer al azar).
 
 **`src/test/architecture.test.ts`**
@@ -2734,6 +2848,8 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 - Un módulo que ninguna feature nombra (`usedModules`) no se ofrece en ningún sitio.
 - `useModule(id)` para lo que cambia por dentro; `useSetModule()` lo pone o lo quita con «Deshacer»; `usePresets()` para los perfiles de partida. Un perfil no se guarda: se reconoce por lo que hay puesto (`matchPreset`).
 - `cuadra.usage.byModule(ws)` cuenta lo guardado de cada uno.
+- Si el módulo escribe mensajes nuevos en el historial, cada uno lleva en `INVERSES` (`core/undo.ts`) su paso inverso o el motivo de no tenerlo, y su caso en `undo.test.ts`. Sin eso no pasan las pruebas.
+- Un módulo nuevo decide en `core/agent/coverage.ts` qué hace el asistente con cada uno de sus métodos, y si se puede leer trae al menos una pregunta en `questions.testkit.ts` y su comparación en `screens.test.ts` (3.19).
 
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 

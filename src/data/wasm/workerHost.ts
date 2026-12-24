@@ -83,6 +83,8 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
   // Persistencia del modo memory-idb. writeCounter sube solo con lo que puede cambiar la base: una lectura
   // dentro de una transacción (readTx: BEGIN IMMEDIATE + SELECT + COMMIT) no debe programar un volcado entero.
   let writeCounter = 0;
+  /** El de antes de la transacción en curso: un ROLLBACK (un ensayo de `compose`) deja la base como estaba. */
+  let countAtBegin = 0;
   let persistedCounter = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let persisting: Promise<void> | null = null;
@@ -461,6 +463,8 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
       case 'exec':
         if (!TX_CONTROL.test(body.sql)) writeCounter++;
         requireDb().exec(body.sql);
+        if (/^\s*BEGIN\b/i.test(body.sql)) countAtBegin = writeCounter;
+        else if (/^\s*ROLLBACK\s*;?\s*$/i.test(body.sql)) writeCounter = countAtBegin;
         return { result: undefined };
       case 'export': {
         const bytes = sqlite3!.capi.sqlite3_js_db_export(requireDb().pointer!);

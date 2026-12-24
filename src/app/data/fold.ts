@@ -56,7 +56,8 @@ export function foldFixes(entries: readonly AuditEntry[]): Fix[] {
       into = s;
       break;
     }
-    const face = into === undefined ? null : faceOf(into.head, e);
+    // Lo de un asistente se aceptó y se deshace aparte: no se junta con lo de antes ni con lo de después.
+    const face = into === undefined || into.head.group !== e.group ? null : faceOf(into.head, e);
     const changes = face === null ? [] : mergeChanges(into!.head.changes, e.changes);
     if (face === null || (changes.length === 0 && into!.head.changes.length + e.changes.length > 0)) out.push({ key: e.id, head: e, times: 1, newest: ms(e) });
     else {

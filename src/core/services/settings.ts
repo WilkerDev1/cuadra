@@ -104,8 +104,8 @@ export interface WorkspaceSettingsMap {
 /** Lo que queda a medias en «Anotar varios». `keypad` y `grid` son de versiones anteriores: al abrirla pasan a la hoja. */
 export interface CaptureDrafts {
   sheet?: CaptureSheetDraft;
-  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[] };
-  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>> };
+  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[]; /** El lote que ya se guardó a medias: lo que queda se le añade. */ batchId?: Id };
+  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>>; batchId?: Id };
 }
 /** La hoja de varios: lo dicho para todas, las filas como se escribieron y qué papel se tenía al lado. */
 export interface CaptureSheetDraft {
@@ -123,6 +123,8 @@ export interface CaptureSheetDraft {
   rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string }>;
   /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
   papers: Array<{ id: string; name: string; text?: string }>;
+  /** El lote que ya se guardó a medias: lo que queda se le añade. */
+  batchId?: Id;
 }
 export interface CaptureDraftLine {
   minor: Minor;
@@ -227,7 +229,7 @@ const isTexts = (v: unknown): boolean => isRecord(v) && Object.values(v).every((
 const isOneOf = (v: unknown, ...options: string[]): boolean => typeof v === 'string' && options.includes(v);
 const isSheetDraft = (v: unknown): boolean =>
   v === undefined ||
-  (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') &&
+  (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') && (v['batchId'] === undefined || typeof v['batchId'] === 'string') &&
     isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], 'all', 'in', 'out') && isTexts(v['values']) &&
     Array.isArray(v['rows']) && v['rows'].length <= MAX_DRAFT &&
     v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line'])) && (r['paper'] === undefined || typeof r['paper'] === 'string')) &&

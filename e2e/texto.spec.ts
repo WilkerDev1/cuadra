@@ -96,6 +96,24 @@ test('varias filas se revisan y se guardan juntas', async ({ page, colmado, mobi
   await expectBalance(page, colmado, 'Caja', cash - 4_500);
 });
 
+test('de varias filas, la que el libro no admite se queda con su motivo y las demás se anotan', async ({ page, colmado, mobile }) => {
+  const before = await balanceOf(page, colmado, 'Banco');
+  await go(page, `/e/${colmado}/cierres`);
+  await page.getByRole('main').getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(page.getByRole('dialog', { name: /^¿Cerrar / })).toBeHidden();
+  await go(page, `/e/${colmado}/nuevo?modo=texto`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  // La segunda fila cae en el periodo cerrado, y eso solo se sabe al escribirla.
+  await paste(page, form.getByRole('textbox', { name: 'Escribe o pega' }), 'pagué 100 de Zunchos E2E con Banco\n5/1/2020 pagué 200 de Clavos E2E con Banco');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Anotar 2 movimientos' }).click();
+  await expect(main.getByText('1 línea no se guardó y sigue aquí.')).toBeVisible();
+  await expect(main.getByText('Esa fecha está en un periodo cerrado.')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Anotar 1 movimiento' })).toBeVisible();
+  await expectBalance(page, colmado, 'Banco', before - 10_000);
+});
+
 test('una transferencia pasa a su formulario', async ({ page, colmado, mobile }) => {
   const before = await balanceOf(page, colmado, 'Banco');
   await go(page, `/e/${colmado}/nuevo?modo=texto`);

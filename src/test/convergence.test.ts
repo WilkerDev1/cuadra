@@ -80,8 +80,11 @@ describe('funciones', () => {
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
+    audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
+    fields: ['retireOption'],
     settings: ['all'],
+    transactions: ['createMany'], // los datos de muestra (core/demo)
   };
 
   const read = (dir: string): string[] =>

@@ -9,6 +9,7 @@
 //   pnpm bench --json salida.json     además, guarda las cifras
 //   pnpm bench --contra base.json     compara con una medición guardada
 //   --filas 100000   --filas-respaldo 20000   --sin-respaldo   --sin-compilar (usa dist/ tal cual)
+//   --asistente      solo ensayar, guardar y deshacer lo de un asistente (lo demás no se mide)
 import { chromium } from '@playwright/test';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -27,7 +28,7 @@ const wants = (part) => only.length === 0 || only.includes(part);
 
 const COUNT = Number(one('filas', '100000'));
 /** El respaldo y la restauración se miden con un libro menor: son lo más lento y no cabrían en un minuto. */
-const BACKUP_COUNT = has('sin-respaldo') ? 0 : Number(one('filas-respaldo', '20000'));
+const BACKUP_COUNT = has('sin-respaldo') || has('asistente') ? 0 : Number(one('filas-respaldo', '20000'));
 const IMPORT_ROWS = 5_000;
 const CPU_RATE = 4;
 /** Red móvil lenta: 1,6 Mbit/s de bajada y 150 ms de ida y vuelta. */
@@ -241,7 +242,7 @@ function measureBuild(dist) {
 // ── Principal ────────────────────────────────────────────────────────────────────────
 
 const result = { filas: COUNT, equipo: { nucleos: cpus().length }, nucleo: {}, navegador: {}, arranque: {}, compilacion: {} };
-const table = (ops) => Object.fromEntries(ops.map((o) => [o.name, { ms: o.ms, ...(o.cpu === undefined ? {} : { cpu: o.cpu }), viajes: o.trips }]));
+const table = (ops) => Object.fromEntries(ops.map((o) => [o.name, { ms: o.ms, ...(o.cpu === undefined ? {} : { cpu: o.cpu }), ...(o.parado === undefined ? {} : { parado: o.parado }), viajes: o.trips }]));
 let server = null;
 let context = null;
 try {
@@ -256,7 +257,7 @@ try {
   const small = BACKUP_COUNT > 0 && (wants('navegador') || wants('nucleo')) ? await node.createBook(BACKUP_COUNT) : null;
   const smallFile = join(work, 'respaldo.sqlite3');
   if (small !== null) writeFileSync(smallFile, small.bytes);
-  const opts = { importRows: IMPORT_ROWS };
+  const opts = { importRows: IMPORT_ROWS, ...(has('asistente') ? { assistantOnly: true } : {}) };
   const parts = [[book, opts, ''], ...(small === null ? [] : [[small.book, { ...opts, backupOnly: true }, ` (${BACKUP_COUNT} movimientos)`]])];
   const merge = (tables) => Object.assign({}, ...tables.map(([suffix, t]) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k + suffix, v]))));
 

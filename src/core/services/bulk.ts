@@ -186,7 +186,7 @@ export async function writeValues(ctx: Pick<UowCtx, 'tx' | 'clock' | 'touch'>, w
 async function save(ctx: UowCtx, ws: WorkspaceContext, plan: Plan, message: string, params: Record<string, unknown>): Promise<void> {
   if (plan.writes.length === 0) return;
   await writeValues(ctx, plan.writes);
-  await syncVoucherWrites(ctx, ws, plan.writes);
+  const papers = await syncVoucherWrites(ctx, ws, plan.writes);
   await ctx.audit.record(ctx.tx, {
     workspaceId: ws.workspace.id,
     action: 'edit',
@@ -196,7 +196,7 @@ async function save(ctx: UowCtx, ws: WorkspaceContext, plan: Plan, message: stri
     batchId: null,
     message,
     params: { count: plan.result.changed, sumMinor: plan.result.totalMinor, ...params },
-    changes: plan.writes.map((w) => ({ entityId: w.id, path: `field:${w.fieldId}`, old: w.old, new: w.value })),
+    changes: [...plan.writes.map((w) => ({ entityId: w.id, path: `field:${w.fieldId}`, old: w.old, new: w.value })), ...papers],
   });
 }
 
@@ -266,7 +266,7 @@ export function createBulkService(deps: CoreDeps): BulkService {
              SELECT 1 FROM audit_log_changes c JOIN audit_chain k ON k.action_id = c.action_id
              WHERE c.entity_id = m.entity_id AND c.path = m.path AND k.scope = :ws
                AND k.pos > (SELECT pos FROM audit_chain WHERE action_id = :action)) AS later
-           FROM audit_log_changes m WHERE m.action_id = :action ORDER BY m.ord`,
+           FROM audit_log_changes m WHERE m.action_id = :action AND m.path LIKE 'field:%' ORDER BY m.ord`,
           { ws: workspaceId, action: actionId },
         );
         const before = new Map<Id, Record<Id, FieldValue | null>>();
