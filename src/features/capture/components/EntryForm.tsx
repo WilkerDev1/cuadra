@@ -8,12 +8,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { flushSync } from 'react-dom';
 import { AccountPicker, OptionPicker, useCreateOption } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useAuth, useFormSchema, usePushToast, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { recordSaved } from '../../../app/moments';
-import { AddReceipt, PendingReceipts, TakePhoto, useAttach, useWindowFiles } from '../../../app/record/Receipts';
+import { AddReceipt, PendingReceipts, TakePhoto, useWindowFiles } from '../../../app/record/Receipts';
+import { atOnce, BadPaper, readyPaper, readyPapers } from '../../../app/record/withPaper';
 import { problemOf, restOf, toParts, type PartLine } from '../../../app/record/split';
 import { SplitParts } from '../../../app/record/SplitParts';
 import { TaxChips } from '../../../app/record/TaxChips';
@@ -25,8 +26,7 @@ import { isPhoto } from '../../../app/state/sharedText';
 import { backWithEcf, knownPath } from '../../../app/record/ecfPhoto';
 import { useBackMovement } from '../../../app/record/useBackMovement';
 import { isPdf } from '../../../app/record/pdfPaper';
-import { useCuadra } from '../../../app/data/CuadraProvider';
-import { computeTaxes, electronicExempts, formatTaxId, isDomainError, isOpenAccount, paperFits, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { computeTaxes, electronicExempts, formatTaxId, isDomainError, isOpenAccount, paperFits, type Cuadra, type NewAttachment, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { ACCOUNT_ICON, Button, ButtonGroup, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
@@ -124,6 +124,8 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
   });
   const [accountSaid, setAccountSaid] = useState(asked || said.accountId !== initial.accountId);
   const [kindSaid, setKindSaid] = useState(askedKind);
+  /** La persona tocó el tipo en esta hoja: la factura que llegue no lo devuelve. */
+  const kindTouched = useRef(false);
   const [declined, setDeclined] = useState<ReadonlySet<ProposedPart>>(NOTHING);
   const [lines, setLines] = useState<readonly PartLine[] | null>(parts ?? null);
   const [files, setFiles] = useState<readonly File[]>(() => (quick?.file == null ? [] : [quick.file]));
@@ -156,10 +158,11 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
   const saving = useRef(false);
   /** Cuántas veces se ha querido anotar una factura repetida: su pieza lo acusa. */
   const [nudge, setNudge] = useState(0);
-  const cuadra = useCuadra();
-  const pushToast = usePushToast();
   const [, saveLastAccount] = useWorkspaceSetting('capture.lastAccountId');
-  const { attach } = useAttach();
+  // El papel se deja listo al ponerlo: guardar no espera a encoger la foto.
+  useEffect(() => {
+    for (const file of files) void readyPaper(file).catch(() => undefined);
+  }, [files]);
 
   const schema = useFormSchema(said.kind);
   const fields = useMemo(() => (lent ? lentFields(schema.data?.fields ?? []) : (schema.data?.fields ?? [])), [schema.data, lent]);
@@ -216,6 +219,38 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
     moment: (r) => recordSaved(r.parts[0]!.id),
     errorToast: false,
   });
+  /** El movimiento, como quede: entero, dividido o con su impuesto. */
+  const write = async (c: Pick<Cuadra, 'transactions' | 'transferTax'>, d: TxDraft) => {
+    if (lines !== null) {
+      const r = await c.transactions.createSplit(splitDraft(d, lines, category?.id));
+      return { saved: r.value.parts[0]!, totalMinor: r.value.totalMinor, facts: r.facts };
+    }
+    if (tax.on) {
+      const r = await tax.write(c, d);
+      return { saved: r.value.payment, totalMinor: r.value.payment.amountMinor + (r.value.tax?.amountMinor ?? 0), facts: r.facts };
+    }
+    const r = await c.transactions.create(d);
+    return { saved: r.value, totalMinor: r.value.amountMinor, facts: r.facts };
+  };
+  /** Con foto o PDF, el movimiento, ellos y los datos de la factura entran de una vez y se deshacen juntos. */
+  const createWithPaper = useCuadraMutation(
+    async (c, x: { d: TxDraft; ready: NewAttachment[]; read: PaperReading | null }) => {
+      const done = await atOnce(c, ws, async (inside) => {
+        const made = await write(inside, x.d);
+        await inside.attachments.add(made.saved.id, x.ready);
+        if (x.read !== null) await backWithPaper(inside, made.saved.id, x.read);
+        return made;
+      });
+      const { result, group } = done.value;
+      return { ...done, ...(result.facts === undefined ? {} : { facts: result.facts }), value: { ...result, group } };
+    },
+    {
+      successToast: (o) => savedToast({ amountMinor: o.totalMinor, kind: o.saved.kind === 'income' ? 'income' : 'expense', accountId: o.saved.accountId }),
+      undo: (c, o) => c.undo.group(null, ws, o.group),
+      moment: (o) => recordSaved(o.saved.id),
+      errorToast: false,
+    },
+  );
   const update = useCuadraMutation(
     async (c, x: { tx: Transaction; patch: TxPatch; accountId: Id }) => {
       const changed = isEmptyPatch(x.patch) ? null : await c.transactions.update(x.tx.id, x.patch);
@@ -275,6 +310,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
     }
     if (kind === state.kind) return;
     setKindSaid(true);
+    kindTouched.current = true;
     if (editing) patch({ kind });
     else turnKind(kind);
     setLines(null);
@@ -315,7 +351,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
   const putPaper = (read: PaperReading | null, { force = false, anyway = false } = {}) => {
     const last = paperBy.current;
     const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
-    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { ...paperContext, force, again: read.known !== null, kindSaid });
+    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { ...paperContext, force, again: read.known !== null, kindSaid, kindTouched: kindTouched.current });
     paperBy.current = after === before ? null : { before, after };
     setSaid(after);
     setMinor(minorOf(after.expr));
@@ -477,17 +513,20 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
         return;
       }
       const d = withPaperTaxes(built, paperTax);
-      const saved = lines !== null ? (await createSplit.mutateAsync(splitDraft(d, lines, category?.id))).value.parts[0]! : tax.on ? (await tax.pay(d)).value.payment : (await create.mutateAsync(d)).value;
+      let saved: Transaction;
+      let group: Id | undefined;
+      if (files.length > 0) {
+        const read = paper !== null && paper.known === null ? paper : null;
+        ({ saved, group } = (await createWithPaper.mutateAsync({ d, ready: await readyPapers(files), read })).value);
+      } else saved = lines !== null ? (await createSplit.mutateAsync(splitDraft(d, lines, category?.id))).value.parts[0]! : tax.on ? (await tax.pay(d)).value.payment : (await create.mutateAsync(d)).value;
       if (accountSaid) void saveLastAccount(d.accountId).catch(() => undefined);
-      // La foto se prepara después: nunca frena el guardado.
-      void attach(saved.id, files, { quiet: true });
-      if (paper !== null && paper.known === null) backWithPaper(saved.id, paper);
       // Anotado antes de que el QR se dejara leer: se le pone al acabar, como a cualquiera ya anotado.
-      else if (invoice.searching) void backMovement(saved.id, files);
+      if (paper === null && invoice.searching) void backMovement(saved.id, files, group);
       if (another) {
         // Lo que puso una factura no sirve para la siguiente: su número, el que menos.
         const next = nextEntry(paperBy.current === null ? said : unfill(said, paperBy.current.before, paperBy.current.after));
         paperBy.current = null;
+        kindTouched.current = false;
         setTape((list) => [...list, { id: saved.id, minor: amount, kind: saved.kind, description: d.description }]);
         setSaid(next);
         setBaseline(next);
@@ -513,29 +552,28 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
     } catch (e) {
       // Al cerrar la hoja sigue en true: un toque tardío no debe anotar otra vez.
       saving.current = false;
-      setSaveError(errorMessage(e, tGlobal));
+      // Un archivo que no sirve: no se anota nada a medias; se dice cuál, y quitándolo entra.
+      setSaveError(e instanceof BadPaper ? tGlobal('common.receipt.failed', { name: e.file, message: errorMessage(e.cause, tGlobal) }) : errorMessage(e, tGlobal));
       if (isDomainError(e) && e.code === 'period_closed') goToPart('date');
     }
   };
 
   /** El número ya va en su campo; esto dice que salió del QR, la fecha del papel y de quién es. */
-  const backWithPaper = (id: Id, read: PaperReading) => {
+  const backWithPaper = async (c: Parameters<typeof backWithEcf>[0], id: Id, read: PaperReading) => {
     // El número de una compra no respalda una entrada, ni al revés.
     if (!paperFits(read, state.kind)) return;
     const written = referenceId === undefined ? undefined : state.values[referenceId];
     // Se corrigió a mano: manda lo escrito.
     if (written !== undefined && (written.type !== 'text' || written.value.trim().toUpperCase() !== read.draft.voucher)) return;
     const who = contactId === undefined ? undefined : state.values[contactId];
-    backWithEcf(cuadra, id, read, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: proposal.parts.includes('taxes') && (state.taxes ?? []).length > 0 }).catch((error: unknown) =>
-      pushToast({ message: 'capture.invoice.unbacked', params: { message: errorMessage(error, tGlobal) }, tone: 'warn' }),
-    );
+    await backWithEcf(c, id, read, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: proposal.parts.includes('taxes') && (state.taxes ?? []).length > 0 });
   };
 
   const later = useWhenReady(!waiting, (another: boolean) => {
     if (minor !== null) void save(minor, another);
   });
   const submit = (amount: Minor, another: boolean) => (waiting ? later.ask(another) : void save(amount, another));
-  const busy = create.isPending || createSplit.isPending || update.isPending || tax.busy || later.waiting;
+  const busy = create.isPending || createSplit.isPending || createWithPaper.isPending || update.isPending || tax.busy || later.waiting;
 
   const kindOptions: GroupOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },

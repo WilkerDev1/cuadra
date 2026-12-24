@@ -1,7 +1,8 @@
 // ajustes/barra: los cuatro sitios de la barra del teléfono y lo que queda detrás del nombre del espacio. El orden vale también para el riel.
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, Plus } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
+import { useUiStore } from '../../../app/state/uiStore';
 import { useBottomBar, useSpaceWriter } from '../../../app/registry/hooks';
 import type { Destination } from '../../../app/registry/select';
 import { BarItem, mergeOrder, SettingsPage, SortGrip, useSortable, useSpaceSetting } from '../../../app/settings';
@@ -42,6 +43,35 @@ export function Component() {
   const moreSort = useSortable({ items: more, onOrder: (next) => save({ ...places, more: next as DestinationId[] }) });
   const home = tabs.find((d) => d.id === 'home');
   const settings = tabs.find((d) => d.id === 'settings');
+  const layout = useUiStore((s) => s.prefs.phoneBar);
+
+  /** Los sitios, en su orden, con «Anotar» donde lo pone la barra de verdad: en medio o al final. */
+  const slots = [
+    home === undefined ? null : (
+      <li key="home">
+        <BarItem icon={home.icon} label={t(home.labelKey)} still />
+      </li>
+    ),
+    ...barSort.items.map(({ id, name, d }) => (
+      <li key={id} {...barSort.itemProps(id)}>
+        <SortGrip bind={barSort.grip(id)} className="set-bar__grip" remove={more.length === 0 ? undefined : { label: t('settings.bar.toMore'), onSelect: () => void save(toMore(places, id)) }}>
+          <BarItem icon={d.icon} label={name} />
+        </SortGrip>
+      </li>
+    )),
+    settings === undefined ? null : (
+      <li key="settings">
+        <BarItem icon={settings.icon} label={t(settings.labelKey)} still />
+      </li>
+    ),
+  ].filter((x) => x !== null);
+  slots.splice(
+    layout === 'center' ? Math.ceil(slots.length / 2) : slots.length,
+    0,
+    <li key="add" className="set-bar__add">
+      <BarItem icon={Plus} label={t('common.fab.label')} />
+    </li>,
+  );
 
   return (
     <SettingsPage
@@ -56,28 +86,12 @@ export function Component() {
     >
       <div className="set-bar">
         <ul className="ajbar" data-sort-axis="x" aria-label={t('settings.bar.bar')}>
-          {home === undefined ? null : (
-            <li>
-              <BarItem icon={home.icon} label={t(home.labelKey)} still />
-            </li>
-          )}
-          {barSort.items.map(({ id, name, d }) => (
-            <li key={id} {...barSort.itemProps(id)}>
-              <SortGrip bind={barSort.grip(id)} className="set-bar__grip" remove={more.length === 0 ? undefined : { label: t('settings.bar.toMore'), onSelect: () => void save(toMore(places, id)) }}>
-                <BarItem icon={d.icon} label={name} />
-              </SortGrip>
-            </li>
-          ))}
-          {settings === undefined ? null : (
-            <li>
-              <BarItem icon={settings.icon} label={t(settings.labelKey)} still />
-            </li>
-          )}
+          {slots}
         </ul>
         {barSort.status}
       </div>
       {more.length === 0 ? null : (
-        <section className="ajgroup" aria-labelledby="set-bar-more">
+        <section className="ajgroup set-bar__more" aria-labelledby="set-bar-more">
           <div className="ajgroup__head">
             <h2 id="set-bar-more" className="ajgroup__title">
               {t('settings.bar.more')}

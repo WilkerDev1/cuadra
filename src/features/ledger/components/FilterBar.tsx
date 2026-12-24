@@ -83,23 +83,21 @@ export function Filters({ filter, setFilter, typed, onSection, onSearch }: { fil
   const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, today, currency, rules });
   if (chips.length === 0) return null;
   return (
-    <div className="lg-chips">
-      <FilterChips
-        filters={chips.map((c) => {
-          // Las fichas de lo escrito (palabras, montos y fechas) llevan al campo; quitar una es escribir sin ese trozo.
-          const said = c.id.startsWith('text');
-          return {
-            id: c.id,
-            label: c.lead,
-            value: c.value,
-            onOpen: () => (said ? onSearch() : onSection(sectionOf(c.id))),
-            onRemove: () => (said ? typed.write(c.without.text ?? '') : setFilter(c.without)),
-          };
-        })}
-        onClear={typed.clear}
-      />
-      <SaveView filter={filter} />
-    </div>
+    <FilterChips
+      filters={chips.map((c) => {
+        // Las fichas de lo escrito (palabras, montos y fechas) llevan al campo; quitar una es escribir sin ese trozo.
+        const said = c.id.startsWith('text');
+        return {
+          id: c.id,
+          label: c.lead,
+          value: c.value,
+          onOpen: () => (said ? onSearch() : onSection(sectionOf(c.id))),
+          onRemove: () => (said ? typed.write(c.without.text ?? '') : setFilter(c.without)),
+        };
+      })}
+      onClear={typed.clear}
+      actions={<SaveView filter={filter} />}
+    />
   );
 }
 

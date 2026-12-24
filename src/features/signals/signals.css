@@ -4,9 +4,9 @@
 /* Con qué clase quedarse. */
 .sig-head__rules { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
-.sig-list { display: grid; gap: var(--s-3); align-items: start; min-inline-size: 0; }
+.sig-list { display: grid; gap: var(--s-3); min-inline-size: 0; }
 @container sig (width >= 64rem) { .sig-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.sig-card { position: relative; display: grid; align-content: start; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); min-inline-size: 0; container-type: inline-size; }
+.sig-card { position: relative; display: grid; grid-template-rows: auto 1fr auto; align-items: start; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); min-inline-size: 0; container-type: inline-size; }
 .sig-card[data-selected] { background: var(--c-secondary-container); }
 .sig-card__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s-3); }
 .sig-card__what { margin: 0; font: var(--type-title-lg); overflow-wrap: anywhere; text-wrap: balance; }

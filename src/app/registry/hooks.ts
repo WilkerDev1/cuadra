@@ -164,6 +164,20 @@ export function useChangeProfile(): (cuadra: Cuadra, next: Profile) => Promise<M
   );
 }
 
+/** Aplica de una vez lo que cambia un perfil de partida: un solo guardado y un solo «Deshacer». */
+export function useApplyPreset(wsId?: string): (changes: { on: readonly ModuleId[]; off: readonly ModuleId[] }, name: string) => Promise<boolean> {
+  const write = useSpaceWriter(wsId);
+  const reversible = useReversible();
+  return useCallback(
+    ({ on, off }, name) =>
+      reversible(
+        () => write((own) => ({ modules: { ...own.modules, ...Object.fromEntries([...on.map((id) => [id, true]), ...off.map((id) => [id, false])]) }, ...cardsPatch(on, own) })),
+        { key: 'common.preset.applied', params: { name } },
+      ),
+    [write, reversible],
+  );
+}
+
 /** Pone o quita un módulo del espacio, lo dice y deja deshacerlo. Sin diálogo: apagar no borra nada. */
 export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Promise<boolean> {
   const write = useSpaceWriter(wsId);

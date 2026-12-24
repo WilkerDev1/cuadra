@@ -18,5 +18,6 @@ test('«luz mes pasado» encuentra la luz, lo dice en fichas y al quitar la fech
   await said.getByRole('button', { name: /^Quitar.*en /i }).click();
   await expect(main.getByRole('button', { name: 'Periodo: Este mes' })).toBeVisible();
   await expect(said.getByRole('button', { name: /con «luz»/ }).first()).toBeVisible();
-  await expect(said.getByRole('button')).toHaveCount(2);
+  // En el mismo renglón va también guardar la vista: se cuentan las fichas, por su botón de quitar.
+  await expect(said.getByRole('button', { name: /^Quitar/ })).toHaveCount(1);
 });

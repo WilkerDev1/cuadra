@@ -8,6 +8,8 @@ export interface Rankable {
   inactive?: boolean;
   /** Cuántas veces se ha usado: lo más usado, primero. */
   uses?: number;
+  /** Otros nombres por los que se la busca: el de antes de juntar dos fichas. `hint` ocupa la segunda línea si es por él que sale. */
+  aliases?: readonly { text: string; hint?: unknown }[];
 }
 
 export interface Ranked<O> {
@@ -53,13 +55,30 @@ function tier(label: string, query: string): number | null {
   return near(label, query) ? NEAR : null;
 }
 
+const spaced = (text: string): string => normalizeForSearch(text).replace(/\s+/g, ' ');
+
+/** El mejor de sus nombres. Por uno de antes cuenta medio escalón menos, y la fila dice cuál fue. */
+function ranked<O extends Rankable>(option: O, query: string): { option: O; rank: number } | null {
+  let best = tier(spaced(option.label), query);
+  let via: { hint?: unknown } | undefined;
+  for (const alias of option.aliases ?? []) {
+    const own = tier(spaced(alias.text), query);
+    if (own !== null && (best === null || own + 0.5 < best)) {
+      best = own + 0.5;
+      via = alias;
+    }
+  }
+  if (best === null) return null;
+  return { option: via?.hint === undefined ? option : ({ ...option, hint: via.hint } as O), rank: best };
+}
+
 /**
  * Sin texto, todas, lo más usado primero. Con texto: lo que empieza así, lo que lo contiene y lo que se escribe casi
  * igual, sin tildes ni mayúsculas. Enter elige la primera que empieza (ella o una de sus palabras) por lo escrito; si
  * ninguna, «Crear», con las parecidas a la vista encima por si era una de ellas.
  */
 export function rankOptions<O extends Rankable>(options: readonly O[], text: string, opts: { create: boolean; value: string | null }): Ranked<O> {
-  const query = normalizeForSearch(text).replace(/\s+/g, ' ');
+  const query = spaced(text);
   const usable = options.filter((o) => o.inactive !== true);
   const byUse = (a: O, b: O) => (b.uses ?? 0) - (a.uses ?? 0);
   if (query === '') {
@@ -67,18 +86,21 @@ export function rankOptions<O extends Rankable>(options: readonly O[], text: str
     return { rows, canCreate: false, initial: rows.length === 0 ? -1 : Math.max(0, rows.findIndex((o) => o.value === opts.value)) };
   }
   const found = usable
-    .map((option) => ({ option, rank: tier(normalizeForSearch(option.label).replace(/\s+/g, ' '), query) }))
-    .filter((x): x is { option: O; rank: number } => x.rank !== null)
+    .map((option) => ranked(option, query))
+    .filter((x): x is { option: O; rank: number } => x !== null)
     .sort((a, b) => a.rank - b.rank || byUse(a.option, b.option));
-  const best = found[0]?.rank ?? Infinity;
+  // El medio escalón de un nombre de antes solo ordena.
+  const best = Math.floor(found[0]?.rank ?? Infinity);
   const canCreate = opts.create && best !== EXACT;
   const rows = found.slice(0, MAX_ROWS).map((x) => x.option);
   const initial = canCreate && best > WORD ? rows.length : rows.length > 0 ? 0 : -1;
   return { rows, canCreate, initial };
 }
 
-/** La opción que se llama justo así. */
+/** La opción que se llama justo así; si ninguna, la que se llamaba así. */
 export function exactOption<O extends Rankable>(options: readonly O[], text: string): O | undefined {
   const query = normalizeForSearch(text);
-  return query === '' ? undefined : options.find((o) => o.inactive !== true && normalizeForSearch(o.label) === query);
+  if (query === '') return undefined;
+  const usable = options.filter((o) => o.inactive !== true);
+  return usable.find((o) => normalizeForSearch(o.label) === query) ?? usable.find((o) => o.aliases?.some((a) => normalizeForSearch(a.text) === query));
 }

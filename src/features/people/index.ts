@@ -38,5 +38,5 @@ export const feature: FeatureModule = {
     { id: 'invoice', labelKey: 'invoices.new', icon: FileText, to: 'facturas/nueva', order: 8, tone: 'neutral', flag: 'invoices' },
   ],
   homeCards: [{ id: 'people', titleKey: 'contacts.title', order: 45, size: 'half', defaultVisible: true, lazy: () => import('./components/HomeCard') }],
-  settingsSections: [{ id: 'documents', scope: 'workspace', labelKey: 'invoices.settings.title', wordsKey: 'invoices.settings.words', icon: FileText, to: 'ajustes/documentos', order: 80, flag: 'invoices', useValue: useDocumentsValue }],
+  settingsSections: [{ id: 'documents', scope: 'workspace', labelKey: 'invoices.settings.title', wordsKey: 'invoices.settings.words', icon: FileText, to: 'ajustes/documentos', order: 80, flag: ['invoices', 'taxes'], useValue: useDocumentsValue }],
 };

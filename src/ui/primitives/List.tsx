@@ -44,8 +44,6 @@ export interface ListItemProps {
   muted?: boolean;
   /** El título y la segunda línea caben en dos renglones: nombres de persona. Con `control` al lado, siempre: queda poco sitio. */
   wrap?: boolean;
-  /** Con `stacked`, en estrecho el nombre se queda con la línea entera, sin recortar, y la cifra baja junto a su botón. */
-  long?: boolean;
   /** Se puede marcar: `selection.mark(id)` de `useSelection`, con `rowId`. */
   mark?: RowMarkState;
   /** `id` de la fila para la selección y el teclado de la lista (`data-row`). */
@@ -82,8 +80,43 @@ function useListItem(ref: RefObject<HTMLElement | null>) {
   });
 }
 
+/**
+ * Con una cifra al lado, el nombre se lee entero: si una palabra suya no cabe, o se quedaría en «…», la fila se marca
+ * `data-tight` y el CSS le da al nombre el renglón entero y baja la cifra con su botón. Depende del texto y de la cifra, que
+ * un ancho fijo no sabe. Con un botón debajo (`why`), tampoco se corta la segunda línea: suele ser el motivo por el que se toca.
+ */
+function useWholeName(ref: RefObject<HTMLElement | null>, on: boolean, why: boolean) {
+  const measure = () => {
+    const row = ref.current;
+    if (row === null) return;
+    row.removeAttribute('data-tight');
+    if (!on) return;
+    const names = row.querySelectorAll(`.ui-row__title.ui-row__two, .ui-row__title .ui-row__two${why ? ', .ui-row__meta.ui-row__two' : ''}`);
+    if (Array.from(names).some((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1)) row.setAttribute('data-tight', '');
+  };
+  const last = useRef(measure);
+  useLayoutEffect(() => {
+    last.current = measure;
+    measure();
+  });
+  // Al girar el teléfono o abrir el panel cambia el ancho sin que la fila se vuelva a pintar.
+  useEffect(() => {
+    const row = ref.current;
+    if (!on || row === null || typeof ResizeObserver === 'undefined') return;
+    let width = row.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (row.clientWidth === width) return;
+      width = row.clientWidth;
+      last.current();
+    });
+    watch.observe(row);
+    void document.fonts?.ready.then(() => last.current());
+    return () => watch.disconnect();
+  }, [ref, on]);
+}
+
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`, que la anuncia como su elemento. */
-export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, long = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
   const id = useId();
@@ -92,6 +125,8 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
   const moreBtn = useRef<HTMLButtonElement>(null);
   const [revealed, setRevealed] = useState(false);
   useListItem(scroller);
+  const beside = !flow && two && trailing !== undefined && extra === undefined;
+  useWholeName(scroller, beside, stacked && control !== undefined);
   const hasActions = actions !== undefined && actions.length > 0;
   const label = name ?? (typeof title === 'string' ? title : '');
 
@@ -154,7 +189,7 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
   return (
     <div
       ref={scroller}
-      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', long && 'ui-row-swipe--long', flow && 'ui-row-swipe--flow', className)}
+      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', flow && 'ui-row-swipe--flow', beside && 'ui-row-swipe--fit', className)}
       data-voided={voided === true || undefined}
       data-muted={muted === true || undefined}
       data-selected={selected === true || mark?.checked === true || undefined}

@@ -1,7 +1,7 @@
 // Lo que falta, cada cosa con su botón: se hace aquí o se abre donde se resuelve. Las señales, una a una, con su «Está bien».
 import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { MonthClose, Signal } from '../../../core';
+import type { MonthClose } from '../../../core';
 import { usePost } from '../../../app/data/answers';
 import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
@@ -13,7 +13,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDayMonth } from '../../../i18n/format';
 import { AmountText, Button, List, ListItem, TintMark } from '../../../ui';
-import { lineAction, type PendingLine } from '../logic';
+import { lineAction, type PendingLine, type pendingSignals } from '../logic';
 
 /** Cuántas señales se contestan aquí; las demás, en su pantalla. */
 const HERE = 3;
@@ -31,7 +31,7 @@ const MARK: Record<string, ThingMark | undefined> = {
   book_missing: thingMark('batch'),
 };
 
-export function Pending({ lines, signals, count, steps }: { lines: readonly PendingLine[]; signals: readonly (Pick<Signal, 'key' | 'rule' | 'facts'>)[]; count: number; steps: MonthClose['steps'] }) {
+export function Pending({ lines, signals, count, steps }: { lines: readonly PendingLine[]; signals: ReturnType<typeof pendingSignals>; count: number; steps: MonthClose['steps'] }) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
@@ -120,13 +120,12 @@ export function Pending({ lines, signals, count, steps }: { lines: readonly Pend
                   rowId={s.key}
                   wrap
                   stacked
-                  long
                   lead={<TintMark {...thingMark('signal')} />}
                   title={w.title}
                   name={w.title}
                   meta={w.why}
                   trailing={<AmountText minor={w.minor} currency={currency} neutral />}
-                  {...(s.facts['on'] === undefined ? {} : { trailingMeta: formatDayMonth(String(s.facts['on'])) })}
+                  {...(s.item.date === null ? {} : { trailingMeta: formatDayMonth(s.item.date) })}
                   control={
                     <Button
                       size="sm"

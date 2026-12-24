@@ -34,7 +34,6 @@
   .lg-head .lg-find { order: 0; flex: 1 1 0; }
   .lg-find > .lg-search { max-inline-size: 22rem; }
 }
-.lg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 
 /* ── Hoja de filtros ───────────────────────────────────────────── */
 .lg-fs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
