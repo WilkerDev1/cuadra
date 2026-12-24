@@ -98,16 +98,18 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Necesitas | Usa | Regla |
 |---|---|---|
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
-| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more` |
+| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more`. Si se hace a diario (fiar), no flota: `SplitButton` junto a buscar, y solo ahí |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
-| Entró y salió, te deben y debes | `InOut` | Con `inLabel` y `outLabel` para lo segundo; `pressed` si filtra la lista de abajo |
+| Entró y salió | `InOut` | `pressed` si filtra la lista de abajo |
+| Una cifra y de qué está hecha: lo que te deben, por cuándo y de quién | `SumBand`, y dos a la par en `SumBands` | Ver §4 «Cabecera que cuenta» |
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
+| Una lista de personas, cuentas o deudas, con su cifra | `WideRow` | Ver §4 «Fila ancha» |
 | Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
 | Una lista que puede traer miles dentro de una página | `LongList` | Hasta 60 filas es una `List`; con más, solo pinta lo que se ve. No sirve dentro de una hoja |
 | Una lista larga por días | `useVirtualDays` (`app/state`) | Pinta solo lo que se ve y deja pegado el día que toca. La usan Movimientos e Historial |
-| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla |
+| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla. Con `sortBy` en la columna, tocar su cabecera ordena: la pantalla guarda el `sort` y pasa las filas por `sortRows` |
 | Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
 | Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
 | Acción normal / de poco peso | `secondary` / `ghost` | |
@@ -148,6 +150,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
+| Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
 | Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
@@ -207,7 +210,15 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 
 **Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
-**Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
+**Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Con `face`, la de una persona o un negocio: la cara y el nombre arriba y la cifra debajo. Los campos vacíos no se enseñan; si faltan varios, una sola línea los ofrece («Añadir teléfono, cédula o correo»). Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
+
+**Cabecera que cuenta.** Lo que la pantalla sabe, dibujado con sus datos: `SumBand` es una cifra, una banda repartida y, debajo, cada parte con su nombre y su suma. **El color dice cuánto urge** (`late`, `now`, `next`, y rayado `open`, lo que no tiene fecha) y **la marca dice de quién es**; no se cruzan. `note` nombra la mayor parte solo si de verdad pesa (más de un tercio) y lleva a su ficha. Tocar la cifra o una parte filtra la lista, y **las filas que quedan suman esa cifra**; tocar otra vez lo quita. En el teléfono las partes salen al tocar su cifra. Lo que no se distinguiría en la banda va junto y sin marca. Las partes llegan sumadas del núcleo.
+
+**Fila ancha.** `WideRow` es la fila de toda lista que se mira en ancho. `lead` es obligatorio: se reconoce sin leer (`PersonMark`, `TintMark`, el logotipo). `cells`, hasta tres datos, los mismos y en el mismo orden en todas las filas: en el teléfono van bajo el nombre y con sitio cada uno en su columna. Un dato que falta se pasa vacío y guarda su sitio; con `wide`, en el teléfono no sale. `minor`, su cifra; `action`, un solo botón, el de casi siempre. El nombre no se corta en ancho y, con letra grande o siete cifras, se queda con la línea entera y la cifra baja. No se ponen dos `WideRow` con formas distintas en la misma lista.
+
+**Lista y ficha a la vez.** Desde 1280 px la ficha se abre al lado. Sin nada elegido, ese sitio es de `RestPanel` (`app/registry/inspector`): lo que toca hoy en esa pantalla, nunca una explicación ni un hueco. Se aparta solo cuando se abre una ficha y no existe en pantallas menores: lo que dice tiene que estar también en la lista.
+
+**La tabla, a un toque.** Quien lleva la contabilidad quiere la lista entera en columnas: un icono en `PageHeader actions` cambia de lista a tabla (`?vista=tabla`), ordenable y con `ExportButton`. Es la misma lista, no otra pantalla: busca igual y su pie suma lo mismo que la cabecera.
 
 **Marcar.** Con ratón, la casilla sale al pasar por encima, donde estaba el distintivo; con el dedo, al mantener pulsado; con teclado, `X`. Desde ahí tocar la fila marca. `SelectionBar` ocupa el sitio de «Anotar». Con todo lo cargado marcado y más en el filtro, ofrece el resto en una línea: `selection.target(filter)` da entonces el filtro y no una lista de ids. Esc o Atrás sueltan la selección antes de salir de la pantalla.
 
@@ -340,7 +351,7 @@ nav: [
 
 **Moverse por código:** `const go = useGo(); go(resolveTo('workspace', 'cuentas', wsId))`, de `app/registry/navigation` y `app/registry/links`. `useNavigate` a secas pierde la transición y el camino de vuelta: una prueba (`architecture.test.ts`) lo impide en las features. Un enlace es `<Link viewTransition>`.
 
-**Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`).
+**Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`). **Sin nada elegido:** `RestPanel`, del mismo sitio (§4).
 
 **Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. En una lista que se despacha (`accept`), además: las flechas recorren, `Enter` acepta, `E` empareja, `X` marca o deja fuera y `Z` deshace lo último. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
 

@@ -3,6 +3,8 @@
 /* ---------- Distintivo de color ---------- */
 .ui-tint { --size: 2.5rem; position: relative; flex: none; display: inline-grid; place-items: center; inline-size: var(--size); block-size: var(--size); isolation: isolate; color: var(--c-on-primary); font: var(--type-title-md-em); }
 .ui-tint::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--tint); clip-path: var(--morph-square); transition: clip-path var(--motion-spatial-fast); }
+.ui-tint[data-soft] { color: color-mix(in srgb, var(--tint) 70%, var(--c-on-surface)); }
+.ui-tint[data-soft]::before { background: var(--tint-soft); clip-path: none; border-radius: 50%; }
 .ui-tint svg { inline-size: calc(var(--size) * 0.5); block-size: calc(var(--size) * 0.5); }
 
 /* ---------- Nada con esto: una línea y la salida ---------- */

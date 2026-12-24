@@ -1,0 +1,103 @@
+// La cabecera que cuenta de qué está hecha una cifra: la cifra, una banda repartida en partes y, en cada parte, de quién o
+// de qué es. Tocar la cifra o una parte filtra la lista de debajo.
+import { Children, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import type { Currency, Minor } from '../../core/types';
+import { cx } from '../lib';
+import { AmountText } from './AmountText';
+
+/** Cuánto urge la parte. El color dice eso; de quién es lo dice la marca. */
+export type SumTone = 'late' | 'now' | 'next' | 'open';
+
+export interface SumPiece {
+  id: string;
+  minor: Minor;
+  /** `PersonMark`, el icono de la cuenta. Sale si cabe. */
+  mark?: ReactNode;
+}
+export interface SumPart {
+  id: string;
+  /** «Vencido», «Esta semana». */
+  label: string;
+  minor: Minor;
+  tone: SumTone;
+  /** De más a menos urgente. Unas diez como mucho; el resto, juntas en una sin marca. */
+  pieces: readonly SumPiece[];
+}
+export interface SumBandProps {
+  label: string;
+  minor: Minor;
+  currency: Currency;
+  /** Entra o sale: la flecha del rótulo. */
+  way?: 'in' | 'out';
+  parts: readonly SumPart[];
+  /** De quién es la mayor parte, con su enlace. */
+  note?: ReactNode;
+  /** Lo que filtra la lista: toda la cifra (`all`) o una parte. */
+  pressed?: string | null;
+  /** Se toca la cifra (`all`) o una parte. Quien la usa decide si tocar otra vez lo quita. */
+  onPress?: (part: string) => void;
+}
+
+/** Una cifra y sus partes. Va sola o con otra dentro de `SumBands`. */
+export function SumBand({ label, minor, currency, way, parts, note, pressed = null, onPress }: SumBandProps) {
+  const Arrow = way === 'in' ? ArrowDownLeft : ArrowUpRight;
+  const figure = (
+    <>
+      <span className="ui-sum__label">
+        {way === undefined ? null : <Arrow aria-hidden="true" data-way={way} />}
+        {label}
+      </span>
+      <AmountText minor={minor} currency={currency} size="l" neutral animate />
+    </>
+  );
+  return (
+    <section className="ui-sum" aria-label={label} data-on={pressed !== null || undefined}>
+      <div className="ui-sum__head">
+        {onPress === undefined ? <div className="ui-sum__figure">{figure}</div> : <button type="button" className="ui-sum__figure ui-state" aria-pressed={pressed === 'all'} onClick={() => onPress('all')}>{figure}</button>}
+        {note === undefined ? null : <p className="ui-sum__note">{note}</p>}
+      </div>
+      {/* El dibujo repite lo que dicen los botones de debajo: con el ratón también se toca, el lector se lo salta. */}
+      <div className="ui-sum__band" aria-hidden="true" data-press={onPress !== undefined || undefined}>
+        {parts.map((p) => (
+          <span key={p.id} className="ui-sum__part" data-tone={p.tone} data-off={(pressed !== null && pressed !== 'all' && pressed !== p.id) || undefined} style={{ flexGrow: p.minor } as CSSProperties} onClick={() => onPress?.(p.id)}>
+            {p.pieces.map((x) => (
+              <span key={x.id} className="ui-sum__piece" style={{ flexGrow: x.minor } as CSSProperties}>
+                <span>{x.mark}</span>
+              </span>
+            ))}
+          </span>
+        ))}
+      </div>
+      <div className="ui-sum__parts" role="group" aria-label={label}>
+        {parts.map((p) => {
+          const body = (
+            <>
+              <span className="ui-sum__key" data-tone={p.tone} aria-hidden="true" />
+              <span className="ui-sum__name">{p.label}</span>
+              {/* Con una sola parte, su cifra es la de arriba. */}
+              {parts.length < 2 ? null : <AmountText minor={p.minor} currency={currency} size="table" neutral />}
+            </>
+          );
+          return onPress === undefined ? (
+            <span key={p.id} className="ui-sum__part-row">{body}</span>
+          ) : (
+            <button key={p.id} type="button" className="ui-sum__part-row ui-state" aria-pressed={pressed === p.id} onClick={() => onPress(p.id)}>
+              {body}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Una o dos `SumBand` a la par. En estrecho, las partes salen al tocar su cifra: la lista no espera. */
+export function SumBands({ children, className }: { children: ReactNode; className?: string }) {
+  const count = Children.toArray(children).length;
+  return (
+    <div className={cx('ui-sums', className)}>
+      <div className="ui-sums__grid" data-count={count}>{children}</div>
+    </div>
+  );
+}

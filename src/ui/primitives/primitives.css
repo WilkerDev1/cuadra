@@ -763,6 +763,49 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row-swipe--stacked .ui-row__control { grid-area: 2 / 3 / 3 / 4; position: relative; justify-self: end; padding-block-end: var(--s-2); }
   .ui-row-swipe--stacked .ui-row__main:not(:has(> .ui-row__trail)) + .ui-row__control { grid-row-start: 1; padding-block: 0; }
 }
+/* La fila ancha (`WideRow`). Los datos, bajo el nombre con «·»; con sitio, cada uno en su columna. */
+.ui-row-swipe--wide .ui-row__title { font: var(--type-title-md); hyphens: manual; }
+.ui-row-swipe--wide .ui-row__meta { hyphens: manual; }
+.ui-row__cell[data-tone="warn"] { color: var(--c-warn); font-weight: var(--w-strong); }
+@container (width < 54rem) {
+  .ui-row__cell:is([data-wide], [data-empty]) { display: none; }
+  .ui-row__cell:not([data-wide], [data-empty]) ~ .ui-row__cell::before { content: " · "; color: var(--c-on-surface-variant); font-weight: var(--w-regular); }
+  .ui-row-swipe--bare .ui-row__meta { display: none; }
+}
+/* El botón ya dice quién le debe a quién. */
+@container (width < 28rem) { .ui-row__main:has(+ .ui-row__control) .ui-row__trail-meta:has(> .ui-row__word) { display: none; } }
+@container (width >= 54rem) {
+  .ui-row-swipe--wide .ui-row__main { display: grid; grid-template-columns: auto minmax(0, 5fr) minmax(8.5rem, auto); }
+  .ui-row-swipe--c1 .ui-row__main { grid-template-columns: auto minmax(0, 5fr) minmax(0, 3fr) minmax(8.5rem, auto); }
+  .ui-row-swipe--c2 .ui-row__main { grid-template-columns: auto minmax(0, 5fr) minmax(0, 3fr) minmax(0, 3fr) minmax(8.5rem, auto); }
+  .ui-row-swipe--c3 .ui-row__main { grid-template-columns: auto minmax(0, 5fr) repeat(3, minmax(0, 3fr)) minmax(8.5rem, auto); }
+  .ui-row-swipe--wide :is(.ui-row__text, .ui-row__meta) { display: contents; }
+  .ui-row-swipe--wide .ui-row__cell { font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: break-word; }
+  .ui-row-swipe--wide .ui-row__cell[data-tone="warn"] { color: var(--c-warn); font-weight: var(--w-strong); }
+  .ui-row-swipe--wide .ui-row__control { min-inline-size: 6.5rem; justify-content: flex-end; }
+}
+/* Letra grande en el teléfono, o un monto de siete cifras: el nombre se queda con la línea entera y la cifra baja con su
+   botón. Son dos anchos para lo mismo, y una consulta de contenedor no puede depender de la fila. */
+@container (width < 20rem) {
+  .ui-row-swipe--wide.ui-row-swipe--stacked > .ui-row { display: grid; grid-template: auto auto / auto minmax(0, 1fr) auto; }
+  .ui-row-swipe--wide.ui-row-swipe--stacked .ui-row__main { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; gap: var(--s-1) var(--s-3); padding-block: var(--s-3); }
+  .ui-row-swipe--wide.ui-row-swipe--stacked .ui-row__lead { grid-area: 1 / 1; align-self: start; }
+  .ui-row-swipe--wide.ui-row-swipe--stacked .ui-row__text { grid-area: 1 / 2 / 2 / -1; }
+  .ui-row-swipe--wide.ui-row-swipe--stacked :is(.ui-row__title, .ui-row__meta) { display: block; overflow-wrap: break-word; }
+  .ui-row-swipe--wide.ui-row-swipe--stacked .ui-row__trail { grid-area: 2 / 1 / 3 / 3; align-self: center; align-items: flex-start; }
+  .ui-row-swipe--wide.ui-row-swipe--stacked .ui-row__control { grid-area: 2 / 3; align-self: center; justify-self: end; margin: 0; padding-block-end: var(--s-2); position: relative; }
+}
+@container (width < 27rem) {
+  .ui-row-swipe--long.ui-row-swipe--stacked > .ui-row { display: grid; grid-template: auto auto / auto minmax(0, 1fr) auto; }
+  .ui-row-swipe--long.ui-row-swipe--stacked .ui-row__main { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; gap: var(--s-1) var(--s-3); padding-block: var(--s-3); }
+  .ui-row-swipe--long.ui-row-swipe--stacked .ui-row__lead { grid-area: 1 / 1; align-self: start; }
+  .ui-row-swipe--long.ui-row-swipe--stacked .ui-row__text { grid-area: 1 / 2 / 2 / -1; }
+  .ui-row-swipe--long.ui-row-swipe--stacked :is(.ui-row__title, .ui-row__meta) { display: block; overflow-wrap: break-word; }
+  .ui-row-swipe--long.ui-row-swipe--stacked .ui-row__trail { grid-area: 2 / 1 / 3 / 3; align-self: center; align-items: flex-start; }
+  .ui-row-swipe--long.ui-row-swipe--stacked .ui-row__control { grid-area: 2 / 3; align-self: center; justify-self: end; margin: 0; padding-block-end: var(--s-2); position: relative; }
+}
+/* Sobre la fila elegida, su botón se sigue viendo. */
+[data-selected] .ui-row__control .ui-btn--secondary { background-color: var(--card); }
 [data-voided] .ui-row__title { color: var(--c-on-surface-variant); }
 [data-muted] :is(.ui-row__title, .ui-row__icon) { color: var(--c-on-surface-variant); }
 [data-selected] { --seg-t: var(--shape-lg); --seg-b: var(--shape-lg); }
@@ -808,6 +851,13 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   color: var(--c-on-surface-variant); text-align: start; white-space: nowrap;
   border-block-end: var(--bw) solid var(--c-outline-variant);
 }
+.ui-table__sort { display: inline-flex; vertical-align: middle; align-items: center; gap: var(--s-1); min-block-size: var(--row-h-dense); margin: calc(var(--s-3) * -1) calc(var(--s-2) * -1); padding: 0 var(--s-2); border-radius: var(--shape-sm); font: inherit; color: inherit; }
+.ui-table__sort svg { inline-size: 0.875rem; block-size: 0.875rem; opacity: 0; transition: opacity var(--motion-effects-fast), rotate var(--motion-spatial-fast); }
+.ui-table__sort:is(:hover, :focus-visible) svg { opacity: 0.6; }
+.ui-table th[aria-sort] { color: var(--c-on-surface); }
+.ui-table th[aria-sort] svg { opacity: 1; }
+.ui-table th[aria-sort="descending"] svg { rotate: 180deg; }
+.ui-table th.is-end .ui-table__sort { flex-direction: row-reverse; }
 .ui-table td {
   block-size: var(--row-h);
   padding: 0 var(--s-3);
