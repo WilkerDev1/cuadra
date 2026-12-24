@@ -514,7 +514,7 @@ export const COVERAGE = {
   reviews: {
     kindOf: RESPALDO, checkBook: RESPALDO, openBook: RESPALDO, copyOf: RESPALDO, copies: RESPALDO, draft: RESPALDO, export: RESPALDO, read: RESPALDO, apply: RESPALDO,
   },
-  demo: { profiles: EJEMPLO, plan: EJEMPLO, seed: EJEMPLO, seedAll: EJEMPLO },
+  demo: { profiles: EJEMPLO, plan: EJEMPLO, seed: EJEMPLO, seedAll: EJEMPLO, build: EJEMPLO, pending: EJEMPLO, resume: EJEMPLO },
   compose: fuera('No es una herramienta: es por donde pasa todo lo que escriba una.'),
   undo: {
     action: fuera('Deshacer lo hace la persona desde el Historial.'),

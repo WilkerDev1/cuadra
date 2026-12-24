@@ -7,7 +7,7 @@ import { periodDates, useAnalysisPeriod } from '../../app/data/period';
 import { FISCAL_TABLES, PEOPLE_TABLES } from '../../app/data/queryDefs';
 import { formatPeriodParam, PARAM, parsePeriodParam } from '../../app/data/txFilterUrl';
 import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
-import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
+import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Minor, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
 import { isForm, monthIn } from './model';
 
 const PROFILE: TableName[] = ['fiscal_profiles', 'settings', 'workspaces'];
@@ -22,6 +22,16 @@ export interface PaperData {
   taxes: Tax[];
   contact: ContactDetail | null;
   closedThrough: IsoDate | null;
+  /** Lo demás que respalda el mismo papel. null: hay algo que no es un movimiento y no se sabe cuánto suma. */
+  others: { amountMinor: Minor; vatMinor: Minor } | null;
+}
+
+async function othersOf(c: Cuadra, txId: Id, voucher: Voucher | null, taxes: readonly Tax[]): Promise<PaperData['others']> {
+  const links = voucher?.links ?? [];
+  if (links.some((l) => l.transactionId === null)) return null;
+  const vat = new Set(taxes.filter((x) => x.kind === 'vat').map((x) => x.id));
+  const rest = (await Promise.all(links.filter((l) => l.transactionId !== txId).map((l) => c.transactions.get(l.transactionId!)))).filter((x) => x.status === 'active');
+  return { amountMinor: rest.reduce((n, x) => n + x.amountMinor, 0), vatMinor: rest.reduce((n, x) => n + x.taxes.reduce((s, l) => (vat.has(l.taxId) ? s + l.amountMinor : s), 0), 0) };
 }
 
 export const taxDefs = {
@@ -45,7 +55,7 @@ export const taxDefs = {
       const field = fields.find((f) => f.role === 'contact')?.id;
       const value = field === undefined ? undefined : tx.values[field];
       const contactId = voucher?.contactId ?? (value?.type === 'list' ? value.optionId : null);
-      return { tx, voucher, taxes, contact: contactId === null ? null : await c.contacts.get(contactId), closedThrough: closing?.throughDate ?? null };
+      return { tx, voucher, taxes, contact: contactId === null ? null : await c.contacts.get(contactId), closedThrough: closing?.throughDate ?? null, others: await othersOf(c, txId, voucher, taxes) };
     }),
   voucher: (ws: Id, id: Id, contactId: Id | null) =>
     def(ws, 'voucher', { id, contactId }, PAPER, async (c) => ({ voucher: await c.vouchers.get(id), contact: contactId === null ? null : await c.contacts.get(contactId) })),

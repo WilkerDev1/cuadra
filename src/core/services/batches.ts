@@ -87,7 +87,7 @@ export interface BatchesService {
 
 // ── Captura de una sola clase y cuenta: un caso del guardado de lotes (batch-save.ts) ─────────────
 
-const asBatch = (input: CaptureInput): BatchInput => {
+export const asBatch = (input: CaptureInput): BatchInput => {
   if (input.kind !== 'income' && input.kind !== 'expense') throw new DomainError('kind_change_forbidden', { kind: input.kind });
   return {
     ...input,

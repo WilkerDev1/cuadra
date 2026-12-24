@@ -10,8 +10,8 @@ import { DomainError } from '../errors';
 import { isCreditNote, parseVoucher } from '../fiscal/voucher';
 import { monthRange } from '../dates';
 import { assertOpenDates, closedThrough } from '../integrity/period';
-import type { SqlExecutor } from '../ports';
-import { insertSql, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
+import { runSeries, type SqlExecutor } from '../ports';
+import { insertSql, multiInsertSteps, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Transaction, Voucher, VoucherExtra } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -49,6 +49,8 @@ export interface NewVoucher extends Omit<VoucherDetails, 'source'> {
   number: string | null;
   docDate: IsoDate;
   source?: string;
+  /** Marca exacta del alta si difiere de `ctx.clock.now()` (para insertar lotes con distintas fechas de una vez). */
+  at?: string;
   target: VoucherTarget;
 }
 
@@ -108,7 +110,7 @@ export function voucherRecord(ctx: Uow, workspaceId: Id, v: Omit<NewVoucher, 'ta
  */
 export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly NewVoucher[], opts: { shared?: boolean } = {}): Promise<Id[]> {
   if (items.length === 0) return [];
-  const at = ctx.clock.now().toISOString();
+  const defaultAt = ctx.clock.now().toISOString();
   const issued = [...new Set(items.flatMap((v) => (v.side === 'issued' && v.number !== null ? [v.number] : [])))];
   const known = new Map<string, Id>();
   if (issued.length > 0) {
@@ -121,6 +123,7 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
   const records: VoucherRecord[] = [];
   const links: VoucherLinkRecord[] = [];
   const ids = items.map((v) => {
+    const at = v.at ?? defaultAt;
     const once = v.number !== null && (v.side === 'issued' || opts.shared === true) ? v.number : null;
     let id = once === null ? undefined : known.get(once);
     if (id === undefined) {
@@ -132,8 +135,11 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
     links.push(linkRecord(ctx, id, v.target, at));
     return id;
   });
-  if (records.length > 0) await ctx.tx.runMany(insertSql('vouchers'), records.map((r) => recordValues('vouchers', r)));
-  await ctx.tx.runMany(insertSql('voucher_links'), links.map((r) => recordValues('voucher_links', r)));
+  const steps = [
+    ...multiInsertSteps('vouchers', records.map((r) => recordValues('vouchers', r)), 200),
+    ...multiInsertSteps('voucher_links', links.map((r) => recordValues('voucher_links', r)), 200),
+  ];
+  await runSeries(ctx.tx, steps);
   ctx.touch('vouchers', 'voucher_links');
   await advanceSequences(ctx, workspaceId, records);
   return ids;

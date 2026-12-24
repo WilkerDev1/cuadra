@@ -14,7 +14,8 @@ import type { BatchPaper, FieldType, FieldValues, Id, IsoDate, Minor, Mutation, 
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { controlMeta, metaWithControl, papersOf, type ControlMeta } from './batch-paper';
 import { readWsSetting, writeWsSetting, type CaptureDrafts } from './settings';
-import { appendToBatch, draftProblem, insertBatch, type CreateManyDraft, type TransferDraft, type TxDraft } from './transactions';
+import type { AuditRecordInput } from './audit';
+import { appendToBatch, draftProblem, insertBatch, type CreateManyDraft, type CreateManyInput, type TransferDraft, type TxDraft } from './transactions';
 import { assertAccount, assertAmount, computeWarnings, draftLegs, isStorableDate, loadWorkspaceContext, normalizeValues, resolveForeignAccounts, type WorkspaceContext } from './validation';
 
 export interface BatchRow {
@@ -119,6 +120,10 @@ export type BatchSaveResult =
       /** Se añadió a un lote que ya estaba. */
       appended: boolean;
       savedRowIndexes: number[];
+      /** Un id por fila guardada, en el orden de `savedRowIndexes` (transferencia: su lado de salida). */
+      ids: Id[];
+      /** Todo lo que se anotó, también el otro lado de una transferencia y el 0.15 %: lo que «Deshacer» anula. */
+      movementIds: Id[];
       /** Las filas que no se guardaron, con lo que les pasa. */
       rows: BatchRowCheck[];
       rowErrors: BatchRowError[];
@@ -200,12 +205,21 @@ interface Reading {
   intended: PaperItem[];
 }
 
-async function readRows(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: BatchInput): Promise<Reading> {
-  const ws = await loadWorkspaceContext(tx, input.workspaceId);
+async function readRows(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: BatchInput, opts: { withVolume?: boolean } = {}): Promise<Reading> {
+  const ws = await loadWorkspaceContext(tx, input.workspaceId, opts);
   const batch = input.batchId === undefined ? null : await loadExisting(tx, input.workspaceId, input.batchId);
-  const appending = batch !== null && batch.live > 0;
   const accountId = batch === null ? input.accountId : batch.accountId;
   await resolveForeignAccounts(tx, ws, [accountId, ...input.rows.flatMap((r) => [r.accountId, r.toAccountId])].filter((id): id is Id => typeof id === 'string'));
+  const required = input.required ?? (await readWsSetting(tx, input.workspaceId, 'capture.required'));
+  const taxUsual = input.transferTax !== undefined && (await readWsSetting(tx, input.workspaceId, 'capture.transferTax')) === 'on';
+  return checkRows(ws, deps.locale, input, { batch, required, taxUsual });
+}
+
+/** Las reglas de cada fila sobre lo ya leído: no toca la base. */
+function checkRows(ws: WorkspaceContext, locale: string, input: BatchInput, known: { batch: Existing | null; required: readonly Id[]; taxUsual: boolean }): Reading {
+  const { batch, required, taxUsual } = known;
+  const appending = batch !== null && batch.live > 0;
+  const accountId = batch === null ? input.accountId : batch.accountId;
   if (accountId !== null) assertAccount(ws, accountId, { isNew: false });
 
   const mode: PaperMode = batch === null ? (input.mode ?? 'net') : batch.paper.rule === 'unsigned' ? 'net' : batch.paper.rule;
@@ -220,10 +234,8 @@ async function readRows(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: 
     minorDigits: (ws.workspace.minor_digits === 0 || ws.workspace.minor_digits === 3 ? ws.workspace.minor_digits : 2) as 0 | 2 | 3,
     ...(ws.workspace.currency_symbol ? { symbol: ws.workspace.currency_symbol } : {}),
   };
-  const required = input.required ?? (await readWsSetting(tx, input.workspaceId, 'capture.required'));
   const fields = [...ws.fields.values()].map((f) => ({ id: f.id, type: f.type as FieldType, active: f.deactivated_at === null, applies: f.applies_to }));
   const must = requiredFields(fields, required);
-  const taxUsual = input.transferTax !== undefined && (await readWsSetting(tx, input.workspaceId, 'capture.transferTax')) === 'on';
 
   const checks: BatchRowCheck[] = [];
   const ready: ReadyRow[] = [];
@@ -245,7 +257,7 @@ async function readRows(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: 
       if (Money.isValidAmount(row.amount)) check.amountMinor = row.amount;
       else amountError = 'invalid_amount';
     } else if (typeof row.amount === 'string' && row.amount.trim() !== '') {
-      const parsed = Money.parseExpression(row.amount, { locale: deps.locale, currency });
+      const parsed = Money.parseExpression(row.amount, { locale, currency });
       if (parsed.ok) check.amountMinor = parsed.value;
       else amountError = parsed.error;
     } else missing.push('amount');
@@ -372,53 +384,118 @@ async function pruneDraft(ctx: UowCtx, input: BatchInput, batchId: Id, saved: re
   if (current === undefined) return;
   const gone = new Set(saved.flatMap((i) => input.draft!.rows[i] ?? []));
   const kept = <T>(list: readonly T[]) => list.filter((_, i) => !gone.has(i));
-  const left = 'lines' in current ? { ...current, lines: kept(current.lines), batchId } : { ...current, rows: kept(current.rows), batchId };
+  const left = 'lines' in current ? { ...current, lines: kept(current.lines), batchId } : { ...current, rows: kept<unknown>(current.rows) as typeof current.rows, batchId };
   const next: CaptureDrafts = { ...drafts, [slot]: left };
   if (('lines' in left ? left.lines : left.rows).length === 0) delete next[slot];
   await writeWsSetting(ctx, input.workspaceId, 'capture.draft', next);
 }
 
+/** Los borradores de las filas listas, cada una seguida de su 0.15 %, que se anota y no está en el papel. */
+function draftsOf(ready: readonly ReadyRow[]): { drafts: CreateManyDraft[]; aside: number[]; at: number[] } {
+  const drafts: CreateManyDraft[] = [];
+  const aside: number[] = [];
+  const at = ready.map((r) => {
+    const own = drafts.push(r.draft) - 1;
+    if (r.tax !== null) aside.push(drafts.push(r.tax) - 1);
+    return own;
+  });
+  return { drafts, aside, at };
+}
+
+/** Un lote nuevo que no cuadra ni con lo que falta por arreglar no se guarda sin que se diga que sí: cuánto suma, o `null` si entra. */
+function refusedSum(reading: Reading, input: BatchInput): Minor | null {
+  const { appending, control, intended, accountId, rule } = reading;
+  if (appending || control === null || input.acceptControlMismatch === true) return null;
+  const whole = paperSum(intended, accountId, rule).sumMinor;
+  return whole === control ? null : whole;
+}
+
+/** Con filas fuera, un descuadre no queda aceptado. */
+const accepts = (input: BatchInput, reading: Reading): boolean => input.acceptControlMismatch === true && unsaved(reading.checks).length === 0 && (input.leftOut ?? 0) === 0;
+
+/** El lote nuevo que se crea con las filas listas. */
+function newBatch(reading: Reading, input: BatchInput): Omit<CreateManyInput, 'audit'> {
+  const { drafts, aside } = draftsOf(reading.ready);
+  const { accountId, label, control, mode } = reading;
+  return {
+    workspaceId: input.workspaceId,
+    batch: { source: 'capture', accountId, label, controlTotalMinor: control, controlMismatchAccepted: accepts(input, reading), keepMismatch: true, mode },
+    drafts,
+    aside,
+  };
+}
+
+/** La entrada de historial de lo guardado: un lote nuevo o lo que se le añade a uno. */
+function savedEntry(reading: Reading, input: BatchInput, saved: { batchId: Id; added: Minor; changes: AuditRecordInput['changes'] }): AuditRecordInput {
+  const { drafts, aside } = draftsOf(reading.ready);
+  const kinds = new Set(drafts.filter((_, i) => !aside.includes(i)).map((d) => d.kind));
+  const only = kinds.size === 1 ? [...kinds][0] : undefined;
+  const { appending, accountId, control, label } = reading;
+  return {
+    workspaceId: input.workspaceId,
+    action: 'batch_create',
+    entityType: 'batch',
+    entityId: saved.batchId,
+    accountId,
+    batchId: saved.batchId,
+    message: appending ? 'audit.batch.append' : 'audit.batch.capture',
+    params: {
+      count: drafts.length,
+      sumMinor: saved.added,
+      ...(only === 'income' || only === 'expense' ? { kind: only } : {}),
+      source: 'capture',
+      label,
+      ...(appending ? {} : { controlTotalMinor: control, controlMismatchAccepted: accepts(input, reading) && control !== null && control !== saved.added }),
+    },
+    changes: saved.changes,
+  };
+}
+
+/**
+ * Lo que `saveBatch` guardaría con un lote nuevo y todas sus filas, sin escribir: la carga en bloque del ejemplo
+ * (demo-bulk.ts) junta muchos y los guarda de una vez. Lanza si alguna fila no entra o si no cuadra sin decirlo.
+ */
+export function planCapture(ws: WorkspaceContext, locale: string, input: BatchInput): { batch: Omit<CreateManyInput, 'audit'>; entry: (batchId: Id, sumMinor: Minor) => AuditRecordInput } {
+  const reading = checkRows(ws, locale, input, { batch: null, required: input.required ?? [], taxUsual: false });
+  const left = unsaved(reading.checks);
+  if (reading.ready.length === 0 || left.length > 0) throw new DomainError('batch_empty', { left: left.length });
+  const whole = refusedSum(reading, input);
+  if (whole !== null) throw new DomainError('control_total_mismatch', { sumMinor: whole, controlTotalMinor: reading.control, differenceMinor: whole - reading.control! });
+  return { batch: newBatch(reading, input), entry: (batchId, added) => savedEntry(reading, input, { batchId, added, changes: [] }) };
+}
+
 export async function saveBatch(deps: CoreDeps, input: BatchInput, as: 'capture' | 'save' = 'save'): Promise<Mutation<BatchSaveResult>> {
   // Cada camino sale con su motivo: quien mira el evento distingue la captura de siempre.
   return mutate(deps, input.workspaceId, as === 'capture' ? 'batches.capture' : 'batches.save', async (ctx): Promise<BatchSaveResult> => {
-    const reading = await readRows(ctx.tx, deps, input);
+    const reading = await readRows(ctx.tx, deps, input, { withVolume: true });
     const { batch, appending, accountId, mode, rule, control, checks, ready } = reading;
     const rows = unsaved(checks);
     const rowErrors = rowErrorsOf(checks);
     if (ready.length === 0) return { status: 'nothing_to_save', rows, rowErrors };
 
-    // Un lote nuevo que no cuadra ni con lo que falta por arreglar no se guarda sin que se diga que sí.
-    if (!appending && control !== null && input.acceptControlMismatch !== true) {
-      const whole = paperSum(reading.intended, accountId, rule).sumMinor;
-      if (whole !== control) return { status: 'control_mismatch', sumMinor: whole, controlTotalMinor: control, differenceMinor: whole - control, rows, rowErrors };
-    }
-    const leftOver = rows.length > 0 || (input.leftOut ?? 0) > 0;
-    const accept = input.acceptControlMismatch === true && !leftOver;
+    const whole = refusedSum(reading, input);
+    if (whole !== null) return { status: 'control_mismatch', sumMinor: whole, controlTotalMinor: control!, differenceMinor: whole - control!, rows, rowErrors };
+    const accept = accepts(input, reading);
 
     // Los avisos, con el saldo corriendo en el orden de las filas y antes de escribir.
     const legsOf = (d: CreateManyDraft) => draftLegs(d as TxDraft | TransferDraft);
     const legs = ready.map((r) => ({ legs: [...legsOf(r.draft), ...(r.tax === null ? [] : legsOf(r.tax))] }));
     const perRow = await computeWarnings(ctx.tx, legs, { today: ctx.clock.today() });
 
-    const drafts: CreateManyDraft[] = [];
-    const aside: number[] = [];
-    for (const r of ready) {
-      drafts.push(r.draft);
-      if (r.tax !== null) aside.push(drafts.push(r.tax) - 1);
-    }
-    const kinds = new Set(drafts.filter((_, i) => !aside.includes(i)).map((d) => d.kind));
-    const only = kinds.size === 1 ? [...kinds][0] : undefined;
+    const { drafts, aside, at } = draftsOf(ready);
     const quiet = { ...ctx, warn: () => undefined }; // los avisos van por fila, no en la mutación
 
     let batchId: Id;
     let changes: Awaited<ReturnType<typeof appendToBatch>>['changes'] = [];
     let added: Minor;
+    let written: Pick<Awaited<ReturnType<typeof appendToBatch>>, 'ids' | 'transactions'>;
     if (appending) {
       const before = batch!.paper;
       batchId = batch!.id;
-      const written = await appendToBatch(quiet, input.workspaceId, batchId, drafts);
-      changes = written.changes;
-      const asideIds = aside.map((i) => written.ids[i]!);
+      const appended = await appendToBatch(quiet, input.workspaceId, batchId, drafts);
+      written = appended;
+      changes = appended.changes;
+      const asideIds = aside.map((i) => appended.ids[i]!);
       const addedItems = readyItems(reading, input);
       added = paperSum(addedItems, accountId, rule).sumMinor;
       const sum = paperSum([...before.items, ...addedItems], accountId, rule).sumMinor;
@@ -440,41 +517,22 @@ export async function saveBatch(deps: CoreDeps, input: BatchInput, as: 'capture'
       ctx.touch('batches');
       ctx.fact(batchBalanced(batchId, sum, control));
     } else {
-      const result = await insertBatch(quiet, {
-        workspaceId: input.workspaceId,
-        batch: { source: 'capture', accountId, label: reading.label, controlTotalMinor: control, controlMismatchAccepted: accept, keepMismatch: true, mode },
-        drafts,
-        aside,
-      });
+      const result = await insertBatch(quiet, newBatch(reading, input), undefined, { ws: reading.ws, rowWarnings: true });
+      written = result;
       batchId = result.batchId;
       added = result.sumMinor;
     }
 
     const saved = ready.map((r) => r.index);
-    await ctx.audit.record(ctx.tx, {
-      workspaceId: input.workspaceId,
-      action: 'batch_create',
-      entityType: 'batch',
-      entityId: batchId,
-      accountId,
-      batchId,
-      message: appending ? 'audit.batch.append' : 'audit.batch.capture',
-      params: {
-        count: drafts.length,
-        sumMinor: added,
-        ...(only === 'income' || only === 'expense' ? { kind: only } : {}),
-        source: 'capture',
-        label: reading.label,
-        ...(appending ? {} : { controlTotalMinor: control, controlMismatchAccepted: accept && control !== null && control !== added }),
-      },
-      changes,
-    });
+    await ctx.audit.record(ctx.tx, savedEntry(reading, input, { batchId, added, changes }));
     await pruneDraft(ctx, input, batchId, saved);
     return {
       status: 'saved',
       batchId,
       appended: appending,
       savedRowIndexes: saved,
+      ids: at.map((i) => written.ids[i]!),
+      movementIds: written.transactions.map((t) => t.id),
       rows,
       rowErrors,
       warnings: ready.map((r, i) => ({ index: r.index, warnings: perRow[i] ?? [] })).filter((w) => w.warnings.length > 0),

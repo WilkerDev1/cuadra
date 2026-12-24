@@ -42,6 +42,7 @@ Se usa Node 26 (la versión del workflow de GitHub Pages; `package.json` no decl
 ```bash
 pnpm install
 pnpm dev         # servidor de desarrollo (Vite)
+pnpm prueba      # mientras trabajas: tipos, pruebas y recorridos de lo que cambiaste
 pnpm test        # Vitest
 pnpm lint        # tsc -b
 pnpm build       # compilación web/PWA en dist/

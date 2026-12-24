@@ -3,7 +3,7 @@
 // Son `type` (no `interface`) para que cumplan `Row` y se puedan usar en `tx.all<WorkspaceRecord>(…)`.
 import { readMeta } from '../author';
 import { DomainError } from '../errors';
-import type { SqlValue } from '../ports';
+import type { SqlStep, SqlValue } from '../ports';
 import { parseViewRecipe } from '../recipes';
 import type { SavedView } from '../services/views';
 import type {
@@ -846,12 +846,69 @@ export function insertSql(table: keyof typeof COLUMNS): string {
   return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
 }
 
+/** "INSERT INTO <tabla> (<cols>) VALUES (?, …), (?, …)" para insertar `count` filas en una sola sentencia. */
+export function multiInsertSql(table: keyof typeof COLUMNS, count: number): string {
+  const cols = COLUMNS[table];
+  const row = `(${cols.map(() => '?').join(', ')})`;
+  return `INSERT INTO ${table} (${cols.join(', ')}) VALUES ${Array(count).fill(row).join(', ')}`;
+}
+
+/** Parte muchas filas en sentencias multi-fila de hasta `perInsert` filas (un subdiario por bloque, no por fila). */
+function flattenSlice(rows: readonly SqlValue[][], from: number, count: number, cols: number): SqlValue[] {
+  const out = new Array<SqlValue>(count * cols);
+  let k = 0;
+  for (let i = from; i < from + count; i++) {
+    const r = rows[i]!;
+    for (let j = 0; j < cols; j++) out[k++] = r[j]!;
+  }
+  return out;
+}
+
+export function multiInsertSteps(table: keyof typeof COLUMNS, rows: readonly SqlValue[][], perInsert = 100): SqlStep[] {
+  if (rows.length === 0) return [];
+  const cols = COLUMNS[table].length;
+  const steps: SqlStep[] = [];
+  for (let at = 0; at < rows.length; at += perInsert) {
+    const count = Math.min(perInsert, rows.length - at);
+    steps.push({ sql: multiInsertSql(table, count), params: flattenSlice(rows, at, count, cols) });
+  }
+  return steps;
+}
+
+/** Igual que `multiInsertSteps`, pero solo con un subconjunto de columnas (las omitidas toman su valor por defecto). */
+export function multiInsertColumnsSteps(
+  table: keyof typeof COLUMNS,
+  columns: readonly string[],
+  rows: readonly SqlValue[][],
+  perInsert = 100,
+): SqlStep[] {
+  if (rows.length === 0) return [];
+  const cols = columns.length;
+  const head = `INSERT INTO ${table} (${columns.join(', ')}) VALUES `;
+  const rowPlaceholders = `(${columns.map(() => '?').join(', ')})`;
+  const steps: SqlStep[] = [];
+  let fullSql: string | null = null;
+  for (let at = 0; at < rows.length; at += perInsert) {
+    const count = Math.min(perInsert, rows.length - at);
+    const sql =
+      count === perInsert
+        ? (fullSql ??= `${head}${Array<string>(count).fill(rowPlaceholders).join(', ')}`)
+        : `${head}${Array<string>(count).fill(rowPlaceholders).join(', ')}`;
+    steps.push({ sql, params: flattenSlice(rows, at, count, cols) });
+  }
+  return steps;
+}
+
 /** Valores posicionales de un registro en el orden de COLUMNS (para insertSql/runMany). */
 export function recordValues<T extends keyof typeof COLUMNS>(table: T, record: Record<string, SqlValue>): SqlValue[] {
-  return COLUMNS[table].map((c) => {
-    const v = record[c];
-    return v === undefined ? null : v;
-  });
+  const cols = COLUMNS[table];
+  const n = cols.length;
+  const out = new Array<SqlValue>(n);
+  for (let i = 0; i < n; i++) {
+    const v = record[cols[i]!];
+    out[i] = v === undefined ? null : v;
+  }
+  return out;
 }
 
 // ── Fila → dominio ───────────────────────────────────────────────────────────────────

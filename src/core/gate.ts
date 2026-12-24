@@ -1,7 +1,7 @@
 // El driver que comparten los servicios de fuera. Sabe qué está pedido y sin contestar: si `compose` se queda colgado
 // con el libro cogido, casi siempre es porque `fn` pidió algo por fuera, y eso no puede guardarse justo después de que
 // `compose` diga que no.
-import type { SqlDriver } from './ports';
+import type { SqlDriver, SqlExecutor } from './ports';
 import { UowError } from './uow';
 
 export type GatedDriver = SqlDriver & {
@@ -39,6 +39,17 @@ export function gateDriver(driver: SqlDriver): GatedDriver {
           return fn(tx);
         }),
       ),
+    ...(driver.withAttachedImage
+      ? {
+          withAttachedImage: <T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>) =>
+            ask<T>((start) =>
+              driver.withAttachedImage!(alias, image, (tx) => {
+                start();
+                return fn(tx);
+              }),
+            ),
+        }
+      : {}),
     // Escrituras sueltas: solo las hace el mantenimiento del respaldo, nunca un servicio de los que se componen.
     run: (sql, params) => driver.run(sql, params),
     runMany: (sql, rows) => driver.runMany(sql, rows),

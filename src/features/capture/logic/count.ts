@@ -67,7 +67,7 @@ export function gapOf(count: Count, paperMinor: Minor | null): Gap {
  * Cómo se dice al núcleo lo que suma el papel. Hoy el núcleo suma sin mirar el tipo de cada fila: solo se le da para
  * comparar cuando su suma y esta son la misma; si no, va apuntado en el lote sin que lo dé por descuadrado.
  */
-export function paperOfBatch(count: Count, paperMinor: Minor | null, mode: CountMode): { controlTotalMinor?: Minor; controlMismatchAccepted?: boolean; meta?: unknown } {
+export function paperOfBatch(count: Count, paperMinor: Minor | null, mode: CountMode): { controlTotalMinor?: Minor; controlMismatchAccepted?: boolean; meta?: Record<string, unknown> } {
   if (paperMinor === null) return {};
   const same = !count.hasMoves && count.sumMinor === count.inMinor + count.outMinor;
   return same ? { controlTotalMinor: paperMinor, controlMismatchAccepted: count.sumMinor !== paperMinor } : { meta: { paper: { totalMinor: paperMinor, sumMinor: count.sumMinor, mode } } };

@@ -54,7 +54,11 @@ export interface VouchersService {
   /** Todo menos el número: el de un movimiento se corrige en su campo. */
   update(id: Id, patch: VoucherDetails): Promise<Mutation<Voucher>>;
   /** `code`: motivo del 608, en los que di yo. El de una factura se anula con ella. */
-  void(id: Id, input: { reason: string; code?: number }): Promise<Mutation<Voucher>>;
+  /**
+   * Anularlo: el número queda gastado y va al 608. `release`: se deshace el haberlo puesto, así que el número queda libre y
+   * aquello no queda con comprobante. Es de la vuelta atrás, no de una pantalla.
+   */
+  void(id: Id, input: { reason: string; code?: number; release?: boolean }): Promise<Mutation<Voucher>>;
 }
 
 /** Lo que se puede corregir de un comprobante y su columna, que es como lo dice el historial. */
@@ -173,7 +177,7 @@ function assertExtra(extra: NonNullable<VoucherDetails['extra']>): void {
   if (f.concept !== undefined && !['royalties', 'digital', 'other'].includes(f.concept)) throw bad('foreign.concept', f.concept);
 }
 
-function cleanDetails(d: VoucherDetails): VoucherDetails {
+export function cleanDetails(d: VoucherDetails): VoucherDetails {
   const out: VoucherDetails = { ...d };
   if (d.docDate !== undefined && !isIsoDate(d.docDate)) throw new DomainError('invalid_date', { field: 'docDate' });
   if (d.reportMonth !== undefined && !isIsoDate(`${d.reportMonth}-01`)) throw new DomainError('invalid_date', { field: 'reportMonth' });
@@ -416,8 +420,10 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
       return change(id, 'vouchers.void', async (ctx, v, now) => {
         if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
-        await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, input.code ?? null, reason, now, id]);
-        ctx.touch('vouchers');
+        const release = input.release === true;
+        await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, release ? null : (input.code ?? null), release ? null : reason, now, id]);
+        if (release) await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ?', [id]);
+        ctx.touch('vouchers', 'voucher_links');
         await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });
       });
     },

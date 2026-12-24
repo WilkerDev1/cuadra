@@ -23,7 +23,7 @@ import { createClientsService, type ClientsService } from './services/clients';
 import { createCardsService, type CardsService } from './services/cards';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
-import { createDemoService, type DemoService } from './services/demo';
+import { createDemoService, type DemoBuilder, type DemoService } from './services/demo';
 import { createFieldsService, type FieldsService } from './services/fields';
 import { createForecastService, type ForecastService } from './services/forecast';
 import { createGoalsService, type GoalsService } from './services/goals';
@@ -70,6 +70,11 @@ export interface CuadraDeps {
   schemaVersion?: number;
   /** Versión de la app que se escribe en los respaldos (la cáscara pasa la de package.json). */
   appVersion?: string;
+  /**
+   * Arma un libro de ejemplo aparte (en un worker) para meterlo de una vez. Sin él, «Ver un ejemplo» los anota aquí,
+   * guardado a guardado, y no vuelve hasta tener los cuatro.
+   */
+  demoBuilder?: DemoBuilder;
   /**
    * Dónde se guardan las copias que Cuadra hace sola antes de reemplazar el libro. Sin él, en memoria: se pierden al
    * cerrar.
@@ -253,6 +258,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     events,
     audit: createAuditWriter({ clock, ids }),
     locale: deps.locale ?? 'es-DO',
+    ...(deps.demoBuilder === undefined ? {} : { demoBuilder: deps.demoBuilder }),
   };
   const iterations = deps.pbkdf2Iterations;
   const backup = createBackupService(core, {
@@ -606,7 +612,7 @@ export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';
 export type { VoucherTarget } from './services/voucher-store';
-export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
+export type { DemoBook, DemoBuilder, DemoBuildRequest, DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema, OptionUse } from './services/fields';

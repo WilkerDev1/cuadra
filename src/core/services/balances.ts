@@ -73,6 +73,16 @@ export const moneyColumns = (a = 'a') =>
    COALESCE((SELECT SUM(m.amount_minor) FROM goals g JOIN goal_moves m ON m.goal_id = g.id
              WHERE g.account_id = ${a}.id AND g.closed_at IS NULL AND m.date <= :today), 0) AS reserved_minor`;
 
+/** Subconsulta JSON con el dinero de las cuentas en `:accounts` al cierre de `:today`, para combinar con otras lecturas. */
+export const accountMoneyJsonSql = (accountsParam = ':accounts') =>
+  `(SELECT json_group_array(json_object(
+      'id', a.id, 'type', a.type, 'archived_at', a.archived_at, 'held_for', a.held_for,
+      'balance_minor', ${balanceSql('a')},
+      'scheduled_minor', ${movedSql('a', 't.date > :today')},
+      'reserved_minor', COALESCE((SELECT SUM(m.amount_minor) FROM goals g JOIN goal_moves m ON m.goal_id = g.id
+                                  WHERE g.account_id = a.id AND g.closed_at IS NULL AND m.date <= :today), 0)
+    )) FROM accounts a WHERE a.id IN (SELECT value FROM json_each(${accountsParam})))`;
+
 export type MoneyRow = { balance_minor: SqlValue; scheduled_minor: SqlValue; reserved_minor: SqlValue };
 
 /** Entero seguro o error: una suma nunca se redondea. */
@@ -105,6 +115,13 @@ export const isOverdrawn = (account: Holder, balanceMinor: Minor): boolean => ho
 type AccountMoneyRow = MoneyRow & { id: Id; type: string; archived_at: string | null; held_for: string | null };
 const rowMoney = (r: AccountMoneyRow): AccountMoney =>
   moneyOf(r.id, { type: r.type as AccountType, ...(r.held_for === 'san' ? { heldFor: 'san' as const } : {}) }, r);
+
+/** Parsea el JSON producido por `accountMoneyJsonSql`. */
+export function parseAccountMoneyJson(json: string | null): Map<Id, AccountMoney> {
+  if (json === null || json === '[]') return new Map();
+  const rows = JSON.parse(json) as AccountMoneyRow[];
+  return new Map(rows.map((r) => [r.id, rowMoney(r)]));
+}
 
 /** Dinero de unas cuentas concretas al cierre de `today` (una sentencia). Las que no existen no salen. */
 export async function accountMoney(tx: SqlExecutor, accountIds: readonly Id[], today: IsoDate): Promise<Map<Id, AccountMoney>> {

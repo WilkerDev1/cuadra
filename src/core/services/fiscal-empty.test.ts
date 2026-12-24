@@ -18,6 +18,15 @@ describe('el 607 de quien solo vende a consumidor final', () => {
       state: 'changed', changes: [{ figure: 'consumers', before: 1, after: 2 }, { figure: 'consumersMinor', before: 118_000, after: 177_000 }],
     });
   });
+
+  it('una venta que era en efectivo y no por el banco también cambia lo presentado', async () => {
+    const k = await fiscalKit({ today: '2026-09-10' });
+    const sale = await k.sell(100_000, { voucher: ncf('B02', 1), date: '2026-08-05' });
+    await k.cuadra.fiscal.file(k.ws, { obligation: '607', period: AUGUST });
+    await k.cuadra.transactions.moveToAccount(sale, k.acc['caja']!);
+    // Las cifras son las mismas; lo que se declara por forma de venta, no.
+    expect(await formOf(k, '607')).toMatchObject({ state: 'changed', figures: { consumers: 1, consumersMinor: 118_000 } });
+  });
 });
 
 describe('el 609 de un mes sin pagos al exterior', () => {
