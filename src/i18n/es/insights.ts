@@ -95,7 +95,7 @@ export default {
   'insights.views.saveAs': 'Guardar como vista nueva',
   'insights.views.rename': 'Renombrar',
   'insights.views.duplicate': 'Duplicar',
-  'insights.views.remove': 'Eliminar vista',
+  'insights.views.remove': 'Quitar vista',
   'insights.views.actions': 'Más acciones del resumen',
   'insights.views.name': 'Nombre',
   'insights.views.saveTitle': 'Guardar resumen',
@@ -104,7 +104,7 @@ export default {
   'insights.views.updated': 'Cambios guardados',
   'insights.views.renamed': 'Vista renombrada',
   'insights.views.duplicated': 'Vista duplicada',
-  'insights.views.removed': 'Vista eliminada',
+  'insights.views.removed': 'Vista quitada',
   'insights.views.notFound': 'Esa vista ya no existe. Se muestra el resumen sin guardar.',
 
   'insights.warn.fieldMissing': 'Esta vista agrupaba por un campo que ya no existe. Se muestra por mes.',
