@@ -100,7 +100,8 @@ Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1
 ### PDF.js
 
 - Licencia: Apache-2.0, texto en el `LICENSE` de `pdfjs-dist`. Titular: Mozilla Foundation.
-- Se distribuye la compilación «legacy» (`legacy/build/pdf.mjs` y su worker), sin modificar. No se incluyen los mapas de caracteres, las fuentes, los perfiles de color ni los módulos WebAssembly del paquete. Tampoco su dependencia opcional `@napi-rs/canvas`, que se deja sin instalar (`pnpm-workspace.yaml`).
+- Se distribuye la compilación «legacy» (`legacy/build/pdf.mjs`, su worker y el de dibujo), sin modificar. No se incluyen los mapas de caracteres, las fuentes ni los perfiles de color del paquete. Tampoco su dependencia opcional `@napi-rs/canvas`, que se deja sin instalar (`pnpm-workspace.yaml`).
+- De sus módulos WebAssembly viajan dos, para ver las hojas escaneadas, sin modificar: `jbig2.wasm` (CCITT y JBIG2; del código de PDFium, licencia BSD de 3 cláusulas, con el envoltorio de Mozilla, Apache-2.0) y `openjpeg.wasm` (JPEG 2000; OpenJPEG, BSD de 2 cláusulas).
 
 ### ZXing-C++
 

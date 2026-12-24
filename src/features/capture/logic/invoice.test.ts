@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { EcfReading, Field, FieldOption } from '../../../core';
+import type { EcfReading, Field, FieldOption, PaperReading } from '../../../core';
 import { buildTxDraft, validateEntry, type EntryState } from './entry';
-import { fillInvoice, invoiceMarks } from './invoice';
+import { fillInvoice, invoiceMarks, paperTaxes, withPaperTaxes, newContactName } from './invoice';
 import { unfill } from './quick';
 
 const opt = (id: string, fieldId: string, appliesTo = 'both') => ({ id, fieldId, label: id, appliesTo, active: true }) as FieldOption;
@@ -26,7 +26,7 @@ describe('una factura leída de su foto', () => {
     expect(s).toMatchObject({ kind: 'expense', expr: '11800', date: '2026-11-05', description: '', values: { ref: { type: 'text', value: 'E310000000451' } } });
     expect(s.values['who']).toBeUndefined();
     expect(s.taxes).toBeUndefined();
-    expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), missing: ['description', 'field:who', 'taxes'], other: [], pesos: null });
+    expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), fromPdf: new Set(), missing: ['description', 'field:who', 'taxes'], other: [], pesos: null });
   });
 
   it('si el libro lleva la fecha de la factura, también la pone; y si el QR no la trae, no la pide dos veces', () => {
@@ -109,5 +109,79 @@ describe('una factura leída de su foto', () => {
     const before = said();
     const after = fill(before, reading());
     expect(unfill({ ...after, description: 'Gomas' }, before, after)).toEqual(said({ description: 'Gomas' }));
+  });
+});
+
+describe('una factura en PDF trae además lo que dice su texto', () => {
+  const rule = (id: string, rateBp: number) => ({ id, kind: 'vat' as const, rateBp, appliesTo: 'both' as const, active: true, from: null, to: null, key: id, name: id, sortOrder: rateBp, workspaceId: 'ws' });
+  const taxRules = [rule('itbis', 1800), rule('reducido', 1600)];
+  const person = (id: string, label: string) => ({ ...opt(id, 'who'), label });
+  const known = [field('who', 'contact', 'list', [person('almacen', 'Almacén Ficticio'), person('otro', 'Colmado de Prueba')]), field('ref', 'reference', 'text')];
+  const paper = (extra: Partial<PaperReading['paper'] & object> = {}, o: Parameters<typeof reading>[0] = {}): PaperReading => ({ ...reading(o), paper: { name: 'Almacén Ficticio, S.R.L.', date: null, vat: [{ rateBp: 1800, baseMinor: 1_000_000, amountMinor: 180_000 }], tipMinor: null, ...extra } });
+  const ctx = { fields: known, currency, openedOn: TODAY, taxRules };
+  const marked = (s: EntryState, r: PaperReading, fields = known) => invoiceMarks(s, r, { fields, currency, taxRules, taxes: true });
+
+  it('la ficha que ya se llama así y el ITBIS del papel, dichos como del PDF', () => {
+    const r = paper();
+    const s = fillInvoice(said(), r, ctx);
+    expect(s).toMatchObject({ values: { who: { type: 'list', optionId: 'almacen' } }, taxes: ['itbis'], description: '' });
+    const m = marked(s, r);
+    expect(m.fromPdf).toEqual(new Set(['field:who', 'taxes']));
+    expect(m.read).toContain('field:ref');
+    expect(m.missing).toEqual(['description']);
+  });
+
+  it('un nombre sin ficha se ofrece crear: no se dice que no se leyó', () => {
+    const r = paper({ name: 'Ferretería Inventada' });
+    const s = fillInvoice(said(), r, ctx);
+    expect(s.values['who']).toBeUndefined();
+    expect(newContactName(r, known)).toBe('Ferretería Inventada');
+    expect(marked(s, r).missing).not.toContain('field:who');
+    // Sin nombre leído, sí falta.
+    expect(marked(s, paper({ name: null })).missing).toContain('field:who');
+  });
+
+  it('dos fichas que se llaman igual, ninguna: queda por elegir y no se crea otra', () => {
+    const twins = [field('who', 'contact', 'list', [person('a', 'Almacén Ficticio'), person('b', 'ALMACEN FICTICIO SRL')])];
+    const s = fillInvoice(said(), paper(), { ...ctx, fields: twins });
+    expect(s.values['who']).toBeUndefined();
+    expect(newContactName(paper(), twins)).toBeNull();
+    expect(marked(s, paper(), twins).missing).toContain('field:who');
+  });
+
+  it('sin dónde apuntar a la persona, el nombre va de concepto y no pisa uno escrito', () => {
+    const bare = [field('ref', 'reference', 'text')];
+    const s = fillInvoice(said(), paper(), { ...ctx, fields: bare });
+    expect(s.description).toBe('Almacén Ficticio, S.R.L.');
+    expect(marked(s, paper(), bare).fromPdf).toContain('description');
+    const mine = fillInvoice(said({ description: 'Gomas' }), paper(), { ...ctx, fields: bare });
+    expect(mine.description).toBe('Gomas');
+    expect(marked(mine, paper(), bare).other).toEqual([]);
+  });
+
+  it('el movimiento lleva los montos del papel mientras sigan siendo los suyos', () => {
+    const rules = paperTaxes(paper({ vat: [{ rateBp: 1800, baseMinor: 900_000, amountMinor: 162_000 }] }), taxRules, 'expense', TODAY)!;
+    const draft = buildTxDraft(said({ expr: '11800', taxes: ['itbis'] }), 1_180_000, known)!;
+    expect(withPaperTaxes(draft, rules).taxes).toEqual([{ taxId: 'itbis', baseMinor: 900_000, amountMinor: 162_000 }]);
+    // Con otro monto, u otros impuestos marcados, se calcula como siempre.
+    expect(withPaperTaxes({ ...draft, amountMinor: 500 }, rules).taxes).toEqual([{ taxId: 'itbis' }]);
+    expect(withPaperTaxes({ ...draft, taxes: [{ taxId: 'itbis' }, { taxId: 'retencion' }] }, rules).taxes).toHaveLength(2);
+  });
+
+  it('si el papel dice que no lleva, no se le pone ninguno; si el libro no tiene la tasa, queda por marcar', () => {
+    expect(fillInvoice(said(), paper({ vat: [] }), ctx).taxes).toEqual([]);
+    const only16 = { ...ctx, taxRules: [taxRules[1]!] };
+    const s = fillInvoice(said(), paper(), only16);
+    expect(s.taxes).toBeUndefined();
+    expect(marked(s, paper()).missing).toContain('taxes');
+    // Con la duda del papel, lo mismo que con la foto.
+    expect(fillInvoice(said(), paper({ vat: null }), ctx).taxes).toBeUndefined();
+  });
+
+  it('al quitar el papel se van también los impuestos que puso', () => {
+    const before = said();
+    const after = fillInvoice(before, paper(), ctx);
+    expect(unfill(after, before, after)).toEqual(before);
+    expect(unfill({ ...after, taxes: ['reducido'] }, before, after).taxes).toEqual(['reducido']);
   });
 });

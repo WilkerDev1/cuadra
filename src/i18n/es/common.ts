@@ -147,6 +147,11 @@ export default {
   'common.ecf.known': 'La factura {number} ya está en otro movimiento.',
   'common.ecf.see': 'Verla',
   'common.ecf.offline': 'El lector de QR se descarga la primera vez, y ahora no hay conexión. Copia los datos mirando la foto.',
+  'common.ecf.offlinePdf': 'El lector de QR se descarga la primera vez, y ahora no hay conexión. Copia los datos mirando el PDF.',
+  'common.pdf.password': 'Contraseña del PDF',
+  'common.pdf.open': 'Abrir',
+  'common.pdf.wrong': 'No es esa contraseña.',
+  'common.pdf.missing': 'Escribe la contraseña.',
 
   'common.related.title': 'Relacionado',
   'common.related.number': 'n.º {n}',

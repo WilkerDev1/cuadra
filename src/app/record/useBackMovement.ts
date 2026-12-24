@@ -1,5 +1,5 @@
-// Se añade una foto a algo ya anotado: si es de una factura electrónica y no tenía comprobante, se le pone. Con el mismo
-// monto, al momento y con «Deshacer»; con otro, se dice y se deja a mano. Si la foto no trae factura no se dice nada.
+// Se añade una foto o un PDF a algo ya anotado: si es de una factura electrónica y no tenía comprobante, se le pone. Con el
+// mismo monto, al momento y con «Deshacer»; con otro, se dice y se deja a mano. Si el papel no trae factura no se dice nada.
 import { useCallback } from 'react';
 import { DEFAULT_CURRENCY } from '../../ui';
 import { isDomainError, Money, type EcfReading, type Id, type Minor, type Transaction } from '../../core';
@@ -10,7 +10,8 @@ import { errorMessage } from '../data/errorMessage';
 import { usePushToast, useWorkspaceId } from '../data/hooks';
 import { useReversible } from '../data/useReversible';
 import { useGo } from '../registry/navigation';
-import { backWithEcf, ecfInPhoto, knownPath } from './ecfPhoto';
+import { useToday } from '../state/day';
+import { backWithEcf, ecfInPaper, knownPath } from './ecfPhoto';
 
 export type Fit = 'known' | 'same' | 'other_amount' | null;
 
@@ -33,14 +34,15 @@ export function useBackMovement(): (transactionId: Id, files: readonly File[]) =
   const pushToast = usePushToast();
   const go = useGo();
   const t = useT();
+  const today = useToday();
   return useCallback(
     async (transactionId, files) => {
       let reading: EcfReading | null = null;
       try {
-        for (const file of files) if ((reading ??= await ecfInPhoto(cuadra, ws, file)) !== null) break;
+        for (const file of files) if ((reading ??= await ecfInPaper(cuadra, ws, file, today)) !== null) break;
       } catch (error) {
-        // La foto ya está puesta: si el QR no se dejó leer, no se pierde nada. Dos facturas en ella sí conviene decirlas.
-        if (isDomainError(error) && error.details?.['reason'] === 'several') pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+        // El papel ya está puesto: si el QR no se dejó leer, no se pierde nada. Dos facturas en él sí conviene decirlas.
+        if (isDomainError(error) && String(error.details?.['reason']).startsWith('several')) pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
       }
       if (reading === null) return;
       const found = reading;
@@ -71,6 +73,6 @@ export function useBackMovement(): (transactionId: Id, files: readonly File[]) =
       else if (fit === 'same') await put();
       else pushToast({ message: 'common.ecf.other', params: { number, amount: Money.format(found.amountMinor, { locale: getLocale(), currency: DEFAULT_CURRENCY }) }, tone: 'warn', action: putAnyway });
     },
-    [cuadra, ws, run, pushToast, go, t],
+    [cuadra, ws, run, pushToast, go, t, today],
   );
 }

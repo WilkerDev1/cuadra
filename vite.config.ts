@@ -51,7 +51,7 @@ function firstScreenChunks(bundle: NonNullable<IndexHtmlTransformContext['bundle
  * Fuera de lo que la app instalada se descarga de entrada; se guardan la primera vez que se abre su pantalla
  * (src/app/data/readers.ts), y desde ahí valen sin conexión.
  */
-const READERS = /\/assets\/(lector-pdf|pdf\.worker|qr\.worker|zxing_reader)-[\w-]+\.(js|wasm)$/;
+const READERS = /\/assets\/(lector-pdf|pdf\.worker|pdf\.renderer\.worker|jbig2|openjpeg|qr\.worker|zxing_reader)-[\w-]+\.(js|wasm)$/;
 
 /**
  * Las hojas de estilo, al final de <body>: así la marca de `.boot` (con su estilo en el propio HTML) se pinta sin
@@ -183,8 +183,8 @@ export default defineConfig({
         // sqlite-wasm emite su worker1 y el proxy del VFS "opfs"; Cuadra usa su propio worker con
         // opfs-sahpool, así que no hacen falta sin conexión.
         // Los juegos vietnamita y aborigen de la fuente nunca se descargan para texto en español (unicode-range).
-        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*', '**/lector-pdf-*', '**/pdf.worker-*', '**/qr.worker-*', '**/zxing_reader-*'],
-        runtimeCaching: [{ urlPattern: READERS, handler: 'CacheFirst', options: { cacheName: 'cuadra-lectores', expiration: { maxEntries: 8 } } }],
+        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*', '**/lector-pdf-*', '**/pdf.worker-*', '**/pdf.renderer.worker-*', '**/jbig2-*', '**/openjpeg-*', '**/qr.worker-*', '**/zxing_reader-*'],
+        runtimeCaching: [{ urlPattern: READERS, handler: 'CacheFirst', options: { cacheName: 'cuadra-lectores', expiration: { maxEntries: 16 } } }],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         importScripts: ['compartir-sw.js'],
         navigateFallback: 'index.html',
@@ -209,7 +209,9 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
-            { name: 'lector-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/, priority: 20 },
+            // Solo su código: las direcciones de sus decodificadores (`?url`) van con quien las pide. Si cayeran aquí, abrir
+            // Traer o Nuevo cargaría pdf.js entero, y sin conexión la pantalla no abriría.
+            { name: 'lector-pdf', test: /node_modules[\\/]pdfjs-dist[\\/].+\.mjs$/, priority: 20 },
             // Los libros de ejemplo quedan fuera: solo se piden al cargar uno (src/core/services/demo.ts).
             { name: 'core', test: /src[\\/]core[\\/](?!demo[\\/](?!plan|profiles))|node_modules[\\/]papaparse[\\/]/, priority: 10 },
           ],

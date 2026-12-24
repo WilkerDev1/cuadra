@@ -44,6 +44,17 @@
 .cap-photo__face img, .cap-photo__large img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .cap-photo__face:focus-visible, .cap-photo__large:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: 2px; }
 .cap-photo__large { display: none; }
+/* De una hoja se ve su cabecera, no el medio; el borde separa el papel blanco del fondo claro. */
+.cap-photo[data-pdf] .cap-photo__face img { object-position: top; }
+.cap-photo[data-pdf] .cap-photo__face:not(:focus-visible) { outline: var(--bw-1) solid var(--c-outline-variant); outline-offset: calc(-1 * var(--bw-1)); }
+/* La pieza ya dice «PDF con contraseña»: el rótulo del campo queda para quien lee la pantalla, y en un teléfono bajo no
+   quita sitio a las categorías. */
+.cap-photo .rec-unlock .ui-field__head { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cap-photo .rec-unlock .ui-field__head + * { margin-block: 0; }
+.cap-photo .rec-unlock > .ui-field { justify-content: center; min-block-size: var(--touch); padding-block: var(--s-1); }
+/* El nombre que trae el papel se lee entero, aunque sea largo. */
+.cap-photo__create.cap-photo__create { justify-self: start; max-inline-size: 100%; min-block-size: var(--touch); block-size: auto; padding-block: var(--s-1); white-space: normal; text-align: start; }
+.cap-photo__create > .ui-btn__label { white-space: normal; overflow-wrap: anywhere; }
 .cap-photo__card { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .cap-photo__again { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-photo__again > * { flex: 1 1 auto; }

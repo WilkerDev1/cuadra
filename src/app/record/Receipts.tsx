@@ -13,6 +13,7 @@ import { prepareAttachment } from '../data/photo';
 import { queryDefs } from '../data/queryDefs';
 import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useReversible } from '../data/useReversible';
+import { isPdf, pdfPicture } from './pdfPaper';
 import './record.css';
 
 const ACCEPT = 'image/*,application/pdf';
@@ -247,6 +248,20 @@ function useObjectUrl(blob: Blob | undefined): string | null {
   return url;
 }
 
+/** Cómo se ve un PDF, dibujado aquí mismo. null mientras se dibuja, o si no se puede (pide contraseña, está dañado). */
+function usePdfPicture(blob: Blob | undefined): Blob | null {
+  const [made, setMade] = useState<{ of: Blob; picture: Blob | null } | null>(null);
+  useEffect(() => {
+    if (blob === undefined) return undefined;
+    let live = true;
+    void pdfPicture(blob).then((picture) => live && setMade({ of: blob, picture }));
+    return () => {
+      live = false;
+    };
+  }, [blob]);
+  return made !== null && made.of === blob ? made.picture : null;
+}
+
 /** El contenido de uno guardado. */
 function useStored(id: Id | null) {
   const ws = useWorkspaceId();
@@ -265,10 +280,10 @@ interface TileProps {
   onRemove?: () => void;
 }
 
-/** La miniatura: la foto, o la hoja con su nombre si es un PDF. */
+/** La miniatura: la foto, o el PDF dibujado. El que no se deja dibujar, la hoja con su nombre. */
 function Tile({ name, pdf, url, size, failed = false, onOpen, onRemove }: TileProps) {
   const t = useT('common');
-  const face = pdf ? (
+  const face = pdf && url === null ? (
     <span className="rec-tile__doc">
       <FileText aria-hidden="true" />
       <span className="rec-tile__name">{name}</span>
@@ -282,7 +297,7 @@ function Tile({ name, pdf, url, size, failed = false, onOpen, onRemove }: TilePr
     <img src={url} alt="" decoding="async" draggable={false} />
   );
   return (
-    <li className={cx('rec-tile', pdf && 'rec-tile--doc')}>
+    <li className={cx('rec-tile', pdf && url === null && 'rec-tile--doc')}>
       {onOpen === undefined ? (
         <span className="rec-tile__face">{face}</span>
       ) : (
@@ -295,6 +310,11 @@ function Tile({ name, pdf, url, size, failed = false, onOpen, onRemove }: TilePr
           {face}
         </button>
       )}
+      {pdf && url !== null ? (
+        <span className="rec-tile__kind" aria-hidden="true">
+          PDF
+        </span>
+      ) : null}
       {onRemove === undefined ? null : <IconButton icon={X} className="rec-tile__remove" label={t('receipt.removeOne', { name })} onClick={onRemove} />}
     </li>
   );
@@ -302,8 +322,9 @@ function Tile({ name, pdf, url, size, failed = false, onOpen, onRemove }: TilePr
 
 function StoredTile({ item, onOpen }: { item: Attachment; onOpen: () => void }) {
   const pdf = item.mime === 'application/pdf';
-  const stored = useStored(pdf ? null : item.id);
-  return <Tile name={item.name} pdf={pdf} size={item.sizeBytes} url={useObjectUrl(stored.data)} failed={stored.isError} onOpen={onOpen} />;
+  const stored = useStored(item.id);
+  const picture = usePdfPicture(pdf ? stored.data : undefined);
+  return <Tile name={item.name} pdf={pdf} size={item.sizeBytes} url={useObjectUrl(pdf ? (picture ?? undefined) : stored.data)} failed={stored.isError} onOpen={onOpen} />;
 }
 
 /** Los de un movimiento guardado, con su visor. */
@@ -345,17 +366,20 @@ export function PendingReceipts({ files, onChange }: { files: readonly File[]; o
 }
 
 function PendingTile({ file, onOpen, onRemove }: { file: File; onOpen: () => void; onRemove: () => void }) {
-  const pdf = file.type === 'application/pdf';
-  return <Tile name={file.name} pdf={pdf} size={file.size} url={useObjectUrl(pdf ? undefined : file)} {...(pdf ? {} : { onOpen })} onRemove={onRemove} />;
+  const pdf = isPdf(file);
+  const picture = usePdfPicture(pdf ? file : undefined);
+  const url = useObjectUrl(pdf ? (picture ?? undefined) : file);
+  return <Tile name={file.name} pdf={pdf} size={file.size} url={url} {...(url === null ? {} : { onOpen })} onRemove={onRemove} />;
 }
 
 /** Una foto que todavía no está guardada, donde haga falta verla. `null` mientras se abre. */
-export const usePhotoUrl = (file: File | null): string | null => useObjectUrl(file ?? undefined);
+export const usePhotoUrl = (file: Blob | null): string | null => useObjectUrl(file ?? undefined);
 
-/** Y a pantalla completa. */
-export function PendingViewer({ file, onClose }: { file: File | null; onClose: () => void }) {
+/** Y a pantalla completa. `picture`: cómo se ve, cuando quien la abre ya lo tiene (un PDF con contraseña). */
+export function PendingViewer({ file, picture, onClose }: { file: File | null; picture?: Blob | null; onClose: () => void }) {
   const t = useT('common');
-  const url = usePhotoUrl(file);
+  const drawn = usePdfPicture(file !== null && picture === undefined && isPdf(file) ? file : undefined);
+  const url = usePhotoUrl(file === null ? null : picture !== undefined ? picture : isPdf(file) ? drawn : file);
   const [zoomed, setZoomed] = useState(false);
   useEffect(() => setZoomed(false), [file]);
   return (
@@ -398,6 +422,7 @@ function Viewer({ items, openId, onOpen, canRemove }: { items: readonly Attachme
   const [zoomed, setZoomed] = useState(false);
   useEffect(() => setZoomed(false), [openId]);
   const pdf = item?.mime === 'application/pdf';
+  const picture = useObjectUrl(usePdfPicture(pdf ? stored.data : undefined) ?? undefined);
   const go = (step: number) => onOpen(items[(at + step + items.length) % items.length]?.id ?? null);
   const remove = () => {
     if (item === undefined) return;
@@ -426,7 +451,12 @@ function Viewer({ items, openId, onOpen, canRemove }: { items: readonly Attachme
               <IconButton icon={ChevronRight} label={t('receipt.next')} onClick={() => go(1)} />
             </div>
           )}
-          {pdf ? null : <IconButton icon={zoomed ? ZoomOut : ZoomIn} label={t(zoomed ? 'receipt.zoomOut' : 'receipt.zoomIn')} onClick={() => setZoomed(!zoomed)} />}
+          {pdf && picture === null ? null : <IconButton icon={zoomed ? ZoomOut : ZoomIn} label={t(zoomed ? 'receipt.zoomOut' : 'receipt.zoomIn')} onClick={() => setZoomed(!zoomed)} />}
+          {pdf && picture !== null && url !== null && !hasNativeSaver() ? (
+            <a className="ui-btn ui-btn--secondary" href={url} target="_blank" rel="noopener">
+              <span className="ui-btn__label">{t('receipt.openPdf')}</span>
+            </a>
+          ) : null}
           <IconButton icon={Download} label={t('receipt.save')} disabled={stored.data === undefined} onClick={() => item !== undefined && stored.data !== undefined && void saveFileOrWarn(stored.data, item.name)} />
           {canRemove ? <IconButton icon={Trash2} label={t('receipt.remove')} onClick={remove} /> : null}
         </div>
@@ -441,6 +471,8 @@ function Viewer({ items, openId, onOpen, canRemove }: { items: readonly Attachme
       >
         {item === undefined ? null : stored.isError ? (
           <p>{t('receipt.missing')}</p>
+        ) : pdf && picture !== null ? (
+          <ViewerPhoto url={picture} name={item.name} zoomed={zoomed} onZoom={() => setZoomed(!zoomed)} />
         ) : pdf ? (
           <div className="rec-viewer__doc">
             <FileText aria-hidden="true" />
