@@ -4,8 +4,8 @@ import { filledSheets, readWorkbook, type WorkbookSheet } from '../../app/data/w
 import { MAX_BACKUP_BYTES } from '../../app/data/backupFile';
 import { readPdf } from '../../app/data/pdf';
 import {
-  DomainError, fileInvalid, isComplete, isDomainError, normalizeSearch, pdfTables, rowTotals, sniffMime, statementTable,
-  type Account, type BalanceCheck, type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type IsoDate, type PaceOptions, type PdfTable, type RawTable, type SkippedRow,
+  attachmentName, DomainError, fileInvalid, isComplete, isDomainError, normalizeSearch, pdfTables, rowTotals, sniffMime, statementTable,
+  type Account, type BalanceCheck, type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type IsoDate, type Minor, type PaceOptions, type PdfTable, type RawTable, type SkippedRow,
 } from '../../core';
 import type { Reading } from './logic';
 
@@ -25,12 +25,22 @@ export interface Paper {
   pages: ReadonlyArray<number | null>;
   /** Una por cuenta que trae: si sus saldos cuadran con sus líneas. */
   checks: ReadonlyArray<{ account: string | null; check: BalanceCheck }>;
+  /** Es el estado de una tarjeta de crédito. */
+  card: boolean;
+}
+
+/** Una línea en otra moneda, con lo suyo para enseñarla como se escribe aquí. */
+export interface ForeignMoney {
+  date: IsoDate;
+  minor: Minor;
+  currency: string;
 }
 
 /** Una línea que el lector del banco deja fuera: se enseña con su texto y su motivo. */
 export interface LeftOut {
   issue: ImportIssue;
   raw: string[];
+  money?: ForeignMoney;
 }
 
 export type Source =
@@ -62,8 +72,8 @@ export type ReadResult =
   | { ok: true; source: Source }
   /** Un libro de Cuadra: un respaldo, el de un cliente o lo que devuelve el contador. */
   | { ok: false; book: File; review: boolean }
-  /** `DomainError`: el lector sabe decir por qué. */
-  | { ok: false; reason: ReadFailure | DomainError };
+  /** `DomainError`: el lector sabe decir por qué. `photo`: lo que se llama PDF y es una foto, con su nombre de verdad. */
+  | { ok: false; reason: ReadFailure | DomainError; photo?: File };
 
 export interface ReadContext {
   cuadra: Cuadra;
@@ -179,8 +189,11 @@ async function readBank(ctx: ReadContext, file: File, from: Uint8Array | readonl
   let unlisted = 0;
   const reconciled = new Set<number>();
   const pages: Array<number | null> = [];
+  const checks: Paper['checks'][number][] = [];
   tables.forEach((p, i) => {
     const name = many ? [nameOf(i)] : [];
+    // La línea que no cuadra, donde quede entre las filas de todas las cuentas.
+    if (foreign[i] === null && p.check !== null) checks.push({ account: many ? nameOf(i) : null, check: { ...p.check, at: p.check.at === null ? null : rows.length + p.check.at } });
     // Todas en su sitio, también las conciliadas: así una fila es la misma se lea con la cuenta que se lea.
     const all = [...p.lines];
     for (const { at, line } of p.reconciled) all.splice(at, 0, line);
@@ -190,18 +203,18 @@ async function readBank(ctx: ReadContext, file: File, from: Uint8Array | readonl
       rows.push(...lines);
       pages.push(...all.map((l) => l.page ?? null));
     }
-    else leftOut.push(...lines.map((r) => ({ issue: 'foreign_currency' as const, raw: r.map(String) })));
+    else leftOut.push(...lines.map((r, k) => ({ issue: 'foreign_currency' as const, raw: r.map(String), money: { date: all[k]!.date, minor: all[k]!.amountMinor, currency: foreign[i]! } })));
     leftOut.push(...p.skipped.map((s) => ({ issue: SKIPPED[s.reason], raw: ['', s.text, '', '', ...name] })));
     const skipped = p.notes.find((n) => n.code === 'rows_skipped');
     if (skipped !== undefined && 'count' in skipped) unlisted += skipped.count - p.skipped.length;
   });
-  const checks = tables.flatMap((p, i) => (foreign[i] !== null || p.check === null ? [] : [{ account: many ? nameOf(i) : null, check: p.check }]));
+
   const own = papers?.filter((_, i) => foreign[i] === null) ?? [];
   // De un PDF se concilian sus filas, que ya están leídas.
   const sheets = own.length === 1 ? [{ sheet: file.name, data: own[0]!.rows }] : [];
   // Una tabla en la que no se reconocen las columnas se enseña para señalarlas.
   if (own.length === 1 && rows.length === 0 && tables.some((p) => p.notes.some((n) => n.code === 'columns_unknown'))) return pickSheet(ctx, sheets, file, file.name);
-  const paper = papers === null ? {} : { paper: { tables: papers, pages, checks }, ...(sheets.length === 0 ? {} : { sheets, sheet: file.name }) };
+  const paper = papers === null ? {} : { paper: { tables: papers, pages, checks, card: papers.some((x) => x.card === true) }, ...(sheets.length === 0 ? {} : { sheets, sheet: file.name }) };
   // Sin nada nuevo no hay qué conciliar.
   return tableOf(ctx, { headers: many ? [...headers, 'Cuenta'] : headers, rows }, { name: file.name, file, statement: !many && tables.some((p, i) => foreign[i] === null && p.lines.length > 0), leftOut, unlisted, reconciled, ...paper });
 }
@@ -214,8 +227,8 @@ export async function previewOf(cuadra: Cuadra, workspaceId: Id, accountId: Id, 
   const rows = preview.rows.map((r): ImportPreviewRow =>
     source.reconciled?.has(r.index) === true ? { ...r, status: 'ignored', skipByDefault: true, opening: null, transfer: null, issues: [RECONCILED], pendingOptions: [], filled: null, match: null } : r,
   );
-  const left = source.leftOut.map(({ issue, raw }, i): ImportPreviewRow => ({
-    index: rows.length + i, status: 'error', skipByDefault: true, draft: null, opening: null, transfer: null, issues: [issue], pendingOptions: [], duplicateOf: null, filled: null, match: null, raw,
+  const left = source.leftOut.map(({ issue, raw, money }, i): ImportPreviewRow & { money?: ForeignMoney | undefined } => ({
+    index: rows.length + i, status: 'error', skipByDefault: true, draft: null, opening: null, transfer: null, issues: [issue], pendingOptions: [], duplicateOf: null, filled: null, match: null, raw, money,
   }));
   return { ...preview, rows: [...rows, ...left] };
 }
@@ -252,7 +265,11 @@ export async function readFile(ctx: ReadContext, file: File, password?: string):
     // Lo que es de verdad, se llame como se llame.
     const kind = sniffMime(head);
     if (kind === 'application/pdf') return file.size > MAX_IMPORT_BYTES ? { ok: false, reason: 'tooBig' } : await readPaper(ctx, file, password);
-    if (file.type.startsWith('image/') || kind !== null) return { ok: false, reason: ext === 'pdf' ? 'fakePdf' : 'image' };
+    if (file.type.startsWith('image/') || kind !== null) {
+      // Con el nombre y el tipo de lo que es: al anotarla con ella, se ve y se le lee el QR.
+      const photo = ext === 'pdf' && kind !== null && kind !== 'image/heic' ? { photo: new File([file], attachmentName(file.name, kind), { type: kind }) } : {};
+      return { ok: false, reason: ext === 'pdf' ? 'fakePdf' : 'image', ...photo };
+    }
     if (ext === 'pdf') return { ok: false, reason: fileInvalid('broken') };
     const zip = head[0] === 0x50 && head[1] === 0x4b;
     // Un .xlsx con contraseña va dentro del mismo envoltorio que un .xls antiguo.

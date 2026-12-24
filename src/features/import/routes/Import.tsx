@@ -4,7 +4,7 @@ import { Columns3 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFields, useMoneyFormat, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { keepPdfReader } from '../../../app/data/pdf';
 import { AccountPicker } from '../../../app/data/pickers';
 import { importDone, playMoment } from '../../../app/moments';
@@ -54,6 +54,7 @@ interface Open {
 
 function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithBalance[]; fields: readonly SpaceField[]; currency: Currency }) {
   const t = useT();
+  const money = useMoneyFormat();
   const ws = useWorkspaceId();
   const cuadra = useCuadra();
   const go = useGo();
@@ -87,6 +88,14 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const taken = useRef<string | null>(null);
   /** Cuál es la última apertura: una que se quedó atrás no toca la pantalla. */
   const latest = useRef(0);
+  /** Traer se cerró: un archivo que se estaba abriendo no navega ni toca nada. */
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const review = useReview(ws, fields, warn);
   const { reading, busy } = review;
   const source = open?.source ?? null;
@@ -128,7 +137,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     task.go('archivo');
   };
 
-  const start = async (next: Source) => {
+  const start = async (next: Source, into: Id = account) => {
     const turn = ++latest.current;
     const before = { open, reading, edited: edited.current };
     const suggested = next.kind === 'table' ? next.suggested : {};
@@ -141,7 +150,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     const mapping = next.kind === 'table' && result.ok ? result.mapping : null;
     // Sin saber qué es cada columna, se pregunta antes de leer.
     if (next.kind === 'table' && mapping === null) review.clear();
-    else if ((await review.read(next, mapping, account)) !== 'done') {
+    else if ((await review.read(next, mapping, into)) !== 'done') {
       if (turn !== latest.current) return;
       setOpen(before.open);
       edited.current = before.edited;
@@ -162,20 +171,32 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       },
     });
   };
-  const take = (result: ReadResult) => {
+  const isCard = (id: Id): boolean => accounts.find((a) => a.id === id)?.type === 'card';
+  const take = (result: ReadResult, into?: Id) => {
     setFailure('reason' in result ? result.reason : null);
     setBook('book' in result ? { file: result.book, review: result.review } : null);
-    if (result.ok) void start(result.source);
+    if (result.ok) void start(result.source, into);
   };
   const openFile = async (file: File, password?: string) => {
     setOpening(true);
-    const result = await readFile(ctx, file, password);
+    let result = await readFile({ ...ctx, accountId }, file, password);
+    // El estado de una tarjeta va a su cuenta: con una sola, se lee ya como suya.
+    let into = accountId;
+    if (result.ok && result.source.kind === 'table' && result.source.paper?.card === true && !isCard(into)) {
+      const [only, ...more] = accounts.filter((a) => a.type === 'card' && a.archivedAt === null);
+      if (only !== undefined && more.length === 0) {
+        const again = await reread({ ...ctx, accountId: only.id }, result.source);
+        if (again.ok) [result, into] = [again, only.id];
+      }
+    }
+    if (gone.current) return;
     const reason = 'reason' in result ? result.reason : null;
     const why = isDomainError(reason) ? reason.details?.['reason'] : reason;
     const asks = why === 'password' || why === 'wrong_password';
     setLocked(asks && isDomainError(reason) ? { file, wrong: why === 'wrong_password' } : null);
-    setPapers(why === 'image' || why === 'fakePdf' || why === 'scanned' || (why === 'no_lines' && /pdf$/i.test(file.type || file.name)) ? file : null);
-    take(result);
+    const paperless = why === 'image' || why === 'fakePdf' || why === 'scanned' || (why === 'no_lines' && /pdf$/i.test(file.type || file.name));
+    setPapers(paperless ? (('photo' in result ? result.photo : undefined) ?? file) : null);
+    take(result, into);
     if (asks && isDomainError(reason)) setFailure(null);
     setOpening(false);
   };
@@ -293,7 +314,8 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     if (reading === null) return [];
     const { review: now } = reading;
     if (showing === 'out') return outOf(now);
-    if (showing === 'all') return now.rows.filter((r) => now.include.has(r.index) || r.status === 'error');
+    // Lo de otra moneda se leyó bien: va en su línea de «Por revisar», no delante de lo que entra.
+    if (showing === 'all') return now.rows.filter((r) => now.include.has(r.index) || (r.status === 'error' && !r.issues.includes('foreign_currency')));
     const which = new Set(typeof showing === 'object' ? showing.rows : doubtsOf(now).find((d) => d.doubt === showing)?.rows);
     return now.rows.filter((r) => which.has(r.index));
   }, [reading, showing]);
@@ -352,15 +374,54 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
 
   const paper = source?.kind === 'table' ? source.paper : null;
   const checks = paper?.checks ?? [];
+  // Traído a otra cuenta, las compras entrarían como ingresos: se pide la de la tarjeta antes de nada.
+  const cardElsewhere = paper?.card === true && !isCard(account);
+  const wrong = cardElsewhere ? undefined : checks.find((c) => c.check.broken > 0);
+  const squares = !cardElsewhere && checks.length > 0 && checks.every((c) => c.check.broken === 0 && c.check.unchecked === 0);
+  const showPage = (page: number) => setShowing({ rows: paper!.pages.flatMap((p, i) => (p === page ? [i] : [])), label: t('import.showing.page', { page }) });
+  const conciliar = canReconcile && reading?.base.earlier === null ? <Button size="sm" onClick={() => void reconcile()}>{t('import.statement.go')}</Button> : null;
+  const newCard = () => {
+    if (source?.kind === 'table' && source.file !== null) leaveFile(source.file);
+    sheet.setDirty(false);
+    go(`/e/${ws}/cuentas/nueva`);
+  };
+  // Un aviso por pantalla: el de la tarjeta, o dónde no cuadra el papel.
+  const alarm = cardElsewhere ? (
+    accounts.some((a) => a.type === 'card' && a.archivedAt === null) ? (
+      <Banner tone="warn" title={t('import.card')} />
+    ) : (
+      <Banner tone="warn" title={t('import.card.none')} action={<Button size="sm" onClick={newCard}>{t('import.newAccount')}</Button>} />
+    )
+  ) : wrong === undefined ? null : (
+    <Banner
+      tone="warn"
+      title={
+        wrong.check.differenceMinor === 0
+          ? t(wrong.account === null ? 'import.unbalanced.steps' : 'import.unbalanced.steps.of', { n: wrong.check.broken, account: wrong.account ?? '' })
+          : t(wrong.account === null ? 'import.unbalanced' : 'import.unbalanced.of', { amount: money(Math.abs(wrong.check.differenceMinor)), account: wrong.account ?? '' })
+      }
+      action={
+        wrong.check.page === null && conciliar === null ? undefined : (
+          <span className="imp-actions">
+            {wrong.check.page === null ? null : <Button size="sm" onClick={() => showPage(wrong.check.page!)}>{t('import.showing.see', { page: wrong.check.page })}</Button>}
+            {conciliar}
+          </span>
+        )
+      }
+    >
+      {wrong.check.page === null ? t('import.unbalanced.somewhere') : t('import.unbalanced.page', { page: wrong.check.page })}
+    </Banner>
+  );
   // Un libro con varias hojas: cuál se lee.
   const sheets = source?.kind === 'table' && source.sheets.length > 1 ? source : null;
   const aside = (
     <div className="imp-aside">
+      {alarm}
       {reading === null ? null : <Totals reading={reading} currency={currency} />}
-      {checks.length === 0 || checks.some((c) => c.check.differenceMinor !== 0) ? null : (
+      {!squares ? null : (
         <p className="imp-squares">
-          <Stamp size="1.75rem" />
-          {t('import.squares')}
+          <Stamp size="2.75rem" />
+          <strong className="t-title">{t('import.squares')}</strong>
         </p>
       )}
       <div className="imp-aside__set">
@@ -398,18 +459,19 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
 
   const { base, review: now } = reading;
   const count = now.include.size;
+  const broken = new Set(checks.flatMap((c) => (c.check.at === null ? [] : [c.check.at])));
   const earlier = base.earlier;
   const selected = openRow === null ? null : (now.rows.find((r) => r.index === openRow) ?? null);
   return (
-    <TaskFrame task={task} labels={labels} aside={aside} {...(count === 0 ? {} : { primary: { label: t('import.bring', { n: count }), onSelect: () => void commit() } })}>
-      {earlier !== null ? (
+    <TaskFrame task={task} labels={labels} aside={aside} {...(count === 0 || cardElsewhere ? {} : { primary: { label: t('import.bring', { n: count }), onSelect: () => void commit() } })}>
+      {alarm !== null ? null : earlier !== null ? (
         <Banner action={<Button onClick={() => { sheet.setDirty(false); go(entityPath(ws, 'batch', earlier.batchId) ?? `/e/${ws}/movimientos`); }}>{t('import.earlier.open')}</Button>}>
           {t(count === 0 ? 'import.earlier.all' : 'import.earlier.some', { date: formatShortDate(toIsoDate(new Date(earlier.at)), today), n: count })}
         </Banner>
       ) : canReconcile ? (
         <Banner action={<Button onClick={() => void reconcile()}>{t('import.statement.go')}</Button>}>{t('import.statement')}</Banner>
       ) : null}
-      <Doubts preview={base} review={now} paper={paper} unlisted={source?.kind === 'table' ? source.unlisted : 0} taxes={withTaxes ? taxes : null} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
+      <Doubts preview={base} review={now} paper={paper} shown={wrong} unlisted={source?.kind === 'table' ? source.unlisted : 0} taxes={withTaxes ? taxes : null} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
       {showing === 'all' ? null : (
         <div>
           <Chip variant="filter" onRemove={() => setShowing('all')}>
@@ -420,7 +482,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       {rows.length === 0 ? (
         showing === 'all' ? <EmptyState variant="no-results" message={t(earlier === null ? 'import.nothing' : 'import.nothing.known')} /> : <EmptyState variant="no-results" message={t('import.showing.none')} action={<Button onClick={() => setShowing('all')}>{t('import.showing.all')}</Button>} />
       ) : (
-        <Rows key={JSON.stringify(showing).slice(0, 80)} rows={rows} include={now.include} fields={fields} accounts={accounts} currency={currency} accountId={account} onOpen={(r) => setOpenRow(r.index)} onInclude={(r, on) => review.decide({ do: 'include', rows: [r.index], on })} />
+        <Rows key={JSON.stringify(showing).slice(0, 80)} rows={rows} broken={broken} include={now.include} fields={fields} accounts={accounts} currency={currency} accountId={account} onOpen={(r) => setOpenRow(r.index)} onInclude={(r, on) => review.decide({ do: 'include', rows: [r.index], on })} />
       )}
       <RowSheet row={selected} review={now} fields={fields} headers={source?.kind === 'table' ? source.raw.headers : []} onDecide={decide} onClose={() => setOpenRow(null)} />
       <Sheet open={columnsOpen} onClose={() => setColumnsOpen(false)} title={t('import.columns')} footer={<Button variant="primary" size="lg" fullWidth onClick={readColumns}>{t('import.columns.read')}</Button>}>

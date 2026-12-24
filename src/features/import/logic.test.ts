@@ -500,6 +500,12 @@ describe('reconocer lo que llega', () => {
     expect(value.lines).toHaveLength(paper.truth[0]!.lines.length);
   });
 
+  it('el de una tarjeta se reconoce, y el de una cuenta no', async () => {
+    const paperIn = async (name: string) => table(await readFile(ctx, pdf(makePdf(paperOf(name).pages)))).paper!.card;
+    expect(await paperIn('tarjeta')).toBe(true);
+    expect(await paperIn('debito-credito')).toBe(false);
+  });
+
   it('uno que no cuadra dice por cuánto y dónde', async () => {
     const paper = broken(paperOf('debito-credito'), 60, 100_00);
     const [first] = table(await readFile(ctx, pdf(makePdf(paper.pages)))).paper!.checks;
@@ -513,6 +519,8 @@ describe('reconocer lo que llega', () => {
     expect(source.raw.headers).not.toContain('Cuenta');
     expect(source.raw.rows).toHaveLength(paper.truth[0]!.lines.length);
     expect(source.leftOut.map((l) => l.issue)).toEqual(paper.truth[1]!.lines.map(() => 'foreign_currency'));
+    // Para enseñarlas como aquí se escribe una fecha y un monto.
+    expect(source.leftOut.map((l) => l.money)).toEqual(paper.truth[1]!.lines.map((l) => ({ date: l.date, minor: l.amountMinor, currency: 'USD' })));
     ctx = { ...ctx, currency: { code: 'EUR', minorDigits: 2 } };
     expect(await why(pdf(makePdf(paper.pages)))).toBe('currency');
   });
@@ -531,6 +539,9 @@ describe('reconocer lo que llega', () => {
     const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
     expect(await why(pdf(makePdf([[]], { scanned: true })))).toBe('scanned');
     expect(await why(pdf(png))).toBe('fakePdf');
+    // La foto sigue con el nombre y el tipo de lo que es, para anotarla con ella.
+    const fake = await readFile(ctx, pdf(png));
+    expect('photo' in fake ? [fake.photo?.name, fake.photo?.type] : null).toEqual(['estado.png', 'image/png']);
     expect(await why(pdf(Uint8Array.from([1, 2, 3])))).toBe('broken');
     expect(await why(file('foto.png', makePdf(paperOf('un-monto').pages) as Uint8Array<ArrayBuffer>, 'image/png'))).toBe(true);
   });
