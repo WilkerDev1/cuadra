@@ -24,6 +24,8 @@ import { SkipLink } from './SkipLink';
 import { TopBar } from './TopBar';
 import { useRouteEffects } from './useRouteEffects';
 import { useSpaceAccent } from './useSpaceAccent';
+import { MarcoBottom, MarcoTop, type MarcoProps } from './muestra/Marco';
+import { marco } from './muestra/marco';
 import './shell.css';
 
 /**
@@ -94,16 +96,22 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
 
   useRouteEffects(main, { page, covered: isSheet, titleKey: missing ? 'common.wsMissing.title' : pageHandle?.titleKey });
 
+  // Muestra de las direcciones del marco (`?marco=a|b|c`): solo en desarrollo y solo en el teléfono.
+  const sample: MarcoProps | null =
+    marco === null || !bar || missing
+      ? null
+      : { marco, wsId, active: inMore ? 'more' : (place?.destination ?? null), destination, tabs, section: place?.section ?? null, current: place?.section == null ? null : tabFor(tabs, place.section), canRecord: showFab, actions: setSlot };
+
   return (
     <SpaceDateRules ws={missing ? '' : wsId}>
       <InspectorContext.Provider value={inspector}>
-        <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab ? '' : undefined}>
+        <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab && sample === null ? '' : undefined} data-marco={sample?.marco}>
           <SkipLink target={main} />
-          <TopBar {...(bar ? { actions: setSlot } : {})} />
+          {sample === null ? <TopBar {...(bar ? { actions: setSlot } : {})} /> : <MarcoTop {...sample} />}
           <Rail wsId={wsId} active={place?.destination ?? null} open={railOpen} />
-          <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
+          <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && (tabs.length > 0 || sample !== null) ? '' : undefined}>
             <ShellBanners />
-            {destination !== undefined && place?.section != null && tabs.length > 0 ? (
+            {sample === null && destination !== undefined && place?.section != null && tabs.length > 0 ? (
               <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
             ) : null}
             {bar ? null : <div ref={setCorner} className="shell-create" />}
@@ -117,8 +125,14 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
             aria-label={t('common.inspector.label')}
             hidden={claims === 0}
           />
-          {showFab ? <Anotar variant="float" /> : null}
-          <NavBar wsId={wsId} active={inMore ? 'more' : (place?.destination ?? null)} />
+          {sample === null ? (
+            <>
+              {showFab ? <Anotar variant="float" /> : null}
+              <NavBar wsId={wsId} active={inMore ? 'more' : (place?.destination ?? null)} />
+            </>
+          ) : (
+            <MarcoBottom {...sample} />
+          )}
           {trail === null ? null : (
             <RouteSheet trail={trail} handle={handle} main={main}>
               {outlet}
