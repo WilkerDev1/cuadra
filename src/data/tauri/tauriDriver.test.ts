@@ -69,6 +69,15 @@ describe('tauriDriver', () => {
     expect(Array.from(row!.b)).toEqual([1, 2, 255]);
   });
 
+  it.each([0, 1, 511, 512, 513, 1024, 70_001])('un BLOB de %i bytes llega en base64 sin perder ninguno', async (size) => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'db_run' ? { changes: 1 } : open(cmd)));
+    const db = await openTauriDriver({ invoke });
+    const bytes = Uint8Array.from({ length: size }, (_, i) => (i * 31 + (i >> 8)) % 256);
+    await db.run('INSERT INTO t VALUES (?)', [bytes]);
+    const [sent] = (calls[1]!.args as { params: { $blob: string }[] }).params;
+    expect(sent!.$blob).toBe(Buffer.from(bytes).toString('base64'));
+  });
+
   it('runMany manda una fila de parámetros por elemento', async () => {
     const { calls, invoke } = fake((cmd) => (cmd === 'db_run_many' ? { changes: 2 } : open(cmd)));
     const db = await openTauriDriver({ invoke });

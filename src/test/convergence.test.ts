@@ -82,6 +82,7 @@ describe('funciones', () => {
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
     audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
+    connections: ['contact', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
     fields: ['retireOption'],
     settings: ['all'],
   };

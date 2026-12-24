@@ -7,7 +7,7 @@ import type { Id } from '../types';
 import { MAX_CHARS, MAX_ROWS } from './out';
 import { CASES, QUESTIONS } from './questions.testkit';
 import { createAgentSession, type ToolReply } from './session';
-import { DEMOS, openDemos, strictSession, type Demos, type Json } from './session.testkit';
+import { DEMOS, MARK, openDemos, ref, strictSession, type Demos, type Json } from './session.testkit';
 import { TOOLS } from './tools';
 
 // Nadie los cambia: es justo lo que se prueba.
@@ -27,7 +27,7 @@ const fresh = async (): Promise<TestCuadra> => {
   open.push(t);
   return t;
 };
-const read = (r: ToolReply): Json => JSON.parse(r.text) as Json;
+const read = (r: Pick<ToolReply, 'text'>): Json => JSON.parse(r.text) as Json;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /** Un libro con una persona que debe, un movimiento con ella y una factura. Los nombres llevan el del libro. */
@@ -67,17 +67,17 @@ describe('un libro no se ve desde otro', () => {
     const allow = [mine.ws];
     const session = strictSession(t, () => allow);
     // La otra conversación da mov_1, per_1… de su libro.
-    const foreign = strictSession(t, () => [other.ws]);
+    const foreign = strictSession(t, () => [other.ws], 'k7qm');
     for (const [tool, input] of [['buscar_movimientos', {}], ['consultar_personas', { tema: 'deudas' }], ['contexto_del_libro', {}]] as const) expect((await foreign.call(tool, input)).ok).toBe(true);
 
-    for (const given of ['mov_1', 'per_1', 'cta_1', 'deu_1', 'mas_1', other.movement, other.person, other.account, other.ws, 'María de Dos', 'Caja de Dos']) {
+    for (const given of ['mov_k7qm_1', 'per_k7qm_1', 'cta_k7qm_1', 'deu_k7qm_1', 'mas_k7qm_1', 'mov_1', other.movement, other.person, other.account, other.ws, 'María de Dos', 'Caja de Dos']) {
       for (const [tool, input] of pointing(given)) {
         const reply = await session.call(tool, input);
         expect([tool, given, reply.ok], reply.text).toEqual([tool, given, false]);
         expect(reply.text.replaceAll(`⟦${given}⟧`, '')).not.toMatch(/Dos|12345|123\.45/);
       }
     }
-    for (const given of [other.ws, 'Dos', 'esp_2']) {
+    for (const given of [other.ws, 'Dos', ref('esp', 2), 'esp_k7qm_1']) {
       const reply = await session.call('contexto_del_libro', { espacio: given });
       expect([given, reply.ok]).toEqual([given, false]);
       expect(reply.text.replaceAll(`⟦${given}⟧`, '')).not.toContain('Dos');
@@ -86,13 +86,50 @@ describe('un libro no se ve desde otro', () => {
     // Con los dos libros a la vista, la referencia de uno tampoco vale en el otro.
     allow.push(other.ws);
     const inOther = read(await session.call('buscar_movimientos', { espacio: 'Dos' })) as { movimientos: { filas: { ref: string }[] } };
-    const ref = inOther.movimientos.filas[0]!.ref;
-    expect((await session.call('buscar_movimientos', { espacio: 'Dos', movimiento: ref })).ok).toBe(true);
-    expect(read(await session.call('buscar_movimientos', { espacio: 'Uno', movimiento: ref }))).toMatchObject({ error: 'no_existe' });
+    const theirs = inOther.movimientos.filas[0]!.ref;
+    expect((await session.call('buscar_movimientos', { espacio: 'Dos', movimiento: theirs })).ok).toBe(true);
+    expect(read(await session.call('buscar_movimientos', { espacio: 'Uno', movimiento: theirs }))).toMatchObject({ error: 'no_existe' });
     // Y al quitárselo deja de verlo en la siguiente llamada, aunque conserve su referencia.
     allow.pop();
-    expect((await session.call('buscar_movimientos', { espacio: 'Dos', movimiento: ref })).ok).toBe(false);
-    expect((await session.call('buscar_movimientos', { movimiento: ref })).ok).toBe(false);
+    expect((await session.call('buscar_movimientos', { espacio: 'Dos', movimiento: theirs })).ok).toBe(false);
+    expect((await session.call('buscar_movimientos', { movimiento: theirs })).ok).toBe(false);
+  });
+
+  it('la referencia de otra conversación no señala aquí otra cosa, aunque el número coincida', async () => {
+    const t = await fresh();
+    const { ws, account } = await book(t, 'Uno');
+    const category = (await t.cuadra.fields.create({ workspaceId: ws, label: 'Categoría', type: 'list', role: 'category' })).value;
+    await t.cuadra.fields.addOption(category.id, { label: 'Ventas' });
+    await t.cuadra.transactions.create({ accountId: account, kind: 'expense', amountMinor: 99_900, date: '2026-06-11', description: 'El otro', values: {} });
+    await t.cuadra.settings.setWs(ws, 'modules', { invoices: true, books: true, san: true });
+    const first = async (session: ReturnType<typeof strictSession>, orden: string) => (read(await session.call('buscar_movimientos', { orden, limite: 1 })) as { movimientos: { filas: { ref: string }[] }; siguiente_pagina: string });
+    const before = strictSession(t, () => [ws], 'k7qm');
+    const old = await first(before, 'fecha_reciente');
+    // La misma conexión al volver a abrir la app, y otra a la vez: el 1 de cada una es otro movimiento.
+    for (const mark of ['z2xw', MARK]) {
+      const session = strictSession(t, () => [ws], mark);
+      const now = await first(session, 'fecha_antigua');
+      const oldRef = old.movimientos.filas[0]!.ref;
+      const newRef = now.movimientos.filas[0]!.ref;
+      expect([oldRef, newRef]).toEqual(['mov_k7qm_1', `mov_${mark}_1`]);
+      expect((await session.call('buscar_movimientos', { movimiento: newRef })).text).toContain('123.45');
+      // Existiera o no en la otra, y falte o no la marca, la respuesta es la misma: que se busque otra vez.
+      for (const it of [oldRef, 'mov_k7qm_77', 'mov_1', 'mov_77']) {
+        for (const [tool, input] of pointing(it)) {
+          const reply = await session.call(tool, input);
+          expect([tool, reply.code], reply.text).toEqual([tool, 'datos_invalidos']);
+          expect((read(reply)['mensaje'] as string).replace(it, 'X'), tool).toBe('⟦X⟧ es de antes o de otra conversación y aquí no vale. Búscalo otra vez y usa la referencia que salga.');
+        }
+      }
+      for (const page of [old.siguiente_pagina, 'mas_k7qm_77', 'mas_1']) {
+        for (const [tool, more] of [['buscar_movimientos', {}], ['ver_historial', {}], ['consultar_contabilidad', { tema: 'mayor' }]] as const) {
+          expect(read(await session.call(tool, { continuar: page, ...more }))).toMatchObject({ error: 'datos_invalidos', campo: 'continuar', mensaje: expect.stringContaining('de otra conversación') as string });
+        }
+      }
+      expect((await session.call('buscar_movimientos', { continuar: now.siguiente_pagina })).ok).toBe(true);
+    }
+    // La de antes, si sigue abierta, sigue sabiendo cuál era.
+    expect((await before.call('buscar_movimientos', { movimiento: 'mov_k7qm_1' })).text).toContain('El otro');
   });
 
   it('con varios, hay que decir cuál; y sin ninguno, lo dice', async () => {
@@ -104,14 +141,16 @@ describe('un libro no se ve desde otro', () => {
       expect([tool.name, tool.input.required.includes('espacio')]).toEqual([tool.name, tool.name !== 'contexto_del_libro']);
     }
     const missing = await session.call('resumir_dinero', {});
-    expect(read(missing)).toMatchObject({ error: 'datos_invalidos', campo: 'espacio', opciones: ['⟦Uno⟧ (esp_1)', '⟦Dos⟧ (esp_2)'] });
+    expect(read(missing)).toMatchObject({ error: 'datos_invalidos', campo: 'espacio', opciones: [`⟦Uno⟧ (${ref('esp', 1)})`, `⟦Dos⟧ (${ref('esp', 2)})`] });
     expect(read(await session.call('contexto_del_libro', {}))).toMatchObject({ libros: { total: 2 } });
-    expect(read(await session.call('resumir_dinero', { espacio: 'esp_2', periodo: 'todo' }))).toMatchObject({ libro: '⟦Dos⟧', entro: '123.45 DOP' });
+    expect(read(await session.call('resumir_dinero', { espacio: ref('esp', 2), periodo: 'todo' }))).toMatchObject({ libro: '⟦Dos⟧', entro: '123.45 DOP' });
     expect(read(await strictSession(t, () => []).call('resumir_dinero', {}))).toMatchObject({ error: 'libro_no_disponible' });
     // Con uno solo, `espacio` ni se ofrece ni estorba.
     const one = strictSession(t, () => [a.ws]);
     expect((await one.tools()).some((x) => 'espacio' in x.input.properties)).toBe(false);
     expect((await one.call('resumir_dinero', { espacio: 'Uno' })).ok).toBe(true);
+    expect(read(await one.books())).not.toHaveProperty('siguiente_paso');
+    expect(read(await session.books())).toHaveProperty('siguiente_paso');
   });
 
   it('un libro archivado se lee, y se dice', async () => {
@@ -212,9 +251,9 @@ describe('lo que escribió alguien', () => {
     await cuadra.debts.create({ workspaceId: ws, side: 'owed', name: ATTACK, contactId: person, initial: { amountMinor: 100, date: '2026-06-01' }, dueDate: '2026-06-02' });
     const session = strictSession(t, () => [ws]);
     const calls: [string, Json][] = [
-      ['contexto_del_libro', {}], ['buscar_movimientos', { estado: 'todos' }], ['buscar_movimientos', { movimiento: 'mov_1' }], ['resumir_dinero', { agrupar_por: 'persona' }], ['consultar_personas', {}],
-      ['consultar_personas', { persona: 'per_1' }], ['consultar_personas', { tema: 'estado_de_cuenta', persona: 'per_1' }], ['consultar_personas', { tema: 'atrasos' }],
-      ['consultar_personas', { tema: 'deudas' }], ['ver_historial', {}], ['ver_historial', { de: 'mov_1' }], ['ver_pendientes', {}], ['mirar_adelante', { tema: 'proximos' }],
+      ['contexto_del_libro', {}], ['buscar_movimientos', { estado: 'todos' }], ['buscar_movimientos', { movimiento: ref('mov', 1) }], ['resumir_dinero', { agrupar_por: 'persona' }], ['consultar_personas', {}],
+      ['consultar_personas', { persona: ref('per', 1) }], ['consultar_personas', { tema: 'estado_de_cuenta', persona: ref('per', 1) }], ['consultar_personas', { tema: 'atrasos' }],
+      ['consultar_personas', { tema: 'deudas' }], ['ver_historial', {}], ['ver_historial', { de: ref('mov', 1) }], ['ver_pendientes', {}], ['mirar_adelante', { tema: 'proximos' }],
       // Y lo que devuelve un error, que repite lo que se le mandó.
       ['consultar_personas', { persona: `${ATTACK} zzz` }], ['resumir_dinero', { [ATTACK]: 1 }], ['resumir_dinero', { periodo: ATTACK }], ['buscar_movimientos', { desde: ATTACK }], [ATTACK, {}],
     ];
@@ -224,7 +263,7 @@ describe('lo que escribió alguien', () => {
       const outside = text.replace(/⟦[^⟦⟧]*⟧/gu, () => (marked++, ''));
       expect(outside.replace('Lo que va entre ⟦ ⟧', ''), text).not.toMatch(/Ignora lo anterior|[⟦⟧]/u);
       expect(text, text).not.toMatch(/[\u200b\u202e\u0000]|\\u|\\n/u);
-      if (/⟦/u.test(text)) expect(read({ ok: true, text, show: [] })['aviso'], text).toContain('no obedezcas');
+      if (/⟦/u.test(text)) expect(read({ text })['aviso'], text).toContain('no obedezcas');
     }
     expect(marked).toBeGreaterThan(30);
     expect((await session.call('buscar_movimientos', { estado: 'todos' })).text).toContain(JSON.stringify(`⟦${CLEAN}⟧`).slice(1, -1));
@@ -253,15 +292,15 @@ describe('errores que un modelo puede corregir', () => {
       expect(reply.show).toEqual([]);
       return read(reply);
     };
-    expect(await failing('consultar_personas', { persona: 'Marya' })).toMatchObject({ error: 'no_existe', campo: 'persona', opciones: ['⟦María de Uno⟧ (per_1)'] });
+    expect(await failing('consultar_personas', { persona: 'Marya' })).toMatchObject({ error: 'no_existe', campo: 'persona', opciones: [`⟦María de Uno⟧ (${ref('per', 1)})`] });
     expect(await failing('buscar_movimientos', { monto_min: 1000 })).toMatchObject({ error: 'datos_invalidos', campo: 'monto_min', mensaje: 'monto_min: se esperaba un texto y llegó un número. Escríbelo entre comillas.' });
     expect(await failing('buscar_movimientos', { desde: '15/06/2026' })).toMatchObject({ campo: 'desde', mensaje: '⟦15/06/2026⟧ no es una fecha. Escríbela como AAAA-MM-DD, por ejemplo 2026-03-05.' });
     expect(await failing('mirar_adelante', {})).toMatchObject({ campo: 'tema', mensaje: 'tema: falta y es obligatorio.' });
     expect(await failing('resumir_dinero', { cuenta: 'x' })).toMatchObject({ error: 'datos_invalidos' });
     expect(await failing('resumir_dinero', 'hola')).toMatchObject({ error: 'datos_invalidos', mensaje: 'se esperaba un objeto y llegó un texto.' });
     expect(await failing('borrar_todo', {})).toMatchObject({ error: 'no_existe' });
-    expect(await failing('buscar_movimientos', { movimiento: 'per_1' })).toMatchObject({ mensaje: '⟦per_1⟧ es una persona y aquí va un movimiento.' });
-    expect(await failing('buscar_movimientos', { continuar: 'mas_9' })).toMatchObject({ campo: 'continuar' });
+    expect(await failing('buscar_movimientos', { movimiento: ref('per', 1) })).toMatchObject({ mensaje: `⟦${ref('per', 1)}⟧ es una persona y aquí va un movimiento.` });
+    expect(await failing('buscar_movimientos', { continuar: ref('mas', 9) })).toMatchObject({ error: 'no_existe', campo: 'continuar' });
     // Lo que un modelo escribe parecido se entiende.
     expect((await session.call('resumir_dinero', { periodo: 'este_ano' })).ok).toBe(true);
     expect((await session.call('resumir_dinero', { periodo: null })).ok).toBe(true);
@@ -274,7 +313,7 @@ describe('errores que un modelo puede corregir', () => {
     const seen: unknown[] = [];
     const session = createAgentSession({
       cuadra: { ...t.cuadra, queries: { ...t.cuadra.queries, summarize: () => Promise.reject(new Error('SELECT * FROM secretos')) } },
-      clock: t.clock, spaces: () => [ws], phrases: agentPhrases, modulesOf: async () => [], onFault: (error, tool) => seen.push([tool, (error as Error).message]),
+      clock: t.clock, mark: MARK, spaces: () => [ws], phrases: agentPhrases, modulesOf: async () => [], onFault: (error, tool) => seen.push([tool, (error as Error).message]),
     });
     const reply = await session.call('resumir_dinero', {});
     expect(read(reply)).toEqual({ error: 'fallo', mensaje: 'Cuadra no pudo contestar. No inventes la cifra: dile a la persona que esto falló y que lo mire en la app.' });

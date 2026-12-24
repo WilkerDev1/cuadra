@@ -10,7 +10,7 @@ import {
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
-  Hole, PasswordInput, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, ToggleGrid, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
@@ -322,7 +322,7 @@ function Fields() {
               <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
             </Field>
             <Field label="Contraseña">
-              <PasswordInput defaultValue="una frase de ejemplo" />
+              <Input type="password" defaultValue="una frase de ejemplo" />
             </Field>
           </FieldGroup>
           <FieldGroup title="En rejilla">

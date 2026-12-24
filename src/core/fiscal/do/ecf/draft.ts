@@ -82,6 +82,10 @@ const TOLERANCE: Minor = 100;
 
 const same = (a: TaxIdValue | null, b: TaxIdValue | null): boolean => a !== null && b !== null && a.value === b.value;
 
+/** El papel sirve para un movimiento de ese tipo. Sin el RNC propio no se sabe de qué lado está y sirve para los dos. */
+export const paperFits = (r: { kind: 'income' | 'expense'; draft: Pick<EcfDraft, 'warnings'> }, kind: 'income' | 'expense'): boolean =>
+  r.kind === kind || r.draft.warnings.includes('own_unknown');
+
 export function ecfDraft(d: EcfDocument, context: EcfContext): EcfDraft {
   const { own, today } = context;
   const issuedByMe = same(d.issuer, own);

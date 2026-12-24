@@ -1,6 +1,6 @@
 import { forwardRef, type ReactNode } from 'react';
 import { useT } from '../../../i18n';
-import { Field, PasswordInput } from '../../../ui';
+import { Field, Input } from '../../../ui';
 import { measurePassword } from '../logic/password';
 
 export interface PasswordFieldProps {
@@ -19,7 +19,7 @@ export interface PasswordFieldProps {
   disabled?: boolean;
 }
 
-/** Campo de contraseña y, si se pide, su medidor de longitud. */
+/** Campo de contraseña para un gestor de contraseñas y, si se pide, el medidor de longitud. El ojo lo trae `Input`. */
 export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(function PasswordField(
   { id, label, value, onChange, autoComplete, error, help, meter = false, autoFocus, enterKeyHint, disabled },
   ref,
@@ -32,9 +32,10 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(fu
       // Con un error, el medidor diría lo mismo dos veces; vuelve en cuanto se escribe.
       help={meter ? (error === undefined ? <PasswordMeter password={value} /> : undefined) : help}
     >
-      <PasswordInput
+      <Input
         ref={ref}
         name={id}
+        type="password"
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         autoComplete={autoComplete}

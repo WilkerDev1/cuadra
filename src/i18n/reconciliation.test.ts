@@ -10,7 +10,7 @@ const hints: Record<DifferenceHint['code'], true> = { mark: true, unmark: true, 
 const notes: Record<StatementNote['code'], true> = { repeated_dropped: true, repeated_kept: true, rows_skipped: true, signs_guessed: true, balance_mismatch: true, columns_unknown: true };
 const proposals: Record<StatementProposal['as'], true> = { match: true, schedule: true, debt: true, transfer: true, movement: true };
 const files: Record<Exclude<StatementFileReason, 'unknown'>, true> = {
-  empty: true, too_large: true, too_many_lines: true, broken: true, no_lines: true, excel_old: true, excel: true, pdf: true, html: true, image: true, investment: true, currency: true, already_imported: true,
+  empty: true, too_large: true, too_many_lines: true, broken: true, no_lines: true, excel_old: true, excel: true, pdf: true, html: true, image: true, password: true, wrong_password: true, scanned: true, investment: true, currency: true, already_imported: true,
 };
 
 describe('textos de la conciliación', () => {

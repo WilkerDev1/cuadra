@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COVERAGE, READS, readerOf, READ_TOOLS, WRITE_TOOLS, type Coverage, type Decision } from './coverage';
 import { CASES, QUESTIONS } from './questions.testkit';
-import { openDemos, type Demos } from './session.testkit';
+import { openDemos, ref, type Demos } from './session.testkit';
 import type { ModuleId } from './tool';
 
 type Service = Record<string, unknown>;
@@ -57,7 +57,7 @@ describe('coverage.ts', () => {
     await demos.ask('despacho', 'buscar_movimientos', { movimiento: taxed });
     current = 'ver_historial';
     await demos.ask('colmado', 'ver_historial', { de: part });
-    await demos.ask('colmado', 'ver_historial', { de: 'deu_1' });
+    await demos.ask('colmado', 'ver_historial', { de: ref('deu', 1) });
     current = '';
   });
   afterAll(() => demos.driver.close());

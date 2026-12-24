@@ -10,7 +10,7 @@ import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupInspection, type BackupKey } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Card, Dialog, DoneMark, Field, FieldGroup, InfoTip, PasswordInput } from '../../../ui';
+import { Banner, Button, Card, Dialog, DoneMark, Field, FieldGroup, Input, InfoTip } from '../../../ui';
 import { lastVerifiedAfterRestore, localIsoDate } from '../logic';
 
 type View =
@@ -284,7 +284,7 @@ export function RestoreCard() {
               error={missing ? t('auth.lock.passwordRequired') : (view.error ?? undefined)}
               help={missing || view.error !== null ? undefined : t(view.triedSession ? 'backup.restore.protectedOther' : 'backup.restore.protected')}
             >
-              <PasswordInput
+              <Input type="password"
                 ref={pwInput}
                 name="restore-password"
                 autoComplete="off"

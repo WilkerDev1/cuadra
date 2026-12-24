@@ -1,6 +1,6 @@
 // Concepto: el mismo `Combobox` de texto libre que en el resto de la app. Sugiere los recientes en una lista bajo el campo,
 // sin mover nada de sitio.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { DescriptionSuggestion } from '../../../core';
 import { useT } from '../../../i18n';
 import { Combobox, Field, type FieldProps } from '../../../ui';
@@ -15,6 +15,8 @@ export interface DescriptionInputProps {
   label?: string;
   error?: FieldProps['error'];
   help?: FieldProps['help'];
+  /** Junto al rótulo: de dónde salió. */
+  aside?: ReactNode;
   /** Enter sin haber elegido: en el móvil devuelve el teclado propio. */
   onDone?: () => void;
   onFocusChange?: (focused: boolean) => void;
@@ -22,13 +24,13 @@ export interface DescriptionInputProps {
   limit?: number;
 }
 
-export function DescriptionInput({ value, onChange, onPick, kind, label, error, help, onDone, onFocusChange, limit = 6 }: DescriptionInputProps) {
+export function DescriptionInput({ value, onChange, onPick, kind, label, error, help, aside, onDone, onFocusChange, limit = 6 }: DescriptionInputProps) {
   const t = useT('capture');
   const [focused, setFocused] = useState(false);
   const all = useSuggestions(value, kind);
   const shown = visibleSuggestions(all, value, limit);
   return (
-    <Field label={label ?? t('description.label')} part="description" error={error} help={help}>
+    <Field label={label ?? t('description.label')} part="description" error={error} help={help} aside={aside}>
       <div
         onFocus={() => {
           if (focused) return;

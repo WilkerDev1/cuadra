@@ -12,6 +12,7 @@ import { seedAccount, seedWorkspace } from '../../core/services/movements.testki
 import { issueKey } from './components/Rows';
 import { feature } from './index';
 import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, saidFor, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
+import { broken, makePdf, PAPERS } from '../../../scripts/gen-estados';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
@@ -137,6 +138,7 @@ it('la pantalla pregunta por el módulo de impuestos', () => {
 });
 
 describe('reconocer lo que llega', () => {
+  const paperOf = (name: string) => PAPERS.find((p) => p.name === name)!;
   let h: TestCuadra;
   let ctx: ReadContext;
   let dir: string;
@@ -146,7 +148,7 @@ describe('reconocer lo que llega', () => {
     dir = await mkdtemp(join(tmpdir(), 'cuadra-origen-'));
     const ws = (await h.cuadra.templates.apply('negocio', { name: 'Prueba' })).value;
     accounts = await h.cuadra.accounts.list(ws.id);
-    ctx = { cuadra: h.cuadra, accountId: accounts[0]!.id, accounts, fields: await h.cuadra.fields.list(ws.id), currency: { code: 'DOP', minorDigits: 2 } };
+    ctx = { cuadra: h.cuadra, accountId: accounts[0]!.id, accounts, fields: await h.cuadra.fields.list(ws.id), currency: { code: 'DOP', minorDigits: 2 }, today: '2027-01-20' };
   });
   afterEach(async () => {
     await h.driver.close();
@@ -508,13 +510,83 @@ describe('reconocer lo que llega', () => {
     expect(p.rows.map((r) => r.status)).toEqual(['duplicate', 'duplicate', 'ignored']);
   });
 
+  const why = async (f: File, password?: string) => {
+    const r = await readFile(ctx, f, password);
+    return 'reason' in r ? (typeof r.reason === 'string' ? r.reason : r.reason.details?.['reason']) : r.ok;
+  };
+  const pdf = (bytes: Uint8Array, name = 'estado.pdf') => file(name, bytes as Uint8Array<ArrayBuffer>, 'application/pdf');
+  const table = (r: Awaited<ReturnType<typeof readFile>>) => {
+    if (!r.ok || r.source.kind !== 'table') throw new Error(JSON.stringify(r));
+    return r.source;
+  };
+
+  it('un PDF del banco entra entero, se puede conciliar con sus filas y dice que cuadra', async () => {
+    const paper = paperOf('debito-credito');
+    const source = table(await readFile(ctx, pdf(makePdf(paper.pages))));
+    expect(source).toMatchObject({ statement: true, paper: { checks: [{ account: null, check: { differenceMinor: 0, page: null } }] }, leftOut: [] });
+    expect(source.raw.rows).toHaveLength(paper.truth[0]!.lines.length);
+    expect(source.paper!.pages).toEqual(paper.truth[0]!.lines.map((l) => l.page));
+    const mapping = mappingFromTargets(targetsFromMapping(source.raw.headers.length, source.suggested), optionsOf(source.suggested));
+    const preview = await previewOf(h.cuadra, accounts[0]!.workspaceId, ctx.accountId, source, mapping.ok ? mapping.mapping : null);
+    expect(preview.rows.map((r) => [r.draft?.date, r.draft?.kind === 'income' ? r.draft.amountMinor : -r.draft!.amountMinor])).toEqual(paper.truth[0]!.lines.map((l) => [l.date, l.amountMinor]));
+    // Lo que «Conciliar» le pasa al núcleo: las mismas filas, sin abrir otra vez el PDF.
+    const { value } = await h.cuadra.reconciliation.start({ accountId: ctx.accountId, fileName: source.name, source: { kind: 'rows', rows: source.sheets.find((s) => s.sheet === source.sheet)!.data } });
+    expect(value.lines).toHaveLength(paper.truth[0]!.lines.length);
+  });
+
+  it('el de una tarjeta se reconoce, y el de una cuenta no', async () => {
+    const paperIn = async (name: string) => table(await readFile(ctx, pdf(makePdf(paperOf(name).pages)))).paper!.card;
+    expect(await paperIn('tarjeta')).toBe(true);
+    expect(await paperIn('debito-credito')).toBe(false);
+  });
+
+  it('uno que no cuadra dice por cuánto y dónde', async () => {
+    const paper = broken(paperOf('debito-credito'), 60, 100_00);
+    const [first] = table(await readFile(ctx, pdf(makePdf(paper.pages)))).paper!.checks;
+    expect(Math.abs(first!.check.differenceMinor)).toBe(100_00);
+    expect(first!.check.page).toBe(paper.truth[0]!.lines[60]!.page);
+  });
+
+  it('con dos monedas entra la del libro y la otra se enseña fuera; solo en otra, se dice', async () => {
+    const paper = paperOf('dos-monedas');
+    const source = table(await readFile(ctx, pdf(makePdf(paper.pages))));
+    expect(source.raw.headers).not.toContain('Cuenta');
+    expect(source.raw.rows).toHaveLength(paper.truth[0]!.lines.length);
+    expect(source.leftOut.map((l) => l.issue)).toEqual(paper.truth[1]!.lines.map(() => 'foreign_currency'));
+    // Para enseñarlas como aquí se escribe una fecha y un monto.
+    expect(source.leftOut.map((l) => l.money)).toEqual(paper.truth[1]!.lines.map((l) => ({ date: l.date, minor: l.amountMinor, currency: 'USD' })));
+    ctx = { ...ctx, currency: { code: 'EUR', minorDigits: 2 } };
+    expect(await why(pdf(makePdf(paper.pages)))).toBe('currency');
+  });
+
+  it('la contraseña se pide, se corrige y no hace falta otra vez al cambiar de cuenta', async () => {
+    const locked = pdf(makePdf(paperOf('debito-credito').pages, { password: 'clave-de-ejemplo' }));
+    expect(await why(locked)).toBe('password');
+    expect(await why(locked, 'otra')).toBe('wrong_password');
+    const opened = await readFile(ctx, locked, 'clave-de-ejemplo');
+    const again = table(await reread({ ...ctx, accountId: accounts[1]!.id }, table(opened)));
+    expect(again.raw.rows).toHaveLength(96);
+    expect(JSON.stringify(opened)).not.toContain('clave-de-ejemplo');
+  });
+
+  it('un papel escaneado, una foto que se llama PDF y un PDF que se llama foto', async () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+    expect(await why(pdf(makePdf([[]], { scanned: true })))).toBe('scanned');
+    expect(await why(pdf(png))).toBe('fakePdf');
+    // La foto sigue con el nombre y el tipo de lo que es, para anotarla con ella.
+    const fake = await readFile(ctx, pdf(png));
+    expect('photo' in fake ? [fake.photo?.name, fake.photo?.type] : null).toEqual(['estado.png', 'image/png']);
+    expect(await why(pdf(Uint8Array.from([1, 2, 3])))).toBe('broken');
+    expect(await why(file('foto.png', makePdf(paperOf('un-monto').pages) as Uint8Array<ArrayBuffer>, 'image/png'))).toBe(true);
+  });
+
   it('un respaldo va a su sitio; una foto y un PDF se dicen', async () => {
     const { blob } = await h.cuadra.backup.export({ scope: 'all' });
     const saved = new File([blob], 'cuadra.zip');
     expect(await readFile(ctx, saved)).toEqual({ ok: false, book: saved, review: false });
     expect(await readFile(ctx, file('recibo.jpg', 'x', 'image/jpeg'))).toEqual({ ok: false, reason: 'image' });
     expect(await readFile(ctx, file('fotos.zip', new Uint8Array([0x50, 0x4b, 3, 4, ...new Array<number>(40).fill(0)])))).toEqual({ ok: false, reason: 'unsupported' });
-    expect(await readFile(ctx, file('informe.pdf', '%PDF-1.7 …'))).toEqual({ ok: false, reason: 'unsupported' });
+    expect(await why(file('informe.pdf', '%PDF-1.7 …'))).toBe('broken');
     expect(await readFile(ctx, file('viejo.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])))).toEqual({ ok: false, reason: 'xls' });
   });
 });

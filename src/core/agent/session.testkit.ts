@@ -18,9 +18,13 @@ export interface Demos extends TestCuadra {
   ask: (libro: DemoProfileId, tool: string, input: unknown) => Promise<Json>;
 }
 
+/** La marca de las sesiones de prueba: siempre la misma, para que las respuestas se puedan escribir enteras. */
+export const MARK = 'zz22';
+export const ref = (prefix: string, n: number): string => `${prefix}_${MARK}_${n}`;
 /** Una sesión que no se calla un fallo del programa. */
-export const strictSession = (t: Pick<TestCuadra, 'clock'> & { cuadra: AnyCuadra }, spaces: () => readonly Id[]): AgentSession =>
+export const strictSession = (t: Pick<TestCuadra, 'clock'> & { cuadra: AnyCuadra }, spaces: () => readonly Id[], mark = MARK): AgentSession =>
   agentSession({
+    mark,
     cuadra: t.cuadra,
     clock: t.clock,
     spaces,

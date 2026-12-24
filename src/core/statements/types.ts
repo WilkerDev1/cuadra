@@ -14,6 +14,8 @@ export interface ParsedLine {
   bankId: string | null;
   /** Saldo después de la línea, si el banco lo dice. */
   balanceMinor: Minor | null;
+  /** En qué página del papel estaba. Solo de un PDF. */
+  page?: number;
 }
 
 export type SkipReason = 'no_date' | 'no_amount' | 'invalid_amount' | 'both_amounts' | 'pending';
@@ -23,6 +25,7 @@ export interface SkippedRow {
   row: number;
   text: string;
   reason: SkipReason;
+  page?: number;
 }
 
 /** Lo que conviene decir antes de empezar. No impide nada. */
@@ -87,8 +90,27 @@ export interface ParsedStatement {
   /** Como mucho 50. */
   skipped: SkippedRow[];
   notes: StatementNote[];
-  /** Solo de CSV, Excel y texto en columnas. */
+  /** Solo de CSV, Excel, PDF y texto en columnas. */
   table: StatementTable | null;
+  /** null: no es un PDF, o no trae dos saldos que comparar. */
+  check: BalanceCheck | null;
+}
+
+/**
+ * El papel, sumado: su saldo inicial más sus líneas contra su saldo final y contra el saldo de cada línea. Solo se hace con
+ * un PDF, que se lee por el sitio de cada cifra en la hoja y podría leerse mal.
+ */
+export interface BalanceCheck {
+  /** Lo que dice el papel menos lo que suman sus líneas. 0: cuadra. */
+  differenceMinor: Minor;
+  /** Dónde deja de cuadrar, si se puede saber: el papel trae saldo línea a línea, o tiene una sola página. */
+  page: number | null;
+  /** Cuántos saldos del papel no salen de sus líneas. Dos errores que se compensan dejan la diferencia en cero. */
+  broken: number;
+  /** La primera línea (su posición en `lines`) cuyo saldo no sale, si el papel trae saldo línea a línea. */
+  at: number | null;
+  /** Líneas que ningún saldo del papel comprueba. */
+  unchecked: number;
 }
 
 /** Lo que entrega cada lector antes de ordenar, quitar repetidas y calcular saldos (finish.ts). */
@@ -106,6 +128,8 @@ export interface RawStatement {
   guessedSigns?: number;
   notes?: StatementNote[];
   table?: StatementTable | null;
+  /** De un PDF: hay que comprobar que cuadre. */
+  paper?: boolean;
 }
 
 export interface ReadContext {

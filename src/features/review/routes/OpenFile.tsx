@@ -11,7 +11,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { takeFile } from '../../../app/state/openedFile';
 import { useT } from '../../../i18n';
 import { formatDate, formatPeriod } from '../../../i18n/format';
-import { Banner, Button, DoneMark, EmptyState, Field, FieldGroup, List, ListItem, PageHeader, PasswordInput, Skeleton } from '../../../ui';
+import { Banner, Button, DoneMark, EmptyState, Field, FieldGroup, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { ReviewAccept } from '../components/ReviewAccept';
 import { useLeftText } from '../components/useLeftText';
 import '../review.css';
@@ -168,7 +168,7 @@ export function Component() {
             <form className="rev-form" onSubmit={(e) => void unlock(e)}>
               <FieldGroup>
                 <Field label={t('review.open.password')} error={view.error ?? undefined}>
-                  <PasswordInput
+                  <Input type="password"
                     ref={password}
                     name="file-password"
                     autoComplete="off"

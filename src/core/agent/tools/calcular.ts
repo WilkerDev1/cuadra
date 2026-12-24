@@ -128,7 +128,7 @@ async function run(desk: Desk, input: Input): Promise<OutObject> {
 
 export const calcular = defineTool({
   name: 'calcular',
-  title: 'Calcular',
+  title: 'Cálculos',
   description:
     'Hace cuentas exactas con dinero y fechas: sumar, restar, porcentajes, repartir sin perder centavos, poner o quitar el ITBIS, el impuesto por transferir y días entre fechas. Úsala siempre que haya que hacer una cuenta con montos: no la hagas de cabeza. No lee movimientos; lo que ya está sumado en el libro pídelo a resumir_dinero.',
   input: INPUT,
