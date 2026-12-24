@@ -2,7 +2,7 @@
 // nada, aceptar deja lo ensayado, deshacer devuelve saldos e informes, y lo que decide es lo que se escribió. Nombres,
 // RNC y teléfonos inventados.
 import { describe, expect, it } from 'vitest';
-import { agentSession } from '../../app/data/agent';
+import { agentGate, agentSession } from '../../app/data/agent';
 import { money } from '../compose.testkit';
 import { EXIT } from './gateway';
 import type { Json } from './session.testkit';
@@ -576,6 +576,32 @@ describe('reintentos', () => {
     k.clock.advance(11 * 60_000);
     expect((await call(key, 'anotar_movimientos', input)).code).toBe(EXIT.proposed);
     expect(await k.cuadra.agentProposals.list(k.ws)).toHaveLength(1);
+  });
+
+  it('tras cerrar y abrir la app, el reintento da las referencias de ahora, y valen', async () => {
+    const { key } = await connect('record');
+    const restarted = () => agentGate({ cuadra: k.cuadra, clock: k.clock, openScreen, onFault: (e) => expect.unreachable(String(e)) });
+    const send = (to: typeof gate, tool: string, input: unknown) => to.answer({ key, face: 'mcp', client: null, ask: { do: 'call', tool, input, mode: 'do' } });
+    const input = CASES[0]!.input(key);
+    // Una pregunta igual a otra deja la referencia dentro de una nota, no solo en la lista de lo anotado.
+    await question();
+    const asked = { operaciones: [{ que: 'preguntar', movimientos: [await refOf(key, 'Fundas')], texto: '¿De qué fue esto?' }] };
+    const [first, doubt] = [await send(gate, 'anotar_movimientos', input), await send(gate, 'responder_al_contador', asked)];
+    const mark = /mov_([a-z2-9]{4})_/.exec(first.text)![1]!;
+    expect(doubt.text).toMatch(new RegExp(`pre_${mark}_`));
+
+    const after = restarted();
+    const second = await send(after, 'anotar_movimientos', input);
+    const ref = (read(second)['movimientos'] as string[])[0]!;
+    expect(read(second)['ya_estaba']).toBeDefined();
+    expect(second.text).not.toContain(`_${mark}_`);
+    // La nueva sirve: con ella se puede seguir.
+    expect((await send(after, 'corregir_movimientos', { cambios: [{ movimiento: ref, nota: 'x' }] })).code).toBe(EXIT.proposed);
+    // Y lo que iba dentro de una nota también es de ahora.
+    const noted = await send(after, 'responder_al_contador', asked);
+    expect(noted.text).toContain('ya_estaba');
+    expect(noted.text).toMatch(/pre_[a-z2-9]{4}_\d+/);
+    expect(noted.text).not.toContain(`_${mark}_`);
   });
 
   it('lo que quedó en propuesta no se propone otra vez', async () => {
