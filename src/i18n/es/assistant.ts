@@ -94,7 +94,7 @@ export default {
   'what.invoice': 'Factura en borrador',
   'what.quote': 'Cotización en borrador',
   'what.credit_note': 'Nota de crédito en borrador',
-  'what.count': 'Arqueo',
+  'what.count': 'Lo contado',
   'what.newQuestion': 'Pregunta nueva',
   'what.question': 'Pregunta',
 

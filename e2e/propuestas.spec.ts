@@ -73,6 +73,50 @@ test('cambiarla antes: el formulario llega relleno y al guardar deja de esperar'
   }
 });
 
+test('un fijo, un conteo y una respuesta al contador: la tarjeta dice qué es y queda hecho', async ({ page }) => {
+  const { ws, write, said } = await connected(page);
+  const propose = async (tool: string, input: object) => {
+    const code = await write(tool, input);
+    expect(code, said()).toBe(6);
+    await go(page, `/e/${ws}/pendientes`);
+  };
+  const operation = (o: object) => ({ operaciones: [o] });
+
+  await propose('fijos_y_suscripciones', operation({ que: 'crear', concepto: 'Recolector de cartón', tipo: 'salida', monto: '600.00', cuenta: 'Caja', cada: 'mes', desde: '2027-01-05' }));
+  const fixed = card(page, 'Recolector de cartón');
+  await expect(fixed).toContainText('Fijo nuevo');
+  // «Cambiar» llega relleno; al volver sin guardar, sigue esperando.
+  await fixed.getByRole('link', { name: /^Cambiar / }).click();
+  await expect(page.locator('input[value="Recolector de cartón"]')).toBeVisible();
+  await go(page, `/e/${ws}/pendientes`);
+  await fixed.getByRole('button', { name: 'Crear fijo' }).click();
+  await expect(fixed.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+
+  await propose('contar_caja', { cuenta: 'Caja', contado: '100.00', si_no_cuadra: 'dejar' });
+  const count = card(page, 'Caja');
+  await expect(count).toContainText('Lo contado');
+  await expect(count).toContainText('El libro decía');
+  await count.getByRole('button', { name: 'Guardar conteo' }).click();
+  await expect(count.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+
+  // La pregunta del contador, y la respuesta: las dos esperan el visto bueno.
+  const movement = /mov_[a-z2-9]{4}_\d+/;
+  await write('buscar_movimientos', { limite: 1 });
+  const about = movement.exec(said())![0];
+  const question = '¿Ese pago tiene comprobante?';
+  await propose('responder_al_contador', operation({ que: 'preguntar', movimientos: [about], texto: question }));
+  // Lo recién aceptado sigue en tinta: no vuelve a apilarse como si esperara.
+  await expect(main(page).getByRole('button', { name: /^Revisar los/ })).toHaveCount(0);
+  const asked = page.getByRole('article').filter({ hasText: question });
+  await asked.getByRole('button', { name: 'Preguntar' }).click();
+  await expect(asked.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+  await propose('responder_al_contador', operation({ que: 'contestar', pregunta: question, texto: 'Sí, está en la gaveta de la caja.' }));
+  const answer = page.getByRole('article').filter({ hasText: 'Sí, está en la gaveta de la caja.' });
+  await expect(answer).toContainText(question);
+  await answer.getByRole('button', { name: 'Contestar' }).click();
+  await expect(answer.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+});
+
 test('varias a la vez se aceptan juntas y se deshacen juntas', async ({ page }) => {
   const { ws, write } = await connected(page);
   for (const [concepto, monto] of [['Botellones de agua', '1250.00'], ['Hielo', '450.00'], ['Vasos', '300.00']]) {
