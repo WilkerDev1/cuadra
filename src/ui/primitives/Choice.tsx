@@ -67,7 +67,7 @@ export interface ToggleGridProps<V extends string | number> {
   options: readonly { value: V; label: ReactNode; name?: string }[];
   value: readonly V[];
   onChange: (value: V[]) => void;
-  /** Cuántas por fila; sin él, las que quepan. */
+  /** Cuántas por fila como mucho; sin él, las que quepan. */
   columns?: number;
 }
 
@@ -81,9 +81,9 @@ export function ToggleGrid<V extends string | number>({ label, options, value, o
   const cells = useRef<Array<HTMLButtonElement | null>>([]);
   const entry = Math.min(at, options.length - 1);
   const onKey = (e: KeyboardEvent, i: number) => {
-    // Cuántas hay en la primera fila: sin `columns` lo decide el ancho.
+    // Cuántas hay en la primera fila: lo decide el ancho (con letra grande caben menos).
     const first = cells.current[0]?.offsetTop;
-    const row = columns ?? Math.max(1, cells.current.slice(0, options.length).filter((c) => c?.offsetTop === first).length);
+    const row = Math.max(1, cells.current.slice(0, options.length).filter((c) => c?.offsetTop === first).length);
     const to = ({ ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + row, ArrowUp: i - row, Home: 0, End: options.length - 1 } as Partial<Record<string, number>>)[e.key];
     if (to === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
@@ -92,7 +92,7 @@ export function ToggleGrid<V extends string | number>({ label, options, value, o
     cells.current[to]?.focus();
   };
   return (
-    <div id={control.id} role="group" aria-label={label} aria-describedby={control['aria-describedby']} className="ui-toggles" data-full={columns !== undefined && options.length % columns === 0 ? '' : undefined} style={{ [columns === undefined ? '--cell-min' : '--cols']: columns ?? 'var(--touch)' } as CSSProperties}>
+    <div id={control.id} role="group" aria-label={label} aria-describedby={control['aria-describedby']} className="ui-toggles" data-cols={columns === undefined ? undefined : ''} style={columns === undefined ? undefined : ({ '--cols': columns } as CSSProperties)}>
       {options.map((o, i) => {
         const on = value.includes(o.value);
         return (

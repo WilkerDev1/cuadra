@@ -143,6 +143,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-due__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* ---------- Reparto ---------- */
+/* Fuera de una ficha, `DetailData` necesita saber su ancho: con letra grande, rótulo y cifra van uno bajo otro. */
+.up-sum { container: detail / inline-size; }
 .up-sum dd { text-align: end; }
 .up-share__left { display: block; margin-block-end: var(--s-3); }
 .up-share__left[data-short] { color: var(--c-warn); }
