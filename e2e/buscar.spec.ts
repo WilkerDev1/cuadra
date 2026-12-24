@@ -40,7 +40,8 @@ test('sin escribir, lo último que se abrió y lo que más se mueve', async ({ p
   await expect(page.getByRole('group', { name: 'Lo último' })).toHaveCount(0);
   await box(page).fill('carmen');
   await option(page, /Doña Carmen/).first().click();
-  await expect(page).toHaveURL(/\/personas\//);
+  // Queda apuntado lo que se llega a ver, no una dirección por la que se pasa.
+  await expect(page.getByRole('heading', { name: 'Doña Carmen' }).first()).toBeVisible();
   await go(page, `/e/${colmado}`);
   await button(page).click();
   await expect(page.getByRole('group', { name: 'Lo último' }).getByRole('option')).toContainText('Doña Carmen');

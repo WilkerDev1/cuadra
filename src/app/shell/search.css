@@ -126,6 +126,7 @@
 
 /* Letra muy grande en una pantalla estrecha: una cosa debajo de otra y sin cortar nada */
 @container search (inline-size < 16rem) {
+  .search__input { padding-inline: var(--s-1); font: var(--type-title-md); }
   .search__best { padding: var(--s-3); }
   .search__best-open { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
   .search__best .ui-amount { font: var(--type-title-lg-em); }
