@@ -4,6 +4,7 @@ import { rule, text, type Mark, type Paper } from '../../../app/paper/paper';
 import { footers, LEFT, letterhead, MARGIN, RIGHT, table, type PaperWords } from '../../../app/paper/sheet';
 import type { Currency, IsoDate, Issuer, Minor, Sheet, StatementLineView, StatementView } from '../../../core';
 import type { TFunction } from '../../../i18n';
+import { formatDate } from '../../../i18n/format';
 import { stated } from './desk';
 
 export interface DoneRow {
@@ -16,9 +17,10 @@ export interface DoneRow {
 }
 export type DoneGroup = { id: 'pairs' | 'byHand' | 'ignored'; rows: DoneRow[] };
 
-const pairOf = (l: StatementLineView): string => l.movements.filter((m) => !m.voided).map((m) => m.description).join(', ');
-
-export function doneGroups(v: Pick<StatementView, 'lines' | 'marked'>): DoneGroup[] {
+export function doneGroups(v: Pick<StatementView, 'statement' | 'lines' | 'marked'>, later: (date: IsoDate) => string): DoneGroup[] {
+  // Lo anotado después de la fecha lo dice: a esa fecha el libro aún no lo tenía.
+  const pairOf = (l: StatementLineView): string =>
+    l.movements.filter((m) => !m.voided).map((m) => (m.date > v.statement.throughDate ? `${m.description} · ${later(m.date)}` : m.description)).join(', ');
   const rowOf = (l: StatementLineView, book: string): DoneRow => ({ date: l.date, bank: l.description, book, amountMinor: l.amountMinor });
   const groups: DoneGroup[] = [
     { id: 'pairs', rows: v.lines.filter((l) => l.state === 'matched').map((l) => rowOf(l, pairOf(l))) },
@@ -47,7 +49,7 @@ export function donePaper(v: StatementView, issuer: Issuer, card: boolean, words
     marks.push(text(LEFT, MARGIN + 6, v.accountName, { size: 10, bold: true }), text(RIGHT, MARGIN + 6, title, { size: 10, align: 'end' }));
     return MARGIN + 34;
   };
-  for (const g of doneGroups(v)) {
+  for (const g of doneGroups(v, (d) => t('reconciliation.row.later', { date: date(d) }))) {
     // El rótulo no se queda solo al pie: con menos de tres renglones de sitio, empieza en otra hoja.
     if (y > 640) {
       const marks: Mark[] = [];
@@ -83,7 +85,7 @@ export function doneSheets(v: StatementView, currency: Currency, t: TFunction): 
         { key: 'book', header: t('reconciliation.paper.bookOrReason'), type: 'text' },
         { key: 'amount', header: t('reconciliation.paper.amount'), type: 'money' },
       ],
-      rows: doneGroups(v).flatMap((g) => g.rows.map((r) => [t(`reconciliation.done.${g.id}`), r.date, r.bank, r.book, r.amountMinor])),
+      rows: doneGroups(v, (d) => t('reconciliation.row.later', { date: formatDate(d) })).flatMap((g) => g.rows.map((r) => [t(`reconciliation.done.${g.id}`), r.date, r.bank, r.book, r.amountMinor])),
     },
   ];
 }

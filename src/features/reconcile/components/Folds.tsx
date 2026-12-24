@@ -64,11 +64,13 @@ export function PairRow({ desk, line, editable, place }: RowProps) {
   const first = pair[0];
   const to = first === undefined ? null : hrefFor({ type: 'movement', id: first.id }, ws);
   const names = pair.map((m) => m.description).filter((n) => normalizeForSearch(n) !== normalizeForSearch(line.description));
+  // Anotado después de la fecha de la conciliación (con ese día ya cerrado): a esa fecha el libro aún no lo tenía.
+  const later = first !== undefined && first.date > desk.view.statement.throughDate ? [t('reconciliation.row.later', { date: formatShortDate(first.date, desk.today) })] : [];
   return (
     <ListItem
       title={line.description}
       lead={<KindBadge kind={first?.kind === 'transfer' ? 'transfer' : line.amountMinor < 0 ? 'expense' : 'income'} iconOnly size="mark" />}
-      meta={[formatShortDate(line.date, desk.today), ...names].join(' · ')}
+      meta={[formatShortDate(line.date, desk.today), ...names, ...later].join(' · ')}
       trailing={<AmountText minor={line.amountMinor} currency={currency} kind={line.amountMinor < 0 ? 'expense' : 'income'} />}
       {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
       wrap

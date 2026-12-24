@@ -25,9 +25,16 @@ const view = (more: Partial<StatementView> = {}): StatementView =>
   }) as StatementView;
 const texts = (p: Paper) => p.pages.flat().flatMap((m) => (m.type === 'text' ? [m.text] : []));
 
+const later = (d: string) => `anotado el ${d}`;
+
 describe('lo que queda de una conciliación terminada', () => {
+  it('lo anotado después de la fecha lo dice en su pareja', () => {
+    const after = line('LUZ', { movements: [move('libro LUZ', { date: '2026-12-01' })] });
+    expect(doneGroups(view({ lines: [after], marked: [] }), later)[0]!.rows[0]!.book).toBe('libro LUZ · anotado el 2026-12-01');
+  });
+
   it('cada línea con lo suyo: su pareja, o por qué quedó fuera; lo anulado no sale', () => {
-    expect(doneGroups(view())).toEqual([
+    expect(doneGroups(view(), later)).toEqual([
       { id: 'pairs', rows: [{ date: '2026-11-10', bank: 'LUZ', book: 'libro LUZ', amountMinor: -10_000 }] },
       { id: 'byHand', rows: [{ date: '2026-11-10', bank: '', book: 'Cheque 12', amountMinor: -10_000 }] },
       { id: 'ignored', rows: [{ date: '2026-11-10', bank: 'CARGO', book: 'El banco la devolvió', amountMinor: -10_000 }] },
@@ -36,7 +43,7 @@ describe('lo que queda de una conciliación terminada', () => {
 
   it('la hoja de cálculo lleva las mismas filas que el papel', () => {
     const [sheet] = doneSheets(view(), dop, t);
-    expect(sheet!.rows.map((r) => r.slice(2))).toEqual(doneGroups(view()).flatMap((g) => g.rows.map((r) => [r.bank, r.book, r.amountMinor])));
+    expect(sheet!.rows.map((r) => r.slice(2))).toEqual(doneGroups(view(), later).flatMap((g) => g.rows.map((r) => [r.bank, r.book, r.amountMinor])));
     expect(sheet!.rows.every((r) => r.length === sheet!.columns.length)).toBe(true);
   });
 
