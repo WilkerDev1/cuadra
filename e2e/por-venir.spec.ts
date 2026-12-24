@@ -95,7 +95,7 @@ test('agenda: el 31 de diciembre, con el cobro hoy y lo de mañana ya en enero',
   for (const [name, amount, day] of [['Sueldo', '47500', '31'], ['Alquiler', '18000', '1'], ['Internet', '1995', '5']] as const) {
     await go(page, `/e/${ws}/por-venir/fijos/nuevo?tipo=${name === 'Sueldo' ? 'entrada' : 'salida'}&cual=${name}&dia=${day}`);
     await page.getByRole('textbox', { name: 'Monto', exact: true }).fill(amount);
-    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.getByRole('button', { name: 'Crear fijo', exact: true }).click();
     // El formulario se va del todo antes de abrir el siguiente: si no, sería el mismo con lo ya escrito.
     await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveCount(0);
   }

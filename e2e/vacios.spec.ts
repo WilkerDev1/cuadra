@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { keypad, sheet } from './helpers';
+import { concept, keypad, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -24,7 +24,7 @@ test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en gra
   const form = sheet(page, mobile, 'Nuevo fijo');
   await expect(form.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Luz');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('2300');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear fijo', exact: true }).click();
   await expect(form).toBeHidden();
   const piece = main.getByRole('article').filter({ hasText: 'Luz' });
   await expect(piece).toContainText('2,300.00');
@@ -204,8 +204,8 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Gasolina');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await concept(form).fill('Gasolina');
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${ws}/resumen`);
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
