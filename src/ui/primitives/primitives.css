@@ -780,7 +780,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row-swipe--c2 .ui-row__main { grid-template-columns: auto minmax(0, 5fr) minmax(0, 3fr) minmax(0, 3fr) minmax(8.5rem, auto); }
   .ui-row-swipe--c3 .ui-row__main { grid-template-columns: auto minmax(0, 5fr) repeat(3, minmax(0, 3fr)) minmax(8.5rem, auto); }
   .ui-row-swipe--wide :is(.ui-row__text, .ui-row__meta) { display: contents; }
-  .ui-row-swipe--wide .ui-row__cell { font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: break-word; }
+  .ui-row-swipe--wide .ui-row__cell { text-wrap: balance; font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: break-word; }
   .ui-row-swipe--wide .ui-row__cell[data-tone="warn"] { color: var(--c-warn); font-weight: var(--w-strong); }
   .ui-row-swipe--wide .ui-row__control { min-inline-size: 6.5rem; justify-content: flex-end; }
 }
