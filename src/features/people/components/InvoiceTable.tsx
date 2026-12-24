@@ -49,7 +49,7 @@ export function InvoiceTable({ items, totals, quotes, selected }: { items: reado
   const day = (iso: IsoDate | null) => (iso === null ? '' : formatShortDate(iso, today));
   const columns: TableColumn<InvoiceSummary>[] = [
     { key: 'number', header: t('invoices.paper.number'), sortBy: (i) => i.number, render: (i) => <a className="ppl-link truncate" {...linkIn(open(invoicePath(i)))}>{invoiceTitle(i, t)}</a> },
-    { key: 'who', header: t('invoices.customer'), grow: true, sortBy: (i) => i.contact?.name ?? null, render: (i) => <span className="truncate">{i.contact?.name ?? t('invoices.noCustomer')}</span> },
+    { key: 'who', header: t('invoices.customer'), grow: true, footer: t('contacts.table.total'), sortBy: (i) => i.contact?.name ?? null, render: (i) => <span className="truncate">{i.contact?.name ?? t('invoices.noCustomer')}</span> },
     { key: 'ncf', header: t('invoices.paper.ncf'), sortBy: (i) => i.fiscalNumber, render: (i) => <span className="num">{i.fiscalNumber}</span> },
     { key: 'date', header: t('contacts.date'), sortBy: (i) => i.issueDate, render: (i) => day(i.issueDate) },
     { key: 'due', header: t(quotes ? 'invoices.paper.validUntil' : 'contacts.col.due'), sortBy: (i) => i.dueDate, render: (i) => <span className={cx(i.state === 'overdue' && 'ppl-late')}>{day(i.dueDate)}</span> },

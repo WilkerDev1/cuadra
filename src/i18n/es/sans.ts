@@ -28,7 +28,6 @@ export default {
   'sans.key.missing': 'Falta por poner',
   'sans.key.late': 'Atrasado',
   'sans.progress': 'Lo que has puesto',
-  'sans.progress.of': '{put} de {total}',
   'sans.collected': 'Ya cobraron',
   'sans.collected.missing': '{n, plural, one {quedó uno por poner} other {quedaron # por poner}}',
   'sans.closed': 'Cerrados',
@@ -65,7 +64,6 @@ export default {
   'sans.turn.you': 'Tú',
   'sans.turn.number': 'Número {n}',
   'sans.turn.today': 'Hoy',
-  'sans.turn.board': '{n} de {total}',
   'sans.moves': 'Lo que has movido',
   'sans.move.put': 'Cuota',
   'sans.move.hand': 'Mano',
@@ -73,7 +71,6 @@ export default {
   'sans.late.rounds': '{n, plural, one {Ronda {list}} other {Rondas {list}}}',
 
   'sans.round.title': 'Ronda {n}, {date}',
-  'sans.round.collected': 'Puesto',
   'sans.round.of': 'de {amount}',
   'sans.round.takes': 'Cobra {name}',
   'sans.round.prior': 'Esta ronda ya había pasado cuando empezaste a llevarlo aquí.',

@@ -60,7 +60,7 @@ export function DebtTable({ side, debts, outlook, selected }: { side: DebtSide; 
   const totals = outlook[side];
   const money = (minor: Minor) => (minor === 0 ? '' : <AmountText minor={minor} currency={currency} size="table" neutral symbol={false} />);
   const columns: TableColumn<DebtStatus>[] = [
-    { key: 'name', header: t('debts.one'), grow: true, sortBy: (d) => d.name, render: (d) => <a className="ppl-link truncate" {...linkIn(open(`deudas/${d.id}`))}>{d.name}</a> },
+    { key: 'name', header: t('debts.one'), grow: true, footer: t('contacts.table.total'), sortBy: (d) => d.name, render: (d) => <a className="ppl-link truncate" {...linkIn(open(`deudas/${d.id}`))}>{d.name}</a> },
     { key: 'charged', header: t('debts.col.charged'), align: 'end', numeric: true, sortBy: (d) => d.chargedMinor, render: (d) => money(d.chargedMinor), footer: money(totals.chargedMinor) },
     { key: 'paid', header: t('debts.col.paid'), align: 'end', numeric: true, sortBy: (d) => d.paidMinor, render: (d) => money(d.paidMinor), footer: money(totals.paidMinor) },
     { key: 'left', header: t('debts.col.left'), align: 'end', numeric: true, sortBy: left, render: (d) => money(left(d)), footer: money(totals.pendingMinor) },
