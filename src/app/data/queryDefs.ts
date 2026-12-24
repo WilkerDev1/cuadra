@@ -93,6 +93,8 @@ const STATEMENT_TABLES: TableName[] = tablesOf(
 const RELATED_TABLES: TableName[] = tablesOf(
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
   INVOICE_TABLES, 'invoice_lines', TAX_TABLES, 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
+  // De qué cuenta vino o a cuál pasó.
+  'audit_log',
 );
 /** De lo que sale un mes fiscal: casi todo lo que se anota. */
 export const FISCAL_TABLES: TableName[] = tablesOf(

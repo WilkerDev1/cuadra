@@ -1,7 +1,7 @@
 import { Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { errorMessage } from '../../../app/data/errorMessage';
+import { errorToast } from '../../../app/data/errorMessage';
 import { useCurrency, usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
 import { useMoment } from '../../../app/moments';
@@ -65,7 +65,7 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
     const [error] = await linkExpected(cuadra, expected, now);
     setLinked(now);
     if (error === undefined) pushToast({ message: 'import.expected.done', params: { n: expected.length } });
-    else pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+    else pushToast(errorToast(error, t));
     setBusy(null);
   };
 

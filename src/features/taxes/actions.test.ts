@@ -2,6 +2,7 @@
 // nombres y números inventados.
 import { describe, expect, it } from 'vitest';
 import { fiscalKit, ncf, OWN, type FiscalKit } from '../../test/fiscalKit';
+import { isDomainError } from '../../core';
 import { attachEcfUndoable, taxIdUndoable } from './actions';
 import { heldIsr } from './model';
 
@@ -30,6 +31,30 @@ describe('deshacer un comprobante electrónico', () => {
     const undo = await attachEcfUndoable(k.cuadra, k.ws, { transactionId: id }, xml('11800.00', '1800.00'), k.field.reference, 'Deshecho');
     await undo();
     expect((await paper(k, id)).taxes).toBe(1);
+  });
+});
+
+describe('deshacer un comprobante electrónico con el mes ya cerrado', () => {
+  const code = async (p: Promise<unknown>) => p.then(() => null, (e: unknown) => (isDomainError(e) ? e.code : e));
+
+  it('de un movimiento, se niega y lo dice: el comprobante sigue donde se declaró', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const id = await k.buy(1_180_000, { taxes: [], date: '2026-06-05' });
+    const undo = await attachEcfUndoable(k.cuadra, k.ws, { transactionId: id }, xml('11800.00', '1800.00'), k.field.reference, 'Deshecho');
+    const before = await paper(k, id);
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    expect(await code(undo())).toBe('period_closed');
+    expect(await paper(k, id)).toEqual(before);
+  });
+  it('de un cargo a crédito, también: anular el papel movería el IT-1 cerrado', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', OTHER);
+    const { value } = await k.cuadra.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 1_180_000, date: '2026-06-05', categoryOptionId: k.cat['mercancia']!, taxes: [{ taxId: k.tax['itbis_18']! }] });
+    const target = { debtEntryId: value.entry.id };
+    const undo = await attachEcfUndoable(k.cuadra, k.ws, target, xml('11800.00', '1800.00'), k.field.reference, 'Deshecho');
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    expect(await code(undo())).toBe('period_closed');
+    expect((await k.cuadra.vouchers.list(k.ws, { target }))[0]).toMatchObject({ number: 'E310000000001', voidedAt: null });
   });
 });
 
