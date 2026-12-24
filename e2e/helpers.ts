@@ -116,10 +116,9 @@ export async function quickExpense(page: Page, ws: string, mobile: boolean, amou
   await expect(form).toBeHidden();
 }
 
-/** Busca en la lista de Movimientos: en el teléfono el campo se abre desde su icono. */
-export async function searchList(page: Page, mobile: boolean, text: string): Promise<void> {
+/** Busca en la lista de Movimientos: el campo está siempre a la vista, también en el teléfono. */
+export async function searchList(page: Page, _mobile: boolean, text: string): Promise<void> {
   const main = page.getByRole('main');
-  if (mobile) await main.getByRole('button', { name: 'Buscar en la lista' }).click();
   await main.getByRole('searchbox').fill(text);
   await main.getByRole('searchbox').press('Enter');
 }

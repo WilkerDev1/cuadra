@@ -92,7 +92,7 @@ test('con el archivo: se anota lo que falta, se deja fuera lo devuelto, se termi
 
   // Desde el movimiento se vuelve a ella, y ahí se dice por qué ya no cambia.
   await main.getByRole('link', { name: /COMISION POR TRANSFERENCIA ACH/ }).first().click();
-  const movement = sheet(page, mobile, 'Movimiento');
+  const movement = sheet(page, mobile, 'Salida');
   await expect(movement.getByText(/Está conciliado con el banco/)).toBeVisible();
   await expect(movement.getByRole('button', { name: 'Reabrir' })).toBeVisible();
   await movement.getByRole('link', { name: 'Ver la conciliación' }).click();

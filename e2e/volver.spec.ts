@@ -6,7 +6,8 @@ import { chooseItem, sheet } from './helpers';
 
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('main').getByRole('heading', { level: 1, name });
 const rows = (page: Page) => page.getByRole('main').locator('a.lg-t__link, .ui-row__main').filter({ visible: true });
-const detail = (page: Page, mobile: boolean) => sheet(page, mobile, /^Movimiento/);
+/** La ficha se llama como lo que es. */
+const detail = (page: Page, mobile: boolean) => sheet(page, mobile, /^(Entrada|Salida|Transferencia)$/);
 const duplicate = async (page: Page, mobile: boolean) => {
   await detail(page, mobile).getByRole('button', { name: 'Más acciones' }).click();
   await chooseItem(page, 'Duplicar');
@@ -37,7 +38,8 @@ test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', 
   // Una fila de en medio, que solo existe porque la lista está desplazada.
   const at = Math.floor((await rows(page).count()) / 2);
   const row = rows(page).nth(at);
-  const name = (await row.innerText()).split('\n')[0] ?? '';
+  // El concepto, no la primera línea de la fila: la cifra va antes.
+  const name = await row.locator('.ui-row__title').innerText();
   await row.click();
   await expect(page).toHaveURL(/\/movimientos\/[\w-]+$/);
   // `dispatchEvent`: el clic de Playwright puede desplazar la lista de detrás antes de salir, y aquí se mide su sitio.

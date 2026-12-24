@@ -1,7 +1,7 @@
 // Datos de ejemplo de la galería (rotulados «Ejemplo» en pantalla). Montos en unidad menor.
 import type { Field } from '../../../core/types';
 import { addDays } from '../../../core';
-import type { BarDatum, DayFlow, LinePoint, ProjectionPoint } from '../../../ui';
+import type { BarDatum, DayFlow, LinePoint, ProjectionPoint, RhythmColumn } from '../../../ui';
 
 export const TODAY = '2026-11-26';
 
@@ -62,3 +62,22 @@ export const AHEAD: ProjectionPoint[] = Array.from({ length: 30 }, (_, i) => ({
   date: addDays(TODAY, i),
   balanceMinor: 1_850_000 - Math.floor(i / 3) * 240_000 + (i >= 19 ? 2_400_000 : 0),
 }));
+
+/** Noviembre día por día para el dibujo de los días: hasta hoy, lo movido; después, lo que ya tiene fecha (hueco). */
+export const RHYTHM: RhythmColumn[] = Array.from({ length: 30 }, (_, i) => {
+  const date = addDays('2026-11-01', i);
+  const day = i + 1;
+  const weekend = i % 7 === 0 || i % 7 === 6;
+  const flow = date > TODAY ? undefined : FLOWS[i];
+  const later = day === 28 ? { inMinor: 0, outMinor: 3_500_000 } : day === 30 ? { inMinor: 4_200_000, outMinor: 0 } : null;
+  return {
+    id: date,
+    label: `${day} nov, ${flow === undefined ? (later === null ? 'nada' : 'con fecha de más adelante') : 'lo que entró y salió'}`,
+    inMinor: flow?.inMinor ?? 0,
+    outMinor: flow?.outMinor ?? 0,
+    later,
+    tick: day === 1 || day % 5 === 0 ? String(day) : null,
+    now: date === TODAY,
+    weekend,
+  };
+});

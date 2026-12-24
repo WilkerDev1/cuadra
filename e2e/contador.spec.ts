@@ -93,6 +93,7 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
 
     // Con el teclado, desde la tabla: pregunta por uno y cambia otro.
     await go(desk, `/e/${colmado}/movimientos?periodo=this_year&f=${f({ kinds: ['expense'] })}`);
+    await desk.getByRole('button', { name: 'Ver en tabla' }).click();
     const rows = desk.locator('a.lg-t__link');
     await rows.nth(1).focus();
     await desk.keyboard.press('q');
