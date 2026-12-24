@@ -153,7 +153,7 @@ function Statement({ book, range, chosen, query, top = null, doc }: StatementOf 
   if (query.isError) return <Frame book={book}><Failed retry={() => void query.refetch()} /></Frame>;
   if (doc === null) return <Frame book={book}><Skeleton rows={8} /></Frame>;
   const { blocks, currency, now, net } = doc;
-  if (!hasFigures(blocks) && doc.later === 0) return <Nothing book={book} />;
+  if (!hasFigures(blocks) && doc.later === 0) return <Nothing book={book} titles={blocks.map((b) => b.title)} />;
   const before = doc.before !== null && showsBefore(blocks, chosen) ? doc.before : null;
   // El resultado va arriba, grande: repetirlo al pie de la tabla sería la misma cifra dos veces. En el papel sí la cierra.
   const shown = net === null ? blocks : blocks.filter((b) => b.key !== 'net');

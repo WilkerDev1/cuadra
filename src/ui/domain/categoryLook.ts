@@ -8,7 +8,7 @@ import {
   ShoppingCart, Smartphone, SmartphoneCharging, Snowflake, Sofa, SprayCan, Sprout, SquareParking, Store, Tickets, Tractor, Tv, Umbrella, UserRoundMinus, UserRoundPlus, Utensils, Wifi, Wrench,
   type LucideIcon,
 } from 'lucide-react';
-import type { Tint } from '../primitives/StartTiles';
+import type { Tint } from '../primitives/Tint';
 import { hashString, spaceInitial } from './spaceTint';
 
 /**

@@ -1,7 +1,7 @@
 // Por venir: pagar lo que toca, llevar los fijos, ver hasta dónde baja el saldo, ponerse topes y apartar.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { choose } from './helpers';
+import { choose, keypad } from './helpers';
 
 /** De los espacios de ejemplo, el personal: tiene sueldo, fijos, suscripciones y una deuda. */
 async function personal(page: Page): Promise<string> {
@@ -145,16 +145,15 @@ test('espacio nuevo: cada pantalla trae lo que la llena, y el primer tope se pon
   const ws = wsFromUrl(page);
   const main = page.getByRole('main');
   await go(page, `/e/${ws}/por-venir/presupuesto`);
-  await expect(main.getByRole('heading', { name: '¿Cuánto quieres gastar al mes?' })).toBeVisible();
-  const cap = main.getByRole('button', { name: /^Tope de Supermercado y colmado/ });
-  await cap.click();
-  await main.getByRole('textbox', { name: /^Tope de Supermercado y colmado/ }).fill('12000');
-  await page.keyboard.press('Enter');
-  await expect(main.getByText('Queda del mes')).toBeVisible();
-  // Las demás siguen ahí para ponerles el suyo.
-  await expect(main.getByRole('heading', { name: 'Sin tope' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
+  await main.getByRole('button', { name: 'Tope de Supermercado y colmado' }).click();
+  await keypad(page, '12000');
+  await page.getByRole('button', { name: 'Poner tope', exact: true }).click();
+  // El primer tope queda en grande, en su pieza, y las demás categorías siguen ahí para ponerles el suyo.
+  await expect(main.getByRole('article').filter({ hasText: 'Supermercado y colmado' })).toContainText('12,000.00');
+  await expect(main.getByRole('region', { name: '¿Qué más limitas?' })).toBeVisible();
   await undo(page).click();
-  await expect(main.getByRole('heading', { name: '¿Cuánto quieres gastar al mes?' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
 
   await go(page, `/e/${ws}/por-venir/proyeccion`);
   await main.getByRole('link', { name: 'Alquiler', exact: true }).click();

@@ -45,6 +45,17 @@ export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, 
   };
 }
 
+/**
+ * Cuánto hay en Personas: `blank`, nadie con cuenta ni con nada anotado (las fichas que trae la plantilla no cuentan);
+ * `few`, tan pocos con algo pendiente que cada uno va en su pieza.
+ */
+export function crowdOf(everyone: readonly ContactSummary[], unnamed: ContactBalance, few: number): 'blank' | 'few' | 'many' {
+  const loose = positionOf(unnamed) !== null;
+  const open = everyone.filter((c) => positionOf(c) !== null).length;
+  if (open === 0) return !loose && everyone.every((c) => c.movementCount === 0 && c.owedCreditMinor === 0 && c.oweCreditMinor === 0) ? 'blank' : 'many';
+  return !loose && open <= few ? 'few' : 'many';
+}
+
 export interface PeopleGroup {
   id: Standing;
   items: ContactSummary[];
@@ -80,6 +91,13 @@ export function debtStanding(d: Pick<DebtStatus, 'settledAt' | 'balanceMinor' | 
   if (d.settledAt !== null) return 'closed';
   if (d.balanceMinor <= 0) return 'clear';
   return d.overdueMinor > 0 ? 'overdue' : 'pending';
+}
+/** Cuándo vence o cómo quedó: lo que dice su fila y su pieza. */
+export function debtWhen(d: Pick<DebtStatus, 'side' | 'settledAt' | 'settledAs' | 'balanceMinor' | 'overdueMinor' | 'nextDueDate' | 'lastEntryDate'>, today: IsoDate, t: TFunction, money: (minor: Minor) => string): string {
+  const standing = debtStanding(d);
+  if (standing === 'closed') return t(`debts.as.${d.settledAs ?? 'paid'}`);
+  if (standing === 'clear') return d.balanceMinor < 0 ? creditText(d.side, money(-d.balanceMinor), t) : t('debts.zero');
+  return dueText(d.nextDueDate, today, t) ?? (d.lastEntryDate === null ? '' : t('contacts.last', { date: formatShortDate(d.lastEntryDate, today) }));
 }
 /** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
 export const isRealDebt = (d: Pick<DebtStatus, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;

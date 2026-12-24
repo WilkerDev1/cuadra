@@ -6,7 +6,7 @@ import { toIsoDate } from '../../core';
 import { periodText } from '../../app/data/period';
 import { useT } from '../../i18n';
 import { formatDate, formatDayMonth } from '../../i18n/format';
-import { AmountText, EmptyState, MoneyNotes, Table, type TableColumn } from '../../ui';
+import { AmountText, MoneyNotes, Table, type TableColumn } from '../../ui';
 import { chunkByMonth, filterLines, hasSection, joinNames, lowerFirst, withRunningBalances } from './model';
 
 export interface ReportPaperProps {
@@ -19,7 +19,8 @@ export interface ReportPaperProps {
   zoom?: number | null | undefined;
 }
 
-const isZeroLine = (l: StatementLine) => Object.values(l).every((v) => v === 0);
+// Las líneas por cuenta traen además su cuenta: solo se miran las cifras.
+const isZeroLine = (l: StatementLine) => Object.values(l).every((v) => typeof v !== 'number' || v === 0);
 
 /** ¿Hay algo que mostrar? Un informe sin cuentas con cifras no tiene estado que contar. */
 export function isEmptyReport(doc: ReportDocument): boolean {
@@ -107,7 +108,7 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
 
         {empty ? (
           <>
-            <EmptyState variant="no-results" message={t('doc.empty')} rows={3} />
+            <BlankStatement t={t} />
             {/* Puede que lo único del periodo sea lo ya fechado. */}
             {doc.scheduled === null ? null : <MoneyNotes todayMinor={0} scheduledMinor={doc.scheduled.balanceMinor} currency={currency} notation="parens" />}
           </>
@@ -166,6 +167,33 @@ const Amount = ({ minor, currency, kind, rule, voided }: { minor: number; curren
   // En papel no hay color: la transferencia sale entre corchetes para no confundirse con una entrada o salida.
   return kind === 'transfer' ? <span className="rep-xfer">{amount}</span> : amount;
 };
+
+/** La tabla del informe sin renglones: el papel es el mismo, sin escribir. */
+function BlankStatement({ t }: { t: T }) {
+  const columns = ['account', 'opening', 'in', 'out', 'closing'] as const;
+  return (
+    <Section title={t('doc.statement')}>
+      <table className="rep-blank">
+        <caption className="visually-hidden">{t('doc.statement')}</caption>
+        <thead>
+          <tr>
+            {columns.map((c) => <th key={c} scope="col">{t(`doc.col.${c}`)}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td colSpan={columns.length}>{t('doc.empty')}</td>
+          </tr>
+          {[1, 2, 3].map((n) => (
+            <tr key={n} aria-hidden="true">
+              {columns.map((c) => <td key={c} />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  );
+}
 
 // ── Estado por cuenta ───────────────────────────────────────────────────────────────────
 

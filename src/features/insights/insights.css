@@ -250,3 +250,11 @@
 .hormiga__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
 .hormiga__cap { justify-self: start; }
 .hormiga__sum { display: grid; justify-items: start; gap: var(--s-1); padding-block-end: var(--s-3); }
+
+/* El libro que empieza: el eje de las barras sin barras, y luego la hoja con lo que hay */
+.ins-blank { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: minmax(7rem, 1fr) auto; grid-auto-flow: column; column-gap: var(--s-2); padding: var(--s-4); border-radius: var(--shape-xl); background: var(--card); }
+.ins-blank > span { grid-row: 2; padding-block-start: var(--s-2); border-block-start: 2px solid var(--c-outline); color: var(--c-on-surface-variant); font: var(--type-label-lg); text-align: center; overflow: clip; }
+.ins-blank > .is-now { color: var(--c-on-surface); border-block-start-color: var(--c-on-surface); font-weight: var(--w-bold); }
+.ins-first { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+.ins-first .ui-leaf { --leaf-sum: 8rem; padding: var(--s-2) var(--s-4) var(--s-3); border-radius: var(--shape-xl); background: var(--card); }
+

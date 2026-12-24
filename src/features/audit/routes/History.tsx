@@ -140,7 +140,6 @@ export function Component() {
         <Skeleton label={t('loading')} rows={6} />
       ) : entries.length === 0 ? (
         <EmptyState
-          variant={isFiltered(filters) ? 'no-results' : 'first-use'}
           message={t(quick === 'voided' ? 'emptyVoided' : isFiltered(filters) ? 'emptyFiltered' : 'empty')}
           {...(isFiltered(filters) ? { action: <Button onClick={() => setFilters(NO_FILTERS)}>{t('clear')}</Button> } : {})}
         />

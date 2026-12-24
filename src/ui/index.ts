@@ -17,8 +17,8 @@ export { Fab, Toolbar } from './primitives/Fab';
 export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitives/Fab';
 
 // Estructura
-export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
-export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
+export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, Skeleton } from './primitives/Layout';
+export type { PageHeaderProps, StackProps, CardProps, BannerProps, SkeletonProps } from './primitives/Layout';
 export { PageCreateButton } from './primitives/PageCreate';
 export type { PageCreate } from './primitives/PageCreate';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
@@ -55,8 +55,14 @@ export type { SortItem } from './primitives/Sortable';
 export { Shelf } from './primitives/Shelf';
 export type { ShelfItem, ShelfProps } from './primitives/Shelf';
 export { ChoiceTiles } from './primitives/ChoiceTiles';
-export { StartTiles, TintMark, tintVars } from './primitives/StartTiles';
-export type { StartTile, StartTilesProps, Tint, TintMarkProps } from './primitives/StartTiles';
+export { EmptyState, StartLead, tap } from './primitives/Empty';
+export type { EmptyStateProps, StartTile } from './primitives/Empty';
+export { LeafRows } from './primitives/Leaf';
+export type { LeafRow } from './primitives/Leaf';
+export { FEW, Hole, Piece, Pieces } from './primitives/Piece';
+export type { PieceProps } from './primitives/Piece';
+export { TintMark, tintVars } from './primitives/Tint';
+export type { Tint, TintMarkProps } from './primitives/Tint';
 export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 
 // Encima de la pantalla
@@ -91,7 +97,7 @@ export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';
-export { PersonMark } from './domain/PersonMark';
+export { PersonMark, personTint } from './domain/PersonMark';
 export { CategoryMark } from './domain/CategoryMark';
 export type { CategoryMarkProps } from './domain/CategoryMark';
 export { categoryLook } from './domain/categoryLook';

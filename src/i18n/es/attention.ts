@@ -3,8 +3,8 @@
 export default {
   'attention.title': 'Pendientes',
   'attention.badge': '{n, plural, one {# cosa por atender} other {# cosas por atender}}',
-  'attention.see': '{n, plural, one {Ver} other {Ver los #}}',
-  'attention.seeLong': '{n, plural, one {Ver el pendiente} other {Ver los # pendientes}}',
+  'attention.see': 'Ver todo',
+  'attention.seeLong': 'Ver todos los pendientes',
   'attention.none': 'Nada pendiente',
   'attention.first': 'Lo primero',
   'attention.next': 'Lo que viene',

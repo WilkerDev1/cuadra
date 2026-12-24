@@ -28,7 +28,7 @@ export function Component() {
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
   if (data === undefined || data.tx.id !== id) return <Skeleton rows={4} />;
   const { voucher } = data;
-  if (voucher === null || voucher.number === null) return <EmptyState variant="no-results" message={t('taxes.voucher.none')} />;
+  if (voucher === null || voucher.number === null) return <EmptyState message={t('taxes.voucher.none')} />;
   return <Form key={voucher.id} {...data} voucher={voucher} />;
 }
 

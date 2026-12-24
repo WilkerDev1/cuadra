@@ -70,7 +70,7 @@ export function LedgerPane({ view }: { view: LedgerView }) {
         </p>
       </div>
       {lines.length === 0 ? (
-        <EmptyState message={t('books.ledger.empty')} rows={2} />
+        <EmptyState message={t('books.ledger.empty')} />
       ) : compact ? (
         <LedgerList book={book} lines={lines} running={!byPeriod} />
       ) : (

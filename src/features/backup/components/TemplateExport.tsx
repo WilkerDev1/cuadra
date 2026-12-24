@@ -80,7 +80,7 @@ export function TemplateExport({ workspaceId, title }: { workspaceId?: string; t
       </div>
 
       {workspaceId === undefined && workspaces.isSuccess && list.length === 0 ? (
-        <EmptyState message={t('backup.tpl.noSpaces')} rows={3} />
+        <EmptyState message={t('backup.tpl.noSpaces')} />
       ) : null}
       {workspaces.isPending ? (
         <p className="bk-note" role="status">

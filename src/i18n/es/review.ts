@@ -148,7 +148,8 @@ export default {
   'review.ask.done': 'Pregunta anotada',
 
   'review.questions.title': 'Preguntas',
-  'review.questions.empty': 'No hay preguntas sin contestar.',
+  'review.questions.empty': 'Nada por contestar',
+  'review.questions.none': 'Ninguna pregunta',
   'review.questions.shareTitle': 'Preguntas sobre {name}',
   'review.questions.copied': 'Preguntas copiadas',
   'review.questions.shareFailed': 'No se pudo compartir.',

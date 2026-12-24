@@ -6,12 +6,14 @@ import { usePostMany } from '../../../app/data/answers';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useListKeys } from '../../../app/state/useListKeys';
-import type { ForecastView, IsoDate, PaydayView } from '../../../core';
+import { addDays, type ForecastView, type IsoDate, type PaydayView } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatDayMonth } from '../../../i18n/format';
 import { AmountText, Banner, Button, EmptyState, HeroAmount, List, ListGroup, PageHeader, Skeleton } from '../../../ui';
 import { bulkOf, groupAgenda, refKey, splitDay, type AgendaGroup } from '../logic/agenda';
 import { newFixedPath } from '../logic/form';
@@ -25,6 +27,8 @@ import '../upcoming.css';
 /** Hasta dónde mira la lista. Con el cobro más lejos (quien cobra al mes), un tramo más. */
 const NEAR = 30;
 const FAR = 60;
+/** Los tramos que se proyectan, de menos a más. */
+const SPANS = [NEAR, FAR, 90] as const;
 
 export function Component() {
   const t = useT();
@@ -33,11 +37,14 @@ export function Component() {
   const today = useToday();
   const payday = useCuadraQuery(queryDefs.payday(ws, NEAR));
   const far = (payday.data?.days ?? 0) > NEAR;
-  const forecast = useCuadraQuery({ ...queryDefs.forecast(ws, { days: far ? FAR : NEAR }), enabled: payday.data !== undefined });
+  const [longer, setLonger] = useState(0);
+  const span = SPANS[Math.min((far ? 1 : 0) + longer, SPANS.length - 1)]!;
+  const forecast = useCuadraQuery({ ...queryDefs.forecast(ws, { days: span }), enabled: payday.data !== undefined, keepPrevious: true });
   const fixed = useCuadraQuery(queryDefs.schedules(ws));
   const wide = atLeast(useBreakpoint(), 'expanded');
   const [day, setDay] = useState<IsoDate | null>(null);
 
+  const bare = <PageHeader title={t('upcoming.agenda')} />;
   const header = (
     <PageHeader
       title={t('upcoming.agenda')}
@@ -54,10 +61,11 @@ export function Component() {
         </Banner>
       </div>
     );
+  // Hasta saber si hay algo, ni el vacío ni el botón de crear.
   if (payday.data === undefined || forecast.data === undefined || fixed.data === undefined)
     return (
       <div className="up">
-        {header}
+        {bare}
         <Skeleton rows={7} />
       </div>
     );
@@ -67,18 +75,31 @@ export function Component() {
   if (groups.length === 0 && fixed.data.every((s) => s.status === 'ended' || s.status === 'finished'))
     return (
       <div className="up">
-        {header}
+        {bare}
         <ArrivalLine />
-        <StartFixed />
+        <StartFixed
+          extra={[
+            { id: 'san', label: t('upcoming.start.san'), ...thingMark('san'), module: 'san', to: `/e/${ws}/personas/sanes/nuevo` },
+            { id: 'invoice', label: t('upcoming.start.invoice'), ...thingMark('invoice'), tint: 3, module: 'invoices', to: `/e/${ws}/facturas/nueva` },
+          ]}
+        />
       </div>
     );
   return (
     <div className="up">
       {header}
-      <Owed payday={payday.data} />
+      {/* Sin nada a la vista, un cero en grande solo repite la línea de abajo. */}
+      {groups.length === 0 && payday.data.outMinor === 0 ? null : <Owed payday={payday.data} />}
       <ArrivalLine />
       <div className="up-two">
-        {groups.length === 0 ? <EmptyState variant="no-results" message={t('upcoming.nothing', { days: far ? FAR : NEAR })} /> : <Groups groups={groups} payday={payday.data} day={day} />}
+        {groups.length === 0 ? (
+          <EmptyState
+            message={t('upcoming.nothing', { date: formatDayMonth(addDays(today, span)) })}
+            {...(span === SPANS[SPANS.length - 1] ? {} : { action: <Button variant="ghost" loading={forecast.isFetching} onClick={() => setLonger((n) => n + 1)}>{t('upcoming.nothing.more')}</Button> })}
+          />
+        ) : (
+          <Groups groups={groups} payday={payday.data} day={day} />
+        )}
         {wide ? <Side view={forecast.data} day={day} onDay={setDay} /> : null}
       </div>
     </div>

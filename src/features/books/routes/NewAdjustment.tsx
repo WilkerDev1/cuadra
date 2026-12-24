@@ -11,17 +11,19 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { addDays, Money, type AdjustmentInput, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate, getLocale } from '../../../i18n/format';
+import { formatDate, formatMonthName, getLocale } from '../../../i18n/format';
 import { Banner, Button, DateField, Field, IconButton, Input, SheetSave, Skeleton, Stamp } from '../../../ui';
 import { useAdjust } from '../actions';
 import { AccountPicker, postable } from '../components/AccountPicker';
 import { booksDefs, useBook } from '../data';
-import { checkDraft, emptyLine, fillMissing, isBlank, type Draft, type DraftLine, type DraftProblem } from '../model';
+import { checkDraft, emptyLine, fillMissing, isBlank, isTemplate, templateDraft, type Draft, type DraftLine, type DraftProblem } from '../model';
 import '../books.css';
 
 const fieldId = (p: DraftProblem) => (p.line === undefined ? `adj-${p.at === 'memo' || p.at === 'date' ? p.at : 'balance'}` : `adj-${p.at}-${p.line}`);
 
 export function Component() {
+  const t = useT();
+  const ws = useWorkspaceId();
   const cuadra = useCuadra();
   const today = useToday();
   const currency = useCurrency();
@@ -29,12 +31,18 @@ export function Component() {
   const from = search.get('de');
   const as = search.get('como') === 'revertir' ? 'reverse' : 'repeat';
   const write = useWrite();
+  const template = search.get('plantilla');
+  const catalog = useBook(booksDefs.catalog(ws)).data;
+  // Una plantilla necesita las cuentas antes de poder escribirlas.
+  const ready = !isTemplate(template) || catalog !== undefined;
   const [start, setStart] = useState<Draft | null>(null);
   useEffect(() => {
     let alive = true;
     const blank = (): Draft => ({ date: today, memo: '', lines: [emptyLine(1), emptyLine(2)] });
-    if (from === null) setStart(blank());
-    else {
+    if (from === null) {
+      if (!ready) return;
+      setStart(isTemplate(template) ? templateDraft(template, postable(catalog), today, t(`books.adjust.tpl.${template}.memo`, { month: formatMonthName(Number(today.slice(5, 7))).toLocaleLowerCase(getLocale()) })) : blank());
+    } else {
       cuadra.books.draftFrom(from, as).then(
         (d: AdjustmentInput) => {
           if (alive) setStart({ date: d.date, memo: d.memo, lines: d.lines.map((l, i) => ({ key: i + 1, accountId: l.ledgerAccountId, debit: write(l.debitMinor ?? 0), credit: write(l.creditMinor ?? 0), note: l.note ?? '' })) });
@@ -43,8 +51,8 @@ export function Component() {
       );
     }
     return () => { alive = false; };
-  }, [from, as, currency.code]);
-  return start === null ? <Skeleton rows={4} /> : <Form key={`${from}:${as}`} start={start} />;
+  }, [from, as, currency.code, template, ready]);
+  return start === null ? <Skeleton rows={4} /> : <Form key={`${from}:${as}:${template}`} start={start} />;
 }
 
 /** Un monto tal como se escribe en su campo. Cero es vacío. */
