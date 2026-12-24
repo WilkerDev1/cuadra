@@ -41,6 +41,8 @@ export function Component() {
   const [text, setText] = useState(() => t('review.ask.what'));
   const [missing, setMissing] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  // `isPending` llega un instante tarde: dos Ctrl Enter seguidos dejarían dos preguntas.
+  const sending = useRef(false);
   const ask = useCuadraMutation((c, value: string) => c.questions.ask({ workspaceId: ws, transactionIds: ids, text: value }), { successToast: 'review.ask.done' });
   const change = (value: string) => {
     setText(value);
@@ -48,16 +50,18 @@ export function Component() {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (ask.isPending) return;
+    if (sending.current) return;
     if (text.trim() === '') {
       setMissing(true);
       return area.current?.focus();
     }
+    sending.current = true;
     ask.mutate(text, {
       onSuccess: () => {
         setDirty(false);
         close();
       },
+      onError: () => (sending.current = false),
     });
   };
   return (

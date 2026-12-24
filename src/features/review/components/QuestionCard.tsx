@@ -58,7 +58,13 @@ export function QuestionCard({ question: q, book, currency, onDone }: { question
   const answer = useCuadraMutation((c, a: QuestionAnswer) => c.questions.answer(q.id, a), {
     successToast: (r) => (r.skipped > 0 ? { key: 'review.questions.skipped', params: { n: r.skipped } } : 'review.questions.answered'),
   });
-  const reply = (a: QuestionAnswer) => answer.mutate(a, { onSuccess: () => onDone?.() });
+  // `isPending` llega un instante tarde: dos Enter seguidos contestarían dos veces.
+  const replying = useRef(false);
+  const reply = (a: QuestionAnswer) => {
+    if (replying.current) return;
+    replying.current = true;
+    answer.mutate(a, { onSuccess: () => onDone?.(), onSettled: () => (replying.current = false) });
+  };
 
   const onPhoto = async (file: File | undefined) => {
     const first = q.movements[0];

@@ -1,4 +1,5 @@
 import { Building2, Calculator, FileUp, HandHeart, Square, Store, Wallet, type LucideIcon } from 'lucide-react';
+import { useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -20,6 +21,13 @@ export function Component() {
     const taken = (await c.workspaces.list({ includeArchived: true })).map((w) => w.name);
     return c.templates.apply(file.id, { name: freeName(file.name, taken), currency: currencyFor(navigator.languages) });
   });
+  // Dos toques seguidos no crean dos.
+  const creating = useRef(false);
+  const start = (file: TemplateFile) => {
+    if (creating.current) return;
+    creating.current = true;
+    create.mutate(file, { onSuccess: (m) => void navigate(`/e/${m.value.id}`, { replace: true, viewTransition: true }), onError: () => (creating.current = false) });
+  };
   return (
     <div className="start-list">
       <PageHeader title={t('onboarding.templates')} />
@@ -30,9 +38,7 @@ export function Component() {
             icon={ICON[file.id] ?? Building2}
             title={file.name}
             chevron
-            onOpen={() => {
-              if (!create.isPending) create.mutate(file, { onSuccess: (m) => void navigate(`/e/${m.value.id}`, { replace: true, viewTransition: true }) });
-            }}
+            onOpen={() => start(file)}
           />
         ))}
         <ListItem icon={FileUp} title={t('onboarding.templates.file')} chevron onOpen={() => void navigate('/plantillas', { viewTransition: true })} />
