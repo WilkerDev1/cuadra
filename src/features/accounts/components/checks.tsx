@@ -13,10 +13,9 @@ import { formatShortDate } from '../../../i18n/format';
 import { AmountText, List, ListItem } from '../../../ui';
 import { checkOf, checksOf, type Check } from '../logic/accounts';
 
-/** Conciliar se ofrece cuando exista `conciliaciones/:id`; hasta entonces no hay botón, ni aviso de retraso. */
-export const reconciles = (ws: Id): boolean => entityPath(ws, 'reconciliation', 'x') !== null;
-export const checkPath = (ws: Id, account: Pick<AccountWithBalance, 'id' | 'type'>): string | null =>
-  checkOf(account.type) === 'count' ? `/e/${ws}/cuentas/${account.id}/contar` : reconciles(ws) ? `/e/${ws}/cuentas/${account.id}/conciliar` : null;
+/** El efectivo se cuenta; lo demás se concilia. */
+export const checkPath = (ws: Id, account: Pick<AccountWithBalance, 'id' | 'type'>): string =>
+  `/e/${ws}/cuentas/${account.id}/${checkOf(account.type) === 'count' ? 'contar' : 'conciliar'}`;
 
 export function useChecks(accountId: Id): Check[] | undefined {
   const ws = useWorkspaceId();

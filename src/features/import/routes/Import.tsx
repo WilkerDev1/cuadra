@@ -285,7 +285,6 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   // Desde «Conciliar» vale cualquier lista; desde Traer, solo un estado de cuenta. Un archivo del banco con varias cuentas
   // se queda como está.
   const reconcilable =
-    entityPath(ws, 'reconciliation', 'x') !== null &&
     source !== null &&
     (source.kind === 'text' ? wanted : source.statement ? wanted || source.file !== null : wanted && source.reconciled === null);
   const inputOf = async (from: Source): Promise<StatementInput> => {

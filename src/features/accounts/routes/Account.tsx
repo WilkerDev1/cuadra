@@ -119,12 +119,10 @@ function Account({ account }: { account: AccountWithBalance }) {
       )}
       {archived || held ? null : (
         <div className="acc-actions">
-          {checkTo === null ? null : (
-            <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(checkTo)}>
-              {t(check === 'count' ? 'accounts.action.countShort' : standing?.openStatementId == null ? 'accounts.action.reconcile' : 'accounts.action.resume')}
-            </Button>
-          )}
-          <Button size="lg" variant={checkTo === null && !owes ? 'filled' : 'secondary'} onClick={() => go(`/e/${ws}/transferencia?cuenta=${id}`)}>
+          <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(checkTo)}>
+            {t(check === 'count' ? 'accounts.action.countShort' : standing?.openStatementId == null ? 'accounts.action.reconcile' : 'accounts.action.resume')}
+          </Button>
+          <Button size="lg" variant="secondary" onClick={() => go(`/e/${ws}/transferencia?cuenta=${id}`)}>
             {t('accounts.action.transfer')}
           </Button>
         </div>
