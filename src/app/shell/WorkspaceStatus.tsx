@@ -33,7 +33,6 @@ export function WorkspaceStatus() {
       </Card>
       <EmptyState
         message={t('status.empty')}
-        rows={3}
         {...(import.meta.env.DEV ? { action: <Link to="/_ui">{t('status.gallery')}</Link> } : {})}
       />
     </div>

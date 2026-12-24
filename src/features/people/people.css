@@ -7,6 +7,18 @@
 .ppl-loose { margin-block-start: var(--s-3); }
 .ppl-search { max-inline-size: 28rem; }
 
+/* En blanco: las dos mitades de siempre, con sus renglones por llenar. Cada una abre lo suyo. */
+.ppl-halves > .ui-inout__half { grid-template-rows: auto 1fr; align-content: stretch; justify-items: stretch; gap: var(--s-2); padding: var(--s-4); text-decoration: none; touch-action: manipulation; }
+.ppl-halves > :active { border-radius: var(--shape-lg); }
+.ppl-halves .ui-leaf { display: grid; grid-auto-rows: minmax(3rem, 1fr); }
+.ppl-halves .ui-leaf > li { display: grid; }
+.ppl-halves .ui-inout__label { font: var(--type-title-lg); }
+
+/* La hoja asoma por arriba y se corta con la pieza */
+.ppl-sheet { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; max-block-size: 15rem; border-radius: var(--shape-sm); overflow: clip; }
+.ui-lead .ppl-sheet { block-size: 0; min-block-size: 15rem; max-block-size: none; }
+.ui-piece .ppl-sheet { block-size: 0; min-block-size: max(16rem, 100%); max-block-size: none; }
+
 /* Dos que parecen la misma: lo que son a un lado y qué hacer al otro. */
 .ppl-alike { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); padding-block: var(--s-3); border-block: 1px solid var(--c-outline-variant); }
 .ppl-alike > p { display: grid; gap: var(--s-1); min-inline-size: 0; overflow-wrap: anywhere; }

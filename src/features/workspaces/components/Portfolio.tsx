@@ -66,7 +66,7 @@ export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
         />
       </div>
       {shown.length === 0 ? (
-        <EmptyState variant="no-results" rows={2} message={t(query.trim() === '' ? 'workspaces.clients.done' : 'workspaces.noMatch')} />
+        <EmptyState message={t(query.trim() === '' ? 'workspaces.clients.done' : 'workspaces.noMatch')} />
       ) : wide ? (
         <div ref={keys.ref} className="wsp-clients__table">
           <Table

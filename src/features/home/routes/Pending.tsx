@@ -18,7 +18,7 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import { attentionTotals } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatRelativeDay } from '../../../i18n/format';
-import { Banner, Button, cx, Disclosure, DoneMark, InOut, List, ListGroup, ListItem, PageHeader, Skeleton, SpaceMark } from '../../../ui';
+import { Banner, Button, cx, Disclosure, EmptyState, InOut, List, ListGroup, ListItem, PageHeader, Skeleton, SpaceMark } from '../../../ui';
 import { FirstUp } from '../components/FirstUp';
 import { PendingIcon, PendingMark, SourceMark } from '../components/PendingMark';
 import { PendingRow } from '../components/PendingRow';
@@ -131,17 +131,11 @@ function PostAll({ refs }: { refs: Parameters<ReturnType<typeof usePostMany>['mu
   );
 }
 
-/** Nada por hacer. Si se acaba de terminar, la marca se dibuja; lo dejado para otro día no está hecho. */
+/** Nada por hacer. Lo dejado para otro día no está hecho: ahí no hay nada que celebrar. */
 function AllDone({ data }: { data: Pending }) {
   const t = useT();
   if (data.lines.length > 0) return null;
-  const snoozed = data.later.length > 0;
-  return (
-    <div className="pend-alldone" role="status">
-      {snoozed ? null : <DoneMark size="4rem" play />}
-      <p className="t-headline">{t(snoozed ? 'attention.later.only' : 'attention.none')}</p>
-    </div>
-  );
+  return data.later.length > 0 ? <EmptyState message={t('attention.later.only')} /> : <EmptyState kind="clear" message={t('attention.none')} />;
 }
 
 /** Con la lista casi vacía, lo siguiente que viene: quien entra a mirar se va sabiendo hasta cuándo está tranquilo. */

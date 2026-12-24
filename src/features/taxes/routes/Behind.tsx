@@ -55,7 +55,7 @@ export function Component() {
 
 function Gone() {
   const t = useT();
-  return <EmptyState variant="no-results" message={t('taxes.behind.gone')} />;
+  return <EmptyState message={t('taxes.behind.gone')} />;
 }
 
 function useTitle(title: string) {
@@ -116,7 +116,7 @@ function Rows({ rows, label, rounding = 0 }: { rows: readonly Row[]; label: stri
   const ws = useWorkspaceId();
   const currency = useCurrency();
   const [shown, setShown] = useState(PAGE);
-  if (rows.length === 0) return <EmptyState variant="no-results" message={t('taxes.behind.none')} />;
+  if (rows.length === 0) return <EmptyState message={t('taxes.behind.none')} />;
   return (
     <>
       <List label={label}>

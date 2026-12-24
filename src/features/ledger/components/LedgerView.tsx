@@ -25,7 +25,7 @@ import type { RowCtx } from './rowParts';
 import { TotalsBar } from './TotalsBar';
 import { useVoid } from './useVoid';
 
-const PAGE = 200;
+export const PAGE = 200;
 /** Desde cuántos rem es una tabla. */
 const TABLE_MIN = 40;
 
@@ -146,7 +146,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
         <EmptyLedger
           filter={filter}
           filtered={filtered}
-          message={emptyMessage ?? t('ledger.empty.first')}
+          message={emptyMessage ?? t('ledger.start.none')}
           {...(onClearFilters === undefined ? {} : { onClearFilters })}
           {...(onAllDates === undefined ? {} : { onAllDates })}
         />

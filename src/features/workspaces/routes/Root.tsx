@@ -57,6 +57,9 @@ export function Component() {
     );
   }
   if (list.data === undefined || target === null) {
+    // Al abrir la app se sigue viendo la marca de arranque: el esqueleto espera antes de pintarse y dejaba la página en
+    // blanco entre las dos.
+    if (initialEntry) return <BootScreen />;
     return (
       <div className="wsp">
         <Skeleton label={t('workspaces.loading')} />
@@ -178,7 +181,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
           }
         />
       ) : shown.length === 0 ? (
-        <EmptyState variant="no-results" message={t('workspaces.noMatch')} rows={3} />
+        <EmptyState message={t('workspaces.noMatch')} />
       ) : (
         <ul className="wsp-list" role="list">
           {shown.map((ws) => (

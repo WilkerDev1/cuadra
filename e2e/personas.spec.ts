@@ -85,7 +85,7 @@ test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla co
   await page.getByRole('switch', { name: /^Facturas/ }).check();
 
   await go(page, `/e/${colmado}/facturas`);
-  await page.getByRole('button', { name: 'Hacer la primera factura' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Una factura' }).click();
   const task = page.getByRole('dialog');
   // Falta todo: lo dice en su sitio y lleva allí, sin perder nada.
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();

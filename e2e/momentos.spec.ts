@@ -145,7 +145,7 @@ test('terminar las preguntas: lo oye el lector una vez, sin aviso', async ({ pag
   await forget(page);
   await page.getByRole('button', { name: 'Saltar' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
-  await expect(page.getByRole('region', { name: 'Para empezar' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '¿Cuánto tienes?' })).toBeVisible();
   await page.waitForTimeout(600);
   const h = await heard(page);
   expect(h.toasts).toEqual([]);

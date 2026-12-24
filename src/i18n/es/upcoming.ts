@@ -79,6 +79,13 @@ export default {
   'upcoming.start.phone': 'Teléfono',
   'upcoming.start.school': 'Colegio',
   'upcoming.start.salary': 'Sueldo',
+  'upcoming.start.payroll': 'Nómina',
+  'upcoming.start.premises': 'Local',
+  'upcoming.start.loan': 'Préstamo',
+  'upcoming.start.none': 'Ningún fijo',
+  'upcoming.start.day': '¿Qué día se paga?',
+  'upcoming.start.dayN': 'El día {n}',
+  'upcoming.start.lastDay': 'Fin de mes',
 
   // Fijos
   'upcoming.fixed': 'Fijos',
@@ -269,7 +276,9 @@ export default {
   'upcoming.goal.missing': 'Este apartado no está en este espacio.',
   'upcoming.goal.saved': 'Apartado',
   'upcoming.goal.available': 'Disponible en tus cuentas {amount}',
+  'upcoming.goal.availableNow': 'Disponible en tus cuentas',
   'upcoming.goal.empty': '¿Para qué quieres guardar?',
+  'upcoming.goal.none': 'Nada apartado',
   'upcoming.goal.more': '¿Y para qué más?',
   'upcoming.goal.common.emergency': 'Emergencias',
   'upcoming.goal.common.christmas': 'Navidad',

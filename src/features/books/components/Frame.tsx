@@ -101,7 +101,7 @@ export function Nothing({ book }: { book: BookId }) {
       {from === null ? (
         <EmptyState message={t('books.empty.ever')} />
       ) : (
-        <EmptyState variant="no-results" message={t('books.empty')} action={<Button onClick={() => setPeriod({ preset: 'all' })}>{t('books.empty.all')}</Button>} />
+        <EmptyState message={t('books.empty')} action={<Button onClick={() => setPeriod({ preset: 'all' })}>{t('books.empty.all')}</Button>} />
       )}
     </Frame>
   );

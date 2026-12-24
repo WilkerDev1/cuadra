@@ -90,7 +90,7 @@ export function Component() {
       />
       <div ref={keys.ref}>
         {rows.length === 0 ? (
-          <EmptyState rows={2} message={t(side === 'owe' ? 'contacts.none.owe' : side === 'owed' ? 'contacts.none.owed' : 'contacts.empty')} />
+          <EmptyState message={t(side === 'owe' ? 'contacts.none.owe' : side === 'owed' ? 'contacts.none.owed' : 'contacts.empty')} />
         ) : wide ? (
           <Table variant="summary" caption={t('debts.title')} columns={columns} rows={rows} rowKey={(d) => d.id} selectedKey={opened} scroll={false} onRowClick={(d) => go(`deudas/${d.id}`)} />
         ) : (

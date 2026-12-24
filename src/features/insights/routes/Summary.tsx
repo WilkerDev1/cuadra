@@ -413,7 +413,6 @@ export function Component() {
   if (summary.isError) {
     body = (
       <EmptyState
-        variant="no-results"
         message={t('insights.error')}
         action={
           <Button variant="secondary" onClick={() => void summary.refetch()}>
@@ -429,7 +428,6 @@ export function Component() {
       <>
         {hasFilters(state.filters) ? (
           <EmptyState
-            variant="no-results"
             message={t('insights.empty.filtered')}
             action={
               <Button variant="secondary" onClick={() => setFilters({})}>
