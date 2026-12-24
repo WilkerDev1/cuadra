@@ -1,6 +1,6 @@
 // Cuentas: cuánto hay, cuál pide que la mires y su orden a mano. Hasta tres, cada una en su pieza; desde cuatro, tabla en
 // ancho y lista en estrecho. Sin ninguna, se pregunta dónde está el dinero.
-import { checkPath, reconciles } from '../components/checks';
+import { checkPath } from '../components/checks';
 import { Archive, ArrowLeftRight, ChevronRight, ListOrdered, Pencil } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
