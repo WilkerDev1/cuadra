@@ -231,7 +231,7 @@ cuadra/
     │   ├── ledger/              # P-05 lista, ficha, dividir, cambiar varios, filtros guardados y lotes
     │   ├── capture/             # P-06 formulario + teclado, P-07 anotar varios, P-08 transferencia
     │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
-    │   ├── insights/            # P-10 resumen configurable con gráficas
+    │   ├── insights/            # P-10 resumen que se abre por dentro, hasta los movimientos
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
@@ -1743,6 +1743,8 @@ export interface AttentionService {
 
 **Verificar.** `problems` trae como mucho 100, repartidos entre los tipos, y `problemCount` el total. Se puede seguir anotando mientras corre: al final, una transacción corta lee lo que haya cambiado.
 
+**Lo entregado.** `integrity.issued(ws)` lista los papeles que salieron con código, el último primero: título, fechas, cuándo y si llevan balanza. Informes y Libros lo leen para decir qué ya se entregó. No vuelve a calcular nada: para eso está `verifyCode`.
+
 **Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción. El de los libros (`books.issueCode`) guarda además la balanza de su periodo: `booksChanged` dice cuántas cuentas ya no dan lo mismo (también por un asiento o un enlace, que no mueven ningún movimiento); `null`, el código no es de libros.
 
 **Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` es lo que devuelve `attention.closing`: avisa y no impide cerrar.
@@ -2356,7 +2358,7 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | `bulk` | `reclassify` cambia un campo en muchos movimientos, por ids o por filtro, en una sola acción de historial. `dryRun` dice cuántos, cuánto suman y cuáles no se pueden y por qué. `revert` devuelve solo lo que nadie tocó después. `similar` encuentra los parecidos al que se acaba de corregir |
 | `reviews` (contador) | `openBook` abre un respaldo de espacio **con sus ids**, su cadena, sus sellos y sus códigos, y lo marca como copia (`review.copy`, un ajuste del espacio que no viaja en los respaldos). Un libro más nuevo sustituye a la copia, con copia automática antes, y vuelve a poner encima lo que no se había devuelto. `draft` enseña lo cambiado y `export` arma el archivo |
 | `reviews` (cliente) | `read` compara el archivo con el libro de hoy sin escribir nada; `apply` aplica lo decidido en una acción `review_apply` |
-| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. No entran en la huella ni impiden cerrar |
+| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. `retract` es el «Deshacer» de la última respuesta: repone la anterior y devuelve a los movimientos lo que se clasificó, salvo lo que ya se haya cambiado después. No entran en la huella ni impiden cerrar |
 | `monthClose` | Agrupa en pasos lo que dice `attention.closing` (§3.10): cuántos faltan y cuánto suman. Avisa; cerrar es `closings.close` |
 | `clients` | La cartera: los libros de clientes por urgencia. Cuenta con `core/clients/pending.ts`, igual que el registro. Las cajas sin contar se dicen, pero no retrasan el paso: para presentar no hacen falta |
 
@@ -2917,7 +2919,6 @@ export interface FeatureRoute {
   presentation?: 'page' | 'sheet' | 'task';        // sheet: hoja inferior en móvil, panel lateral en escritorio; task: a pantalla completa
   behind?: string;                                 // lista natural detrás de una hoja abierta con un enlace directo
   titleKey?: string;
-  fab?: false;                                     // sin el botón flotante «Anotar»
   keepsDraft?: true;                               // hoja con borrador: con algo escrito, pedirle otra cosa (?editar=) pregunta antes
 }
 export interface NavEntry {
@@ -2927,7 +2928,7 @@ export interface NavEntry {
   goKey?: string;                                  // atajo `g` + letra
   within?: string;                                 // id de la pantalla que la contiene: sin pestaña propia
 }
-export interface QuickAction {                      // lo que ofrece el botón "+" (FAB)
+export interface QuickAction {                      // lo que ofrece «Anotar»
   id: string; labelKey: string; icon: LucideIcon; tone: 'in' | 'out' | 'neutral';
   to: string; order: number; shortcut?: string;     // 'e' entrada, 's' salida, 't' transferencia
 }
@@ -3026,7 +3027,6 @@ Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /seguridad                           → auth          contraseña, bloqueo automático, clave de recuperación
 /_ui                                 → _gallery      galería del sistema de diseño (solo dev)
 /e/:wsId                             → home          P-03 Inicio (panel en escritorio, inicio móvil)  ?p=&d=&m=
-/e/:wsId/mas                         → shell         página «Más» (destino de la barra inferior móvil)
 /e/:wsId/cuentas                     → accounts      P-04 Cuentas
 /e/:wsId/cuentas/:accountId          → ledger        P-05 Libro de una cuenta (saldo corrido)
 /e/:wsId/movimientos                 → ledger        Todos los movimientos (filtros, vistas, exportar)  ?periodo=&cuenta=&f=&vista=
@@ -3039,7 +3039,7 @@ Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&editar=:txId&desde=:txId&monto=   → capture P-06 (hoja, alto completo en móvil)
 /e/:wsId/transferencia?desde=:txId&monto=  → capture P-08 (hoja)
 /e/:wsId/captura                     → capture       P-07 «Anotar varios»: una hoja, con el papel al lado si lo hay
-/e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen configurable (todo el estado en la URL)
+/e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen (todo el estado en la URL: `medida`, `por`, `dentro` = lo que se abrió, `vista=tabla`)
 /e/:wsId/informes                    → reports       P-11 Lista de informes
 /e/:wsId/informes/:id                → reports       Informe generado (`resumido`, `detallado` o id de vista)
 /e/:wsId/libros?libro=&periodo=&comparar= → books    Los libros, sus asientos, el catálogo y la entrega (3.11)
@@ -3059,7 +3059,7 @@ Un `:wsId` que no existe muestra «Este espacio no existe» (lo resuelve `AppShe
 Navegación (derivada del registro, sin listas fijas en el shell):
 
 - **Destinos:** ocho y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Cuentas, Personas, Análisis, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
-- **Móvil:** barra inferior de hasta cinco sitios (`useBottomBar`): caben todos o van cuatro y «Más» (`/e/:wsId/mas`). Los cuatro los dice la plantilla del espacio (`navBar` del archivo; por defecto `DEFAULT_NAV_BAR`), y el hueco de un destino sin pantallas lo toma el siguiente. «Más» lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
+- **Móvil:** el marco son dos piezas. `shell/PhoneTop`: la puerta del espacio (`SpaceDoor`), los huecos para las acciones de la página (tabla y ⋯), buscar y, debajo, el título o las pantallas hermanas con el hueco de lo que se crea. `shell/PhoneBar`: cuatro sitios (`useBottomBar`, `BAR_PLACES`) y «Anotar», en una de dos disposiciones (`prefs.phoneBar`: `center` o `pill`). Los cuatro salen del ajuste `nav.bar` del espacio o, si está vacío, de la plantilla (`navBar`; por defecto `DEFAULT_NAV_BAR`); Inicio va siempre y el hueco de un destino sin pantallas lo toma el siguiente. Lo que no cabe está detrás de la puerta (`restGroups`), que es una hoja y no una ruta. `shell/phone.ts` decide, sin pintar, qué sitios se ven, la separación de las pestañas y si hay teclado; `usePhoneFrame` recoge la cabecera al bajar. «Anotar» sale en todas las pantallas de un espacio en el que se puede escribir.
 - **Desde 600 px:** riel con espacio, Anotar, Buscar y los destinos; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Buscar (`shell/CommandPalette`):** el `<dialog>` está siempre montado; lo de dentro, solo abierto. Lo del libro lo trae `useSearch`; lo de la app (acciones, pantallas, ajustes, espacios, tema, bloquear) sale del registro en `palette.ts`. `searchView.ts` junta los dos y decide qué se ve y en qué orden, `searchActions.ts`, qué botones lleva cada cosa (con lo que su ficha deja: `record/verbs.ts`, `dueNow`, el corte de la tarjeta), `searchPlace.ts`, dónde se abre (del botón con `data-search` que esté a la vista), y `searchSeries.ts`, qué se dibuja en la ficha. Los cinco son puros. El `<dialog>` guarda el sitio de la hoja más alta y es transparente; la hoja mide lo que lleva. `SearchDrawing` pregunta por lo marcado con las consultas de siempre (`queryDefs`) y solo cuando el cursor se detiene: nunca retrasa la lista. En el teléfono abrirlo deja en el historial una entrada idéntica (`searchBack.ts`) para que Atrás cierre sin que el router navegue.

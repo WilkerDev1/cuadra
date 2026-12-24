@@ -4,6 +4,9 @@ import { t } from '../../i18n';
 import { useCuadra } from '../data/CuadraProvider';
 import { useOptionalWorkspaceId, useSpaceProfile, useWorkspace, useWorkspaceId } from '../data/hooks';
 import type { SpaceChoices } from '../data/spaceProfile';
+import { queryDefs } from '../data/queryDefs';
+import { useAsked } from '../data/useAsked';
+import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useReversible, type Undo } from '../data/useReversible';
 import { features } from './collect';
 import { arrivingCards, cardsOf, moduleDef, plannedCards, usedModules, withModules, type ModuleDef, type ModuleId } from './modules';
@@ -20,7 +23,7 @@ import {
   splitBottomBar,
   type Destination,
 } from './select';
-import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingDef, SettingsSectionDef } from './types';
+import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, NavNeed, QuickAction, Scope, SettingDef, SettingsSectionDef } from './types';
 
 // El registro es estático (se resuelve en tiempo de compilación con import.meta.glob); lo único que cambia de un espacio a
 // otro es qué módulos lleva. Una lista por combinación, siempre la misma entre renders.
@@ -49,6 +52,14 @@ export function useBottomBar(wsId?: string): { tabs: Destination[]; rest: Destin
   const { navBar } = useSpaceProfile(wsId);
   return useMemo(() => splitBottomBar(destinations, navBar), [destinations, navBar]);
 }
+
+/** Lo que el libro no tiene todavía y alguna pantalla necesita para enseñarse (`NavEntry.needs`). */
+export function useNavGaps(wsId: string | undefined): ReadonlySet<NavNeed> {
+  const asked = useCuadraQuery({ ...queryDefs.anyQuestion(wsId ?? ''), enabled: wsId !== undefined }).data;
+  return asked === true ? NO_GAPS : ASKED_NOTHING;
+}
+const NO_GAPS: ReadonlySet<NavNeed> = new Set();
+const ASKED_NOTHING: ReadonlySet<NavNeed> = new Set<NavNeed>(['questions']);
 
 /** Todas las secciones de todos los destinos (búsqueda y atajos). */
 export function useNav(wsId?: string): NavEntry[] {
@@ -154,6 +165,20 @@ export function useChangeProfile(): (cuadra: Cuadra, next: Profile) => Promise<M
   );
 }
 
+/** Aplica de una vez lo que cambia un perfil de partida: un solo guardado y un solo «Deshacer». */
+export function useApplyPreset(wsId?: string): (changes: { on: readonly ModuleId[]; off: readonly ModuleId[] }, name: string) => Promise<boolean> {
+  const write = useSpaceWriter(wsId);
+  const reversible = useReversible();
+  return useCallback(
+    ({ on, off }, name) =>
+      reversible(
+        () => write((own) => ({ modules: { ...own.modules, ...Object.fromEntries([...on.map((id) => [id, true]), ...off.map((id) => [id, false])]) }, ...cardsPatch(on, own) })),
+        { key: 'common.preset.applied', params: { name } },
+      ),
+    [write, reversible],
+  );
+}
+
 /** Pone o quita un módulo del espacio, lo dice y deja deshacerlo. Sin diálogo: apagar no borra nada. */
 export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Promise<boolean> {
   const write = useSpaceWriter(wsId);
@@ -163,6 +188,16 @@ export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Prom
       reversible(() => write((own) => modulePatch(id, on, own)), { key: on ? 'common.module.activated' : 'common.module.removed', params: { name: t(moduleDef(id).labelKey) } }),
     [write, reversible],
   );
+}
+
+/** El interruptor de un módulo: `[encendido, poner]`. Se queda como lo dejaste mientras se guarda. */
+export function useModuleSwitch({ id, on }: { id: ModuleId; on: boolean }, wsId?: string): readonly [boolean, (on: boolean) => void] {
+  const set = useSetModule(wsId);
+  const routeId = useOptionalWorkspaceId();
+  const space = wsId ?? routeId;
+  const { refetch } = useCuadraQuery({ ...queryDefs.spaceProfile(space ?? ''), enabled: space !== undefined });
+  const asked = useAsked((_: ModuleId, next: boolean) => set(id, next), refetch);
+  return [asked.shown(id, on), (next) => void asked.ask(id, next)];
 }
 
 /** La pantalla de bloqueo registrada por la feature de autenticación, o `null` si nadie la registró. */

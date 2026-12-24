@@ -78,4 +78,13 @@ describe('tabsOf', () => {
     expect(tabs(first, { ...second, tab: false })).toEqual([]);
     expect(tabs(first, { ...second, tab: false }, third)).toEqual(['movimientos', 'x']);
   });
+  it('la sección que aún no tiene nada no lleva pestaña, salvo que la persona ya esté en ella', () => {
+    const control = dest('control', 'cierres', 'senales', 'preguntas');
+    const asked = control.sections[2]!;
+    asked.needs = 'questions';
+    const gaps = new Set(['questions'] as const);
+    expect(tabsOf(control).map((s) => s.id)).toEqual(['cierres', 'senales', 'preguntas']);
+    expect(tabsOf(control, gaps).map((s) => s.id)).toEqual(['cierres', 'senales']);
+    expect(tabsOf(control, gaps, asked).map((s) => s.id)).toEqual(['cierres', 'senales', 'preguntas']);
+  });
 });

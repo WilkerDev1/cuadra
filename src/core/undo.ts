@@ -280,7 +280,8 @@ const restoreSplit: Step = async (c, e, driver) => {
   if (before.length === 0) throw stuck(e, 'missing');
   if (before.length === 1) {
     await c.transactions.unsplit(before[0]!.now.id);
-    return restoreMovements(c, { ...e, changes: e.changes.filter((l) => l.entityId === before[0]!.now.id) }, driver);
+    await restoreMovements(c, { ...e, changes: e.changes.filter((l) => l.entityId === before[0]!.now.id) }, driver);
+    return;
   }
   const head = [...members.values()].find((t) => t.status === 'active')!;
   await c.transactions.split(head.id, {
@@ -624,13 +625,13 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.question.close': back(async (c, e) => { for (const id of idsAt(e, 'closed_at')) await c.questions.reopen(id); }),
   'audit.question.reopen': back((c, e) => c.questions.close([own(e)])),
   // Vuelve la respuesta de antes y, si contestó eligiendo categoría, sus movimientos a la que tenían. Cerrada, el contador ya la vio.
-  'audit.question.answer': back(async (c, e, driver) => {
-    if ((await c.questions.get(own(e))).closedAt !== null) throw later(e);
-    await restoreMovements(c, e, driver);
+  'audit.question.answer': back(async (c, e) => {
+    const q = await c.questions.get(own(e));
     const line = e.changes.find((l) => l.path === 'answer');
-    if (line !== undefined) await c.questions.restoreAnswer(own(e), (line.old as string | null) ?? null);
+    if (q.closedAt !== null || (line !== undefined && line.new !== q.answer)) throw later(e);
+    if ((await c.questions.retract(own(e), e.id)).value.skipped > 0) throw later(e);
   }),
-  'audit.question.unanswer': never('undo'),
+  'audit.question.retract': never('undo'),
   ...all('signal', 'review review_note unreview', never('person')),
 
   // ── Lo que hace la persona en su pantalla ──

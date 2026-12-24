@@ -121,5 +121,7 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
   const misplaced = [...chart.money.values()].filter((m) => chart.resolve({ to: 'money', id: m.id }, asOf).class !== (m.type === 'card' ? 'liability' : 'asset'));
   add('class_mismatch', 'fix', misplaced.map((m) => ({ id: m.id, label: m.name, count: 1, minor: Math.abs(balances.get(m.id) ?? 0), open: { type: 'links', source: 'account', ids: [m.id] } })), { type: 'links', source: 'account', ids: misplaced.map((m) => m.id) });
 
-  return { workspaceId: scope.workspaceId, asOf, currency: books.workspace.currency, ready: !issues.some((i) => i.level === 'fix'), issues };
+  const all = [...sums.values()];
+  const balanced = all.reduce((s, a) => s + a.debitMinor, 0) === all.reduce((s, a) => s + a.creditMinor, 0);
+  return { workspaceId: scope.workspaceId, asOf, currency: books.workspace.currency, balanced, ready: !issues.some((i) => i.level === 'fix'), issues };
 }

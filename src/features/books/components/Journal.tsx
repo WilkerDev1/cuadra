@@ -1,14 +1,13 @@
 import { Link } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf } from '../../../app/registry/links';
-import { useGo } from '../../../app/registry/navigation';
 import type { BookEntry, Currency } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, cx, ListGroup, ListItem } from '../../../ui';
+import { cx } from '../../../ui';
 import type { Range } from '../data';
 import { ledgerHref, sourceHref } from '../open';
 import { Cell } from './Figure';
+import { BookRows, byDay } from './Rows';
 
 /** El nombre del asiento según de dónde salió: «Movimiento n.º 1284». */
 function useSourceText(): (e: BookEntry) => string {
@@ -74,29 +73,15 @@ export function JournalTable({ entries, currency, range, paper = false }: { entr
 export function JournalList({ entries, currency }: { entries: readonly BookEntry[]; currency: Currency }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const go = useGo();
-  const days = new Map<string, BookEntry[]>();
-  for (const e of entries) days.set(e.date, [...(days.get(e.date) ?? []), e]);
   const side = (e: BookEntry, key: 'debitMinor' | 'creditMinor') => [...new Set(e.lines.filter((l) => l[key] > 0).map((l) => l.name))].join(', ');
   return (
-    <div className="lb-list" role="list" aria-label={t('books.name.journal')}>
-      {[...days].map(([date, list]) => (
-        <ListGroup key={date} label={formatDate(date)}>
-          {list.map((e) => {
-            const origin = e.lines[0]?.source;
-            const href = origin === undefined ? null : sourceHref(ws, origin);
-            return (
-              <ListItem
-                key={e.key}
-                title={e.memo}
-                meta={t('books.journal.sides', { debit: side(e, 'debitMinor'), credit: side(e, 'creditMinor') })}
-                trailing={<AmountText minor={e.totalMinor} currency={currency} neutral />}
-                {...(href === null ? {} : { href: hrefOf(href), onOpen: () => go(href) })}
-              />
-            );
-          })}
-        </ListGroup>
-      ))}
-    </div>
+    <BookRows
+      label={t('books.name.journal')}
+      currency={currency}
+      sections={byDay(entries, (e) => {
+        const origin = e.lines[0]?.source;
+        return { key: e.key, name: e.memo, meta: t('books.journal.sides', { debit: side(e, 'debitMinor'), credit: side(e, 'creditMinor') }), minor: e.totalMinor, href: origin === undefined ? null : sourceHref(ws, origin) };
+      })}
+    />
   );
 }

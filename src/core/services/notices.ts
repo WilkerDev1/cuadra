@@ -17,7 +17,7 @@ export function createNoticesService(deps: CoreDeps): NoticesService {
       const today = deps.clock.today();
       const out: Ring[] = [];
       for (const { id } of await loudSpaces(deps.driver)) {
-        const source = await readTx(deps, (tx) => datedSource(tx, id, today, PLAN_DAYS));
+        const source = await readTx(deps, (tx) => datedSource(tx, id, deps.clock, PLAN_DAYS));
         if (source !== null) out.push(...ringsBetween({ workspaceId: id, ...source }, today, addDays(today, PLAN_DAYS - 1)));
       }
       const shared = new Set<string>();

@@ -197,3 +197,18 @@ test('una vista guardada se abre desde el título', async ({ page, colmado, mobi
   await expect(main.getByRole('button', { name: /solo salidas/ }).first()).toBeVisible();
   await expect(movements(page).getByRole('img', { name: /^entrada de / })).toHaveCount(0);
 });
+
+test('con varias fichas puestas, todas y sus dos acciones quedan a la vista', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  await searchList(page, false, 'transporte julio');
+  const chips = page.getByRole('group', { name: 'Filtros' });
+  await expect(chips).toContainText('transporte');
+  const wide = page.viewportSize()!.width;
+  for (const button of await chips.getByRole('button').all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x, await button.innerText()).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, await button.innerText()).toBeLessThanOrEqual(wide);
+  }
+  await expect(chips.getByRole('button', { name: 'Quitar filtros' })).toBeVisible();
+  await expect(chips.getByRole('button', { name: 'Guardar vista' })).toBeVisible();
+});

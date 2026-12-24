@@ -211,7 +211,7 @@ describe('decidir', () => {
       voucher.add voucher.edit voucher.link voucher.none voucher.unlink`,
     card: `
       allocation.undo bulk.revert cash.adjusted cash.count cash.match cash.sold contact.retire debt.forgiven debt.paid debt.restore_charge debt.restore_payment
-      filing.restore opening.create opening.edit opening.restore opening.void question.answer question.unanswer san.put_undo san.receive_undo san.write_off
+      filing.restore opening.create opening.edit opening.restore opening.void question.answer question.retract san.put_undo san.receive_undo san.write_off
       schedule.auto schedule.undo schedule.undo_create schedule.undo_reopen schedule.undo_resume`,
     screen: `
       account.archive batch.import books.archive books.create books.edit books.entry books.link books.unarchive books.void closing.close

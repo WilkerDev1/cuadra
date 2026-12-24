@@ -69,16 +69,14 @@ describe('funciones', () => {
     demo: ['plan'],
     fiscal: ['profileHistory'],
     goals: ['propose', 'putMany', 'reorder'],
-    integrity: ['issueCode', 'verify', 'verifyCode'],
+    integrity: ['issueCode'],
     invoices: ['aging', 'applyPayment'],
     notices: ['rings'],
-    questions: ['counts', 'get', 'reopen'],
+    questions: ['counts', 'get'],
     reconciliation: ['status'],
-    reports: ['issueCode'],
     reviews: ['copies'],
     sans: ['totals', 'update'],
     schedules: ['linkCandidates', 'skipMany'],
-    signals: ['list', 'review', 'unreview'],
     taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
     templates: ['applyWithKeys', 'get'],
     transactions: ['habits'],
@@ -95,7 +93,6 @@ describe('funciones', () => {
     connections: ['contact', 'levelOf', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
     debts: ['restoreEntry'], // la usa deshacer
     fields: ['retireOption'],
-    questions: ['restoreAnswer'], // la usa deshacer
     settings: ['all'],
     transactions: ['createMany'], // los datos de muestra (core/demo)
   };

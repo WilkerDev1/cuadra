@@ -1,7 +1,7 @@
 // Traer datos: archivo o lista pegada, revisar y terminar (feature `import`).
 export default {
   'import.title': 'Traer datos',
-  'import.words': 'importar, excel, csv, pdf, banco, estado de cuenta, hoja de cálculo, otra app, pegar, lista, whatsapp',
+  'import.words': 'importar, excel, csv, pdf, banco, estado de cuenta, hoja de cálculo, otra app, pegar, lista, whatsapp, subir mi excel, subir un archivo',
   'import.step.file': 'Archivo o lista',
   'import.step.review': 'Revisar',
   'import.archived': 'Este espacio está archivado. Restáuralo para traer datos.',

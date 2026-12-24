@@ -156,6 +156,11 @@
 .ui-select--chip::after { content: ""; position: absolute; z-index: -1; inset-inline: 0; inset-block: calc((var(--ctl-h-sm) - var(--touch)) / 2); }
 .ui-select--chip:not([data-bare]) > .ui-select__control { padding-inline: var(--s-3) var(--s-2); gap: 0.375rem; border-radius: var(--shape-md); background-color: color-mix(in srgb, var(--c-on-surface) var(--state, 0%), var(--field-bg)); }
 .ui-select--chip:not([data-bare])[data-chosen] > .ui-select__control { border-radius: calc(var(--in-h) / 2); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-secondary-container)); color: var(--c-on-secondary-container); }
+/* zona táctil de 48 px sin cambiar el dibujo */
+@media (pointer: coarse) {
+  .ui-select--chip > .ui-select__control { position: relative; }
+  .ui-select--chip > .ui-select__control::after { content: ""; position: absolute; inset-inline: 0; inset-block: calc((var(--in-h) - var(--touch)) / 2); }
+}
 .ui-select--chip :is(.ui-select__chevron, .ui-opt__icon) { inline-size: 1.125rem; block-size: 1.125rem; }
 
 .ui-combobox { position: relative; display: block; min-inline-size: 0; }

@@ -15,7 +15,7 @@ import { DomainError } from '../errors';
 import { shiftMonth } from '../fiscal/do/holidays';
 import type { Obligation } from '../fiscal/do/obligations';
 import { LEAD_DAYS, type RingSource } from '../notices/rings';
-import type { SqlExecutor } from '../ports';
+import type { Clock, SqlExecutor } from '../ports';
 import { addCapped } from '../projection';
 import type { AccountType, Actor, AttentionItem, AttentionKind, DebtSummary, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
@@ -24,7 +24,6 @@ import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
 import { cardsWithTerms } from './cards';
 import { firstShortDay } from './forecast';
-import { waitingProposals } from './proposals';
 import { agendaItems, debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
 import { MAX_SNOOZED, readSetting, readWsSetting, writeSetting } from './settings';
 import type { SignalsService } from './signals';
@@ -139,6 +138,8 @@ interface Rest {
   statements: Array<{ id: Id; accountId: Id; through: IsoDate; since: IsoDate }>;
   /** Sin contestar. En la copia de un cliente contesta él, no quien la revisa: ahí es 0. */
   questions: number;
+  /** Lo que espera en tarjetas, junto por quien lo propuso, con el nombre de la última. */
+  proposals: Array<{ connectionId: Id | null; actor: Actor; count: number }>;
   declares: boolean;
   /** false: quitó el módulo Impuestos. Lo que vence no se anuncia: la pantalla a la que llevaría ya no está. */
   taxes: boolean;
@@ -161,8 +162,8 @@ async function unbalanced(tx: SqlExecutor, workspaceId: Id, batches: ReadonlyArr
   });
 }
 
-async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed: IsoDate | null): Promise<Rest> {
-  const row = await tx.get<Record<'movements' | 'questions' | 'declares' | 'untaxed' | 'cards' | 'closes' | 'firstOpen' | 'salesDays' | 'snoozed' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
+async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, now: Date, closed: IsoDate | null): Promise<Rest> {
+  const row = await tx.get<Record<'movements' | 'questions' | 'declares' | 'untaxed' | 'cards' | 'closes' | 'firstOpen' | 'salesDays' | 'snoozed' | 'integrity' | 'backup' | 'batches' | 'statements' | 'proposals', string | null>>(
     `SELECT
        (SELECT COUNT(*) FROM (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws LIMIT :enough)) AS movements,
        (SELECT MIN(t.date) FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND t.date > :closed) AS firstOpen,
@@ -179,11 +180,14 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed
           FROM statements s WHERE s.workspace_id = :ws AND s.status = 'open') AS statements,
        (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = :ws AND q.closed_at IS NULL AND q.answer IS NULL
           AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.scope_id = :ws AND c.key = 'review.copy')) AS questions,
+       (SELECT json_group_array(json_object('connectionId', p.connection_id, 'actor', json(p.actor), 'count', p.n))
+          FROM (SELECT connection_id, actor, COUNT(*) AS n, MAX(created_at) FROM agent_proposals
+            WHERE workspace_id = :ws AND status = 'pending' AND expires_at > :now GROUP BY connection_id) p) AS proposals,
        EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares,
        EXISTS (SELECT 1 FROM settings m WHERE m.scope_id = :ws AND m.key = 'modules' AND json_extract(m.value, '$.taxes') = 0) AS untaxed,
        EXISTS (SELECT 1 FROM accounts a JOIN card_terms c ON c.account_id = a.id
           WHERE a.workspace_id = :ws AND a.archived_at IS NULL AND c.closing_day IS NOT NULL) AS cards`,
-    { ws: workspaceId, today, closed: closed ?? '', monthAgo: addDays(today, -DAILY_SALES.of), enough: FIRST_BACKUP.movements },
+    { ws: workspaceId, today, now: now.toISOString(), closed: closed ?? '', monthAgo: addDays(today, -DAILY_SALES.of), enough: FIRST_BACKUP.movements },
   );
   const parse = <T>(v: string | null | undefined, fallback: T): T => (typeof v === 'string' ? (JSON.parse(v) as T) : fallback);
   return {
@@ -194,6 +198,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed
     batches: await unbalanced(tx, workspaceId, parse(row?.batches, [])),
     statements: parse(row?.statements, []),
     questions: Number(row?.questions ?? 0),
+    proposals: parse(row?.proposals, []),
     declares: Number(row?.declares) === 1,
     taxes: Number(row?.untaxed) !== 1,
     cards: Number(row?.cards) === 1,
@@ -308,17 +313,11 @@ function filingAttention(filer: Filer | null, day: IsoDate): AttentionItem[] {
 
 const questionLine = (n: number): AttentionItem[] => (n === 0 ? [] : [item('question_open', 'all', { count: n })]);
 
-/** Lo que espera en tarjetas, junto por quien lo propuso: así una conexión ve lo suyo y no lo de otra. */
-function proposalLines(rows: Awaited<ReturnType<typeof waitingProposals>>): AttentionItem[] {
-  const by = new Map<Id, typeof rows>();
-  for (const r of rows) by.set(r.connectionId ?? '', [...(by.get(r.connectionId ?? '') ?? []), r]);
-  return [...by].map(([connectionId, mine]) =>
-    item('proposal_waiting', connectionId === '' ? 'app' : connectionId, {
-      count: mine.length,
-      facts: { name: (JSON.parse(mine[0]!.actor) as Actor).client, ...(connectionId === '' ? {} : { connectionId }) },
-    }),
+/** Una por conexión: así cada una ve lo suyo y no lo de otra. */
+const proposalLines = (waiting: Rest['proposals']): AttentionItem[] =>
+  waiting.map(({ connectionId, actor, count }) =>
+    item('proposal_waiting', connectionId ?? 'app', { count, facts: { name: actor.client, ...(connectionId === null ? {} : { connectionId }) } }),
   );
-}
 
 // ── Lo que depende del día ───────────────────────────────────────────────────────────
 
@@ -334,10 +333,11 @@ export interface DatedFacts {
 }
 
 /** `days`: hasta dónde mira la proyección. `until`: el último día por el que se va a preguntar. */
-async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days: number, until: IsoDate = today) {
+async function loadDated(tx: SqlExecutor, workspaceId: Id, clock: Clock, days: number, until?: IsoDate) {
+  const today = clock.today();
   const st = await loadUpcoming(tx, workspaceId, today);
   if (st.ws.workspace.archived_at !== null) return null;
-  const rest = await loadRest(tx, workspaceId, today, st.closed);
+  const rest = await loadRest(tx, workspaceId, today, clock.now(), st.closed);
   const money = await spaceMoney(tx, workspaceId, today);
   const files = rest.declares && rest.taxes;
   return {
@@ -345,7 +345,7 @@ async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days:
     rest,
     money,
     filer: files ? ((await readFilers(tx, [workspaceId], shiftMonth(monthKey(today), -1))).get(workspaceId) ?? null) : null,
-    cards: rest.cards ? await loadCardBills(tx, st, until) : [],
+    cards: rest.cards ? await loadCardBills(tx, st, until ?? today) : [],
     // En un libro sin nada anotado no se sabe cuánto hay: cualquier fijo parecería que no alcanza.
     shortOn: rest.movements === 0 || rest.salesDays >= DAILY_SALES.days ? null : await firstShortDay(tx, st, money, days),
   };
@@ -387,8 +387,8 @@ function markSnoozed({ snoozed }: Rest, it: AttentionItem, day: IsoDate): Attent
 export const isWaiting = (it: AttentionItem): boolean => it.snoozedUntil === undefined;
 
 /** Lo que necesitan los avisos: qué pedirá cada uno de los próximos días. `null`: está archivado o no avisa. */
-export async function datedSource(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days: number): Promise<Pick<RingSource, 'itemsOn' | 'snoozed'> | null> {
-  const facts = await loadDated(tx, workspaceId, today, days + LEAD_DAYS.short, addDays(today, days - 1));
+export async function datedSource(tx: SqlExecutor, workspaceId: Id, clock: Clock, days: number): Promise<Pick<RingSource, 'itemsOn' | 'snoozed'> | null> {
+  const facts = await loadDated(tx, workspaceId, clock, days + LEAD_DAYS.short, addDays(clock.today(), days - 1));
   return facts === null ? null : { itemsOn: (day) => datedItems(facts, day).filter((it) => isWaiting(markSnoozed(facts.rest, it, day))), snoozed: facts.rest.snoozed };
 }
 
@@ -442,7 +442,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
   const listOf = (workspaceId: Id): Promise<AttentionItem[]> =>
       readTx(deps, async (tx) => {
         const today = clock.today();
-        const dated = await loadDated(tx, workspaceId, today, LEAD_DAYS.short);
+        const dated = await loadDated(tx, workspaceId, clock, LEAD_DAYS.short);
         if (dated === null) return [];
         const { st, rest, money } = dated;
         const duplicates = await findDuplicates(tx, workspaceId, { since: addDays(today, 1 - DUPLICATE_WINDOW_DAYS), pending: true });
@@ -469,7 +469,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           out.push(item('integrity_failed', workspaceId, { count: rest.integrity.problemCount, date: toIsoDate(new Date(rest.integrity.checkedAt)) }));
         }
         out.push(...questionLine(rest.questions));
-        out.push(...proposalLines(await waitingProposals(tx, workspaceId, clock.now())));
+        out.push(...proposalLines(rest.proposals));
         out.push(...rest.statements.map((s) => statementLine(st.ws.accounts.get(s.accountId)?.name ?? '', s)));
         for (const b of rest.batches) out.push(item('batch_unbalanced', b.id, { amountMinor: b.difference, ref: { type: 'batch', id: b.id }, facts: { label: b.label } }));
         for (const { key, later, earlier, count, totalMinor } of duplicates) {

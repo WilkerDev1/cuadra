@@ -291,13 +291,15 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 /* ---------- Filtros y periodo ---------- */
 .ui-filters {
   position: relative;
-  display: flex; gap: var(--s-2); align-items: center;
-  overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
-  padding-block: var(--s-2);
-  margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter);
-  scroll-padding-inline: var(--gutter);
+  display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center;
+  min-inline-size: 0; padding-block: var(--s-2);
 }
-.ui-filters > * { scroll-snap-align: start; }
+/* Una ficha más ancha que la pantalla corta su valor con «…», no la pantalla. */
+.ui-filters > .ui-chip--filter { flex-shrink: 1; min-inline-size: 0; max-inline-size: 100%; }
+.ui-filters .ui-chip__main { min-inline-size: 0; }
+.ui-filters .ui-chip__value { overflow: hidden; text-overflow: ellipsis; }
+.ui-filters__acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.ui-filters__acts:empty { display: none; }
 .ui-filters__add {
   position: relative; min-block-size: var(--ctl-h-sm); padding: 0 var(--s-3); border-radius: calc(var(--ctl-h-sm) / 2);
   color: var(--c-primary); font: var(--type-label-lg); white-space: nowrap; flex-shrink: 0;
@@ -539,3 +541,47 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
   font: var(--type-label-lg); white-space: nowrap; pointer-events: none;
 }
 @media (forced-colors: active) { .ui-rhythm__step > i { background: CanvasText; } .ui-rhythm__step[data-edge] { outline: 2px solid Highlight; } }
+
+/* El año en doce frascos: lo lleno es lo que quedó; el sello, lo cerrado; el hueco, dónde va a caer el siguiente. */
+.ui-year { container: year / inline-size; display: grid; gap: var(--s-2); min-inline-size: 0; }
+.ui-year__head { display: flex; align-items: center; gap: var(--s-3); min-block-size: var(--touch); }
+.ui-year__what { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-3); min-inline-size: 0; }
+.ui-year__title { margin: 0; font: var(--type-title-lg); font-variant-numeric: var(--num); }
+.ui-year__note { margin: 0; color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.ui-year__turn { display: flex; margin-inline-start: auto; }
+.ui-year__months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-2) var(--s-1); margin: 0; padding: 0; list-style: none; }
+.ui-year__months > li { min-inline-size: 0; }
+.ui-year__month { display: grid; justify-items: center; gap: var(--s-1); min-block-size: var(--touch); border-radius: var(--shape-md); color: inherit; text-decoration: none; }
+.ui-year__jar { position: relative; display: block; inline-size: 100%; block-size: 4.5rem; overflow: clip; border-radius: var(--shape-md); background: var(--card); }
+.ui-year__fill { position: absolute; inset: auto 0 0; block-size: calc(8% + var(--level) * 52%); transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; }
+.ui-year__seal, .ui-year__slot { position: absolute; inset: var(--s-2) 0 auto; margin-inline: auto; }
+.ui-year__slot { display: block; inline-size: 1.375rem; block-size: 1.375rem; border: 2px dashed var(--c-primary); border-radius: var(--shape-xs); background: var(--card); }
+.ui-year__name { padding-inline: var(--s-2); border-radius: var(--shape-full); color: var(--c-on-surface-variant); font: var(--type-label-md); white-space: nowrap; }
+.ui-year__name::first-letter { text-transform: uppercase; }
+/* Cerrado: lleno y firme. */
+.ui-year li[data-state='closed'] .ui-year__fill { background: var(--c-forest); }
+.ui-year li[data-state='closed'] .ui-year__name { color: var(--c-on-surface); }
+/* Terminado y sin cerrar: rayado, porque todavía puede cambiar. El que toca, además, con su hueco y su nombre marcado. */
+.ui-year li:is([data-state='open'], [data-state='due']) .ui-year__fill { background: repeating-linear-gradient(-45deg, var(--c-outline-variant) 0 3px, var(--c-surface-container-highest) 3px 8px); }
+.ui-year li[data-state='due'] .ui-year__jar { background: var(--c-secondary-container); }
+.ui-year li[data-state='due'] .ui-year__fill { background: repeating-linear-gradient(-45deg, color-mix(in oklab, var(--c-primary) 45%, var(--c-primary-container)) 0 3px, var(--c-primary-container) 3px 8px); }
+.ui-year li[data-state='due'] .ui-year__name { background: var(--c-primary); color: var(--c-on-primary); }
+.ui-year li[data-state='running'] .ui-year__fill { background: var(--c-primary-container); }
+.ui-year li[data-state='blank'] .ui-year__jar { background: var(--c-surface-container-low); }
+.ui-year li[data-state='blank'] .ui-year__fill { display: none; }
+.ui-year li[data-state='blank'] .ui-year__name { color: var(--c-outline); }
+.ui-year li[data-below] .ui-year__fill { background: var(--c-warn); }
+.ui-year__month[aria-current] .ui-year__jar { outline: 3px solid var(--c-primary); outline-offset: 1px; }
+a.ui-year__month:hover .ui-year__jar { filter: brightness(0.96); }
+@container year (width >= 36rem) {
+  .ui-year__months { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .ui-year__jar { block-size: 6rem; }
+}
+@media (prefers-reduced-motion: reduce) { .ui-year__fill { animation-name: none; } }
+@media (forced-colors: active) { .ui-year__fill { background: CanvasText !important; } }
+
+/* ---------- Cuántas quedan ---------- */
+.ui-counthead { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.ui-counthead__count { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin: 0; }
+.ui-counthead__count strong { font: var(--type-display-lg-em); font-variant-numeric: var(--num); letter-spacing: var(--track-display); line-height: 1; }
+.ui-counthead__count span { font: var(--type-title-lg); color: var(--c-on-surface-variant); }

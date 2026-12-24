@@ -1,7 +1,7 @@
 // /e/:wsId/movimientos/:txId (hoja o panel): qué fue, cuánto, de dónde a dónde, el papel, sus datos y lo que falta en una
 // línea; después cómo va el año con lo mismo, lo relacionado y el historial.
 import { useEffect, type ReactNode } from 'react';
-import { Ban, ChevronRight, Copy, Lock, Pencil, Plus, RotateCcw, Split, type LucideIcon } from 'lucide-react';
+import { Ban, ChevronRight, Copy, Lock, MessageCircleQuestion, Pencil, Plus, RotateCcw, Split, type LucideIcon } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import type { Account, Field, Transaction, TxFilter } from '../../../core';
 import { useCategoryIn } from '../../../app/data/categories';
@@ -12,6 +12,7 @@ import { useMoneyFormat, useTransaction, useTransactionHistory, useWorkspaceId }
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
+import { useAsks } from '../../../app/data/useAsks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReopenStatement } from '../../../app/data/useReopenStatement';
@@ -79,6 +80,7 @@ function Movement({ tx }: { tx: Transaction }) {
   const { over, drop } = useFileDrop(add, !voided);
   const noticeText = useNoticeText();
   const taxesOn = useModule('taxes');
+  const asks = useAsks();
   const reopening = useReopenStatement(ws, tx.statement?.done === true ? tx.statement.id : null, [tx.accountId, tx.counterpart?.accountId]);
 
   const run: Record<DetailVerb, () => void> = {
@@ -138,7 +140,10 @@ function Movement({ tx }: { tx: Transaction }) {
           </>
         }
         actions={verbs.main.map(act)}
-        more={verbs.more.map((v) => ({ ...act(v), ...(v === 'void' ? { tone: 'danger' as const } : {}) }))}
+        more={[
+          ...(ready && asks ? [{ id: 'ask', icon: MessageCircleQuestion, label: t('ledger.asked.ask'), onSelect: () => go(`/e/${ws}/preguntar?mov=${tx.id}`) }] : []),
+          ...verbs.more.map((v) => ({ ...act(v), ...(v === 'void' ? { tone: 'danger' as const } : {}) })),
+        ]}
         {...(over ? { media: <AddReceipt over onFiles={add} /> } : hasPaper ? { media: <Receipts transactionId={tx.id} canRemove={!voided} /> } : {})}
       >
         {noticesOf(locks).map((n) => {

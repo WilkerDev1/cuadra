@@ -4,14 +4,13 @@
 // ofrece «Mostrar más»; los totales siempre suman todos los grupos.
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { Currency } from '../../../core';
+import type { Currency, SummaryGroup } from '../../../core';
 import { CategoryIcon } from '../../../app/data/categories';
 import { useT } from '../../../i18n';
 import { getLocale, typographicMinus } from '../../../i18n/format';
 import { AmountText, Button, Table, cx, type TableColumn } from '../../../ui';
 import { change, measureOf, sumGroups, TABLE_ROW_BUDGET, tableRows, tableWindow, type Point, type TableRow } from '../model/series';
 import type { Measure } from '../model/state';
-import { ValueText } from './SummaryChart';
 
 export interface SummaryTableProps {
   points: readonly Point[];
@@ -24,14 +23,17 @@ export interface SummaryTableProps {
   /** Agrupado por tiempo: la ventana muestra los grupos más recientes. */
   time: boolean;
   hrefFor: (row: TableRow) => string;
+  nameOf: (group: SummaryGroup) => string;
   /** Texto plano de una diferencia con signo («+RD$1,200.00»). */
   diffText: (v: number) => string;
 }
 
-export function SummaryTable({ points, measure, compare, prevTotal: previous, currency, groupHeader, time, hrefFor, diffText }: SummaryTableProps) {
+export function SummaryTable({ points, measure, compare, prevTotal: previous, currency, groupHeader, time, hrefFor, nameOf, diffText }: SummaryTableProps) {
   const t = useT();
   const [budget, setBudget] = useState(TABLE_ROW_BUDGET);
-  const win = tableWindow(tableRows(points), budget, time);
+  // Preguntando por un lado, solo ese: lo demás no suma en la cifra de arriba.
+  const side = measure === 'in' || measure === 'out' ? measure : null;
+  const win = tableWindow(tableRows(points).filter((r) => side === null || r.depth === 0 || measureOf(r.group, side) !== 0), budget, time);
   const rows = win.rows;
   const nf = new Intl.NumberFormat(getLocale());
   const total = sumGroups(points.map((p) => p.group));
@@ -45,16 +47,8 @@ export function SummaryTable({ points, measure, compare, prevTotal: previous, cu
     const d = measure === 'count' ? typographicMinus(new Intl.NumberFormat(getLocale(), { signDisplay: 'always' }).format(c.diff)) : diffText(c.diff);
     return c.ratio === null ? d : `${d} (${pct(c.ratio)})`;
   };
-  const money = (minor: number, kind: 'income' | 'expense' | null, rule = false) => (
-    <AmountText
-      minor={minor}
-      size="table"
-      currency={currency}
-      notation={kind === null ? 'parens' : 'columns'}
-      {...(kind === null ? {} : { kind })}
-      {...(rule ? { rule: 'double' as const } : {})}
-    />
-  );
+  const money = (minor: number, rule = false) => <AmountText minor={minor} size="table" currency={currency} symbol={false} notation="parens" neutral {...(rule ? { rule: 'double' as const } : {})} />;
+  const worth = (value: number) => (measure === 'count' ? nf.format(value) : money(value));
   const columns: TableColumn<TableRow>[] = [
     {
       key: 'group',
@@ -63,32 +57,29 @@ export function SummaryTable({ points, measure, compare, prevTotal: previous, cu
       render: (r) => (
         <Link to={hrefFor(r)} className={cx('ins-tlink', r.depth === 1 && 'ins-tlink--sub', r.group.inactive && 'is-inactive')} title={t('insights.table.open', { label: r.group.label })}>
           <CategoryIcon id={r.group.key} size="sm" />
-          {r.group.label}
+          {r.depth === 0 ? nameOf(r.group) : r.group.label}
         </Link>
       ),
       footer: <span className="ins-total-label">{t('insights.table.total')}</span>,
     },
-    { key: 'in', header: t('insights.table.in'), align: 'end', numeric: true, render: (r) => (r.group.inMinor === 0 ? '' : money(r.group.inMinor, 'income')), footer: money(total.inMinor, 'income', true) },
-    { key: 'out', header: t('insights.table.out'), align: 'end', numeric: true, render: (r) => (r.group.outMinor === 0 ? '' : money(r.group.outMinor, 'expense')), footer: money(total.outMinor, 'expense', true) },
-    { key: 'net', header: t('insights.table.net'), align: 'end', numeric: true, render: (r) => money(r.group.netMinor, null), footer: money(total.netMinor, null, true) },
-    {
-      key: 'count',
-      header: t('insights.table.count'),
-      align: 'end',
-      numeric: true,
-      hideStacked: true,
-      render: (r) => nf.format(r.group.count),
-      footer: <span className="ins-rule-double num">{nf.format(total.count)}</span>,
-    },
+    ...(side === null
+      ? ([
+          { key: 'in', header: t('insights.table.in'), hideStacked: true, align: 'end', numeric: true, render: (r) => (r.group.inMinor === 0 ? '' : money(r.group.inMinor)), footer: money(total.inMinor, true) },
+          { key: 'out', header: t('insights.table.out'), hideStacked: true, align: 'end', numeric: true, render: (r) => (r.group.outMinor === 0 ? '' : money(r.group.outMinor)), footer: money(total.outMinor, true) },
+          { key: 'net', header: t('insights.table.net'), align: 'end', numeric: true, render: (r) => money(r.group.netMinor), footer: money(total.netMinor, true) },
+          { key: 'count', header: t('insights.table.count'), align: 'end', numeric: true, hideStacked: true, render: (r) => nf.format(r.group.count), footer: <span className="ins-rule-double num">{nf.format(total.count)}</span> },
+        ] satisfies TableColumn<TableRow>[])
+      : ([{ key: side, header: t(`insights.table.${side}`), align: 'end', numeric: true, render: (r) => money(measureOf(r.group, side)), footer: money(measureOf(total, side), true) }] satisfies TableColumn<TableRow>[])),
     ...(compare
       ? ([
           {
             key: 'prev',
             header: t('insights.table.previous'),
+            hideStacked: true,
             align: 'end',
             numeric: true,
-            render: (r) => (r.prev === null ? '' : <ValueText value={r.prev} measure={measure} currency={currency} size="table" />),
-            footer: <ValueText value={prevTotal} measure={measure} currency={currency} size="table" />,
+            render: (r) => (r.prev === null ? '' : worth(r.prev)),
+            footer: worth(prevTotal),
           },
           {
             key: 'change',

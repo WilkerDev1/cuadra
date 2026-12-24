@@ -1,5 +1,5 @@
-// El marco de todos los libros: el índice, el nombre del libro, su periodo y, arriba, lo que se hace con él.
-import type { ReactNode } from 'react';
+// El marco de todos los libros: con qué se cambia de uno a otro y, debajo, la hoja con su nombre, su sello y de cuándo es.
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { FileDown, ReceiptText } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -12,12 +12,13 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { cashEnd, type Sheet, type TrialBalance } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, PageHeader, PeriodPicker, Select } from '../../../ui';
+import { Banner, Button, cx, InfoTip, PageHeader, PeriodPicker, Select, type PageCreate } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
 import { balanceBlocks, cashBlocks, fixesOf, hasFigures, incomeBlocks, reviewsOf } from '../model';
-import { COMPARES, parseCompare, type BookId } from '../open';
-import { BookIndex, BookTitle } from './BookNav';
+import { COMPARES, groupOf, parseCompare, type BookId } from '../open';
+import { BookNav } from './BookNav';
 import { BookPapers, type BookPapersProps } from './Paper';
+import { Seal } from './Verdict';
 import '../books.css';
 
 /** Lo que se compara con antes. */
@@ -26,24 +27,81 @@ const COMPARABLE: readonly BookId[] = ['income', 'balance', 'cash'];
 const TIMELESS: readonly BookId[] = ['chart', 'links', 'review'];
 const EXPLAINED: readonly BookId[] = ['income', 'balance', 'cash', 'trial', 'ledger', 'journal', 'adjustments', 'chart', 'links'];
 
-export interface FrameProps {
-  book: BookId;
-  /** Lo que se exporta. `null`: todavía no hay nada. */
-  source?: ExportSource | null;
-  /** En lugar de exportar: «Nuevo asiento», «Nueva cuenta». */
-  action?: ReactNode;
-  /** Sin cifras no hay qué comparar. */
+/** Los que se leen sobre una hoja. Lo que se corrige y lo que se entrega son piezas sueltas. */
+const PAPER: readonly BookId[] = ['income', 'balance', 'cash', 'trial', 'ledger', 'journal', 'chart'];
+
+/**
+ * Lo que el libro abierto pone en la cabecera. La cabecera y el cambio de libro son del marco y no se desmontan, ni al
+ * pasar de un libro a otro ni al llegar los datos: nada salta y el foco se queda donde estaba.
+ */
+interface Chrome {
+  /** Exportar, del libro abierto. */
+  actions?: ReactNode;
+  /** «Nuevo asiento», «Nueva cuenta». */
+  create?: PageCreate | undefined;
+  /** Sin cifras no hay qué comparar ni hoja que llenar. */
   blank?: boolean;
-  children: ReactNode;
 }
 
-export function Frame({ book, source = null, action, blank = false, children }: FrameProps) {
+function createChrome() {
+  let now: Chrome = {};
+  const listeners = new Set<() => void>();
+  return {
+    put(patch: Chrome) {
+      now = { ...now, ...patch };
+      for (const l of [...listeners]) l();
+    },
+    get: () => now,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+const ChromeContext = createContext<ReturnType<typeof createChrome> | null>(null);
+
+function usePut(patch: Chrome, gone: Chrome) {
+  const chrome = useContext(ChromeContext)!;
+  useLayoutEffect(() => chrome.put(patch));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `gone` siempre es lo mismo: solo se retira al desmontarse
+  useLayoutEffect(() => () => chrome.put(gone), [chrome]);
+}
+
+/** Exportar el libro, en la cabecera: con su nombre en ancho y en su icono en estrecho. */
+export function BookExport({ source }: { source: ExportSource }) {
+  const wide = atLeast(useBreakpoint(), 'expanded');
+  usePut({ actions: <ExportButton source={source} bare={!wide} /> }, { actions: null });
+  return null;
+}
+
+export function BookCreate({ create }: { create: PageCreate }) {
+  usePut({ create }, { create: undefined });
+  return null;
+}
+
+function BookBlank() {
+  usePut({ blank: true }, { blank: false });
+  return null;
+}
+
+function Actions({ chrome }: { chrome: ReturnType<typeof createChrome> }) {
+  return useSyncExternalStore(chrome.subscribe, () => chrome.get().actions);
+}
+
+export function Frame({ book, children }: { book: BookId; children: ReactNode }) {
+  const [chrome] = useState(createChrome);
+  const blank = useSyncExternalStore(chrome.subscribe, () => chrome.get().blank === true);
+  const create = useSyncExternalStore(chrome.subscribe, () => chrome.get().create);
   const t = useT();
   const ws = useWorkspaceId();
   const [search, setSearch] = useSearchParams();
   const today = useToday();
   const { period, from, to, setPeriod } = useAnalysisPeriod();
   const check = useBook(booksDefs.check(ws, { from, to })).data;
+  const look = groupOf(book) === 'look';
   const review = check === undefined ? 0 : fixesOf(check).length + reviewsOf(check).length;
   const setCompare = (value: string) =>
     setSearch(
@@ -54,46 +112,38 @@ export function Frame({ book, source = null, action, blank = false, children }: 
       },
       { replace: true },
     );
-  // En ancho, junto al título; en el teléfono, en la barra de arriba. En medio, en la línea del libro.
-  const size = useBreakpoint();
-  const wide = atLeast(size, 'expanded');
-  const compact = size === 'compact';
-  const actions = action ?? (source === null ? null : <ExportButton source={source} bare={!wide} />);
+  // De cuándo es: en ancho, junto a lo que se hace con el libro; en estrecho, escrito en la propia hoja.
+  const wide = atLeast(useBreakpoint(), 'expanded');
   const when = TIMELESS.includes(book) ? null : (
     <div className="lb-when">
       <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
       {!blank && COMPARABLE.includes(book) && from !== null ? (
         <Select
-          className="lb-compare"
+          size="chip"
           aria-label={t('books.compare')}
           value={COMPARES[parseCompare(search.get('comparar')) ?? 'previous']}
           onChange={setCompare}
           options={(['previous', 'last_year', 'none'] as const).map((c) => ({ value: COMPARES[c], label: t(`books.compare.${c}`) }))}
         />
       ) : null}
-      {wide || compact ? null : action}
     </div>
   );
+  const name = t(`books.name.${book}`);
   return (
-    <>
-      {/* En ancho siempre lleva su hueco, aunque no haya nada que hacer: así el libro no salta de sitio al cambiar. El periodo
-          sube con lo demás: una sola fila de controles antes de la primera cifra. */}
-      <PageHeader title={t('books.title')} {...(wide ? { tools: when, actions } : compact ? { actions } : {})} />
-      <div className="lb-frame">
-        <div className="lb">
-          <BookIndex current={book} review={review} />
-          <div className="lb-doc">
-            <header className="lb-bar">
-              <BookTitle book={book} review={review} {...(EXPLAINED.includes(book) ? { tip: t(`books.tip.${book}`) } : {})} />
-              {wide ? null : when}
-              {!compact && !wide && action === undefined ? actions : null}
-              {TIMELESS.includes(book) && !wide && !compact ? action : null}
-            </header>
-            {children}
-          </div>
-        </div>
-      </div>
-    </>
+    <div className="lb">
+      {/* Cada libro trae lo suyo: la clave evita que «exportando…» pase de uno a otro. */}
+      <PageHeader title={t('books.title')} {...(wide ? { tools: when } : {})} {...(create === undefined ? {} : { create })} actions={<Actions key={book} chrome={chrome} />} />
+      <BookNav current={book} review={review} />
+      {check?.balanced === false ? <Banner tone="error" title={t('books.verdict.no')}>{t('books.verdict.noHelp')}</Banner> : null}
+      <section className={cx('lb-doc', PAPER.includes(book) && !blank && 'lb-doc--paper')} aria-label={name}>
+        <header className="lb-head">
+          <h2>{name}{EXPLAINED.includes(book) ? <InfoTip label={t('books.what', { name })}>{t(`books.tip.${book}`)}</InfoTip> : null}</h2>
+          {look && !blank && check?.balanced === true ? <Seal here={book === 'trial'} /> : null}
+          {wide ? null : when}
+        </header>
+        <ChromeContext value={chrome}>{children}</ChromeContext>
+      </section>
+    </div>
   );
 }
 
@@ -157,7 +207,8 @@ export function Nothing({ book, titles = [] }: { book: BookId; titles?: readonly
   const { from, setPeriod } = useAnalysisPeriod();
   const elsewhere = useElsewhere(book, from);
   return (
-    <Frame book={book} blank>
+    <>
+      <BookBlank />
       {elsewhere === false ? (
         <Start
           ask={t('insights.start')}
@@ -178,7 +229,7 @@ export function Nothing({ book, titles = [] }: { book: BookId; titles?: readonly
           )}
         </>
       )}
-    </Frame>
+    </>
   );
 }
 

@@ -3,7 +3,7 @@
 import { Minus, Plus } from 'lucide-react';
 import { useMemo } from 'react';
 import type { Id } from '../../../core';
-import { useWorkspaceId } from '../../../app/data/hooks';
+import { useSpaceProfileReady, useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
 import { useAllHomeCards, useHomeCards, useSpaceWriter } from '../../../app/registry/hooks';
 import { isFreeCard } from '../../../app/registry/select';
@@ -28,6 +28,7 @@ export function Component() {
   const save = (next: readonly string[], toast?: { key: string; params?: Record<string, string> }) =>
     reversible(() => write((now) => ({ 'home.cards': next.length === 0 ? [] : mergeOrder(now['home.cards'], ids, next) })), toast);
   const sort = useSortable({ items: free, onOrder: (next) => save(next) });
+  if (!useSpaceProfileReady(ws)) return <SettingsPage section="home" wide>{null}</SettingsPage>;
 
   return (
     <SettingsPage

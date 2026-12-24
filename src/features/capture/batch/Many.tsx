@@ -4,12 +4,13 @@ import { Camera, ClipboardPaste, Columns3, Copy, EllipsisVertical, FileSpreadshe
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { usePushToast, useWorkspaceSetting } from '../../../app/data/hooks';
+import { usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { readPdf } from '../../../app/data/pdf';
 import { usePhotoUrl, useWindowFiles } from '../../../app/record/Receipts';
 import { useSheet } from '../../../app/registry/sheet';
 import { SheetBar } from '../../../app/registry/SheetBar';
+import { useSpaceSetting } from '../../../app/settings';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { isPhoto } from '../../../app/state/sharedText';
 import { useSelection } from '../../../app/state/useSelection';
@@ -98,7 +99,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
   const [sheetOpen, setSheetOpen] = useState<null | 'parts' | 'paste' | 'paper' | 'name' | 'columns'>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [side, setSide] = useState(savedSide);
-  const [columns, setColumns] = useWorkspaceSetting('capture.columns');
+  const [columns, setColumns] = useSpaceSetting(useWorkspaceId(), 'capture.columns');
   const chosen = useMemo(() => new Set(columns), [columns]);
   useSmallRoom(root);
   useToastAbove(root, wide ? '.bt-side > .bt-save' : '.bt-dock');
@@ -215,7 +216,8 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
         const reason = isDomainError(e) ? e.details?.['reason'] : undefined;
         if (reason !== 'password' && reason !== 'wrong_password') {
           unlock(file);
-          return unread(e);
+          unread(e);
+          return;
         }
         const ask: Locked = { file, wrong: reason === 'wrong_password', busy: false };
         setLocked((all) => (all.some((l) => l.file === file) ? all.map((l) => (l.file === file ? ask : l)) : [...all, ask]));

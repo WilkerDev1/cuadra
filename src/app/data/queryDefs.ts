@@ -48,7 +48,7 @@ export const FIELD_TABLES: readonly TableName[] = ['fields', 'field_options'];
 export const TAX_TABLES: readonly TableName[] = ['taxes', 'transaction_taxes'];
 const INVOICE_TABLES: readonly TableName[] = ['invoices', 'invoice_payments'];
 /** Un cierre y el código con que se comprueba su papel. */
-export const CLOSING_TABLES: TableName[] = ['period_closings', 'verification_codes'];
+export const CLOSING_TABLES: TableName[] = ['period_closings', 'verification_codes', 'accounts'];
 /** Un movimiento suelto, como lo pinta su ficha: sus valores, su compra dividida, su impuesto y si ya se concilió. */
 export const TX_ONE_TABLES: TableName[] = ['transactions', 'transaction_field_values', 'transaction_groups', 'transaction_taxes', 'statements', 'statement_items'];
 
@@ -246,7 +246,8 @@ export const queryDefs = {
     def(['queries.summary', ws, input], filteredTables(input.filter), (c) => c.queries.summarize(ws, input)),
   /** Cuánto entró y salió en cada paso del periodo de un filtro, y en qué. */
   rhythm: (ws: Id, filter: TxFilter) => def(['rhythm.of', ws, filter], filteredTables(filter), (c) => c.rhythm.of(ws, filter)),
-  rhythmSplit: (ws: Id, filter: TxFilter, groupBy: GroupBy) => def(['rhythm.split', ws, filter, groupBy], filteredTables(filter), (c) => c.rhythm.split(ws, { filter, groupBy })),
+  rhythmSplit: (ws: Id, filter: TxFilter, groupBy: GroupBy, split?: GroupBy) =>
+    def(['rhythm.split', ws, filter, groupBy, split ?? null], filteredTables(filter), (c) => c.rhythm.split(ws, { filter, groupBy, ...(split === undefined ? {} : { split }) })),
   home: (ws: Id, input?: { month?: string }) =>
     def(['queries.home', ws, input?.month ?? null], tablesOf(TX_TABLES, GOAL_TABLES), (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
@@ -294,6 +295,8 @@ export const queryDefs = {
   reviewDraft: (ws: Id) =>
     def(['reviews.draft', ws], tablesOf(TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log'), (c) => c.reviews.draft(ws)),
   questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  /** ¿Se ha preguntado algo en este libro, aunque ya esté cerrado? De ello depende que salga la pestaña de Preguntas. */
+  anyQuestion: (ws: Id) => def(['questions.list', ws, 'any'], ['questions', 'question_items', 'transactions'], async (c) => (await c.questions.list(ws, { state: 'all' })).length > 0),
   /** El último cierre en pie: hasta ahí no se escribe. */
   closing: (ws: Id) => def(['closings.current', ws], CLOSING_TABLES, async (c) => ({ closing: await c.closings.current(ws) })),
   closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions', 'workspaces'], (c) => c.closings.suggest(ws)),

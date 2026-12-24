@@ -58,6 +58,7 @@ function Closing({ ws }: { ws: Id }) {
         icon={BookLock}
         title={data.closing === null ? t('settings.rules.open') : t('settings.rules.closed', { date: formatDate(data.closing.throughDate) })}
         meta={t(enabled ? 'settings.rules.reopen.password' : 'settings.rules.reopen.free')}
+        wrap
         chevron
         href={hrefOf(to)}
         onOpen={() => go(to)}

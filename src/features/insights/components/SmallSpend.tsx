@@ -49,6 +49,7 @@ function Groups({ range, limit, showEmpty = false }: { range: Range; limit?: num
           {data.groups.map((g) => (
             <ListItem
               key={g.key}
+              flow
               title={groupName(t, g)}
               meta={[t('insights.small.count', { n: g.count }), ...(g.trend === null || g.trend.direction === 'same' ? [] : [t(`insights.small.${g.trend.direction}`)])].join(' · ')}
               trailing={<AmountText minor={g.totalMinor} currency={currency} neutral />}

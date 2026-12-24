@@ -34,7 +34,6 @@
   .lg-head .lg-find { order: 0; flex: 1 1 0; }
   .lg-find > .lg-search { max-inline-size: 22rem; }
 }
-.lg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 
 /* ── Hoja de filtros ───────────────────────────────────────────── */
 .lg-fs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
@@ -232,6 +231,7 @@
 .lg-bulk__preview h2 { margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
 .lg-bulk__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .lg-asked { display: grid; gap: var(--s-2); margin: 0; }
+.lg-asked a { display: flex; align-items: center; min-block-size: var(--touch); color: var(--c-primary); overflow-wrap: anywhere; }
 
 /* ── La ficha de un movimiento ── */
 .lg-lock { display: grid; grid-template-columns: var(--icon-row) minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-surface-container-high); font: var(--type-body-md); }
