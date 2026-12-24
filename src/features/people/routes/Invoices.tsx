@@ -11,8 +11,9 @@ import { useRoom } from '../../../app/state/useRoom';
 import type { InvoiceFilter, InvoiceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, ButtonGroup, Chip, cx, EmptyState, HeroAmount, Input, PageHeader, Skeleton, SplitButton, Table, type TableColumn } from '../../../ui';
+import { AmountText, Banner, Button, ButtonGroup, Chip, cx, EmptyState, FEW, HeroAmount, Input, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
 import { InvoiceList, invoicePath } from '../components/InvoiceList';
+import { InvoicePiece, StartInvoices } from '../components/InvoicePiece';
 import { StateWord } from '../components/StateWord';
 import { invoiceTitle } from '../paper/invoicePaper';
 import { linkIn, TABLE_REM, usePlace } from '../use';
@@ -39,7 +40,7 @@ export function Component() {
   const [limit, setLimit] = useState(PAGE);
   const query = useDeferredValue(text.trim());
   const own = person === null ? {} : { contactId: person };
-  const all = useCuadraQuery(queryDefs.invoices(ws, { ...own, limit: 1 }));
+  const all = useCuadraQuery(queryDefs.invoices(ws, { ...own, limit: FEW }));
   const q = useCuadraQuery({ ...queryDefs.invoices(ws, { ...own, ...VIEWS[view], limit, ...(query === '' ? {} : { text: query }) }), keepPrevious: true });
   const contact = useCuadraQuery({ ...queryDefs.contact(ws, person ?? ''), enabled: person !== null }).data;
   const keys = useListKeys({ rows: q.data?.items.map((i) => i.id) ?? [] });
@@ -59,13 +60,25 @@ export function Component() {
   const create = { label: t('invoices.create'), icon: FileText, onSelect: () => start(''), more: [quote], moreLabel: t('invoices.new.more') };
   const header = <PageHeader title={t('invoices.title')} create={create} />;
   if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></>;
-  if (q.data === undefined || all.data === undefined) return <>{header}<Skeleton rows={6} /></>;
+  if (q.data === undefined || all.data === undefined) return <><PageHeader title={t('invoices.title')} /><Skeleton rows={6} /></>;
   if (all.data.count === 0 && person === null) {
     return (
       <div className="ppl">
         <PageHeader title={t('invoices.title')} />
-        {/* Vacío, lo que se crea va en el sitio y no dos veces: sin botón en la cabecera. */}
-        <EmptyState message={t('invoices.empty')} action={<SplitButton variant="filled" icon={FileText} onClick={() => start('')} menuLabel={t('invoices.new.more')} items={[quote]}>{t('invoices.first')}</SplitButton>} />
+        {/* En blanco, lo que se crea va en el sitio y no dos veces: sin botón en la cabecera. */}
+        <StartInvoices />
+      </div>
+    );
+  }
+  if (all.data.count <= FEW && person === null && view === 'all') {
+    const papers = all.data.items;
+    const { pendingMinor, overdueMinor } = all.data.totals;
+    return (
+      <div className="ppl">
+        {header}
+        {/* Con una sola, lo que falta es ella. */}
+        {papers.length < 2 || pendingMinor === 0 ? null : <HeroAmount label={t('invoices.pending')} minor={pendingMinor} currency={currency} {...(overdueMinor > 0 ? { meta: t('contacts.overdue', { amount: money(overdueMinor) }) } : {})} />}
+        <Pieces label={t('invoices.title')}>{papers.map((i) => <InvoicePiece key={i.id} i={i} alone={papers.length === 1} />)}</Pieces>
       </div>
     );
   }

@@ -13,8 +13,10 @@
 .ppl-halves .ui-leaf { display: grid; grid-auto-rows: minmax(3rem, 1fr); }
 .ppl-halves .ui-leaf > li { display: grid; }
 .ppl-halves .ui-inout__label { font: var(--type-title-lg); }
-/* La cuenta de alguien, en su pieza: su papel sobre su color */
-.ppl-page { padding: 0 var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: color-mix(in srgb, var(--card) 72%, transparent); }
+
+/* La hoja asoma por arriba y se corta con la pieza */
+.ppl-sheet { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; max-block-size: 15rem; border-radius: var(--shape-sm); overflow: clip; }
+.ui-lead .ppl-sheet { block-size: 0; min-block-size: 15rem; max-block-size: none; }
 
 /* Dos que parecen la misma: lo que son a un lado y qué hacer al otro. */
 .ppl-alike { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); padding-block: var(--s-3); border-block: 1px solid var(--c-outline-variant); }

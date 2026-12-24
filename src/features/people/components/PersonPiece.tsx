@@ -44,17 +44,18 @@ export function PersonPiece({ c, alone }: { c: ContactSummary; alone: boolean })
         ? {}
         : {
             drawing: (
-              <LeafRows
-                className="ppl-page"
-                label={t('contacts.account')}
-                rows={page.lines.slice(-LINES).map((l, i) => ({
-                  id: `${l.date}-${i}`,
-                  title: statementLabel(l, t),
-                  meta: formatShortDate(l.date, today),
-                  amount: <AmountText minor={l.chargeMinor === 0 ? -l.paymentMinor : l.chargeMinor} currency={currency} neutral />,
-                }))}
-                blank={Math.max(3 - page.lines.length, 0)}
-              />
+              <div className="ui-piece__page">
+                <LeafRows
+                  label={t('contacts.account')}
+                  rows={page.lines.slice(-LINES).map((l, i) => ({
+                    id: `${l.date}-${i}`,
+                    title: statementLabel(l, t),
+                    meta: formatShortDate(l.date, today),
+                    amount: <AmountText minor={l.chargeMinor === 0 ? -l.paymentMinor : l.chargeMinor} currency={currency} neutral />,
+                  }))}
+                  blank={Math.max(3 - page.lines.length, 0)}
+                />
+              </div>
             ),
           })}
       actions={
