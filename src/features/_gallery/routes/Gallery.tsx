@@ -1,17 +1,17 @@
 // Galería del sistema de diseño (#/_ui): cada pieza con sus estados, en claro y en oscuro a la vez.
 // Los datos son de ejemplo. Si cambias una pieza de src/ui, compruébala aquí.
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Layers, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Landmark, Layers, LayoutGrid, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
-  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  IconButton, InfoTip, InOut, Input,
+  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
+  CategoryMark, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
-  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  StartLead, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
+  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  StartLead, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Wordmark, categoryLook, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -216,6 +216,8 @@ const PAY = [
   { value: 'cash', label: 'Contado' },
   { value: 'credit', label: 'Fiado' },
 ] as const;
+/** Siete y «Todas»: dos filas justas de cuatro. */
+const SHELF = ['Supermercado', 'Transporte', 'Luz', 'Alquiler', 'Salud', 'Restaurantes', 'Nómina'].map((label, i) => ({ label, color: `tint-${i + 1}` }));
 const MANY = ['Comida', 'Transporte', 'Materiales', 'Nómina', 'Alquiler', 'Luz y agua', 'Teléfono', 'Reparaciones', 'Impuestos', 'Otros'].map((label, i) => ({ value: `c${i}`, label }));
 const FEW = [
   { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, hint: 'Efectivo' },
@@ -235,6 +237,9 @@ function Fields() {
   const [pay, setPay] = useState<'cash' | 'credit'>('credit');
   const [note, setNote] = useState('Entregar en la obra antes del mediodía.\nPreguntar por el encargado.');
   const [on, setOn] = useState(true);
+  const [picking, setPicking] = useState(false);
+  const [usual, setUsual] = useState<string | null>('Supermercado');
+  const [shelfDay, setShelfDay] = useState(TODAY);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
@@ -293,6 +298,45 @@ function Fields() {
               <Input format="taxId" value={taxId} onChange={(e) => setTaxId(e.currentTarget.value)} />
             </Field>
           </FieldGroup>
+          <FieldGroup title="En fila: lo de un lote" row>
+            <Field label="Lote">
+              <Input placeholder="Semana 48" />
+            </Field>
+            <Field label="Cuenta">
+              <Select value={account} onChange={setAccount} options={FEW} />
+            </Field>
+            <Field label="Forma de pago">
+              <ButtonGroup label="Forma de pago del lote" options={PAY} value={pay} onChange={setPay} />
+            </Field>
+          </FieldGroup>
+          <FieldGroup title="Con una acción, y con la lista aparte">
+            <Field label="Categoría" aside={<FieldAction aria-label="Dividir entre categorías">Dividir</FieldAction>}>
+              <Select value={category} placeholder="Sin categoría" onChange={setCategory} options={MANY} />
+            </Field>
+            <Field label="Desde" aside={picking ? 'Lista abierta' : undefined}>
+              <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
+            </Field>
+          </FieldGroup>
+          <p className="t-meta">El estante: lo de siempre a un toque, por su dibujo</p>
+          <Shelf
+            label="Categorías de siempre"
+            items={SHELF.map((c) => ({ value: c.label, label: c.label, mark: <CategoryMark category={c} />, tint: categoryLook(c).tint }))}
+            value={usual}
+            onChange={setUsual}
+            onClear={() => setUsual(null)}
+            more={{ label: 'Todas', icon: LayoutGrid, onPress: noop }}
+          />
+          <Shelf
+            shape="row"
+            label="Cuentas"
+            items={[
+              { value: 'efectivo', label: 'Efectivo', mark: <Wallet aria-hidden="true" />, detail: <AmountText minor={1_245_000} size="row" currency={DOP} /> },
+              { value: 'banco', label: 'Banco Popular', mark: <Landmark aria-hidden="true" />, detail: <AmountText minor={8_730_050} size="row" currency={DOP} /> },
+            ]}
+            value="efectivo"
+            onChange={noop}
+          />
+          <DayShelf label="Fecha" value={shelfDay} today={TODAY} onChange={setShelfDay} />
           <FieldGroup title="Con icono, todos o ninguno">
             <Field label="Concepto" icon={Tag}>
               <Input placeholder="Qué fue" />
@@ -346,6 +390,8 @@ function Fields() {
   );
 }
 
+/** Por su nombre, por la clave de su plantilla, con color propio y sin reconocer. */
+const CATEGORIES = [{ label: 'Colmado' }, { label: 'Luz' }, { label: 'Gasolina' }, { label: 'Lo de la distribuidora', key: 'mercancia' }, { label: 'Hielo', color: '#8a3ffc' }, { label: 'Zurrapa' }];
 const ACCOUNTS = [
   { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, uses: 90, detail: <AmountText currency={DOP} minor={2_845_000} size="row" /> },
   { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText currency={DOP} minor={18_420_050} size="row" /> },
@@ -580,6 +626,16 @@ function Marks() {
         </Button>
       </Row>
       <Row>
+        {CATEGORIES.map((c) => (
+          <span key={c.label} className="gal-cat">
+            <CategoryMark category={c} size="lg" />
+            <CategoryMark category={c} solid />
+            <CategoryMark category={c} size="sm" />
+            <span className="t-meta">{c.label}</span>
+          </span>
+        ))}
+      </Row>
+      <Row>
         {(['income', 'expense', 'transfer', 'opening'] as TxKind[]).map((kind) => (
           <KindBadge key={kind} kind={kind} size="mark" iconOnly />
         ))}
@@ -707,7 +763,7 @@ function Keypad() {
         onChange={setKind}
         options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
       />
-      <AmountKeypad currency={DOP} kind={kind} showKindWord={false} onSubmit={noop} onAnother={noop} />
+      <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} onAnother={noop} />
     </div>
   );
 }

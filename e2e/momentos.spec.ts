@@ -165,7 +165,7 @@ test('un lote que llega a su total: el sello se dibuja una vez por vez que cuadr
   const line = async (n: number, amount: string) => {
     if (mobile) {
       await keypad(page, amount);
-      await main.getByRole('textbox', { name: 'Concepto' }).fill(`Momento ${n}`);
+      await main.getByRole('combobox', { name: 'Concepto' }).fill(`Momento ${n}`);
       await main.getByRole('button', { name: /^Añadir línea/ }).click();
     } else {
       await main.getByRole('textbox', { name: `Concepto, fila ${n}` }).fill(`Momento ${n}`);

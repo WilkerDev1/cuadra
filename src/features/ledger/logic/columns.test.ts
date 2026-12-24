@@ -18,6 +18,12 @@ describe('columnas de la tabla', () => {
     expect(keys(40)).toEqual(['cat', 'amount']);
     expect(keys(20)).toEqual(['amount']);
   });
+  it('la categoría se ensancha para su icono con lo que sobra, sin quitarle el sitio a nadie', () => {
+    const cat = (width: number) => columnsFor({ width, single: false, fields, filled })[0]!.width;
+    expect(cat(80)).toBeGreaterThan(cat(70));
+    expect(cat(70)).toBeGreaterThanOrEqual(9.5);
+    expect(columnsFor({ width: 80, single: false, fields, filled }).reduce((sum, c) => sum + c.width, 0)).toBeLessThanOrEqual(80 - 2.75 - 18);
+  });
   it('en una cuenta, el saldo en lugar de la cuenta', () => {
     expect(keys(80, true)).toEqual(['cat', 'proyecto', 'persona', 'seq', 'amount', 'balance']);
     expect(keys(40, true)).toEqual(['amount', 'balance']);

@@ -2,6 +2,7 @@
 import { Ban, Copy, Pencil, RotateCcw } from 'lucide-react';
 import type { Account, Currency, Field, Id, TransactionRow } from '../../../core';
 import { fieldValueText, type ChangeContext } from '../../../app/data/changes';
+import { categoryIn } from '../../../app/data/categories';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
@@ -22,13 +23,7 @@ export function accountName(accounts: readonly Account[], id: Id): string {
 }
 
 /** El nombre de su categoría, si la tiene. */
-export function categoryOf(row: TransactionRow, fields: readonly Field[]): string | null {
-  const cat = fields.find((f) => f.role === 'category' && row.values[f.id] !== undefined);
-  if (cat === undefined) return null;
-  const v = row.values[cat.id];
-  if (v?.type !== 'list') return null;
-  return cat.options.find((o) => o.id === v.optionId)?.label ?? null;
-}
+export const categoryOf = (row: TransactionRow, fields: readonly Field[]): string | null => categoryIn(row.values, fields)?.label ?? null;
 
 export function useRowText() {
   const t = useT();

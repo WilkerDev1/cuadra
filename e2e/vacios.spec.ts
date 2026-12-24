@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { keypad, sheet } from './helpers';
+import { concept, keypad, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -19,8 +19,8 @@ async function spend(page: Page, ws: string, mobile: boolean, what: string): Pro
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill(what);
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await concept(form).fill(what);
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
 }
 
@@ -59,7 +59,7 @@ test('con algo que se repite y ningún fijo, también se crea uno que no está e
   await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
   await page.keyboard.press('ControlOrMeta+V');
   const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Guardar (3)' }).click();
+  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
   await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
 
   await go(page, `/e/${ws}/por-venir/fijos`);

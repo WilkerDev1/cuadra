@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { Currency } from '../../../core';
+import { CategoryIcon } from '../../../app/data/categories';
 import { useT } from '../../../i18n';
 import { getLocale, typographicMinus } from '../../../i18n/format';
 import { AmountText, Button, Table, cx, type TableColumn } from '../../../ui';
@@ -61,6 +62,7 @@ export function SummaryTable({ points, measure, compare, prevTotal: previous, cu
       grow: true,
       render: (r) => (
         <Link to={hrefFor(r)} className={cx('ins-tlink', r.depth === 1 && 'ins-tlink--sub', r.group.inactive && 'is-inactive')} title={t('insights.table.open', { label: r.group.label })}>
+          <CategoryIcon id={r.group.key} size="sm" />
           {r.group.label}
         </Link>
       ),

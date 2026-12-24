@@ -1,7 +1,7 @@
 // Ajustes por dentro: lo que se cambia se guarda al momento, se ve y se puede deshacer.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { fillDate, keypad } from './helpers';
+import { concept, fillDate, keypad, pickAccount } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last().click();
@@ -108,20 +108,22 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await expect(form.getByRole('radio', { name: 'Transferencia' })).toHaveCount(0);
   // Nada de la costumbre de quien lo presta: ni conceptos de antes, ni lo que se rellena solo, ni a quién.
   const nothingFromBefore = async () => {
-    await expect(form.getByRole('group', { name: 'Conceptos recientes' })).toHaveCount(0);
+    await concept(form).focus();
+    await expect(form.getByRole('option')).toHaveCount(0);
+    await expect(form.getByRole('group', { name: 'Conceptos de antes' })).toHaveCount(0);
     await expect(form.getByText('Como otras veces', { exact: false })).toHaveCount(0);
     await expect(form.getByText('Cliente o proveedor')).toHaveCount(0);
   };
   if (mobile) {
-    await form.getByRole('button', { name: /^Más campos/ }).click();
-    await nothingFromBefore();
-    await form.getByRole('button', { name: 'Listo' }).click();
+    await form.getByRole('button', { name: /^Más datos/ }).click();
+    await expect(form.getByText('Cliente o proveedor')).toHaveCount(0);
+    await form.getByRole('button', { name: 'Teclas' }).click();
   }
   await nothingFromBefore();
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta prestada');
-  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await concept(form).fill('Venta prestada');
+  await form.getByRole('button', { name: 'Anotar entrada', exact: true }).click();
   await expect(form).toBeHidden();
   await expect(main(page).getByText('Venta prestada')).toBeVisible();
   await expect(main(page).getByText('350.00')).toBeVisible();
@@ -132,9 +134,9 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
     await expect(form.getByRole('button', { name: /Escribir o pegar|^Leer$/ })).toHaveCount(0);
     if (mobile) await keypad(page, '9999999');
     else await form.getByRole('textbox', { name: 'Monto' }).fill('9999999');
-    await form.getByRole('textbox', { name: 'Concepto' }).fill('Compra grande');
+    await concept(form).fill('Compra grande');
   };
-  const submit = () => form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  const submit = () => form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await huge();
   await submit();
   await expect(form).toBeHidden();
@@ -142,10 +144,16 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   // El aviso de repetido dice que la comprobación corrió; el de saldo en negativo no puede estar a su lado.
   await expect(form.getByText('¿Está repetido?', { exact: false })).toBeVisible();
   await expect(form.getByText('quedará en', { exact: false })).toHaveCount(0);
-  if (mobile) await form.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
-  else await form.getByRole('combobox', { name: 'Cuenta' }).click();
-  await expect(page.getByRole('option').filter({ hasText: 'Banco' })).toContainText('••••');
-  await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
+  if (mobile) {
+    await form.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
+    const shelf = form.getByRole('group', { name: 'Cuenta' });
+    await expect(shelf.getByRole('button', { name: /^Banco/ })).toContainText('••••');
+    await expect(shelf.getByRole('button', { name: 'Otra cuenta' })).toHaveCount(0);
+  } else {
+    await form.getByRole('combobox', { name: 'Cuenta' }).click();
+    await expect(page.getByRole('option').filter({ hasText: 'Banco' })).toContainText('••••');
+    await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
+  }
   await go(page, `/e/${colmado}`);
   await expect(form).toBeHidden();
 
@@ -157,13 +165,11 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
     await go(page, `/e/${colmado}/nuevo?tipo=salida`);
     if (mobile) await keypad(page, '1000');
     else await sheet.getByRole('textbox', { name: 'Monto' }).fill('1000');
-    if (mobile) await sheet.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
-    else await sheet.getByRole('combobox', { name: 'Cuenta' }).click();
-    await page.getByRole('option').filter({ hasText: 'Banco' }).click();
-    if (mobile) await sheet.getByRole('button', { name: /^Más campos/ }).click();
+    await pickAccount(sheet, mobile, 'Banco');
+    if (mobile) await sheet.getByRole('button', { name: /^Más datos/ }).click();
     await sheet.getByRole('combobox', { name: 'Método de pago' }).click();
     await page.getByRole('option', { name: 'Transferencia' }).click();
-    if (mobile) await sheet.getByRole('button', { name: 'Listo' }).click();
+    if (mobile) await sheet.getByRole('button', { name: 'Teclas' }).click();
   };
   await byTransfer();
   await expect(tax).not.toBeChecked();
@@ -197,13 +203,18 @@ test('prestado, un día ya cerrado no se elige y no se crean categorías', async
   await page.getByRole('button', { name: 'Salida', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
 
-  if (mobile) await form.getByRole('button', { name: 'Otra', exact: true }).click();
+  await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
   const category = form.getByRole('combobox', { name: 'Categoría' });
   await category.fill('Categoría inventada');
   await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
 
-  if (mobile) await form.getByRole('button', { name: /^Fecha: / }).click();
-  await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), '1/1/2020');
+  if (mobile) {
+    await form.getByRole('button', { name: 'Teclas' }).click();
+    await form.getByRole('button', { name: /^Fecha: / }).click();
+    await form.getByRole('group', { name: 'Fecha' }).getByRole('button', { name: 'Otro día' }).click();
+  }
+  const day = mobile ? page.getByRole('dialog', { name: 'Fecha' }).getByRole('textbox') : form.getByRole('textbox', { name: 'Fecha', exact: true });
+  await fillDate(day, '1/1/2020');
   await expect(form.getByText('Ese día ya está cerrado', { exact: false })).toBeVisible();
 });
 
