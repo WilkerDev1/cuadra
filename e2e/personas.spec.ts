@@ -345,3 +345,18 @@ test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, co
   await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveCount(mobile ? 1 : 0);
   await expect(san.getByRole('list', { name: 'Ya cobraron' }).getByRole('link')).toHaveCount(4);
 });
+
+test('«Te deben» va antes que «Debes»: en la cabecera de Deudas, en la tabla y al anotar una', async ({ page, colmado: _ }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  const main = page.getByRole('main');
+  await go(page, `/e/${ws}/deudas`);
+  await expect(main.getByRole('button', { name: /^(Te deben|Debes)/ })).toHaveText([/^Te deben/, /^Debes/]);
+  await go(page, `/e/${ws}/deudas?vista=tabla`);
+  await expect(main.getByRole('heading', { level: 2, name: /^(Te deben|Debes)$/ })).toHaveText(['Te deben', 'Debes']);
+  await go(page, `/e/${ws}/deudas/nueva`);
+  await expect(page.getByRole('radio', { name: /^(Me deben|Debo)$/ })).toHaveCount(2);
+  await expect(page.getByRole('radio', { name: /^(Me deben|Debo)$/ }).first()).toHaveAccessibleName('Me deben');
+});
