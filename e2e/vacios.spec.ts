@@ -48,7 +48,7 @@ test('con algo que se repite y ningún fijo, también se crea uno que no está e
   await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
   await page.keyboard.press('ControlOrMeta+V');
   const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Guardar (3)' }).click();
+  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
   await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
 
   await go(page, `/e/${ws}/por-venir/fijos`);
