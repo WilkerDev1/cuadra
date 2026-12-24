@@ -96,6 +96,7 @@
 
 /* Hojas */
 .rec-form, .rec-leave, .rec-says { display: grid; gap: var(--s-5); align-content: start; }
+.rec-says__amount { display: grid; gap: var(--s-2); }
 .rec-start__go { display: grid; gap: var(--s-2); }
 .rec-leave__own { display: grid; gap: var(--s-3); }
 .rec-which { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); margin-block-end: var(--s-4); font: var(--type-body-lg); overflow-wrap: anywhere; }

@@ -155,8 +155,16 @@ describe('abrir', () => {
     expect(v.lines.map((l) => [l.amountMinor, l.state])).toEqual([[-50_000, 'matched'], [30_000, 'pending']]);
     expect(v).toMatchObject({ closingMinor: -120_000, differenceMinor: 30_000 });
     await R().discard(v.statement.id);
-    // A mano se escribe lo que se debe, sin pensar en signos.
-    expect((await start({ accountId: card, closingMinor: 150_000, throughDate: '2026-06-30' })).closingMinor).toBe(-150_000);
+  });
+
+  it('a mano el saldo va con su signo: un sobregiro en el banco y una tarjeta a favor', async () => {
+    await opening(-500_000);
+    const v = await start({ closingMinor: -500_000, throughDate: '2026-06-30' });
+    expect((await R().mark(v.statement.id, [v.missing[0]!.id])).value).toMatchObject({ closingMinor: -500_000, differenceMinor: 0 });
+    // Con la tarjeta debiendo en el libro, un saldo a favor se queda a favor: quien lo escribe ya dice el sentido.
+    await add('2026-06-05', -50_000, 'Restaurante', {}, card);
+    expect((await R().preview({ accountId: card, closingMinor: 50_000, throughDate: '2026-06-30' })).closingMinor).toBe(50_000);
+    expect((await start({ accountId: card, closingMinor: 50_000, throughDate: '2026-06-30' })).closingMinor).toBe(50_000);
   });
 });
 

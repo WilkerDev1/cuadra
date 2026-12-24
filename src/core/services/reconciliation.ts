@@ -46,7 +46,7 @@ export interface StatementInput {
   layout?: StatementLayout;
   /** Si el archivo trae varias cuentas, cuál: 0 es la primera. */
   index?: number;
-  /** Lo que se corrija a mano manda sobre lo que diga el archivo. */
+  /** Lo que se corrija a mano manda sobre lo que diga el archivo. Con el signo del libro: lo que se debe, en negativo. */
   openingMinor?: Minor;
   closingMinor?: Minor;
   throughDate?: IsoDate;
@@ -518,11 +518,9 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
     preview.remembered = remembered;
   } else {
     preview.openingMinor = last === undefined ? null : Number(last.closing_minor);
-    // A mano en una tarjeta se escribe lo que se debe, en positivo; en el libro es un saldo negativo.
-    if (account.type === 'card' && (input.closingMinor ?? 0) > 0 && (await bookBalance(tx, account.id)) < 0) preview.flipped = true;
   }
   if (input.openingMinor !== undefined) preview.openingMinor = input.openingMinor;
-  if (input.closingMinor !== undefined) preview.closingMinor = parsed === null && preview.flipped ? -input.closingMinor : input.closingMinor;
+  if (input.closingMinor !== undefined) preview.closingMinor = input.closingMinor;
   if (input.throughDate !== undefined) preview.throughDate = input.throughDate;
   return {
     preview,
