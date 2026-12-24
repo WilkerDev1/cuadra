@@ -4,13 +4,12 @@ import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
-import { normalizeSearch, type ScheduleView } from '../../../core';
+import type { ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Piece, TintMark } from '../../../ui';
+import { categoryLook, Piece, TintMark } from '../../../ui';
 import { monthDays, resting } from '../logic/fixed';
-import type { CommonFixed } from '../logic/form';
 import { DaySheet } from './DaySheet';
-import { FIXED_LOOK } from './looks';
+import { tileLook } from './looks';
 import { useTrouble } from './trouble';
 import { useWords } from './words';
 
@@ -21,8 +20,7 @@ export function FixedPiece({ s, alone }: { s: ScheduleView; alone: boolean }) {
   const trouble = useTrouble()(s);
   const accounts = useAccounts({ includeArchived: true }).data;
   const to = hrefFor({ type: 'schedule', id: s.id }, useWorkspaceId());
-  const known = (Object.keys(FIXED_LOOK) as CommonFixed[]).find((key) => normalizeSearch(s.description).startsWith(normalizeSearch(t(`upcoming.start.${key}`))));
-  const look = known === undefined ? thingMark('schedule') : FIXED_LOOK[known];
+  const look = categoryLook({ label: s.description }).icon === null ? thingMark('schedule') : tileLook({ label: s.description });
   const days = monthDays(s.rule);
   const account = accounts?.find((a) => a.id === s.accountId)?.name;
   const rest = resting(s);
