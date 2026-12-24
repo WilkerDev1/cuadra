@@ -49,7 +49,7 @@ export default {
   'settings.sec.capture': 'Al anotar',
   'settings.sec.capture.words': 'nuevo movimiento, formulario, registrar, captura, anotar gasto',
   'settings.capture.value.last': 'Último tipo',
-  'settings.capture.opens': 'Al abrir Nuevo',
+  'settings.capture.opens': 'Al abrir Anotar',
   'settings.capture.kind': 'Tipo',
   'settings.capture.kind.last': 'El que más uso',
   'settings.capture.kind.words': 'tipo de partida, abrir en salida, abrir en entrada, gasto por defecto, predeterminado',
