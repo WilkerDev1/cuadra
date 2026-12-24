@@ -1030,7 +1030,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         await ctx.audit.record(ctx.tx, auditOf(core, {
           action: 'create',
           message: 'audit.statement.start',
-          params: { source: row.source, fileName: row.file_name, lines: lines.length, closingMinor },
+          // Los saldos de partida: con ellos, deshacer ve si después se corrigieron (`update` no deja historial).
+          params: { source: row.source, fileName: row.file_name, lines: lines.length, closingMinor, openingMinor: row.opening_minor },
           changes,
         }));
         return loadView(ctx.tx, row.id, today);

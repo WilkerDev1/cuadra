@@ -759,6 +759,24 @@ describe('lo que la persona hizo encima de lo del grupo', () => {
       (c, v) => c.vouchers.update(v, { contactId: k.supplier, tipMinor: 300 }),
     );
   });
+  const openStatement = async (c: ComposedCuadra) =>
+    (await c.reconciliation.start({ accountId: k.acc['caja']!, source: { kind: 'text', text: 'Fecha,Descripción,Débito,Crédito,Balance\n2026-06-12,Retiro,175.00,,499825.00' } })).value.statement.id;
+  it.each<[string, (c: Person, id: Id) => Promise<unknown>]>([
+    ['el saldo final', (c, id) => c.reconciliation.update(id, { closingMinor: 1 })],
+    ['el saldo inicial', (c, id) => c.reconciliation.update(id, { openingMinor: 1 })],
+    ['hasta qué día llega', (c, id) => c.reconciliation.update(id, { throughDate: '2026-06-20' })],
+  ])('en una conciliación que abrió, la persona corrige %s', async (_, act) => {
+    await refused(openStatement, act);
+  });
+
+  it('un saldo que se corrigió y se devolvió no estorba', async () => {
+    const done = await save(openStatement);
+    const { closingMinor } = (await k.cuadra.reconciliation.get(done.value)).statement;
+    await k.cuadra.reconciliation.update(done.value, { closingMinor: 1 });
+    await k.cuadra.reconciliation.update(done.value, { closingMinor: closingMinor! });
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+
   it('un campo suyo, ya con datos', async () => {
     await refused(
       async (c) => (await c.fields.create({ workspaceId: k.ws, label: 'Obra', type: 'text' })).value.id,

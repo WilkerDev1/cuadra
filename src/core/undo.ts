@@ -737,6 +737,17 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
   }
   for (const { first, last: l } of moved.values()) if (first !== l.new_value) throw changed(l.entity_id!, l.path, l.message);
 
+  // Corregir el saldo o la fecha de una conciliación no deja historial: se comparan con los que el grupo le puso.
+  for (const e of entries) {
+    if (e.message !== 'audit.statement.start') continue;
+    const now = await driver.get<{ closingMinor: number; openingMinor: number | null; through: string }>(
+      'SELECT closing_minor AS closingMinor, opening_minor AS openingMinor, through_date AS through FROM statements WHERE id = ?',
+      [e.entityId],
+    );
+    const column = (['closingMinor', 'openingMinor', 'through'] as const).find((k) => e.params?.[k] !== undefined && now![k] !== e.params[k]);
+    if (column !== undefined) throw changed(e.entityId!, column, e.message);
+  }
+
   // Marcar en el extracto no deja historial, ni emparejar una línea a solas: se mira lo que hay. También en las líneas que
   // el grupo juntó u omitió, que la persona pudo soltar y emparejar a su manera.
   const ticked = await driver.get<{ id: Id }>(
