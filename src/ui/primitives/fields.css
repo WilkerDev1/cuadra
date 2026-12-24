@@ -289,6 +289,8 @@
 }
 .ui-pick__label { min-inline-size: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; hyphens: auto; text-align: center; }
 .ui-pick__dot { flex: none; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; }
+/* Con marca, el punto va encima: la etiqueta se queda con todo el ancho y las palabras largas no se parten. */
+.ui-pick:has(> .ui-pick__dot) { flex-direction: column; gap: 0.125rem; padding-inline: 0.125rem; }
 .ui-pick > svg { flex: none; inline-size: 1rem; block-size: 1rem; color: var(--c-on-surface-variant); }
 .ui-pick[aria-expanded="true"] > svg { rotate: 180deg; }
 .ui-pick[aria-pressed="true"] { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }

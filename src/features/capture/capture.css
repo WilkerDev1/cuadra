@@ -62,6 +62,10 @@
 .cap-entry--keypad .ui-key { min-block-size: var(--cap-key); }
 .cap-entry--keypad :is(.ui-keypad__msg:empty, .ui-keypad__expr[aria-hidden="true"]) { display: none; }
 .cap-context .ui-chip > svg:last-child:not(:first-child) { display: none; }
+/* Cuenta, fecha, foto y más campos caben sin desplazar: quien cede es el nombre de la cuenta. */
+.cap-context.cap-chips--scroll { gap: var(--s-1); }
+.cap-context > .ui-acct { flex: 0 1 auto; min-inline-size: 5rem; }
+.cap-context > .ui-acct .ui-chip__label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cap-entry--keypad .ui-keypad__actions .ui-btn--key { min-block-size: var(--cap-key); }
 .cap-entry--keypad > .ui-group { flex: none; }
 /* Calculadora: el visor ocupa el aire que sobra; el concepto, las categorías y las teclas quedan abajo, al alcance del pulgar. */
@@ -107,7 +111,11 @@
       linear-gradient(black, black) no-clip subtract,
       linear-gradient(to right, black, transparent) 0 0 / var(--cap-fade-start) 100% no-repeat no-clip,
       linear-gradient(to right, transparent, black) 100% 0 / var(--cap-fade-end) 100% no-repeat no-clip;
-    animation: cap-fade-in linear both, cap-fade-out linear both;
+    /* Sin el atajo `animation`: al compilar quedaba con duración 0 y el fundido salía aunque no se hubiera desplazado. */
+    animation-name: cap-fade-in, cap-fade-out;
+    animation-duration: auto;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
     animation-timeline: scroll(self inline);
     animation-range: 0 var(--cap-fade), calc(100% - var(--cap-fade)) 100%;
   }
