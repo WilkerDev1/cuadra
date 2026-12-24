@@ -1,12 +1,13 @@
-import { Download, FolderOpen, KeyRound, SquarePen } from 'lucide-react';
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react';
+import { Download, FolderOpen, SquarePen } from 'lucide-react';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { saveFileOrWarn } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { sheetsToXlsxBlob } from '../../../app/data/sheets';
+import { PdfPassword } from '../../../app/record/PdfPassword';
 import type { DomainError, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, cx, Field, FieldGroup, Input, Textarea } from '../../../ui';
+import { Banner, Button, cx, Field, FieldGroup, Textarea } from '../../../ui';
 import { IMPORT_ACCEPT, type ReadFailure } from '../source';
 
 export interface FileStepProps {
@@ -66,8 +67,8 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure, 
         </Button>
         <span className="imp-drop__kinds">{t('import.file.kinds')}</span>
       </div>
-      {locked === null ? null : <Unlock key={locked.file.name} name={locked.file.name} wrong={locked.wrong} reading={reading} onUnlock={onUnlock} />}
-      {failure === null ? null : <Banner tone="error" {...(onNote === null ? {} : { action: <Button ref={note} icon={SquarePen} onClick={onNote}>{t('import.file.note')}</Button> })}>{typeof failure === 'string' ? t(`import.file.${failure}`) : errorMessage(failure, t)}</Banner>}
+      {locked === null ? null : <PdfPassword key={locked.file.name} name={locked.file.name} wrong={locked.wrong} busy={reading} onOpen={onUnlock} primary />}
+      {failure === null ? null : <Banner tone={failure === 'invoice' ? 'info' : 'error'} {...(onNote === null ? {} : { action: <Button ref={note} icon={SquarePen} onClick={onNote}>{t(failure === 'invoice' ? 'import.file.noteInvoice' : 'import.file.note')}</Button> })}>{typeof failure === 'string' ? t(`import.file.${failure}`) : errorMessage(failure, t)}</Banner>}
       <FieldGroup>
         <Field label={t('import.text.label')}>
           <Textarea rows={8} value={text} onChange={(e) => onText(e.currentTarget.value)} placeholder={t('import.text.example')} spellCheck={false} />
@@ -79,35 +80,5 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure, 
         </Button>
       </div>
     </div>
-  );
-}
-
-/** La contraseña de un PDF. Vive en el campo y se va con él: ni se guarda ni pasa por el estado. */
-function Unlock({ name, wrong, reading, onUnlock }: { name: string; wrong: boolean; reading: boolean; onUnlock: (password: string) => void }) {
-  const t = useT();
-  const field = useRef<HTMLInputElement>(null);
-  const [empty, setEmpty] = useState(false);
-  // La que no era queda marcada: se escribe encima, o se mira con el ojo.
-  useEffect(() => {
-    if (!wrong || reading) return;
-    field.current?.focus();
-    field.current?.select();
-  }, [wrong, reading]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const password = field.current?.value ?? '';
-    setEmpty(password === '');
-    if (password === '') field.current?.focus();
-    else if (!reading) onUnlock(password);
-  };
-  return (
-    <form className="imp-unlock" onSubmit={submit}>
-      <Field label={t('import.unlock.label')} help={name} error={empty ? <span role="alert">{t('import.unlock.missing')}</span> : wrong && !reading ? <span role="alert">{t('import.unlock.wrong')}</span> : undefined}>
-        <Input ref={field} type="password" name="file-password" autoComplete="off" autoFocus />
-      </Field>
-      <Button type="submit" variant="primary" size="lg" icon={KeyRound} loading={reading}>
-        {t('import.unlock')}
-      </Button>
-    </form>
   );
 }
