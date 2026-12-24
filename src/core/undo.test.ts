@@ -929,14 +929,17 @@ describe('deshacer no deja de más ni de menos', () => {
     await clean();
   });
 
-  it('juntar una compra dividida y deshacerlo devuelve el comprobante, con su proveedor y su propina', async () => {
-    const [a] = (await k.cuadra.transactions.createSplit({
-      accountId: k.acc['banco']!, kind: 'expense', amountMinor: 900, date: '2026-06-20', description: 'Súper', values: { [k.field.reference]: { type: 'text', value: ncf('B01', 95) } },
-      parts: [{ amountMinor: 400 }, { amountMinor: 500 }],
+  // Con el número en las dos partes, el papel se queda con la primera; solo en la segunda, se anula al juntar.
+  it.each([['en las dos partes', false], ['solo en la segunda', true]] as const)('juntar una compra dividida y deshacerlo devuelve el comprobante, con su proveedor y su propina: %s', async (_, secondOnly) => {
+    const ref = { [k.field.reference]: { type: 'text' as const, value: ncf('B01', 95) } };
+    const [a, b] = (await k.cuadra.transactions.createSplit({
+      accountId: k.acc['banco']!, kind: 'expense', amountMinor: 900, date: '2026-06-20', description: 'Súper', values: secondOnly ? {} : ref,
+      parts: [{ amountMinor: 400 }, { amountMinor: 500, ...(secondOnly ? { values: ref } : {}) }],
     })).value.parts;
-    const [voucher] = await k.cuadra.vouchers.list(k.ws, { target: { transactionId: a!.id } });
+    const paper = () => k.cuadra.vouchers.list(k.ws, { target: { transactionId: b!.id } });
+    const [voucher] = await paper();
     await k.cuadra.vouchers.update(voucher!.id, { contactId: k.supplier, tipMinor: 50 });
-    const held = async () => (await k.cuadra.vouchers.list(k.ws, { target: { transactionId: a!.id } })).map(({ number, contactId, tipMinor, links }) => ({ number, contactId, tipMinor, links: links.length }));
+    const held = async () => (await paper()).map(({ id, number, contactId, tipMinor, links }) => ({ id, number, contactId, tipMinor, links: links.length }));
     const before = await held();
     const done = await later((c) => c.transactions.unsplit(a!.id));
     expect((await undo(done.group)).status).toBe('undone');
