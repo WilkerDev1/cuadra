@@ -29,17 +29,19 @@ export function SpaceDoor({ wsId, active }: { wsId: string | undefined; active: 
   const current = spaces.data?.find((w) => w.id === wsId);
   const { rest } = useBottomBar(wsId);
   const { data: badges } = useAttention(attentionBadges, wsId);
+  const waitingBehind = rest.reduce((n, d) => n + (d.id === active ? 0 : (badges?.[d.id] ?? 0)), 0);
   const loading = current === undefined && spaces.data === undefined && !spaces.isError;
   const name = current?.name ?? (loading ? '' : t('common.switcher.none'));
   return (
     <>
       <button type="button" className="door ui-state" aria-haspopup="dialog" aria-label={loading ? t('common.switcher.triggerLoading') : t('common.door.open', { name })} onClick={() => setOpen(true)}>
-        <span className="door__mark">
-          <SpaceMark id={wsId ?? ''} name={name} color={current?.color ?? null} size="2rem" />
-          <NavBadge n={rest.reduce((n, d) => n + (d.id === active ? 0 : (badges?.[d.id] ?? 0)), 0)} />
-        </span>
+        <SpaceMark id={wsId ?? ''} name={name} color={current?.color ?? null} size="2rem" />
         {loading ? <span className="ws-trigger__name ws-trigger__name--loading" aria-hidden /> : <span className="door__name">{name}</span>}
-        <MenuIcon aria-hidden className="door__menu" />
+        {/* Lo que espera está detrás del menú, no en el espacio: el número va con él. */}
+        <span className="door__menu">
+          <MenuIcon aria-hidden />
+          <NavBadge n={waitingBehind} />
+        </span>
       </button>
       <Sheet
         open={open}

@@ -18,7 +18,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { COMMON_SERVICES, matchService, onceOn, type Id, type ScheduleView, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, ButtonGroup, FEW, IconButton, List, PageHeader, Pieces, Skeleton, spaceInitial, WideRow, type Tint } from '../../../ui';
+import { AmountText, Banner, Button, ButtonGroup, FEW, List, PageHeader, Pieces, Skeleton, spaceInitial, WideRow, type PageCreate, type Tint } from '../../../ui';
 import { asksOf } from '../logic/asks';
 import { cuttable, groupFixed, resting } from '../logic/fixed';
 import { newFixedPath } from '../logic/form';
@@ -87,9 +87,14 @@ export function FixedScreen({ which }: { which: Which }) {
     <>
       {table ? <FixedExport list={shown} title={title} /> : null}
       {shown.length === 0 ? null : <TableToggle icon={LayoutGrid} label={t('upcoming.fixed.table.off')} />}
-      <IconButton icon={Plus} label={t(which === 'all' ? 'upcoming.new' : 'subscriptions.add')} onClick={() => go(fresh)} />
     </>
   );
+  const create: PageCreate = {
+    label: t(which === 'all' ? 'upcoming.new' : 'subscriptions.add'),
+    short: t(which === 'all' ? 'upcoming.new.short' : 'subscriptions.add.short'),
+    at: 'title',
+    onSelect: () => go(fresh),
+  };
   const services: StartItem[] = COMMON_SERVICES.filter((s) => ![...mine.values()].some((m) => matchService(m.description)?.key === s.key)).map((s) => ({
     id: s.key, label: s.name, children: spaceInitial(s.name), tint: tintOf(s.name), to: newFixedPath(ws, { subscription: true, name: s.name }),
   }));
@@ -114,7 +119,7 @@ export function FixedScreen({ which }: { which: Which }) {
   if (which === 'subs' && running.length === 0)
     return (
       <div className="up">
-        {asks.some((a) => a.kind === 'idea') ? <PageHeader title={title} actions={actions} /> : bare}
+        {asks.some((a) => a.kind === 'idea') ? <PageHeader title={title} create={create} actions={actions} /> : bare}
         {asks.some((a) => a.kind === 'idea') ? <Ideas max={6} paying /> : ideas.isPending ? null : (
           <Start ask={t('subscriptions.empty')} said={t('subscriptions.none')} items={[...services.slice(0, SERVICES), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: fresh }]} />
         )}
@@ -148,7 +153,7 @@ export function FixedScreen({ which }: { which: Which }) {
 
   return (
     <div className="up">
-      <PageHeader title={title} actions={actions} />
+      <PageHeader title={title} create={create} actions={actions} />
       {alone ? null : (
         <div className="up-sum">
           <section className="up-head__figure" aria-label={title}>

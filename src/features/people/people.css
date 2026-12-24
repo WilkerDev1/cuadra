@@ -131,7 +131,7 @@
 /* La lista de facturas: qué ver, de quién y buscar, en una línea que baja si no cabe. */
 .ppl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .ppl-bar .ppl-search { flex: 1 1 16rem; }
-/* Buscar ocupa lo que deja el botón de empezar algo: en el teléfono caben en la misma fila. */
+/* Buscar ocupa lo que deja el resto de la fila. */
 .ppl-bar--find .ppl-search { flex: 1 1 9rem; min-inline-size: 0; max-inline-size: none; }
 /* En el teléfono comparte renglón con lo que elige qué ver; al buscar, se lo queda entero. */
 @container page (width < 30rem) {

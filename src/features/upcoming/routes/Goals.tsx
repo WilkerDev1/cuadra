@@ -12,7 +12,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { Start } from '../../../app/registry/start';
 import type { GoalView, Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, Chip, FEW, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, Chip, FEW, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { GoalExport, GoalTable } from '../components/GoalTable';
 import { MORE } from '../components/Ideas';
@@ -68,11 +68,11 @@ export function Component() {
     <div className="up">
       <PageHeader
         title={t('upcoming.goals')}
+        create={{ label: t('upcoming.goal.new'), short: t('upcoming.goal.new.short'), at: 'title', onSelect: () => go(fresh) }}
         actions={
           <>
             {table ? <GoalExport goals={[...open, ...closed]} /> : null}
             <TableToggle icon={GlassWater} label={t('upcoming.goal.table.off')} />
-            <IconButton icon={Plus} label={t('upcoming.goal.new')} onClick={() => go(fresh)} />
           </>
         }
       />

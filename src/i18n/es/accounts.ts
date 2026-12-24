@@ -5,6 +5,7 @@ export default {
   'accounts.words': 'ordenar cuentas, archivar cuenta, cuentas archivadas, bancos',
   'accounts.one': 'Cuenta',
   'accounts.new': 'Nueva cuenta',
+  'accounts.new.short': 'Cuenta',
   'accounts.start.ask': '¿Dónde está tu dinero?',
   'accounts.start.more': '¿Dónde más tienes dinero?',
   'accounts.start.said': 'Ninguna cuenta',

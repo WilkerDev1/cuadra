@@ -225,6 +225,7 @@ export default {
   // Campos
   'settings.fields.count': '{n, plural, one {# campo} other {# campos}}',
   'settings.fields.new': 'Nuevo campo',
+  'settings.fields.new.short': 'Campo',
   'settings.fields.suggest': '¿Qué más quieres apuntar?',
   'settings.fields.none': 'Ningún campo',
   'settings.fields.sug.who': 'Quién',

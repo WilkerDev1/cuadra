@@ -101,7 +101,7 @@ export function Component() {
     <div className="ppl">
       <PageHeader
         title={t('debts.title')}
-        create={{ label: t('debts.new.title'), at: 'title', onSelect: () => go('deudas/nueva') }}
+        create={{ label: t('debts.new.title'), short: t('debts.new.short'), at: 'title', onSelect: () => go('deudas/nueva') }}
         actions={<>{table ? <DebtExport debts={own} plans={sums.plans} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => set({ vista: table ? null : 'tabla' })} /></>}
       />
       {/* Con una sola, el total es su cifra otra vez. */}

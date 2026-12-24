@@ -172,8 +172,6 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-day__left { font: var(--type-body-sm); font-variant-numeric: var(--num); color: var(--c-on-surface-variant); text-align: end; }
 .up-day__what { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .up-all { justify-self: center; }
-/* En el teléfono los botones comparten la barra con el nombre del espacio; crear está en la pestaña de al lado, Fijos. */
-@media (width < 600px) { .ui-iconbtn.up-new { display: none; } }
 .up-link { display: block; color: inherit; text-decoration: none; }
 .up-link:hover { text-decoration: underline; }
 .up-table [data-late] { color: var(--c-warn); }

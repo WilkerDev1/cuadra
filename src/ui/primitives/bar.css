@@ -12,6 +12,12 @@
 .ui-own__main { padding-inline: 0.625rem 0.875rem; }
 .ui-own[data-split] .ui-own__main { border-start-end-radius: var(--shape-xs); border-end-end-radius: var(--shape-xs); padding-inline-end: 0.625rem; }
 .ui-own .ui-own__more { inline-size: 2.25rem; border-start-start-radius: var(--shape-xs); border-end-start-radius: var(--shape-xs); }
+/* En un teléfono estrecho, el aire se lo quedan las pestañas de al lado. */
+@container page (width < 24.5rem) {
+  .ui-own .ui-own__main { gap: 0.125rem; padding-inline: 0.5rem 0.625rem; }
+  .ui-own[data-split] .ui-own__main { padding-inline-end: 0.5rem; }
+  .ui-own .ui-own__more { inline-size: 2rem; }
+}
 .ui-own button:active { border-radius: var(--shape-md); }
 .ui-own .ui-own__more:has(+ :popover-open) { border-radius: 1.25rem; }
 .ui-own .ui-own__more:has(+ :popover-open) svg { rotate: 180deg; }

@@ -2,7 +2,7 @@
 // toca o la ficha elegida. La tabla del contador es la misma agenda vista de otra forma (`?vista=tabla`).
 import { useContext, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { CalendarDays, Plus } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -15,7 +15,7 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import { addDays, isIsoDate, type IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDayMonth } from '../../../i18n/format';
-import { Banner, Button, Disclosure, EmptyState, IconButton, List, PageHeader, Skeleton } from '../../../ui';
+import { Banner, Button, Disclosure, EmptyState, List, PageHeader, Skeleton } from '../../../ui';
 import { AgendaDays, OneDay, SettledRow } from '../components/AgendaDays';
 import { AgendaHead, NEAR_DAYS } from '../components/AgendaHead';
 import { AgendaRest, TryOther } from '../components/AgendaRest';
@@ -113,11 +113,11 @@ export function Component() {
     <div className="up">
       <PageHeader
         title={t('upcoming.agenda')}
+        create={{ label: t('upcoming.new'), short: t('upcoming.new.short'), at: 'title', onSelect: () => go(newFixedPath(ws)) }}
         actions={
           <>
             {table ? <AgendaExport items={view.items} days={days} /> : null}
             <TableToggle icon={CalendarDays} label={t('upcoming.table.off')} />
-            <IconButton icon={Plus} label={t('upcoming.new')} className="up-new" onClick={() => go(newFixedPath(ws))} />
           </>
         }
       />

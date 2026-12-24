@@ -22,7 +22,7 @@ export function Component() {
   const query = useFields({ includeInactive: true });
   const [creating, setCreating] = useState<FieldStart | true | null>(null);
   return (
-    <SettingsPage section="fields" create={{ label: t('fields.new'), onSelect: () => setCreating(true) }}>
+    <SettingsPage section="fields" create={{ label: t('fields.new'), short: t('fields.new.short'), onSelect: () => setCreating(true) }}>
       <Load query={query}>
         {(fields) => (
           <>
