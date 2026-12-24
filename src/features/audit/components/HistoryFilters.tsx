@@ -26,7 +26,7 @@ export function HistoryFilters({ open, filters, accounts, modules, onChange, onC
           <Button variant="ghost" size="lg" onClick={() => onChange({ ...NO_FILTERS, period: filters.period })}>
             {t('clear')}
           </Button>
-          <Button variant="filled" size="lg" onClick={onClose}>
+          <Button variant="primary" size="lg" onClick={onClose}>
             {t('filter.see')}
           </Button>
         </div>
