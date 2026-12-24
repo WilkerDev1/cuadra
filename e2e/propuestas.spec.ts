@@ -51,10 +51,21 @@ test('aceptar una, deshacerla y descartar otra', async ({ page }) => {
 
 test('cambiarla antes: el formulario llega relleno y al guardar deja de esperar', async ({ page }) => {
   const { ws, write, said } = await connected(page);
+  // El colmado no usa de fábrica los apartados ni el san.
+  await go(page, `/e/${ws}/ajustes/modulos`);
+  for (const name of [/^Apartados/, /^San/]) {
+    const on = page.getByRole('switch', { name });
+    if (!(await on.isChecked())) await on.click();
+    await expect(on).toBeChecked();
+  }
+  const in14days = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
   const cases = [
     { tool: 'anotar_movimientos', input: { movimientos: [WATER] }, name: 'Botellones de agua', shows: '1,250', save: 'Anotar salida' },
     { tool: 'anotar_movimientos', input: { movimientos: [{ tipo: 'transferencia', monto: '3000.00', concepto: 'Depósito al banco', cuenta: 'Caja', cuenta_destino: 'Banco' }] }, name: 'Depósito al banco', shows: '3,000', save: 'Transferir' },
     { tool: 'deudas_y_cobros', input: { operaciones: [{ que: 'abono', persona: 'Doña Carmen', monto: '100.00', cuenta: 'Caja' }] }, name: /Doña Carmen/, shows: '100', save: 'Cobrar' },
+    { tool: 'planificar', input: { operaciones: [{ que: 'crear_meta', nombre: 'Nevera nueva', cuenta: 'Banco', objetivo: '18000.00' }] }, name: 'Nevera nueva', shows: '18,000', save: 'Crear apartado' },
+    // Un san llega con la cuenta de donde sale la cuota, no con la suya, que aún no existe.
+    { tool: 'sanes', input: { operaciones: [{ que: 'crear', nombre: 'San de la cuadra', cuota: '1500.00', numeros: 10, mis_numeros: [4], cada: 'semana', desde: in14days, cuenta: 'Banco' }] }, name: 'San de la cuadra', shows: '1,500', save: 'Crear san', filled: 'Banco' },
   ];
   for (const c of cases) {
     const code = await write(c.tool, c.input);
@@ -65,6 +76,7 @@ test('cambiarla antes: el formulario llega relleno y al guardar deja de esperar'
     const save = page.getByRole('button', { name: c.save, exact: true }).last();
     await expect(save).toBeEnabled();
     await expect(page.getByText(new RegExp(`${c.shows}(\\.00)?(?!\\d)`)).or(page.locator(`input[value*="${c.shows}"]`)).first()).toBeVisible();
+    if (c.filled !== undefined) await expect(page.getByRole('combobox', { name: 'De dónde sale la cuota' })).toHaveValue(c.filled);
     await save.click();
     await expect(page).not.toHaveURL(/propuesta=/);
     await go(page, `/e/${ws}/pendientes`);

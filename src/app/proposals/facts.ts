@@ -133,7 +133,8 @@ function newSan(e: AuditEntry, ctx: ChangeContext): Reading {
     ...plainThing(w.t('assistant.what.newSan')),
     wontFit: !usual || members.length > 0,
     minor: terms.quotaMinor,
-    accountId: str(d['accountId']),
+    // La cuenta del san aún no existe: la que se dice es de donde sale la cuota.
+    accountId: str(plan['toAccountId'] === d['accountId'] ? plan['accountId'] : plan['toAccountId']),
     extra: [w.t('assistant.extra.quota', { when: low(ruleWords(rule, ctx.t)) }), ...(d['organizer'] === true ? [w.t('assistant.extra.organizer')] : [])],
     lines: [
       ...w.fact('pot', w.money(terms.quotaMinor * terms.numbers)),

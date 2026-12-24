@@ -23,10 +23,9 @@ const EMPTY: Typed = { minor: null, ok: true };
 /** Espera a las cuentas: sin la de siempre puesta, un Enter rápido no guardaba ni decía nada. */
 export function Component() {
   const accounts = useAccounts();
-  if (accounts.isPending) return <Skeleton rows={5} />;
   // «Cambiar» en una propuesta: llega con lo propuesto puesto.
   const { pending, proposed, onSaved } = useProposed();
-  if (pending) return <Skeleton rows={5} />;
+  if (accounts.isPending || pending) return <Skeleton rows={5} />;
   const born = proposed === null ? null : bornOf<{ name: string; accountId: Id; targetMinor: Minor | null; targetDate: IsoDate | null }>(proposed, /^audit\.goal\.create$/);
   const put = (born?.entry.changes.find((c) => c.path.startsWith('entry:'))?.new as { amountMinor: Minor } | undefined)?.amountMinor ?? null;
   // En una tarjeta no hay dinero que apartar.

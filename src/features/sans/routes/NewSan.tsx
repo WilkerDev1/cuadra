@@ -27,11 +27,22 @@ export function Component() {
   if (pending || accounts.isPending || fields.isPending) return <Skeleton rows={7} />;
   const usable = (accounts.data ?? []).filter((a) => a.type !== 'card');
   if (usable.length === 0) return <Banner tone="info">{t('sans.form.accountNone')}</Banner>;
-  const sent = proposed === null ? null : (bornOf<Sent>(proposed, /^audit\.san\.create$/)?.born ?? null);
+  const found = proposed === null ? null : bornOf<Sent>(proposed, /^audit\.san\.create$/);
+  const sent = found === null ? null : { ...found.born, accountId: payerOf(found.entry.changes, found.born.accountId) };
   return <Form accounts={usable} contacts={fields.data?.find((f) => f.role === 'contact')} sent={sent} onSent={onSaved} />;
 }
 
 type Sent = SanTerms & { name: string; organizer: boolean; holderId: Id | null; accountId: Id | null };
+/** La entrada dice la cuenta propia del san, que aún no existe: de dónde sale la cuota está en sus fijos. */
+function payerOf(changes: readonly { path: string; new?: unknown }[], own: Id | null): Id | null {
+  for (const c of changes) {
+    const fixed = c.path === '*' ? (c.new as { accountId?: Id; toAccountId?: Id | null }) : null;
+    if (fixed?.toAccountId == null) continue;
+    if (fixed.toAccountId === own) return fixed.accountId ?? null;
+    if (fixed.accountId === own) return fixed.toAccountId;
+  }
+  return null;
+}
 /** Con qué botón se dice cada cuánto: los cuatro del formulario. */
 const everyOf = (t: Pick<SanTerms, 'freq' | 'days'>): SanEvery => (t.days !== null && t.freq === 'month' ? 'fortnight' : (t.freq as SanEvery));
 
