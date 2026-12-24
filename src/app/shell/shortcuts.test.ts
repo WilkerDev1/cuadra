@@ -106,7 +106,8 @@ describe('resolveShortcut', () => {
 describe('buildShortcutHelp', () => {
   it('lista lo fijo, las acciones del registro y los destinos g + letra', () => {
     const rows = buildShortcutHelp(ctx);
-    expect(rows[0]).toEqual({ keys: ['Ctrl', 'K'], labelKey: 'common.shortcuts.palette' });
+    expect(rows[0]).toEqual({ keys: ['Ctrl+K', '/'], either: true, labelKey: 'common.shortcuts.search' });
+    expect(rows.filter((r) => r.labelKey === 'common.shortcuts.search')).toHaveLength(1);
     expect(rows).toContainEqual({ keys: ['E'], labelKey: 'in' });
     expect(rows).toContainEqual({ keys: ['G', 'M'], labelKey: 'mov' });
     expect(rows.at(-1)).toEqual({ keys: ['?'], labelKey: 'common.shortcuts.help' });
