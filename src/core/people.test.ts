@@ -22,6 +22,15 @@ describe('cuándo y de quién', () => {
     const quota = (debtId: string, date = '2027-01-15', amountMinor = 450) => ({ debtId, scheduleId: 's', date, amountMinor });
     const shape = (o: ReturnType<typeof outlookOf>) => o.owed.parts.map((p) => [p.name, p.when, p.amountMinor, p.dueDate]);
 
+    it('con varios fijos para la misma deuda, cuenta el que llega antes, vengan como vengan', () => {
+      const [soon, later] = [quota('d-Nevera', TODAY, 300), quota('d-Nevera', '2027-01-24', 450)];
+      const told = shape(outlookOf([charge('Nevera', 7000, null)], [soon, later], TODAY));
+      expect(told).toEqual([['Nevera', 'soon', 300, TODAY], ['Nevera', 'quotas', 6700, null]]);
+      expect(shape(outlookOf([charge('Nevera', 7000, null)], [later, soon], TODAY))).toEqual(told);
+      // El mismo día, lo de los dos.
+      expect(shape(outlookOf([charge('Nevera', 7000, null)], [soon, quota('d-Nevera', TODAY, 200)], TODAY))[0]).toEqual(['Nevera', 'soon', 500, TODAY]);
+    });
+
     it('la próxima cuota va en el tramo de su día y el resto en el suyo: nada con fecha queda sin fecha', () => {
       const o = outlookOf([charge('Nevera', 7000, null)], [quota('d-Nevera')], TODAY);
       expect(shape(o)).toEqual([['Nevera', 'later', 450, '2027-01-15'], ['Nevera', 'quotas', 6550, null]]);

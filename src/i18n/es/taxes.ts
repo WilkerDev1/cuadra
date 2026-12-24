@@ -498,6 +498,7 @@ export default {
   'taxes.voucher.save': 'Guardar',
   'taxes.voucher.none': 'Ese movimiento no tiene comprobante anotado',
   'taxes.voucher.closed': 'Su fecha está en un periodo cerrado: ya no cambia.',
+  'taxes.voucher.closedMonth': 'Se informa en {month}, que está cerrado.',
   'taxes.voucher.closings': 'Ver los cierres',
   'taxes.voucher.fix': 'Corregir el ITBIS',
   'taxes.boxOf': '¿Qué fue lo que se retuvo entero?',

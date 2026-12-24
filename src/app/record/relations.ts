@@ -52,6 +52,7 @@ export interface Barrier {
   code: string;
   ops: LockedOp[];
   ref: EntityRef | null;
+  paperMonth?: string;
 }
 
 /** Los candados juntos por su causa: uno conciliado no se enseña cuatro veces. */
@@ -60,7 +61,7 @@ export function barriersOf(locks: readonly Lock[]): Barrier[] {
   for (const l of locks) {
     const key = `${l.code} ${l.ref?.type ?? ''} ${l.ref?.id ?? ''}`;
     const at = out.get(key);
-    if (at === undefined) out.set(key, { code: l.code, ops: [l.op], ref: l.ref });
+    if (at === undefined) out.set(key, { code: l.code, ops: [l.op], ref: l.ref, ...(l.paperMonth === undefined ? {} : { paperMonth: l.paperMonth }) });
     else at.ops.push(l.op);
   }
   return [...out.values()];

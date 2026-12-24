@@ -1319,7 +1319,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           let undone = false;
           for (const x of since.get(`${ref.scheduleId}/${ref.dueDate}`) ?? []) {
             if (x.reverts === actionId) undone = true;
-            else if (!linked && x.old === current && ACCOUNT_MOVES.includes(x.message)) current = x.new;
+            else if (!linked && x.old === current && (ACCOUNT_MOVES.includes(x.message) || x.message.endsWith('.restore'))) current = x.new;
             else changed = opts.checked !== true;
           }
           if (undone) continue;

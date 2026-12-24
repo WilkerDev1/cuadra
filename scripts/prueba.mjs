@@ -25,8 +25,8 @@ const BASE = ['origin/feat/cuadra-0.2', 'origin/main', 'main'];
 const SHARED = 0.4;
 /** Más recorridos que estos ya son cosa del CI. */
 const MOST = 24;
-/** Lo que cambia la compilación o el arranque sin que nadie lo importe. */
-const EVERYWHERE = /^(index\.html|vite\.config\.ts|package\.json|pnpm-lock\.yaml|public\/|src\/i18n\/|src\/main\.tsx|e2e\/(fixtures|helpers)\.ts|playwright\.config\.ts)/;
+/** Lo que cambia la compilación o el arranque sin que nadie lo importe, y lo que comparten los recorridos. */
+const EVERYWHERE = /^(index\.html|vite\.config\.ts|package\.json|pnpm-lock\.yaml|public\/|src\/i18n\/|src\/main\.tsx|e2e\/(?!.*\.spec\.ts$)|playwright\.config\.ts)/;
 /** Leen el código entero, no lo importan: van siempre. */
 const WATCHERS = ['src/test/architecture.test.ts', 'src/test/convergence.test.ts'];
 
@@ -102,16 +102,23 @@ function pathsIn(text) {
   return out;
 }
 
-/** Los recorridos de un archivo: título, línea, contenido y rutas (también las de las ayudas del archivo que usa). A lo que
+/** Los recorridos de un archivo: título, línea, contenido y rutas, con las ayudas del archivo que usa. A lo que
  * se llega tocando, sin que salga la dirección, el archivo lo dice en una línea: `// Pasa por: conciliaciones/x`. */
 export function testsIn(file, text) {
   const said = [...text.matchAll(/^\/\/ Pasa por: (.+)$/gm)].flatMap((m) => m[1].split(',').map((p) => p.trim()));
-  const starts = [...text.matchAll(/^test\(\s*(['"`])((?:\\.|(?!\1).)*)\1/gm)];
-  const helpers = [...text.matchAll(/^(?:async )?function (\w+)[\s\S]*?^\}/gm)].map((m) => ({ name: m[1], text: m[0] }));
-  return starts.map((m, i) => {
-    const body = text.slice(m.index, starts[i + 1]?.index).split(/^(?:async )?function |^\/\*\*/m)[0];
-    const used = helpers.filter((h) => body.includes(`${h.name}(`));
-    return { file, title: m[2], line: text.slice(0, m.index).split('\n').length, hash: sha(body), paths: new Set([...pathsIn([body, ...used.map((h) => h.text)].join('\n')), ...said]) };
+  // El archivo, por trozos: cada declaración empieza al margen y llega hasta la siguiente.
+  const cuts = [...text.matchAll(/^(?=(?:export |async |function |const |let |type |interface |import |test[.(]|\/\*\*|\/\/))/gm)].map((m) => m.index);
+  const parts = cuts.map((at, i) => ({ at, text: text.slice(at, cuts[i + 1]) }));
+  const helpers = parts.flatMap((p) => { const m = /^(?:export )?(?:(?:async )?function|const|let) (\w+)/.exec(p.text); return m === null ? [] : [{ name: m[1], text: p.text }]; });
+  // Lo que se prepara para todos: `test.beforeEach`, `test.use`…
+  const shared = parts.filter((p) => /^test\./.test(p.text)).map((p) => p.text);
+  return parts.flatMap((p) => {
+    const title = /^test\(\s*(['"`])((?:\\.|(?!\1).)*)\1/.exec(p.text)?.[2];
+    if (title === undefined) return [];
+    // Con las ayudas que usa y las que usan ellas: si cambia una, el recorrido es otro.
+    const used = [p.text, ...shared];
+    for (let i = 0; i < used.length; i++) for (const h of helpers) if (!used.includes(h.text) && new RegExp(`\\b${h.name}\\b`).test(used[i])) used.push(h.text);
+    return [{ file, title, line: text.slice(0, p.at).split('\n').length, hash: sha(used.join('\n')), paths: new Set([...pathsIn(used.join('\n')), ...said]) }];
   });
 }
 

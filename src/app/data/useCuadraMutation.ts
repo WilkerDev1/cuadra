@@ -4,7 +4,7 @@ import { t } from '../../i18n';
 import { factOf, playMoment, type Moment } from '../moments';
 import { useUiStore } from '../state/uiStore';
 import { useCuadra } from './CuadraProvider';
-import { errorMessage } from './errorMessage';
+import { errorToast } from './errorMessage';
 
 /** Clave i18n del aviso, o la clave con parámetros. */
 export type ToastSpec = string | { key: string; params?: Record<string, string | number> };
@@ -40,7 +40,7 @@ export function useCuadraMutation<I, O>(
   const cuadra = useCuadra();
   const pushToast = useUiStore((s) => s.pushToast);
   const warn = (error: unknown) => {
-    pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+    pushToast(errorToast(error, t));
   };
   const successVoice = (result: Mutation<O>, input: I, fact: Moment | null): (() => void) | undefined => {
     const toast = fact === null || opts?.successToast === undefined ? opts?.successToast : { key: fact.announce, params: { ...fact.params } };

@@ -606,3 +606,111 @@ describe('pasar a otra cuenta', () => {
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('already_voided');
   });
 });
+
+describe('devolver uno que ya pasó a otra cuenta', () => {
+  const move = async (id: Id, to: Id): Promise<Transaction> => (await tx().moveToAccount(id, to)).value;
+  const bulk = (ids: Id[], change: { op: 'account'; accountId: Id } | { op: 'void' }) => h.cuadra.bulk.move({ workspaceId: ws, select: { ids }, change });
+  const one = async (amountMinor: Minor = 50_000) => (await made('movimiento', { amountMinor })).id;
+  /** El que se anuló al pasar y el que quedó en la otra cuenta, por su monto. */
+  const pairOf = async (amountMinor: Minor) =>
+    (await h.driver.all<{ id: string }>('SELECT id FROM transactions WHERE amount_minor = ? ORDER BY recorded_at, id', [amountMinor])).map((r) => r.id);
+
+  it('se niega, dice cuál es el vivo y la ficha lo ofrece', async () => {
+    const old = await one();
+    const now = await move(old, bank);
+    expect(await detailsOf(tx().restore(old))).toEqual({ code: 'movement_moved', id: old, transactionId: now.id, seq: now.seq, account: 'Banco', workspaceId: ws });
+    expect(await statusOf(old)).toBe('voided');
+    expect([await balanceOf(h.driver, cash), await balanceOf(h.driver, bank)]).toEqual([1_000_000, -50_000]);
+    expect((await h.cuadra.relations.of({ type: 'movement', id: old })).locks).toEqual([{ op: 'restore', code: 'movement_moved', ref: { type: 'movement', id: now.id } }]);
+  });
+
+  it('con el que lo sustituyó anulado vuelve, con lo que pagaba y la fecha de su fijo', async () => {
+    const old = await one();
+    const debt = await debtPaidBy({ id: old } as Made, 80_000);
+    const fixed = (await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 50_000, description: 'Luz', rule: { freq: 'month', startDate: '2026-06-10' } })).value.id;
+    await insert('schedule_occurrences', { schedule_id: fixed, due_date: '2026-06-10', status: 'posted', transaction_id: old, resolved_at: T });
+    const now = await move(old, bank);
+    await tx().void(now.id, 'no era');
+    expect(await debts().get(debt)).toMatchObject({ balanceMinor: 80_000 });
+
+    const back = await tx().restore(old);
+    expect(codes(back)).toContain('debt_balance');
+    expect(await statusOf(old)).toBe('active');
+    expect(await debts().get(debt)).toMatchObject({ balanceMinor: 30_000, entries: expect.arrayContaining([expect.objectContaining({ transactionId: old, amountMinor: 50_000, voided: false })]) });
+    expect((await h.cuadra.schedules.get(fixed)).occurrences).toMatchObject([{ dueDate: '2026-06-10', transactionId: old, voided: false }]);
+    // Y ahora el vivo es el primero.
+    expect(await detailsOf(tx().restore(now.id))).toMatchObject({ code: 'movement_moved', transactionId: old, account: 'Caja' });
+  });
+
+  it('y deshacer el registro del fijo anula el que volvió, no el que ya no está', async () => {
+    const fixed = (await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 50_000, description: 'Luz', rule: { freq: 'month', startDate: '2026-05-10' } })).value.id;
+    const posted = await h.cuadra.schedules.post(fixed, '2026-05-10');
+    const old = posted.value.transaction.id;
+    const now = await move(old, bank);
+    await tx().void(now.id, 'no era');
+    await tx().restore(old);
+    const undone = (await h.cuadra.schedules.undo(posted.auditActionId!)).value;
+    expect(undone.failed).toEqual([]);
+    expect(await statusOf(old)).toBe('voided');
+    expect((await h.cuadra.schedules.get(fixed)).occurrences).toEqual([]);
+  });
+
+  it('en cadena, y de vuelta a su cuenta, siempre apunta al que cuenta', async () => {
+    const third = await seedAccount(h, ws, { name: 'Ahorro' });
+    const a = await one();
+    const b = (await move(a, bank)).id;
+    const c = (await move(b, third)).id;
+    for (const id of [a, b]) expect(await detailsOf(tx().restore(id))).toMatchObject({ code: 'movement_moved', transactionId: c });
+    const d = (await move(c, cash)).id;
+    for (const id of [a, b, c]) expect(await detailsOf(tx().restore(id))).toMatchObject({ code: 'movement_moved', transactionId: d });
+    await tx().void(d, 'error');
+    await tx().restore(b);
+    for (const id of [a, c, d]) expect(await detailsOf(tx().restore(id))).toMatchObject({ code: 'movement_moved', transactionId: b });
+  });
+
+  it('una transferencia: ninguno de los dos lados vuelve, y cada uno lleva al suyo', async () => {
+    const third = await seedAccount(h, ws, { name: 'Ahorro' });
+    const t = (await tx().createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 70_000, date: '2026-06-10', description: 'Depósito' })).value;
+    const now = (await tx().moveToAccount(t.in.id, third)).value;
+    expect(await detailsOf(tx().restore(t.in.id))).toMatchObject({ code: 'movement_moved', transactionId: now.id, account: 'Ahorro' });
+    expect(await detailsOf(tx().restore(t.out.id))).toMatchObject({ code: 'movement_moved', transactionId: now.counterpart!.transactionId, account: 'Caja' });
+    await tx().void(now.id, 'error');
+    await tx().restore(t.out.id);
+    expect([await balanceOf(h.driver, cash), await balanceOf(h.driver, bank), await balanceOf(h.driver, third)]).toEqual([930_000, 70_000, 0]);
+  });
+
+  it('pasado en bloque, y deshecho el bloque: igual', async () => {
+    const [x, y] = [await one(11_000), await one(22_000)];
+    const moved = await bulk([y, x], { op: 'account', accountId: bank });
+    const [newX, newY] = [(await pairOf(11_000)).find((id) => id !== x)!, (await pairOf(22_000)).find((id) => id !== y)!];
+    expect(await detailsOf(tx().restore(x))).toMatchObject({ code: 'movement_moved', transactionId: newX });
+    expect(await detailsOf(tx().restore(y))).toMatchObject({ code: 'movement_moved', transactionId: newY });
+    await h.cuadra.bulk.revert(moved.auditActionId!);
+    const lastX = (await pairOf(11_000)).find((id) => id !== x && id !== newX)!;
+    for (const id of [x, newX]) expect(await detailsOf(tx().restore(id))).toMatchObject({ code: 'movement_moved', transactionId: lastX, account: 'Caja' });
+    expect([await balanceOf(h.driver, cash), await balanceOf(h.driver, bank)]).toEqual([967_000, 0]);
+  });
+
+  it('deshacer una anulación en bloque lo salta si mientras tanto volvió el primero', async () => {
+    const old = await one();
+    const now = await move(old, bank);
+    const gone = await bulk([now.id], { op: 'void' });
+    await tx().restore(old);
+    const back = (await h.cuadra.bulk.revert(gone.auditActionId!)).value;
+    expect(back).toMatchObject({ changed: 0, skipped: [{ reason: 'moved', ids: [now.id] }] });
+    expect(await statusOf(now.id)).toBe('voided');
+  });
+
+  it('devolver su lote se niega entero si el que se pasó sigue vivo', async () => {
+    const captured = await h.cuadra.batches.capture({ workspaceId: ws, accountId: cash, kind: 'expense', date: '2026-06-10', controlTotalMinor: null, rows: [{ amount: 33_000, description: 'Uno' }, { amount: 44_000, description: 'Otro' }] });
+    if (captured.status !== 'saved') throw new Error(captured.status);
+    const [a] = await pairOf(33_000);
+    const b = await move(a!, bank);
+    await tx().void(b.id, 'error');
+    await tx().restore(a!);
+    await h.cuadra.batches.void(captured.batchId, 'error');
+    await tx().restore(b.id);
+    expect(await detailsOf(h.cuadra.batches.restore(captured.batchId))).toMatchObject({ code: 'movement_moved', id: a, transactionId: b.id });
+    expect((await h.driver.all("SELECT 1 FROM transactions WHERE batch_id = ? AND status = 'active'", [captured.batchId]))).toEqual([]);
+  });
+});

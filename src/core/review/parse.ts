@@ -206,7 +206,7 @@ function opOf(x: unknown): ReviewOp {
     case 'taxes':
       return { op: 'taxes', transactionId, seal, taxes: taxesOf(x['taxes'], 'op') };
     case 'void':
-      return { op: 'void', transactionId, seal, reason: x['reason'] === null ? null : text(x['reason'], MAX_NOTES_LENGTH, 'op') };
+      return { op: 'void', transactionId, seal, reason: x['reason'] === null ? null : text(x['reason'], MAX_NOTES_LENGTH, 'op'), ...(x['movedTo'] === undefined ? {} : { movedTo: id(x['movedTo'], 'op') }) };
     default:
       throw invalid('op');
   }

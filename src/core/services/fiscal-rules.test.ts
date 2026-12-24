@@ -621,3 +621,158 @@ describe('anular algo de un papel unido', () => {
     expect((await k.cuadra.vouchers.get(id)).tipMinor).toBe(80_000);
   });
 });
+
+describe('si en el mes se retuvo ISR a alguien, el mes pide el IR-17', () => {
+  const retained = async (profile: Parameters<typeof fiscalKit>[0]) => {
+    const k = await fiscalKit({ today: '2026-07-06', ...profile });
+    await k.buy(1_000_000, { who: await k.contact('Persona Ficticia', '00199999990'), voucher: ncf('B01', 1), category: 'contador', taxes: ['itbis_18', 'ret_isr_10'] });
+    return k;
+  };
+  const natural = { person: 'natural', soleProprietor: false, size: null } as const;
+
+  it.each([
+    ['persona física que no es único dueño', natural],
+    ['persona física en el RST', { ...natural, regime: 'rst_income' }],
+    ['sin régimen', { ...natural, regime: 'none' }],
+  ] as const)('%s: en el mes, los plazos, los avisos, el cierre y la cartera', async (_name, profile) => {
+    const k = await retained({ profile });
+    const c = k.cuadra;
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).toContain('ir17');
+    expect((await c.fiscal.outlook(k.ws, {}, '2026-06')).obligations.map((o) => o.key)).toContain('ir17');
+    expect(await c.fiscal.nextDue(k.ws)).toMatchObject({ key: 'ir17', period: '2026-06', dueDate: '2026-07-10' });
+    expect(await c.fiscal.monthToFile(k.ws)).toBe('2026-06');
+    const filing = (items: ReadonlyArray<{ kind: string; facts: Record<string, unknown> }>) => items.flatMap((i) => (i.kind === 'filing_due' ? [`${String(i.facts['obligation'])}:${String(i.facts['period'])}`] : []));
+    expect(filing(await c.attention.list(k.ws))).toContain('ir17:2026-06');
+    expect(filing((await c.attention.closing(k.ws, { from: null, to: '2026-06-30' })).items)).toContain('ir17:2026-06');
+    const [row] = await c.clients.portfolio('2026-06');
+    expect(row!.next).toMatchObject({ key: 'ir17', period: '2026-06' });
+    // Presentado, deja de pedirse.
+    await c.fiscal.file(k.ws, { obligation: 'ir17', period: '2026-06' });
+    expect(filing(await c.attention.list(k.ws))).not.toContain('ir17:2026-06');
+    expect((await c.fiscal.nextDue(k.ws))?.key).not.toBe('ir17');
+  });
+
+  it('sin retener nada no se le pide, ni con la retención anulada', async () => {
+    const k = await fiscalKit({ today: '2026-07-06', profile: natural });
+    const id = await k.buy(1_000_000, { who: await k.contact('Persona Ficticia', '00199999990'), voucher: ncf('B01', 1), category: 'contador', taxes: ['itbis_18', 'ret_itbis_100'] });
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).not.toContain('ir17');
+    await k.cuadra.transactions.update(id, { amountMinor: 900_000, taxes: [{ taxId: k.tax['itbis_18']!, baseMinor: 1_000_000, amountMinor: 180_000 }, { taxId: k.tax['ret_itbis_100']!, baseMinor: 180_000, amountMinor: 180_000 }, { taxId: k.tax['ret_isr_10']!, baseMinor: 1_000_000, amountMinor: 100_000 }] });
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).toContain('ir17');
+    await k.cuadra.transactions.void(id, 'Prueba');
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).not.toContain('ir17');
+    expect((await k.cuadra.fiscal.nextDue(k.ws))?.key).not.toBe('ir17');
+  });
+
+  it('dicho «no me toca» sin nada retenido, vuelve a pedirse al retener', async () => {
+    const k = await fiscalKit({ today: '2026-07-06', profile: natural });
+    await k.cuadra.fiscal.file(k.ws, { obligation: 'ir17', period: '2026-06', status: 'not_applicable' });
+    await k.buy(500_000, { who: await k.contact('Otra Persona', '00199999982'), voucher: ncf('B01', 2), category: 'contador', taxes: ['itbis_18', 'ret_isr_10'], date: '2026-06-20' });
+    expect((await month(k, '2026-06')).obligations.find((o) => o.key === 'ir17')?.state).toBe('pending');
+    expect(await k.cuadra.fiscal.nextDue(k.ws)).toMatchObject({ key: 'ir17', period: '2026-06' });
+  });
+});
+
+describe('con el mes cerrado, un comprobante no se anula ni con motivo', () => {
+  const closedPaper = async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const tx = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-10' });
+    const id = (await voucherOf(k, { transactionId: tx })).id;
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    return { k, id, tx };
+  };
+
+  it('se niega y el IT-1 de ese mes no se mueve', async () => {
+    const { k, id } = await closedPaper();
+    const before = await boxes(k, '2026-06', '2', '25');
+    // Y dice por qué: el día no lo escribió nadie, es el mes en que ese papel se informa.
+    await expect(k.cuadra.vouchers.void(id, { reason: 'Deshacer' })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed' && e.details?.['reason'] === 'paper' && e.details['month'] === '2026-06');
+    expect(await boxes(k, '2026-06', '2', '25')).toEqual(before);
+    expect((await k.cuadra.vouchers.get(id)).voidedAt).toBeNull();
+  });
+
+  it('con el mes reabierto sí', async () => {
+    const { k, id } = await closedPaper();
+    await k.cuadra.closings.reopen((await k.cuadra.closings.current(k.ws))!.id, 'Prueba');
+    await k.cuadra.vouchers.void(id, { reason: 'Deshacer' });
+    expect((await k.cuadra.vouchers.get(id)).voidedAt).not.toBeNull();
+  });
+
+  it('el de un cargo, informado en un mes abierto, se sigue deshaciendo', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const { value } = await k.cuadra.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 118_000, date: '2026-06-10', categoryOptionId: k.cat['mercancia']!, taxes: [{ taxId: k.tax['itbis_18']! }] });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    // Un papel que llega tarde se informa en el mes en que se anota: su «Deshacer» tiene que seguir funcionando.
+    const { value: paper } = await k.cuadra.vouchers.attach({ debtEntryId: value.entry.id }, { number: ncf('B01', 7), docDate: '2026-07-02' });
+    expect(paper.reportMonth).toBe('2026-07');
+    await k.cuadra.vouchers.void(paper.id, { reason: 'Deshacer' });
+    expect((await k.cuadra.vouchers.get(paper.id)).voidedAt).not.toBeNull();
+  });
+
+  it('las facturas propias se emiten y se anulan como antes, y su número va al 608', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Cliente Ficticio', '999000012');
+    const make = async (issueDate: IsoDate, fiscalNumber: string) => {
+      const draft = (await k.cuadra.invoices.create({ workspaceId: k.ws, contactId: who, issueDate, categoryOptionId: k.cat['ventas']!, fiscalNumber, lines: [{ description: 'Artículo', unitPriceMinor: 100_000, taxId: k.tax['itbis_18']! }] })).value;
+      return (await k.cuadra.invoices.issue(draft.id)).value;
+    };
+    const old = await make('2026-06-10', ncf('B01', 1));
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    await expect(k.cuadra.invoices.void(old.id, { reason: 'Prueba', code: 5 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    const now = await make('2026-07-02', ncf('B01', 2));
+    await k.cuadra.invoices.void(now.id, { reason: 'Prueba', code: 5 });
+    await k.cuadra.fiscal.voidUnused(k.ws, { from: ncf('B01', 3), to: ncf('B01', 4), date: '2026-07-10', code: 4 });
+    const f608 = await k.cuadra.fiscal.preview(k.ws, '608', '2026-07');
+    expect(f608.lines.map((l) => l.columns[0])).toEqual([ncf('B01', 2), ncf('B01', 3), ncf('B01', 4)]);
+    expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+  });
+});
+
+describe('una compra que pasó a otra cuenta', () => {
+  it('no vuelve con la nueva viva: en el 606 y en el IT-1 sigue una sola vez', async () => {
+    const k = await fiscalKit({ today: '2026-07-06' });
+    const old = await k.buy(500_000, { who: await k.contact('Almacén Ficticio', '999000012'), voucher: ncf('B01', 1) });
+    await k.cuadra.transactions.moveToAccount(old, k.acc['caja']!);
+    const before = await boxes(k, '2026-06', '2', '25');
+    await expect(k.cuadra.transactions.restore(old)).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'movement_moved');
+    expect((await file(k, '2026-06')).lines).toHaveLength(1);
+    expect(await boxes(k, '2026-06', '2', '25')).toEqual(before);
+  });
+});
+
+describe('con el mes del papel cerrado, el movimiento de un mes abierto no cambia lo declarado', () => {
+  const late = async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const tx = await k.buy(500_000, { who: await k.contact('Almacén Ficticio', '999000012'), date: '2026-06-10' });
+    const { value: paper } = await k.cuadra.vouchers.attach({ transactionId: tx }, { number: ncf('B01', 1), docDate: '2026-05-20' });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    const declared = async () => [(await file(k, '2026-05')).lines.map((l) => l.columns), await boxes(k, '2026-05', '2', '25')];
+    return { k, tx, paper, declared };
+  };
+  const closed = (e: unknown) => isDomainError(e) && e.code === 'period_closed' && e.details?.['reason'] === 'paper' && e.details['month'] === '2026-05';
+
+  it('ni el monto, ni los impuestos, ni anularlo: el 606 de ese mes se queda como estaba', async () => {
+    const { k, tx, paper, declared } = await late();
+    const c = k.cuadra;
+    const before = await declared();
+    const taxes = [{ taxId: k.tax['itbis_18']!, baseMinor: 500_000, amountMinor: 50_000 }];
+    await expect(c.transactions.update(tx, { taxes })).rejects.toSatisfy(closed);
+    await expect(c.transactions.update(tx, { amountMinor: 700_000 })).rejects.toSatisfy(closed);
+    await expect(c.transactions.void(tx, 'Prueba')).rejects.toSatisfy(closed);
+    await expect(c.vouchers.update(paper.id, { tipMinor: 1_000 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    for (const change of [{ op: 'void' }, { op: 'taxes', taxIds: [] }] as const) {
+      expect((await c.bulk.move({ workspaceId: k.ws, select: { ids: [tx] }, change })).value).toMatchObject({ changed: 0, skipped: [{ reason: 'period_closed', ids: [tx] }] });
+    }
+    expect(await declared()).toEqual(before);
+    expect((await c.relations.of({ type: 'movement', id: tx })).locks).toContainEqual(expect.objectContaining({ op: 'void', code: 'period_closed', paperMonth: '2026-05' }));
+  });
+
+  it('lo que no está declarado sí cambia, y reabriendo el mes, todo', async () => {
+    const { k, tx } = await late();
+    await k.cuadra.transactions.update(tx, { description: 'Con otro nombre', date: '2026-06-11' });
+    await k.cuadra.closings.reopen((await k.cuadra.closings.current(k.ws))!.id, 'Prueba');
+    await k.cuadra.transactions.update(tx, { amountMinor: 700_000 });
+    await k.cuadra.transactions.void(tx, 'Prueba');
+  });
+});

@@ -89,6 +89,8 @@ const STATEMENT_TABLES: TableName[] = tablesOf(
 const RELATED_TABLES: TableName[] = tablesOf(
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
   INVOICE_TABLES, 'invoice_lines', TAX_TABLES, 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
+  // De qué cuenta vino o a cuál pasó.
+  'audit_log',
 );
 /** De lo que sale un mes fiscal: casi todo lo que se anota. */
 export const FISCAL_TABLES: TableName[] = tablesOf(
@@ -97,7 +99,7 @@ export const FISCAL_TABLES: TableName[] = tablesOf(
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = tablesOf(
   'contacts', FIELD_TABLES, 'debts', 'debt_entries', 'debt_entry_taxes', 'transactions', TAX_TABLES, 'transaction_field_values', 'transaction_groups', 'accounts',
-  INVOICE_TABLES, 'invoice_lines', 'schedules', 'schedule_field_values', 'statements', 'statement_items', 'period_closings', 'fiscal_profiles', 'workspaces', 'settings',
+  INVOICE_TABLES, 'invoice_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'statements', 'statement_items', 'period_closings', 'fiscal_profiles', 'workspaces', 'settings',
 );
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'transactions', 'accounts'];
 /** De todo esto depende lo pendiente: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */

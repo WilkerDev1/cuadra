@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, type ForecastItem, type SettledItem } from '../../../core';
-import { agendaDays, backTo, firstDay, outUntil } from './days';
+import { agendaDays, backTo, firstDay } from './days';
 
 const item = (date: string, netMinor: number, today = '2026-12-31'): ForecastItem => ({
   key: `${date}${netMinor}`, source: 'schedule', date, dueDate: date, description: 'Fijo', kind: netMinor > 0 ? 'income' : 'expense', amountMinor: Math.abs(netMinor), amountIsEstimate: false,
@@ -24,16 +24,6 @@ describe('agendaDays', () => {
   it('lo que solo cambia de cuenta sale en su día y no suma', () => {
     const [day] = agendaDays(view('2026-12-31', 1, [item('2026-12-31', 0)]), [], 0);
     expect(day).toMatchObject({ outMinor: 0, inMinor: 0, items: [{ netMinor: 0 }] });
-  });
-});
-
-describe('outUntil', () => {
-  const items = [item('2026-12-20', -7), item('2026-12-31', -5), item('2027-01-15', 900), item('2027-01-15', -40), item('2027-01-30', -1), item('2027-01-02', 0)];
-  it('antes de cobrar: con lo atrasado y sin lo del mismo día', () => {
-    expect(outUntil(items, '2027-01-14')).toBe(12);
-  });
-  it('en un tramo: también lo del último día', () => {
-    expect(outUntil(items, '2027-01-30')).toBe(53);
   });
 });
 

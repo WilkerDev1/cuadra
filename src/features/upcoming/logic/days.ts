@@ -26,9 +26,6 @@ export function agendaDays(view: Pick<ForecastView, 'from' | 'points' | 'items'>
   });
 }
 
-/** Todo lo que sale hasta `last`, con lo atrasado: la suma de lo que enseña la lista. */
-export const outUntil = (items: readonly ForecastItem[], last: IsoDate): Minor => total(items.filter((i) => i.date <= last), -1);
-
 const BACK = 14;
 const FAR_BACK = 62;
 /** Cuántos días de atrás enseña la tira: dos semanas de lo pagado o, si quedó algo más viejo sin pagar, hasta ahí. */
