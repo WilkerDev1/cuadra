@@ -51,6 +51,8 @@ describe('la factura electrónica de una foto', () => {
     expect(fitOf({ ...tx, kind: 'income' }, r, false)).toBeNull();
     expect(fitOf({ ...tx, status: 'voided' }, r, false)).toBeNull();
     expect(fitOf(tx, { ...r, known: { voucherId: 'v', ref: null, upgrades: false } }, false)).toBe('known');
+    // Una parte de una compra dividida: el papel es del total del recibo.
+    expect(fitOf({ ...tx, amountMinor: 1_000_000 }, r, false, 1_180_000)).toBe('same');
   });
 
   it('en una compra dividida el papel es de todas sus partes', async () => {
@@ -64,5 +66,49 @@ describe('la factura electrónica de una foto', () => {
     const { voucher } = await backWithEcf(k.cuadra, value.parts[0]!.id, reading, { contactId: null });
     expect(voucher).toMatchObject({ source: 'qr', number: 'E310000000001' });
     expect(voucher.links).toHaveLength(2);
+  });
+
+  it('con dos facturas distintas en la foto no elige; la misma dos veces es una', async () => {
+    const k = await fiscalKit();
+    await expect(ecfAmong(k.cuadra, k.ws, [LINK, LINK.replace('E310000000001', 'E310000000002')])).rejects.toMatchObject({ code: 'ecf_invalid', details: { reason: 'several' } });
+    expect(await ecfAmong(k.cuadra, k.ws, [LINK, LINK])).toMatchObject({ amountMinor: 1_180_000 });
+  });
+
+  it('si ese RNC ya es de otra ficha, se pone la factura y la ficha no se toca', async () => {
+    const k = await fiscalKit();
+    await k.contact('Almacén Ficticio', '999000012');
+    const other = await k.contact('Colmado de Prueba');
+    const id = await k.buy(1_180_000, { who: other, taxes: [], date: '2026-06-07' });
+    const reading = (await ecfAmong(k.cuadra, k.ws, [LINK]))!;
+    const { voucher } = await backWithEcf(k.cuadra, id, reading, { contactId: other });
+    expect(voucher.number).toBe('E310000000001');
+    expect((await k.cuadra.contacts.get(other)).taxId).toBeNull();
+  });
+
+  it('deshacer devuelve lo que decía la referencia', async () => {
+    const k = await fiscalKit();
+    const id = await k.buy(1_180_000, { taxes: [], date: '2026-06-07' });
+    await k.cuadra.transactions.update(id, { values: { [k.field.reference]: { type: 'text', value: 'Cheque 4411' } } });
+    const { undo } = await backWithEcf(k.cuadra, id, (await ecfAmong(k.cuadra, k.ws, [LINK]))!, { contactId: null });
+    await undo();
+    expect((await k.cuadra.transactions.get(id)).values[k.field.reference]).toEqual({ type: 'text', value: 'Cheque 4411' });
+    expect(await k.cuadra.vouchers.list(k.ws, { target: { transactionId: id } })).toEqual([]);
+  });
+
+  it('en un espacio sin campo de referencia también se deshace', async () => {
+    const k = await fiscalKit();
+    await k.cuadra.fields.deactivate(k.field.reference);
+    const id = await k.buy(1_180_000, { taxes: [], date: '2026-06-07' });
+    const { undo } = await backWithEcf(k.cuadra, id, (await ecfAmong(k.cuadra, k.ws, [LINK]))!, { contactId: null });
+    await undo();
+    expect(await k.cuadra.vouchers.list(k.ws, { target: { transactionId: id } })).toEqual([]);
+  });
+
+  it('la misma factura se reconoce aunque la ficha elegida tenga otro RNC', async () => {
+    const k = await fiscalKit();
+    const other = await k.contact('Colmado de Prueba', '999000047');
+    const id = await k.buy(1_180_000, { who: other, taxes: [], date: '2026-06-07' });
+    await backWithEcf(k.cuadra, id, (await ecfAmong(k.cuadra, k.ws, [LINK]))!, { contactId: other });
+    expect((await ecfAmong(k.cuadra, k.ws, [LINK]))!.known).toMatchObject({ ref: { type: 'movement', id } });
   });
 });

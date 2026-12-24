@@ -87,6 +87,7 @@ export default {
   'errors.fiscal_sequence_unavailable.expired': 'Los comprobantes de ese tipo ya vencieron. Pide otro rango a la DGII.',
   'errors.ecf_invalid': 'No se pudo leer ese comprobante electrónico.',
   'errors.ecf_invalid.no_link': 'Ahí no hay un enlace de la DGII.',
+  'errors.ecf_invalid.several': 'En la foto hay dos facturas. Usa una por foto.',
   'errors.ecf_invalid.direction': 'Ese comprobante no es de este movimiento.',
   'errors.period_closed': 'Esa fecha está en un periodo cerrado.',
   'errors.closing_not_latest': 'Primero hay que reabrir el cierre más reciente.',

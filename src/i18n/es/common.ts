@@ -142,6 +142,8 @@ export default {
   'common.ecf.put': 'Factura {number} puesta de comprobante',
   'common.ecf.other': 'La factura {number} de la foto es de {amount}, no de lo anotado.',
   'common.ecf.putAnyway': 'Ponerla igual',
+  'common.ecf.taken': 'La factura {number} no se puso: el movimiento dice «{value}».',
+  'common.ecf.undoReason': 'Se deshizo la factura de la foto',
   'common.ecf.known': 'La factura {number} ya está en otro movimiento.',
   'common.ecf.see': 'Verla',
   'common.ecf.offline': 'El lector de QR se descarga la primera vez, y ahora no hay conexión. Copia los datos mirando la foto.',
