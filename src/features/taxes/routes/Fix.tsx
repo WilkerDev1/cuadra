@@ -538,7 +538,7 @@ function OpenStep({ fix, skip, last, m }: StepProps<FiscalIssue>) {
 }
 
 /** El mes está cerrado: se ve qué falta y por qué no se puede poner aquí. */
-function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
+function ClosedStep({ fix, m, skip, last }: StepProps<FiscalIssue>) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -549,7 +549,13 @@ function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
   const open = useOpen(fix);
   return (
     <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...(gap === null ? open : {})}>
-      {gap === null ? (
+      {fix.fix.do === 'card_withheld' ? (
+        <FieldGroup>
+          <Field label={t('taxes.card.amount')} lock={t('taxes.card.closed')}>
+            <MoneyInput value={m.cardWithheldMinor} readOnly onChange={() => {}} />
+          </Field>
+        </FieldGroup>
+      ) : gap === null ? (
         <FieldGroup>
           <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
             <Input value={typeof number === 'string' ? number : ''} readOnly className="num" />
