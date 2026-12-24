@@ -12,7 +12,7 @@ import { guessTaxId, shiftMonth, type FiscalProfileInput } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, ButtonGroup, Field, FieldGroup, Input, Select, SheetSave, Skeleton } from '../../../ui';
 import { focusBad } from '../components/bits';
-import { taxDefs, useFiscalMonth, useTax } from '../data';
+import { taxDefs, useCurrent, useFiscalMonth, useTax } from '../data';
 import { isWho, sinceMonths, startOf } from '../model';
 import { monthText, useTaxWords } from '../words';
 import '../taxes.css';
@@ -23,7 +23,7 @@ type Answer = Pick<FiscalProfileInput, 'person' | 'regime' | 'hasEmployees' | 'b
 export function Component() {
   const ws = useWorkspaceId();
   const go = useGo();
-  const stored = useTax(taxDefs.profile(ws)).data;
+  const stored = useCurrent(useTax(taxDefs.profile(ws)), ws);
   // Se decide al entrar: guardar desde aquí también los pone.
   const [had, setHad] = useState<boolean | null>(null);
   if (had === null && stored !== undefined) setHad(stored !== null);

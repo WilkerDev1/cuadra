@@ -15,7 +15,7 @@ import { dots } from '../model';
 import { useFixes, type PaperInput } from '../actions';
 import { Failed, focusBad } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
-import { taxDefs, useTax, type PaperData } from '../data';
+import { taxDefs, useCurrent, useTax, type PaperData } from '../data';
 import { useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -24,11 +24,12 @@ export function Component() {
   const { id = '' } = useParams();
   const ws = useWorkspaceId();
   const q = useTax(taxDefs.paper(ws, id));
+  const data = useCurrent(q, id);
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || q.data.tx.id !== id) return <Skeleton rows={4} />;
-  const { voucher } = q.data;
+  if (data === undefined || data.tx.id !== id) return <Skeleton rows={4} />;
+  const { voucher } = data;
   if (voucher === null || voucher.number === null) return <EmptyState variant="no-results" message={t('taxes.voucher.none')} />;
-  return <Form key={voucher.id} {...q.data} voucher={voucher} />;
+  return <Form key={voucher.id} {...data} voucher={voucher} />;
 }
 
 type Amount = { minor: Minor | null; ok: boolean };

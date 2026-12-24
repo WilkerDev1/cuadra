@@ -12,7 +12,7 @@ import { OBLIGATION_KEYS, type FileInput, type Filing, type FiscalMonth, type Mi
 import { useT } from '../../../i18n';
 import { AmountText, Button, DateField, DetailData, DoneMark, EmptyState, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
 import { Failed, focusBad, useFocusWhenLost } from '../components/bits';
-import { taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
+import { taxDefs, taxHref, useCurrent, useFiscalMonth, useTax } from '../data';
 import { firstOf, isEmpty, markStart, skipsMonth } from '../model';
 import { useTaxWords } from '../words';
 import '../taxes.css';
@@ -42,6 +42,9 @@ function Of() {
   const of = period?.length === 7 ? period : month;
   const q = useTax(taxDefs.month(ws, of ?? ''), known && of !== undefined);
   const filings = useTax(taxDefs.filings(ws, obligation, period ?? ''), known && period !== undefined);
+  // El formulario arranca con lo declarado: lo de antes del último cambio no vale.
+  const m = useCurrent(q);
+  const filed = useCurrent(filings);
   // «Marcar otra vez» va directo al formulario.
   const [again, setAgain] = useState(search.get('otra') === '1');
   const when = !known || period === undefined ? '' : period.length === 4 ? period : words.month(period);
@@ -50,14 +53,14 @@ function Of() {
   }, [setTitle, t, words, obligation, when]);
   if (!known) return <EmptyState variant="no-results" message={t('taxes.form.unknown')} />;
   if (q.isError || filings.isError) return <Failed retry={() => { void q.refetch(); void filings.refetch(); }} />;
-  if (q.data === undefined || filings.data === undefined || period === undefined || of === undefined) return <Skeleton rows={3} />;
-  const o = q.data.obligations.find((x) => x.key === obligation && x.period === period);
-  const filing = filings.data[0];
+  if (m === undefined || filed === undefined || period === undefined || of === undefined) return <Skeleton rows={3} />;
+  const o = m.obligations.find((x) => x.key === obligation && x.period === period);
+  const filing = filed[0];
   if (filing !== undefined && !again) return <Done filing={filing} redo={() => setAgain(true)} />;
   // Sin datos fiscales no se sabe si toca: primero eso.
-  if (q.data.profile === null) return <NoProfile month={of} />;
+  if (m.profile === null) return <NoProfile month={of} />;
   if (period > today.slice(0, period.length)) return <EmptyState variant="no-results" message={t('taxes.file.future')} />;
-  return <Mark obligation={obligation} period={period} {...(o === undefined ? {} : { o })} {...(filing === undefined ? {} : { filing })} m={q.data} />;
+  return <Mark obligation={obligation} period={period} {...(o === undefined ? {} : { o })} {...(filing === undefined ? {} : { filing })} m={m} />;
 }
 
 function NoProfile({ month }: { month: string }) {

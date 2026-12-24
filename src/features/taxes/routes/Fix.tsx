@@ -14,7 +14,7 @@ import { useFixes } from '../actions';
 import { Failed, useFocusWhenLost } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
-import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
+import { obligationHref, taxDefs, taxHref, useCurrent, useFiscalMonth, useTax } from '../data';
 import { correctable, currentFix, dots, fixesOf, fixKey, heldIsr, isForm, locksWhenClosed, paperOf, subjectOf, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
@@ -37,6 +37,8 @@ export function Component() {
   const { month } = useFiscalMonth();
   const [search] = useSearchParams();
   const q = useTax(taxDefs.month(ws, month ?? ''), month !== undefined);
+  // Sin esperar a lo de ahora, sale un momento un paso ya arreglado y la cuenta lo da por uno más.
+  const m = useCurrent(q, month ?? '');
   const place = `${ws}|${month ?? ''}`;
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
   const { setTitle } = sheet;
@@ -55,17 +57,17 @@ export function Component() {
   const seen = useRef(new Set<string>());
   const before = useRef<Shown>({ keys: new Set(), key: null, paper: null });
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || month === undefined) return <Skeleton rows={4} />;
+  if (m === undefined || month === undefined) return <Skeleton rows={4} />;
   // Sin datos fiscales no se sabe qué hay que completar.
-  if (q.data.profile === null) return <NoProfile month={month} />;
-  const list = fixesOf(q.data);
+  if (m.profile === null) return <NoProfile month={month} />;
+  const list = fixesOf(m);
   for (const f of list) seen.current.add(paperOf(f));
   // Si vuelve algo de otro papel es que se deshizo lo último: se va a ello, como la primera vez.
   const came = before.current.keys.size > 0 && list.some((f) => !before.current.keys.has(fixKey(f)) && paperOf(f) !== before.current.paper);
   const fix = currentFix(list, later, asked, came ? undefined : before.current);
   before.current = { keys: new Set(list.map(fixKey)), key: fix === null ? null : fixKey(fix), paper: fix === null ? null : paperOf(fix) };
   const open = new Set(list.map(paperOf));
-  if (fix === null) return <Finished m={q.data} left={list.length} worked={seen.current.size > open.size} again={() => { LATER.delete(place); setLater(new Set()); }} />;
+  if (fix === null) return <Finished m={m} left={list.length} worked={seen.current.size > open.size} again={() => { LATER.delete(place); setLater(new Set()); }} />;
   const skip = () => {
     const next = new Set([...later, fixKey(fix)]);
     LATER.set(place, next);
@@ -83,7 +85,7 @@ export function Component() {
           <Meter value={(at - 1) / total} />
         </div>
       )}
-      <Step key={fixKey(fix)} fix={fix} m={q.data} skip={skip} last={list.length - waiting.length === 1} />
+      <Step key={fixKey(fix)} fix={fix} m={m} skip={skip} last={list.length - waiting.length === 1} />
     </div>
   );
 }
@@ -591,9 +593,10 @@ function ForeignStep(props: StepProps<FiscalIssue> & { voucherId: Id }) {
   const ws = useWorkspaceId();
   const { fix, voucherId } = props;
   const q = useTax(taxDefs.voucher(ws, voucherId, fix.contact?.id ?? null));
+  const data = useCurrent(q, voucherId);
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || q.data.voucher.id !== voucherId) return <Skeleton rows={4} />;
-  return <ForeignForm {...props} foreign={q.data.voucher.extra.foreign} contact={q.data.contact} />;
+  if (data === undefined || data.voucher.id !== voucherId) return <Skeleton rows={4} />;
+  return <ForeignForm {...props} foreign={data.voucher.extra.foreign} contact={data.contact} />;
 }
 
 function ForeignForm({ fix, m, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {

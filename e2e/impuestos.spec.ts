@@ -376,6 +376,13 @@ test('lo declarado se ve cuando hoy saldría otra cifra, y volver a marcar empie
   await go(page, `/e/${ws}/impuestos/presentado/it1?${before.query}&de=${before.key}`);
   await expect(sheet(page).getByText(`${receipt}-R`)).toBeVisible();
   await expect(sheet(page).getByText('5,000.00')).toBeVisible();
+
+  // Deshecho con la hoja cerrada: al volver a abrirla no arranca con lo que ya no está declarado.
+  await go(page, `/e/${ws}/impuestos/it1?${before.query}`);
+  await undo(page).click();
+  await expect(main(page).getByText(`n.º ${receipt}`, { exact: true })).toBeVisible();
+  await go(page, `/e/${ws}/impuestos/presentado/it1?${before.query}&de=${before.key}&otra=1`);
+  await expect(reference).toHaveValue(receipt);
 });
 
 test('pago al exterior: se pregunta el concepto, y el documento que había vuelve al deshacer', async ({ page, colmado: _, mobile }) => {
