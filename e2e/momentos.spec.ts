@@ -155,29 +155,30 @@ test('terminar las preguntas: lo oye el lector una vez, sin aviso', async ({ pag
 
 test('un lote que llega a su total: el sello se dibuja una vez por vez que cuadra', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/captura`);
-  const main = page.getByRole('main');
-  if (mobile) {
-    await main.getByRole('button', { name: 'Control' }).click();
-    await main.getByRole('textbox', { name: 'Total de control' }).fill('900');
-    await main.getByRole('button', { name: 'Listo' }).click();
-  } else await main.getByRole('textbox', { name: 'Total de control' }).fill('900');
+  const main = page.getByRole('dialog', { name: 'Anotar varios' });
+  await main.locator('[data-paper-total]').fill('900');
+  if (mobile) await main.getByRole('button', { name: 'Usar las teclas de montos' }).click();
   await forget(page);
+  // Sin número en el concepto: la tabla lo tomaría por el monto (ese caso tiene su prueba en varios.spec.ts).
   const line = async (n: number, amount: string) => {
+    const text = `Momento ${n === 1 ? 'uno' : 'dos'}`;
     if (mobile) {
+      await page.locator('[data-write]').fill(text);
       await keypad(page, amount);
-      await main.getByRole('combobox', { name: 'Concepto' }).fill(`Momento ${n}`);
-      await main.getByRole('button', { name: /^Añadir línea/ }).click();
+      await page.getByRole('button', { name: 'Añadir', exact: true }).click();
     } else {
-      await main.getByRole('textbox', { name: `Concepto, fila ${n}` }).fill(`Momento ${n}`);
-      await main.getByRole('textbox', { name: `Monto, fila ${n}` }).fill(amount);
+      await main.getByRole('textbox', { name: `Concepto, fila ${n}` }).fill(text);
+      await main.getByRole('textbox', { name: `Sale, fila ${n}` }).fill(amount);
     }
   };
   await line(1, '400');
+  await expect(main.getByRole('region', { name: 'Contra el papel' })).toContainText('Faltan');
   await expect(main.locator('.ui-stamp')).toHaveCount(0);
   await line(2, '500');
   await expect(main.locator('.ui-stamp--play')).toHaveCount(1);
   await expect.poll(async () => (await heard(page)).buzz).toBe(1);
-  // Lo dice la región viva de la cinta: ni aviso ni segundo anuncio.
+  // Lo dice la región viva de la cifra: ni aviso ni segundo anuncio.
+  await expect(main.getByRole('status').filter({ hasText: 'Cuadra' })).toBeVisible();
   const h = await heard(page);
   expect(h.toasts).toEqual([]);
   expect(h.said).toEqual([]);

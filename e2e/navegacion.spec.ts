@@ -83,7 +83,7 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
   const menu = page.getByRole('menu');
   // Primero las de siempre; detrás, las que ponen los módulos encendidos.
   const names = await menu.getByRole('menuitem').allInnerTexts();
-  expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/].map((name) => expect.stringMatching(name)));
+  expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Anotar varios/].map((name) => expect.stringMatching(name)));
   expect(names).toEqual(expect.arrayContaining([/^Fiar/, /^Cobrar/, /^Partir una cuenta/, /^Facturar/].map((name) => expect.stringMatching(name))));
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
@@ -132,7 +132,7 @@ test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) =
 
 test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmado }) => {
   const routes: ReadonlyArray<readonly [string, RegExp]> = [
-    ['captura', /Captura/], ['lotes', /Lotes/], ['resumen', /Resumen/], ['informes', /Informes/], ['historial', /Historial/],
+    ['captura', /Anotar varios/], ['lotes', /Lotes/], ['resumen', /Resumen/], ['informes', /Informes/], ['historial', /Historial/],
     ['ajustes', /Ajustes/], ['ajustes/campos', /Campos/], ['ajustes/vistas', /Vistas/],
   ];
   for (const [path, title] of routes) {
