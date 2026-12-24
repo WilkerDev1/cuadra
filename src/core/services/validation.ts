@@ -416,7 +416,8 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
 
   // Saldos, saldos iniciales y candidatos a duplicado salen en UNA sola consulta al driver.
   const selectParts: string[] = [];
-  const params: Record<string, SqlValue> = { accounts: JSON.stringify(accountIds) };
+  // Solo lo que la consulta nombra: hay motores (node:sqlite) que rechazan un parámetro de más.
+  const params: Record<string, SqlValue> = negative || basic ? { accounts: JSON.stringify(accountIds) } : {};
   if (negative) {
     params['today'] = opts.today;
     selectParts.push(`${accountMoneyJsonSql(':accounts')} AS money`);
