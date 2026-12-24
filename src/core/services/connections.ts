@@ -124,6 +124,8 @@ const publicOf = ({ keyHash: _hash, ...connection }: Stored): Connection => conn
 
 const UPSERT =
   "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?) ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
+/** Lo que se apunta en cada llamada de un programa: no despierta todo lo que lee ajustes, y su pantalla se entera por `subscribe`. */
+const UPSERT_QUIET = `${UPSERT} /* avisa connections.subscribe */`;
 
 async function readJson(ex: SqlExecutor, key: string): Promise<unknown> {
   const row = await ex.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = ?", [key]);
@@ -177,8 +179,8 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     }
   }
 
-  const write = async (tx: SqlExecutor, key: string, value: unknown): Promise<void> => {
-    await tx.run(UPSERT, [key, JSON.stringify(value), now().toISOString()]);
+  const write = async (tx: SqlExecutor, key: string, value: unknown, sql = UPSERT_QUIET): Promise<void> => {
+    await tx.run(sql, [key, JSON.stringify(value), now().toISOString()]);
   };
 
   type Note = {
@@ -195,7 +197,8 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       const list = await readList(ctx.tx);
       const note = await fn(list, ctx.tx);
       if (note === null) return;
-      await write(ctx.tx, LIST_KEY, list);
+      await write(ctx.tx, LIST_KEY, list, UPSERT);
+      ctx.touch('settings');
       await ctx.audit.record(ctx.tx, {
         workspaceId: space, action: 'config', entityType: 'settings', entityId: null, accountId: null, batchId: null,
         message: note.message, params: { name: note.name }, changes: note.changes ?? [],
