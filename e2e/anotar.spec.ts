@@ -42,7 +42,7 @@ test('transferencia entre cuentas mueve el saldo de las dos', async ({ page, col
   await expect(form).toBeVisible();
   if (mobile) await keypad(page, '5000');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('5000');
-  const note = form.getByRole('textbox', { name: 'Concepto', exact: true });
+  const note = concept(form);
   if (await note.isVisible()) await note.fill('Depósito E2E');
   await form.getByRole('button', { name: 'Transferir', exact: true }).click();
   await expect(form).toBeHidden();

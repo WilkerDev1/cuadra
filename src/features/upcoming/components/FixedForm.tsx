@@ -15,7 +15,7 @@ import { commonFor, fixedErrors, type FixedDraft, type FixedError } from '../log
 import { ruleErrors, ruleOf, type RuleDraft } from '../logic/rule';
 import { tintOf } from '../logic/subscription';
 import { RuleEditor } from './RuleEditor';
-import { commonLook } from './looks';
+import { tileLook } from './looks';
 import { useWords } from './words';
 
 const KINDS: readonly ScheduleKind[] = ['expense', 'income', 'transfer'];
@@ -83,7 +83,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
             .filter((c) => c.kind === draft.kind)
             .map((c) => {
               const label = t(`upcoming.start.${c.key}`);
-              const look = commonLook(c.key, label);
+              const look = tileLook({ label, key: null });
               return { value: label, label, tint: look.tint, mark: <TintMark tint={look.tint} icon={look.icon} /> };
             });
 

@@ -64,7 +64,7 @@ export function Component() {
   };
   return (
     <form className="ppl-form" noValidate onSubmit={submit}>
-      <ButtonGroup label={t('debts.side')} options={[{ value: 'owe', label: t('debts.side.owe') }, { value: 'owed', label: t('debts.side.owed') }]} value={side} onChange={touched(setSide)} fullWidth />
+      <ButtonGroup label={t('debts.side')} options={[{ value: 'owed', label: t('debts.side.owed') }, { value: 'owe', label: t('debts.side.owe') }]} value={side} onChange={touched(setSide)} fullWidth />
       <FieldGroup>
         <Field id="debt-who" label={t('contacts.who')} {...(wrong.includes('who') ? { error: t('debts.who.missing') } : {})}>
           <PersonPick side={side} value={who} onChange={(id) => { touched(setWho)(id); setWrong(wrong.filter((w) => w !== 'who')); }} onClear={() => setWho(null)} />

@@ -55,7 +55,7 @@ export function PayMore({ state, among = [], bar }: { state: PayMoreState; among
       </p>
       {able.length < 2 ? null : <Select aria-label={t('debts.more.which')} value={plan.debtId} onChange={state.pick} options={able.map((p) => ({ value: p.debtId, label: p.name }))} />}
       {among.length < 2 ? null : bar?.(plan)}
-      <Slider label={t('debts.more.ask')} value={extraMinor} max={maxMinor} step={stepMinor} valueText={extraMinor === 0 ? t('debts.more.none') : `${t('debts.more.amount', { amount: money(extraMinor) })}. ${says}`} onChange={state.set} />
+      <Slider label={t('debts.more.ask')} value={extraMinor} max={maxMinor} step={stepMinor} says={extraMinor === 0 ? t('debts.more.none') : `${t('debts.more.amount', { amount: money(extraMinor) })}. ${says}`} onChange={state.set} />
       <p className="ppl-more__out" data-try={extraMinor === 0 || undefined}>{extraMinor === 0 ? t('debts.more.try', { amount: money(probe), says: says.charAt(0).toLocaleLowerCase() + says.slice(1) }) : says}</p>
     </div>
   );

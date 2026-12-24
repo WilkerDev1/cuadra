@@ -1582,6 +1582,8 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - Un espacio importado llega con sus fijos automáticos en pausa (aviso `schedules_paused`): una copia que anota sola se aparta del libro original. Restaurar un respaldo entero no los toca.
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
 - `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). `dismiss` recuerda la `key` de lo que se descartó.
+- Cada fijo trae `monthlyMinor` y `yearlyMinor`, y el resumen del mes, `outMinor` y `outYearlyMinor`: lo que pesa, sea cual sea su regla. Quien pinta no multiplica por doce.
+- `subscriptions.keep` guarda en `keptOn` que se miró y se sigue usando; con la fecha de antes, lo deshace. `accept` también lo guarda: quien acaba de decir que la paga no necesita otra pregunta. `subscriptions.dismiss(ws, key, false)` vuelve a ofrecer lo descartado.
 - `forecast.get({ trying })` proyecta un fijo cambiado (regla o monto) sin guardarlo, con la misma `patchRule` que usa `update`: lo que se prueba es lo que sale.
 - `forecast.get` da de cada cosa cuánto mueve el saldo (`netMinor`: lo que solo cambia de cuenta, cero) y `crowded`, el día de más adelante en que se junta más de lo que sale: dos cosas o más y al menos un cuarto del tramo.
 - `schedules.settled(ws, { from, to })` es lo ya resuelto, de lo último a lo primero: fechas de fijos, abonos y pagos de tarjeta. Cada cosa de la agenda dice de quién es (`contactId`) o que es de un san.
@@ -2060,7 +2062,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 export interface BudgetsService {
   month(workspaceId: Id, month?: string): Promise<BudgetMonth>;                       // el mes entero, ya calculado
   set(workspaceId: Id, input: { optionId: Id; amountMinor: Minor; direction?: Direction; fromMonth?: string }): Promise<Mutation<void>>;
-  setMany(workspaceId: Id, input: { fromMonth?: string; items: BudgetItemInput[] }): Promise<Mutation<void>>;
+  setMany(workspaceId: Id, input: { fromMonth?: string; once?: boolean; items: BudgetItemInput[] }): Promise<Mutation<void>>;
   propose(workspaceId: Id, opts: { from: 'last_month' | 'last_month_used' | 'median'; month?: string }): Promise<BudgetProposal>;
 }
 export interface GoalsService {
@@ -2093,9 +2095,9 @@ export interface SplitsService {                                 // dentro de cu
 // Puro, para el formulario: shareOut(total, pesos) reparte sin perder un centavo; splitBalance(total, montos) dice lo que falta.
 ```
 
-**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir.
+**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir. `due` trae esas partidas, y la cifra sale de sumarlas: la lista «Por salir» no puede decir otra cosa.
 
-- Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores.
+- Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores. Con `once` rige un solo mes: el siguiente vuelve al de antes, salvo que ya tuviera el suyo.
 - Una devolución (una entrada en una categoría de gasto) resta de lo usado. Transferencias, saldos iniciales y anulados no cuentan.
 - Lo que se movió sin tope sale en `unbudgeted`, de mayor a menor. Sin categoría, las entradas no compensan salidas.
 - Una categoría desactivada conserva su tope hasta que se quite. La fusionada suma el suyo al del destino, mes a mes. Se resuelve al leer: fusionar no mueve líneas de `budget_lines`.

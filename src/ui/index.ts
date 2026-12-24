@@ -137,7 +137,7 @@ export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
 export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
-export { Projection, ProjectionTable } from './charts/Projection';
+export { Projection } from './charts/Projection';
 export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';

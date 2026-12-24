@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx, prefersReducedMotion } from '../lib';
@@ -63,7 +63,24 @@ export interface ListItemProps {
   className?: string;
 }
 
-/** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
+/** Hacia arriba, lo primero que decide qué es lo de dentro: un papel o una lista. */
+const OWNER = '[role], ul, ol, li';
+
+/**
+ * Una fila o un grupo se anuncian como elemento de lista solo si lo que los contiene es una lista y nadie lo ha dicho ya.
+ * Se mira dónde quedaron: dentro de `LongList` o de una envoltura con `role="listitem"` ya está dicho, y suelta en una hoja
+ * no hay lista de la que formar parte.
+ */
+function useListItem(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    if (el.parentElement?.closest(OWNER)?.matches('[role="list"], ul:not([role]), ol:not([role])') === true) el.setAttribute('role', 'listitem');
+    else el.removeAttribute('role');
+  });
+}
+
+/** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`, que la anuncia como su elemento. */
 export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
@@ -72,6 +89,7 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
   const panel = useRef<HTMLDivElement>(null);
   const moreBtn = useRef<HTMLButtonElement>(null);
   const [revealed, setRevealed] = useState(false);
+  useListItem(scroller);
   const hasActions = actions !== undefined && actions.length > 0;
   const label = name ?? (typeof title === 'string' ? title : '');
 
@@ -265,8 +283,10 @@ export interface ListGroupProps {
 
 /** Grupo con cabecera pegajosa (un día, un tipo). Dentro lleva sus filas; no necesita `List`. */
 export function ListGroup({ label, total, children }: ListGroupProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useListItem(box);
   return (
-    <div role="listitem" className="ui-listgroup">
+    <div ref={box} className="ui-listgroup">
       <div className="ui-listgroup__head">
         <span>{label}</span>
         {total === undefined ? null : <span className="ui-listgroup__total">{total}</span>}

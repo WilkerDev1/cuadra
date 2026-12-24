@@ -1,4 +1,4 @@
-// «¿Y si lo cambio?»: los fijos que más pesan antes del día más bajo, a un toque, y los demás en su lista. Al tocar uno, su
+// «¿Y si lo cambio?»: los fijos que más pesan en el tramo que se mira, a un toque, y los demás en su lista. Al tocar uno, su
 // monto y su día se pueden mover y el camino de arriba dice cómo queda. Hasta «Guardar» no cambia nada.
 import { useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
@@ -6,9 +6,9 @@ import { useCurrency } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useToday } from '../../../app/state/day';
-import type { ForecastView, Minor, SchedulePatch, ScheduleView, TryingChange } from '../../../core';
+import type { ForecastItem, Minor, SchedulePatch, ScheduleView, TryingChange } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, Combobox, enterSaves, Field, FieldGroup, focusFirstInvalid, IconButton, List, ListItem } from '../../../ui';
+import { Button, Combobox, enterSaves, Field, FieldGroup, focusFirstInvalid, IconButton, List, WideRow } from '../../../ui';
 import { undoPatch } from '../logic/form';
 import { movers } from '../logic/path';
 import { draftOf, ruleErrors, rulePatch, type RuleDraft } from '../logic/rule';
@@ -20,9 +20,10 @@ const HEAVY = 4;
 
 export interface WhatIfProps {
   schedules: readonly ScheduleView[];
-  before: ForecastView;
-  /** Con el cambio puesto; `null`, sin nada que probar todavía. */
-  after: ForecastView | null;
+  /** Lo que viene en el tramo, sin tocar nada. */
+  items: readonly ForecastItem[];
+  /** En qué queda el cambio, si no se ve desde aquí. */
+  says: string | null;
   /** El fijo que se está probando. */
   id: string | null;
   onPick: (id: string | null) => void;
@@ -30,7 +31,7 @@ export interface WhatIfProps {
   onTry: (c: TryingChange | null) => void;
 }
 
-export function WhatIf({ schedules, before, after, id, onPick, trying, onTry }: WhatIfProps) {
+export function WhatIf({ schedules, items, says, id, onPick, trying, onTry }: WhatIfProps) {
   const t = useT();
   const words = useWords();
   const list = schedules.filter((s) => s.status === 'active');
@@ -44,12 +45,12 @@ export function WhatIf({ schedules, before, after, id, onPick, trying, onTry }: 
           s={s}
           trying={trying}
           onTry={onTry}
-          says={after === null ? null : t(after.lowest.balanceMinor === before.lowest.balanceMinor ? 'upcoming.try.same' : 'upcoming.try.result', { from: words.money(before.lowest.balanceMinor), to: words.money(after.lowest.balanceMinor), date: words.short(after.lowest.date) })}
+          says={says}
           onDone={() => onPick(null)}
         />
       </div>
     );
-  const heavy = movers(before, list, HEAVY);
+  const heavy = movers(items, list, HEAVY);
   return (
     <div className="up-if">
       {heavy.length === 0 ? null : <List label={t('upcoming.try')}>{heavy.map((x) => <Fixed key={x.id} s={x} onOpen={() => onPick(x.id)} />)}</List>}
@@ -69,13 +70,13 @@ function Fixed({ s, onOpen, control }: { s: ScheduleView; onOpen?: () => void; c
   const currency = useCurrency();
   const mark = useItemMark();
   return (
-    <ListItem
-      wrap
+    <WideRow
       lead={mark({ description: s.description, kind: s.kind, accountId: s.accountId, toAccountId: s.toAccountId, debtId: s.debtId, values: s.values })}
       title={s.description}
-      meta={words.rule(s.rule)}
-      trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />}
-      {...(control === undefined ? {} : { control })}
+      cells={[{ id: 'rule', value: words.rule(s.rule) }]}
+      minor={s.amountMinor}
+      currency={currency}
+      {...(control === undefined ? {} : { action: control })}
       {...(onOpen === undefined ? {} : { onOpen })}
     />
   );

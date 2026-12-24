@@ -1,5 +1,5 @@
 import {
-  AppWindow, Banknote, BookUser, Boxes, Calculator, CarFront, Coffee, DoorOpen, Fuel, Gavel, HandCoins, Handshake, House, IdCard, IdCardLanyard, KeyRound, Landmark, Lightbulb, Motorbike, NotebookTabs, Plane, PlugZap, Scale, Shapes,
+  AppWindow, Banknote, BookUser, Boxes, Bus, Calculator, CarFront, Coffee, DoorOpen, Fuel, Gavel, HandCoins, Handshake, House, IdCard, IdCardLanyard, KeyRound, Landmark, Lightbulb, Motorbike, NotebookTabs, Plane, PlugZap, Scale, Shapes,
   ShieldCheck, ShoppingCart, SmartphoneCharging, Snowflake, Ticket, Trash2, TrendingUp, Undo2, UserRoundMinus, UserRoundPlus, UsersRound, Wifi, type LucideIcon,
 } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +13,7 @@ describe('icono y color de una categoría', () => {
   it.each<[string, LucideIcon]>([
     ['Colmado', ShoppingCart], ['Compra de mercancía', Boxes], ['Hielo', Snowflake], ['GASOLINA', Fuel], ['Luz', Lightbulb], ['Luz, agua y gas', PlugZap], ['Internet y teléfono', Wifi],
     ['Delivery', Motorbike], ['Taller y mantenimiento', CarFront], ['Nómina', IdCardLanyard], ['Salario', Banknote], ['Honorarios del contador', NotebookTabs], ['Alquiler del local', DoorOpen],
+    ['Local', DoorOpen], ['Gastos del local', DoorOpen], ['Transporte local', Bus], ['Otros gastos del local', Shapes],
     ['Aporte del dueño', UserRoundPlus], ['Retiro del dueño', UserRoundMinus], ['Cobros de ventas a crédito', BookUser], ['Pago de préstamo', Handshake], ['Software y suscripciones', AppWindow],
     ['Servicios y recargas', SmartphoneCharging], ['Otros gastos', Shapes],
   ])('«%s» se reconoce por su nombre', (label, expected) => expect(icon(label)).toBe(expected));

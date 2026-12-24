@@ -215,17 +215,6 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-meter > span { position: absolute; inset: 0; inline-size: calc(var(--v) * 100%); min-inline-size: 0; border-radius: inherit; }
 .ui-meter__done { background: var(--mt); transition: inline-size var(--motion-spatial); }
 .ui-meter > .ui-meter__pending { inline-size: calc(var(--p) * 100%); background: repeating-linear-gradient(135deg, var(--mt) 0 1.5px, color-mix(in srgb, var(--mt) 22%, transparent) 1.5px 5px); transition: inline-size var(--motion-spatial); }
-/* Probar una cantidad. La raya llena llega hasta el centro del botón. */
-.ui-slider {
-  --track: 0.75rem; --thumb: 1.75rem; --fill: calc(var(--thumb) / 2 + var(--v) * (100% - var(--thumb)));
-  appearance: none; display: block; inline-size: 100%; block-size: var(--touch); margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y;
-}
-.ui-slider::-webkit-slider-runnable-track { block-size: var(--track); border: 1px solid var(--c-outline); border-radius: var(--shape-full); background: linear-gradient(90deg, var(--c-primary) var(--fill), var(--c-surface-container-highest) 0); }
-.ui-slider::-moz-range-track { box-sizing: border-box; block-size: var(--track); border: 1px solid var(--c-outline); border-radius: var(--shape-full); background: linear-gradient(90deg, var(--c-primary) var(--fill), var(--c-surface-container-highest) 0); }
-.ui-slider::-webkit-slider-thumb { appearance: none; box-sizing: border-box; inline-size: var(--thumb); block-size: var(--thumb); margin-block-start: calc((var(--track) - var(--thumb)) / 2 - 1px); border: 0.25rem solid var(--c-surface-container-lowest); border-radius: 50%; background: var(--c-primary); box-shadow: 0 0 0 1px var(--c-outline); }
-.ui-slider::-moz-range-thumb { box-sizing: border-box; inline-size: var(--thumb); block-size: var(--thumb); border: 0.25rem solid var(--c-surface-container-lowest); border-radius: 50%; background: var(--c-primary); box-shadow: 0 0 0 1px var(--c-outline); }
-.ui-slider:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -0.375rem; border-radius: var(--shape-full); }
-@media (forced-colors: active) { .ui-slider { appearance: auto; } }
 .ui-metered { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-1) var(--s-3); inline-size: 100%; font: var(--type-label-lg); }
 .ui-metered > .ui-meter { flex: 1 0 100%; }
 .ui-metered[data-tone="over"] > :first-child { color: var(--c-error); }

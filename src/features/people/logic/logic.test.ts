@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { afterCharge, type ContactSummary, type DebtStatus, type InvoiceDetail, type Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { afterText, balanceAfter, creditTexts, crowdOf, dueText, firstDate, debtStanding, installmentsOf, isRealDebt, lastDate, lastText, limitState, netPending, positionOf, remindedText, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { afterText, balanceAfter, creditTexts, crowdOf, dueText, firstDate, debtStanding, inPieces, installmentsOf, isRealDebt, lastDate, lastText, limitState, netPending, positionOf, remindedText, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -24,6 +24,11 @@ describe('personas', () => {
     expect(positionOf(both, 'owe')).toEqual({ side: 'owe', minor: 900, overdue: false });
     expect(positionOf(late)).toMatchObject({ overdue: true });
     expect(positionOf(clear)).toBeNull();
+  });
+
+  it('en las piezas va primero quien te debe, y quien no tiene nada no sale', () => {
+    const owe = person('Dani', { oweMinor: 100 });
+    expect(inPieces([owe, clear, late, both]).map((c) => c.name)).toEqual(['Ana', 'Beto', 'Dani']);
   });
 
   it('dice cuándo vence como se dice', () => {

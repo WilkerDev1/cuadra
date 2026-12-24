@@ -248,6 +248,7 @@ export const COVERAGE = {
     suggest: escribe('fijos_y_suscripciones'),
     accept: escribe('fijos_y_suscripciones'),
     dismiss: ORDEN,
+    keep: ORDEN,
     create: escribe('fijos_y_suscripciones'),
     mark: escribe('fijos_y_suscripciones'),
     unmark: escribe('fijos_y_suscripciones'),

@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import type { Goal } from '../../../core';
 import { categoryLook, TintMark, type CategoryLike, type Tint } from '../../../ui';
-import type { CommonFixed } from '../logic/form';
 import { goalKind, goalTint, type GoalKind } from '../logic/goalLook';
 
 const GOAL_ICON: Record<GoalKind, LucideIcon> = {
@@ -20,9 +19,6 @@ export function tileLook(category: CategoryLike): { icon: LucideIcon; tint: Tint
   const n = /^var\(--tint-([1-8])\)$/.exec(tint)?.[1];
   return { icon: icon ?? Tag, tint: n === undefined ? 8 : (Number(n) as Tint) };
 }
-
-/** Los fijos que se proponen al empezar. «Local» a secas no dice de qué es: aquí es su alquiler. */
-export const commonLook = (key: CommonFixed, label: string) => tileLook({ label, key: key === 'premises' ? 'alquiler' : null });
 
 /** Sin propósito reconocido, la alcancía. */
 export const goalIcon = (name: string): LucideIcon => {

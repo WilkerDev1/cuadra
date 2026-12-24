@@ -790,10 +790,16 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row-swipe--stacked > .ui-row:has(.ui-row__go--down) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .ui-row-swipe--stacked .ui-row__go--down { grid-area: 1 / 4 / 2 / 5; align-self: end; }
   .ui-row-swipe--stacked > .ui-row:has(.ui-row__go--down) > .ui-row__control { grid-column: 3 / 5; }
+  /* Sin datos ni botón, la fila es de un renglón: la cifra va a la altura del nombre y no encima. */
+  .ui-row-swipe--bare.ui-row-swipe--stacked .ui-row__main:not(:has(+ .ui-row__control)) > .ui-row__trail { grid-row: 1 / -1; align-self: center; }
 }
 /* La fila ancha (`WideRow`). Los datos, bajo el nombre con «·»; con sitio, cada uno en su columna. */
 .ui-row-swipe--wide .ui-row__title { font: var(--type-title-md); hyphens: manual; }
 .ui-row-swipe--wide .ui-row__meta { hyphens: manual; }
+/* Dos renglones: si el paréntesis no cabe detrás ni debajo del nombre, no sale. */
+.ui-row__yield { display: flex; flex-wrap: wrap; column-gap: 0.3em; max-block-size: 2lh; overflow: clip; }
+.ui-row__yield > * { flex: 0 1 auto; min-inline-size: 0; }
+.ui-row__aside { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--c-on-surface-variant); }
 .ui-row__cell[data-tone="warn"] { color: var(--c-warn); font-weight: var(--w-strong); }
 @container (width < 54rem) {
   .ui-row__cell:is([data-wide], [data-empty]) { display: none; }

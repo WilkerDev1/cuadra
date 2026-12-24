@@ -149,7 +149,7 @@
 /* ---------- Listas ---------- */
 .lb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 /* Con la letra grande, ni las cifras ni el total de un grupo ensanchan la página: el total baja de renglón. */
-.lb-list :is([role="listitem"], .ui-listgroup, .ui-list) { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+.lb-list :is([role="listitem"]:not(.ui-row-swipe), .ui-listgroup, .ui-list) { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .lb-list .ui-listgroup__head { flex-wrap: wrap; }
 /* Aquí el nombre es media respuesta: se lee entero aunque ocupe dos líneas. */
 .lb-list .ui-row__title { white-space: normal; overflow: visible; }

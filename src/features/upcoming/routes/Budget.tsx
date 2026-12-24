@@ -1,26 +1,33 @@
-// Por venir → Presupuesto: lo que queda del mes, y cada categoría contra su tope. Hasta tres van en piezas; desde cuatro,
-// en filas, y el tope se cambia en la fila. Sin ninguno, se pregunta por las categorías de este libro.
-import { useRef, useState, type ReactNode } from 'react';
+// Por venir → Presupuesto: si alcanza hasta fin de mes y, si no, de dónde sacarlo. El mes entero corre contra su tope, y cada
+// categoría contra el suyo. Hasta tres van en piezas; desde cuatro, en filas, y el tope se cambia en la fila. Sin ninguno, se pregunta por las categorías de este libro.
+import { useContext, useRef, useState, type ReactNode } from 'react';
+import { ChartNoAxesGantt, CircleCheck, TriangleAlert } from 'lucide-react';
 import { useSearchParams } from 'react-router';
-import { CategoryIcon } from '../../../app/data/categories';
+import { CategoryIcon, useCategories } from '../../../app/data/categories';
 import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { InspectorContext, RestPanel } from '../../../app/registry/inspector';
 import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
+import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
-import { monthKey, shiftMonth, type BudgetMonth, type BudgetProposal, type BudgetRow, type Id, type UnbudgetedRow } from '../../../core';
+import { monthKey, shiftMonth, type BudgetMonth, type BudgetProposal, type BudgetRow, type Id, type PeriodRules, type UnbudgetedRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName } from '../../../i18n/format';
-import { AmountText, Banner, Button, EditableValue, EmptyState, FEW, HeroAmount, List, ListItem, MonthStepper, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
+import { AmountText, Banner, Button, EditableValue, EmptyState, FEW, List, ListItem, MonthStepper, PageHeader, Pieces, Skeleton, tintVars } from '../../../ui';
 import { BudgetLine, Cap, CapFigure } from '../components/budget';
 import { BudgetPiece, MoreBudget, StartBudget } from '../components/budgetPieces';
+import { BudgetExport, BudgetTable } from '../components/BudgetTable';
 import { CapSheet, type Asked } from '../components/CapSheet';
+import { Biggest, Cover, Due, useShort } from '../components/Cover';
+import { tileLook } from '../components/looks';
+import { MonthTrack } from '../components/PaceBar';
+import { TableToggle, useTableView } from '../components/TableView';
 import { useAmountField, useWords } from '../components/words';
-import { byNeed, proposedRows, spentFilter, untouched } from '../logic/budget';
+import { aDay, byNeed, proposedRows, roughly, spentFilter, untouched } from '../logic/budget';
 import '../upcoming.css';
 
 /** Con más que estas de entrada, nadie las revisa: las demás salen debajo, sin tope. */
@@ -32,7 +39,6 @@ const MONTHS_AHEAD = 12;
 export function Component() {
   const t = useT();
   const ws = useWorkspaceId();
-  const words = useWords();
   const currency = useCurrency();
   const { rules } = useSpaceProfile();
   const current = monthKey(useToday(), rules);
@@ -49,14 +55,11 @@ export function Component() {
     setParams(next === current ? {} : { mes: next }, { replace: true });
   };
 
-  const header = (
-    <PageHeader
-      title={t('upcoming.budget')}
-      tools={
-        <MonthStepper label={month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`} onStep={step} nextDisabled={month >= shiftMonth(current, MONTHS_AHEAD)} />
-      }
-    />
-  );
+  const table = useTableView();
+  const beside = useContext(InspectorContext).mode === 'inspector';
+  const short = useShort(q.data);
+  const stepper = <MonthStepper label={month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`} onStep={step} nextDisabled={month >= shiftMonth(current, MONTHS_AHEAD)} />;
+  const header = <PageHeader title={t('upcoming.budget')} tools={stepper} />;
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
   if (q.data === undefined || (q.data.field !== null && options.isPending)) return <div className="up">{header}<Skeleton rows={7} /></div>;
   const b = q.data;
@@ -71,21 +74,47 @@ export function Component() {
   const spent = none && out.unbudgetedMinor !== 0;
   const caps = [...byNeed(out.rows), ...byNeed(b.in.rows)];
   const few = !none && caps.length <= FEW;
+  const open = openOf(ws, b, go, rules);
+  // El mes va junto a la cifra que cambia; sin cifra, en la cabecera.
+  const headed = out.rows.length > (few ? 1 : 0);
+  const tools = headed || spent ? {} : { tools: stepper };
+  // De un mes que no ha empezado, lo que ya se sabe que sale.
+  const moved = out.usedMinor !== 0 || out.unbudgetedMinor !== 0;
+  const cover = short.length === 0 ? null : <Cover b={b} short={short} />;
   return (
     <div className="up">
-      {header}
-      {/* Con un solo tope, lo que queda ya lo dice su pieza. */}
-      {out.rows.length === 0 || (few && out.rows.length === 1) ? null : (
-        <HeroAmount
-          label={t(month < current ? 'upcoming.budget.was' : 'upcoming.budget.remaining')}
-          minor={out.remainingMinor}
-          currency={currency}
-          meta={t(out.committedMinor > 0 ? 'upcoming.budget.usedAnd' : 'upcoming.budget.used', { used: words.money(out.usedMinor), total: words.money(out.amountMinor), committed: words.money(out.committedMinor) })}
+      {none ? <PageHeader title={t('upcoming.budget')} {...tools} /> : (
+        <PageHeader
+          title={t('upcoming.budget')}
+          {...tools}
+          actions={
+            <>
+              {table ? <BudgetExport b={b} rows={caps} /> : null}
+              <TableToggle icon={ChartNoAxesGantt} label={t('upcoming.budget.table.off')} />
+            </>
+          }
         />
       )}
-      {spent ? <HeroAmount label={t(month < current ? 'upcoming.budget.spentWas' : 'upcoming.budget.spent')} minor={out.unbudgetedMinor} currency={currency} /> : null}
+      {/* Con un solo tope, lo que queda ya lo dice su pieza. */}
+      {headed ? <Head b={b} past={month < current} stepper={stepper} /> : null}
+      {spent ? (
+        <div className="up-sum">
+          <section className="up-head__figure" aria-label={t('upcoming.budget')}>
+            <p className="up-head__label">{t(month < current ? 'upcoming.budget.spentWas' : 'upcoming.budget.spent')}</p>
+            <AmountText minor={out.unbudgetedMinor} currency={currency} size="l" neutral animate />
+          </section>
+          {stepper}
+        </div>
+      ) : null}
+      {table || none ? null : cover !== null ? (
+        <RestPanel title={t('upcoming.cover')} inline="up-part">
+          <div className="up-rest">{cover}{beside ? <Biggest b={b} under /> : null}</div>
+        </RestPanel>
+      ) : moved ? (
+        <RestPanel title={t('upcoming.budget.big')}><div className="up-rest"><Biggest b={b} />{out.committedMinor > 0 ? <Due b={b} under /> : null}</div></RestPanel>
+      ) : out.committedMinor > 0 ? <RestPanel title={t('upcoming.budget.due')}><Due b={b} /></RestPanel> : null}
       {none ? <NoCaps b={b} loose={loose} rest={rest} past={month < current} onAsk={setAsked} /> : null}
-      {few ? (
+      {table && !none ? <BudgetTable b={b} rows={caps} open={open} /> : few ? (
         <>
           <Pieces label={t('upcoming.budget.caps')}>
             {caps.map((r) => <BudgetPiece key={r.optionId} b={b} r={r} alone={caps.length === 1} onAsk={setAsked} />)}
@@ -105,15 +134,54 @@ export function Component() {
   );
 }
 
+/** Lo que queda y cuánto es al día; la carrera del mes; y en qué acaba a este paso. */
+function Head({ b, past, stepper }: { b: BudgetMonth; past: boolean; stepper: ReactNode }) {
+  const t = useT();
+  const words = useWords();
+  const currency = useCurrency();
+  const { out } = b;
+  // El último día, lo que queda ya es para hoy y es en lo que acaba: no se dice tres veces.
+  const last = b.daysLeft === 1;
+  const end = last || out.projectedMinor === null ? null : out.projectedMinor - out.amountMinor;
+  return (
+    <section className="up-race" aria-label={t('upcoming.budget')}>
+      <div className="up-sum">
+        <div className="up-head__figure">
+          <p className="up-head__label">{t(out.remainingMinor < 0 ? 'upcoming.budget.passed' : past ? 'upcoming.budget.was' : 'upcoming.budget.remaining')}</p>
+          <AmountText minor={Math.abs(out.remainingMinor)} currency={currency} size="l" neutral animate />
+          {last || out.perDayMinor === null || out.perDayMinor === 0 || out.remainingMinor <= 0 ? null : <p className="up-head__meta">{t('upcoming.budget.perDayLeft', { amount: words.money(aDay(out.perDayMinor, currency.minorDigits)), n: b.daysLeft })}</p>}
+        </div>
+        {stepper}
+      </div>
+      <div className="up-race__run">
+        <p className="up-race__legend">
+          <span data-kind="used">{t('upcoming.budget.usedNow', { amount: words.money(out.usedMinor) })}</span>
+          {out.committedMinor > 0 ? <span data-kind="committed">{t('upcoming.budget.committedNow', { amount: words.money(out.committedMinor) })}</span> : null}
+          <span>{t('upcoming.budget.ofAmount', { amount: words.money(out.amountMinor) })}</span>
+        </p>
+        <MonthTrack b={b} side={out} />
+      </div>
+      {end === null || end === 0 ? null : (
+        <p className="up-race__end" data-over={end > 0 || undefined}>
+          {end > 0 ? <TriangleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
+          {t(end > 0 ? 'upcoming.budget.atRisk' : 'upcoming.budget.atEase', { amount: words.money(roughly(Math.abs(end), currency.minorDigits)) })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function useOpen(b: BudgetMonth) {
   const go = useGo();
   const ws = useWorkspaceId();
   const { rules } = useSpaceProfile();
-  return (optionId: Id | null) => {
-    const to = movementsHref(ws, spentFilter(b, optionId, rules));
-    return { href: hrefOf(to), onOpen: () => go(to) };
-  };
+  return openOf(ws, b, go, rules);
 }
+/** Una categoría abre los movimientos que suman su cifra. */
+const openOf = (ws: Id, b: BudgetMonth, go: (to: string) => void, rules: PeriodRules) => (optionId: Id | null) => {
+  const to = movementsHref(ws, spentFilter(b, optionId, rules));
+  return { href: hrefOf(to), onOpen: () => go(to) };
+};
 
 type Align = 'start' | 'end';
 
@@ -121,49 +189,39 @@ type Align = 'start' | 'end';
 function Rows({ b, rows, label, cap: other }: { b: BudgetMonth; rows: readonly BudgetRow[]; label: string; cap?: (r: BudgetRow, align: Align) => ReactNode }) {
   const t = useT();
   const currency = useCurrency();
+  const categories = useCategories();
+  const tints = (r: BudgetRow) => tintVars(tileLook(categories.get(r.optionId) ?? { label: r.label }).tint);
   const open = useOpen(b);
   const width = useBreakpoint();
-  const wide = atLeast(width, 'expanded');
   if (rows.length === 0) return null;
   const cap = (r: BudgetRow, align: Align) => other?.(r, align) ?? <Cap month={b.month} optionId={r.optionId} name={r.label} minor={r.amountMinor} direction={r.direction} size="table" align={align} />;
-  if (!wide)
-    return (
-      <section className="up-part" aria-label={label}>
-        <List label={label}>
-          {rows.map((r) => (
-            <ListItem
-              key={r.optionId}
-              className="up-under up-row"
-              lead={<CategoryIcon id={r.optionId} />}
-              title={r.label}
-              trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
-              muted={!r.active}
-              {...open(r.optionId)}
-              control={
-                r.amountMinor === 0 ? <span className="up-cap">{cap(r, 'start')}</span> : (
+  return (
+    <section className="up-part" aria-label={label} data-editables="">
+      <List label={label}>
+        {rows.map((r) => (
+          <ListItem
+            key={r.optionId}
+            className="up-under up-row"
+            lead={<CategoryIcon id={r.optionId} />}
+            title={r.label}
+            trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
+            muted={!r.active}
+            {...open(r.optionId)}
+            control={
+              r.amountMinor === 0 ? <span className="up-cap">{cap(r, 'start')}</span> : (
+                <span className="up-tinted" style={tints(r)}>
                   <BudgetLine r={r}>
                     <span className="up-cap">
                       <span>{t(r.direction === 'in' ? 'upcoming.budget.ofGoal' : 'upcoming.budget.of')}</span>
                       {cap(r, width === 'compact' ? 'start' : 'end')}
                     </span>
                   </BudgetLine>
-                )
-              }
-            />
-          ))}
-        </List>
-      </section>
-    );
-  const columns: TableColumn<BudgetRow>[] = [
-    { key: 'name', header: b.field?.label ?? '', width: '16rem', render: (r) => <span className="up-cat"><CategoryIcon id={r.optionId} size="sm" /><a href={open(r.optionId).href}>{r.label}</a></span> },
-    { key: 'gauge', header: t('upcoming.budget.how'), grow: true, render: (r) => (r.amountMinor === 0 ? null : <BudgetLine r={r} />) },
-    { key: 'used', header: t(rows[0]!.direction === 'in' ? 'upcoming.budget.col.in' : 'upcoming.budget.col.used'), align: 'end', numeric: true, width: '9rem', render: (r) => <AmountText minor={r.usedMinor} currency={currency} size="table" neutral /> },
-    { key: 'committed', header: t('upcoming.budget.col.committed'), align: 'end', numeric: true, width: '9rem', render: (r) => (r.committedMinor === 0 ? '' : <AmountText minor={r.committedMinor} currency={currency} size="table" neutral />) },
-    { key: 'cap', header: t(rows[0]!.direction === 'in' ? 'upcoming.budget.col.goal' : 'upcoming.budget.col.cap'), align: 'end', numeric: true, width: '10rem', render: (r) => <span className="up-cap">{cap(r, 'end')}</span> },
-  ];
-  return (
-    <section className="up-part" aria-label={label} data-editables="">
-      <Table variant="summary" caption={label} columns={columns} rows={rows} rowKey={(r) => r.optionId} />
+                </span>
+              )
+            }
+          />
+        ))}
+      </List>
     </section>
   );
 }
