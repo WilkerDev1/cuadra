@@ -7,7 +7,7 @@ import { isOpenAccount, type BulkMove, type BulkSelection, type Field as FieldDe
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { AccountPicker, useCreateOption, useUses } from '../../../app/data/pickers';
-import { queryDefs, TX_TABLES } from '../../../app/data/queryDefs';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { hrefOf } from '../../../app/registry/links';
@@ -16,7 +16,7 @@ import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Banner, Button, Checkbox, Chip, Combobox, DateField, Field, FieldInput, InOut, List, ListItem, SheetSave, Skeleton } from '../../../ui';
-import { sendBulk, useBulkApply, useCurrency, useLookups, type BulkCall } from '../data';
+import { ledgerDefs, useBulkApply, useCurrency, useLookups, type BulkCall } from '../data';
 import { readBulkSearch } from '../logic/bulk';
 import { inline } from '../logic/filterChips';
 import '../ledger.css';
@@ -84,12 +84,7 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
   const call = draft?.call ?? NOTHING;
   const byField = 'set' in call;
 
-  const preview = useCuadraQuery({
-    key: ['bulk.preview', ws, select, call, reconciled],
-    tables: [...TX_TABLES, 'period_closings', 'statements'],
-    fn: async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value,
-    keepPrevious: true,
-  });
+  const preview = useCuadraQuery({ ...ledgerDefs.bulkPreview(ws, select, call, reconciled), keepPrevious: true });
   const p = preview.data;
   if (p === undefined) return preview.isError ? <Banner tone="error" title={errorMessage(preview.error, t)} /> : <Skeleton rows={4} />;
   const problem = preview.isError ? errorMessage(preview.error, t) : missing ? t('ledger.bulk.missing') : undefined;

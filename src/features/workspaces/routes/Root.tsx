@@ -14,7 +14,8 @@ import { Banner, BootScreen, Button, EmptyState, Input, Segmented, Skeleton, Wor
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { Portfolio } from '../components/Portfolio';
 import { filterAndSort, resolveRoot, showsTools, splitWorkspaces, type WorkspaceSort } from '../logic';
-import { CLIENT_TABLES, workMonth } from '../portfolio';
+import { workspacesDefs } from '../data';
+import { workMonth } from '../portfolio';
 import '../workspaces.css';
 
 /**
@@ -76,7 +77,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
 
   const month = workMonth(useToday());
   // Con un solo cliente no hay cartera: la lista de siempre.
-  const clients = useCuadraQuery({ key: ['clients.portfolio', undefined, month], tables: CLIENT_TABLES, fn: (c) => c.clients.portfolio(month) }).data ?? [];
+  const clients = useCuadraQuery(workspacesDefs.portfolio(month)).data ?? [];
   const hasPortfolio = clients.length > 1;
 
   const { active: all, archived } = useMemo(() => splitWorkspaces(list), [list]);

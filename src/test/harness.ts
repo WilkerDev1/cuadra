@@ -7,6 +7,8 @@ import type { SqlDriver } from '../core/ports';
 import type { IsoDate } from '../core/types';
 import { migrate } from '../data/migrate';
 import { openNodeDriver } from '../data/node/nodeDriver';
+import { TABLE_NAMES } from '../core/events';
+import { watchWrites } from './tablesWritten';
 
 export { FixedClock } from '../core/dates';
 export { SeqIdGen } from '../core/ids';
@@ -29,6 +31,7 @@ export async function createTestCuadra(opts: { today?: IsoDate; seed?: number } 
   const driver = await openNodeDriver({ path: ':memory:' });
   try {
     const { to } = await migrate(driver, { now: () => clock.now() });
+    watchWrites(driver, TABLE_NAMES);
     // PBKDF2 con pocas iteraciones: las pruebas de contraseña y respaldos cifrados van rápidas.
     const cuadra = createCuadra({ driver, clock, ids, locale: 'es-DO', schemaVersion: to, pbkdf2Iterations: 1_000 });
     return { cuadra, driver, clock, ids };
