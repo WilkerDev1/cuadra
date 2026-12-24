@@ -15,7 +15,7 @@ import { Failed, useFocusWhenLost } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
 import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { correctable, currentFix, dots, fixesOf, fixKey, isForm, paperOf, subjectOf, toFile, type Fix } from '../model';
+import { correctable, currentFix, dots, fixesOf, fixKey, heldIsr, isForm, locksWhenClosed, paperOf, subjectOf, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -131,14 +131,11 @@ interface StepProps<F extends Fix = Fix> {
   /** No queda otro detrás. */
   last: boolean;
 }
-/** Lo que cambia un papel o los impuestos de un movimiento: en un periodo cerrado ya no se puede. */
-const LOCKS: ReadonlySet<string> = new Set(['add_voucher', 'edit_number', 'set_modifies', 'vat_to_cost', 'confirm_estimate', 'set_withholding_box', 'voucher_data', 'edit_tax']);
-
 function Step(props: StepProps) {
   const { fix, m } = props;
   if (!('data' in fix)) return <TaxIdStep {...props} contactId={null} />;
   const step = { ...props, fix };
-  if (m.closedThrough !== null && fix.date <= m.closedThrough && LOCKS.has(fix.fix.do)) return <ClosedStep {...step} />;
+  if (m.closedThrough !== null && fix.date <= m.closedThrough && locksWhenClosed(fix.fix.do)) return <ClosedStep {...step} />;
   switch (fix.fix.do) {
     case 'add_voucher':
     case 'edit_number':
@@ -545,13 +542,22 @@ function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
   const ws = useWorkspaceId();
   const words = useTaxWords();
   const number = fix.data['number'];
+  // Los números perdidos no son un papel: se enseña cuáles son.
+  const gap = fix.fix.do === 'void_unused' ? fix.fix : null;
   return (
     <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...useOpen(fix)}>
-      <FieldGroup>
-        <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
-          <Input value={typeof number === 'string' ? number : ''} readOnly className="num" />
-        </Field>
-      </FieldGroup>
+      {gap === null ? (
+        <FieldGroup>
+          <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
+            <Input value={typeof number === 'string' ? number : ''} readOnly className="num" />
+          </Field>
+        </FieldGroup>
+      ) : (
+        <>
+          <p className="tx-range num">{gap.from === gap.to ? gap.from : `${gap.from} – ${gap.to}`}</p>
+          <p>{t('taxes.unused.closed')}</p>
+        </>
+      )}
     </Frame>
   );
 }
@@ -590,7 +596,7 @@ function ForeignStep(props: StepProps<FiscalIssue> & { voucherId: Id }) {
   return <ForeignForm {...props} foreign={q.data.voucher.extra.foreign} contact={q.data.contact} />;
 }
 
-function ForeignForm({ fix, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {
+function ForeignForm({ fix, m, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {
   const fixes = useFixes();
   const words = useTaxWords();
   const entry = useForeign(foreign, contact);
@@ -605,7 +611,7 @@ function ForeignForm({ fix, skip, last, voucherId, foreign, contact }: StepProps
   };
   return (
     <Frame fix={fix} title={words.issue(fix)} save={() => void save()} busy={busy} skip={skip} last={last} {...useOpen(fix)}>
-      <ForeignFields entry={entry} contact={contact} withheld={false} tried={tried} />
+      <ForeignFields entry={entry} contact={contact} withheld={heldIsr(m, fix)} tried={tried} />
     </Frame>
   );
 }

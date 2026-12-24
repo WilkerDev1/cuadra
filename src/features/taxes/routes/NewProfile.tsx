@@ -4,11 +4,13 @@ import { useSearchParams } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { resolveTo } from '../../../app/registry/links';
+import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { guessTaxId, shiftMonth, type FiscalProfileInput } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
+import { Banner, Button, ButtonGroup, Field, FieldGroup, Input, Select, SheetSave, Skeleton } from '../../../ui';
 import { focusBad } from '../components/bits';
 import { taxDefs, useFiscalMonth, useTax } from '../data';
 import { isWho, sinceMonths, startOf } from '../model';
@@ -17,7 +19,21 @@ import '../taxes.css';
 
 type Answer = Pick<FiscalProfileInput, 'person' | 'regime' | 'hasEmployees' | 'billing'>;
 
+/** Con datos ya puestos aquí no se vuelve a empezar, que pisaría lo que se sabe: se va a sus ajustes. */
 export function Component() {
+  const ws = useWorkspaceId();
+  const go = useGo();
+  const stored = useTax(taxDefs.profile(ws)).data;
+  // Se decide al entrar: guardar desde aquí también los pone.
+  const [had, setHad] = useState<boolean | null>(null);
+  if (had === null && stored !== undefined) setHad(stored !== null);
+  useEffect(() => {
+    if (had === true) go(resolveTo('workspace', 'ajustes/impuestos', ws), { replace: true });
+  }, [had, go, ws]);
+  return had === false ? <NewProfile /> : <Skeleton rows={4} />;
+}
+
+function NewProfile() {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
@@ -36,9 +52,8 @@ export function Component() {
   // el pasado durante la primera quincena y este después.
   const today = useToday();
   const now = today.slice(0, 7);
-  const stored = useTax(taxDefs.profile(ws)).data;
   const [chosen, setChosen] = useState<string | null>(null);
-  const since = chosen ?? stored?.since ?? (Number(today.slice(8)) <= 15 ? shiftMonth(now, -1) : now);
+  const since = chosen ?? (Number(today.slice(8)) <= 15 ? shiftMonth(now, -1) : now);
   const answer = (patch: Answer) => {
     setAnswers((a) => ({ ...a, ...patch }));
     sheet.setDirty(true);
