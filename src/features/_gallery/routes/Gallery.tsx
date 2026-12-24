@@ -209,7 +209,7 @@ function Choices() {
           <Radio name={name} label="Cada semana" checked={radio === 'a'} onSelect={() => setRadio('a')} />
           <Radio name={name} label="Cada mes" description="Solo si hubo cambios" checked={radio === 'b'} onSelect={() => setRadio('b')} />
         </fieldset>
-        <Slider label="Si pones más en cada cuota" value={more} max={200_000} step={10_000} valueText={`${more / 100} pesos más`} onChange={setMore} />
+        <Slider label="Si pones más en cada cuota" value={more} max={200_000} step={10_000} says={`${more / 100} pesos más`} onChange={setMore} />
       </Card>
     </>
   );
@@ -660,6 +660,12 @@ function Week() {
   return <DayStrip label="Días con algo" days={DAYS} today={DAYS[1]!.date} first={DAYS[0]!.date} selected={day} onSelect={setDay} />;
 }
 
+/** El monto cambia mientras se arrastra; la raya es donde se está hoy. */
+function Try() {
+  const [n, setN] = useState(4);
+  return <Slider label="Cuánto apartar al mes" max={10} value={n} onChange={setN} notch={3} says={`RD$${n},000.00 al mes`} />;
+}
+
 function Amounts() {
   const [n, setN] = useState(34653000);
   return (
@@ -674,6 +680,7 @@ function Amounts() {
       </SumBands>
       <Agenda label="Lo que viene" items={WAITING} />
       <Week />
+      <Try />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>

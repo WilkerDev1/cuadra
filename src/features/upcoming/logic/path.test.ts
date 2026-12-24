@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ForecastItem } from '../../../core';
-import { movers, pathMarks } from './path';
+import { movers, pathMarks, tryResult } from './path';
 
 const TODAY = '2026-12-24';
 const item = (over: Partial<ForecastItem>): ForecastItem => ({
@@ -32,13 +32,22 @@ describe('movers', () => {
     item({ key: '6', scheduleId: 'tarde', date: '2027-01-20', netMinor: -800 }),
   ];
   const all = ['renta', 'colegio', 'sueldo', 'tarde'].map(fixed);
-  it('los fijos que más quitan hasta el día más bajo, sumados', () => {
-    expect(movers({ items, lowest: { date: '2027-01-15', balanceMinor: 0 } }, all, 4).map((s) => s.id)).toEqual(['colegio', 'renta']);
+  it('por lo que pesan en todo el tramo, sumadas sus veces, no por cuál cae antes', () => {
+    expect(movers(items, all, 4).map((s) => s.id)).toEqual(['tarde', 'colegio', 'renta']);
+    expect(movers(items, all, 1).map((s) => s.id)).toEqual(['tarde']);
   });
-  it('si antes del más bajo no hay ninguno, los de todo el tramo', () => {
-    expect(movers({ items, lowest: { date: TODAY, balanceMinor: 0 } }, all, 2).map((s) => s.id)).toEqual(['tarde', 'colegio']);
+  it('uno en pausa no se puede probar, y lo que entra no se ofrece', () => {
+    expect(movers(items, [{ id: 'renta', status: 'paused' as const }, fixed('colegio'), fixed('sueldo')], 4).map((s) => s.id)).toEqual(['colegio']);
   });
-  it('uno en pausa no se puede probar', () => {
-    expect(movers({ items, lowest: { date: '2027-01-15', balanceMinor: 0 } }, [{ id: 'renta', status: 'paused' as const }, fixed('colegio')], 4).map((s) => s.id)).toEqual(['colegio']);
+});
+
+describe('tryResult', () => {
+  const view = (low: number, endMinor: number) => ({ lowest: { date: '2026-12-27', balanceMinor: low }, endMinor, to: '2027-01-23' });
+  it('lo más bajo manda; si no se mueve, con cuánto se acaba', () => {
+    expect(tryResult(view(100, 500), view(80, 480))).toEqual({ what: 'low', from: 100, to: 80, date: '2026-12-27' });
+    expect(tryResult(view(100, 500), view(100, 480))).toEqual({ what: 'end', from: 500, to: 480, date: '2027-01-23' });
+  });
+  it('si nada cambia, no hay nada que decir', () => {
+    expect(tryResult(view(100, 500), view(100, 500))).toBeNull();
   });
 });

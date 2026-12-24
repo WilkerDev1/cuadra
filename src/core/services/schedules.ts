@@ -13,7 +13,7 @@ import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { LINK_DAYS, matchSchedules, scheduleMismatch, type MatchableMovement, type ScheduleMatch } from '../schedule-match';
-import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
+import { equivalents, invalidRuleField, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
 import { assertOpenDates } from '../integrity/period';
 import { fieldValueToRecord, insertSql, parseTaxes, recordValues, taxesJsonSql } from '../sql/rows';
 import { taxInForce, taxRejected, type TaxInput } from '../tax-math';
@@ -120,6 +120,8 @@ export interface ScheduleView extends Schedule {
   overdueCount: number;
   /** Lo que supone al mes (prorrateado). */
   monthlyMinor: Minor;
+  /** Lo mismo al año: justo, no doce veces un mes redondeado. */
+  yearlyMinor: Minor;
   /** Lo que hoy impediría registrarlo tal como está (cuenta archivada, opción desactivada…). */
   issue: ErrorCode | null;
 }
@@ -561,7 +563,7 @@ export function toView(st: UpcomingState, s: Schedule): ScheduleView {
     status,
     next,
     overdueCount,
-    monthlyMinor: monthlyEquivalent(s.rule, s.amountMinor),
+    ...equivalents([s]),
     issue: status === 'ended' || status === 'finished' ? null : issueOf(st, s),
   };
 }

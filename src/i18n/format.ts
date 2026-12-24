@@ -162,6 +162,14 @@ export function formatMonthName(month: number, locale: string = activeLocale): s
   return dateFormatter(locale, 'monthName', { month: 'long' }).format(new Date(Date.UTC(2026, month - 1, 15, 12)));
 }
 
+/** Un mes suelto, `2027-03`: `marzo`, y `marzo de 2028` si no es de este año. Corto: `mar`, `mar 2028`. */
+export function formatMonthOf(month: string, today: IsoDate, options: { short?: boolean } = {}, locale: string = activeLocale): string {
+  const short = options.short === true;
+  const name = dateFormatter(locale, short ? 'monthShort' : 'monthName', { month: short ? 'short' : 'long' }).format(utcNoon(`${month}-01`));
+  const year = month.slice(0, 4);
+  return year === today.slice(0, 4) ? cleanMonth(name) : `${cleanMonth(name)}${short ? ' ' : ' de '}${year}`;
+}
+
 /** `lunes` … `domingo`: `day` de 1 a 7. */
 export function formatWeekdayName(day: number, locale: string = activeLocale): string {
   // El 1 de junio de 2026 es lunes.

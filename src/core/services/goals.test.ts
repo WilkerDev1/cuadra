@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { Cuadra } from '../index';
 import type { Id, Warning } from '../types';
-import { goalPlan } from './goals';
+import { arrivalMonth, goalPace, goalPlan, paceToArrive } from './goals';
 import { prng } from './ledger.fixture';
 import { codeOf, countRows } from './movements.testkit';
 
@@ -131,6 +131,58 @@ describe('objetivo y fecha', () => {
     expect(g).toMatchObject({ savedMinor: 6_000, thisMonthMinor: 6_000, monthlyMinor: 10_000, dueThisMonthMinor: 4_000 });
     h.clock.setToday('2026-07-02');
     expect((await c.goals.list(ws))[0]).toMatchObject({ thisMonthMinor: 0, monthsLeft: 5, monthlyMinor: 10_800, dueThisMonthMinor: 10_800 });
+  });
+});
+
+describe('a este paso', () => {
+  const months = (...xs: Array<[string, number]>) => xs.map(([month, minor]) => ({ month, minor }));
+
+  it('es lo que se mete al mes, contando los meses en que no se metió nada', () => {
+    expect(goalPace(months(['2026-04', 3_000], ['2026-05', 3_000], ['2026-06', 3_000]), '2026-06')).toBe(3_000);
+    expect(goalPace(months(['2026-03', 6_000], ['2026-06', 6_000]), '2026-06')).toBe(3_000);
+  });
+  it('este mes aún no cuenta si no se ha metido nada: queda tiempo', () => {
+    expect(goalPace(months(['2026-04', 3_000], ['2026-05', 3_000]), '2026-06')).toBe(3_000);
+    expect(goalPace(months(['2026-06', 2_000]), '2026-06')).toBe(2_000);
+  });
+  it('mira los últimos seis meses, no lo de hace un año', () => {
+    expect(goalPace(months(['2025-01', 90_000], ['2026-01', 1_000], ['2026-06', 5_000]), '2026-06')).toBe(1_000);
+  });
+  it('lo sacado resta; si se saca más de lo que se mete, o no se mete nada, no hay paso', () => {
+    expect(goalPace(months(['2026-05', 5_000], ['2026-06', -1_000]), '2026-06')).toBe(2_000);
+    expect(goalPace(months(['2026-05', 5_000], ['2026-06', -6_000]), '2026-06')).toBeNull();
+    expect(goalPace([], '2026-06')).toBeNull();
+    expect(goalPace(months(['2025-06', 5_000]), '2026-06')).toBeNull();
+  });
+
+  it('en qué mes se llega: con lo de este mes ya puesto, se empieza a contar el que viene', () => {
+    const at = (over: Partial<Parameters<typeof arrivalMonth>[0]> = {}) => arrivalMonth({ remainingMinor: 9_000, monthlyMinor: 1_000, thisMonthMinor: 1_000, month: '2026-06', ...over });
+    expect(at()).toBe('2027-03');
+    expect(at({ thisMonthMinor: 0 })).toBe('2027-02');
+    expect(at({ thisMonthMinor: 0, monthlyMinor: 9_000 })).toBe('2026-06');
+    // Subir el paso a mitad de mes: lo que falta de este mes también se puede poner.
+    expect(at({ monthlyMinor: 3_000 })).toBe('2026-09');
+    expect(at({ monthlyMinor: 10_000 })).toBe('2026-06');
+    expect(at({ remainingMinor: 0 })).toBeNull();
+    expect(at({ monthlyMinor: 0 })).toBeNull();
+    // A cien años vista no es una fecha, es un no.
+    expect(at({ monthlyMinor: 1 })).toBeNull();
+  });
+  it('cuánto al mes para llegar en un mes dado es la vuelta de lo anterior', () => {
+    for (const month of ['2026-06', '2026-07', '2026-12', '2028-01']) {
+      const monthlyMinor = paceToArrive({ remainingMinor: 9_001, thisMonthMinor: 700, month: '2026-06', by: month });
+      expect(arrivalMonth({ remainingMinor: 9_001, monthlyMinor, thisMonthMinor: 700, month: '2026-06' })).toBe(month);
+      expect(arrivalMonth({ remainingMinor: 9_001, monthlyMinor: monthlyMinor - 1, thisMonthMinor: 700, month: '2026-06' })! > month).toBe(true);
+    }
+  });
+
+  it('el servicio lo cuenta con sus líneas: mes a mes, el paso y cuándo llega', async () => {
+    const g = await newGoal({ targetMinor: 60_000 });
+    for (const date of ['2026-04-10', '2026-05-10', '2026-06-10']) await c.goals.put(g.id, { amountMinor: 5_000, date });
+    const [view] = await c.goals.list(ws);
+    expect(view).toMatchObject({ paceMinor: 5_000, arrivesIn: '2027-03', months: [{ month: '2026-04', minor: 5_000 }, { month: '2026-05', minor: 5_000 }, { month: '2026-06', minor: 5_000 }] });
+    const free = await newGoal({ name: 'Sin meta' });
+    expect(await c.goals.get(free.id)).toMatchObject({ paceMinor: null, arrivesIn: null, months: [] });
   });
 });
 

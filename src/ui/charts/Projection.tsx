@@ -37,7 +37,7 @@ export interface ProjectionProps {
   onSelect?: (date: IsoDate | null) => void;
   /** Lo que más lo mueve, sobre su escalón. Las que se pisan no salen. */
   marks?: readonly ProjectionMark[];
-  /** `forest`: el fondo de la losa, de lado a lado; su tabla (`ProjectionTable`) la pone la pantalla. */
+  /** `forest`: el fondo de la losa, de lado a lado; sus números en tabla los pone la pantalla. */
   tone?: 'card' | 'forest';
   currency: Currency;
   height?: number;
@@ -174,7 +174,7 @@ export function Projection({ title, points, lowest, floorMinor = 0, before, sele
 }
 
 /** Lo mismo en números. Dentro de la losa no cabe: ahí la pone la pantalla, debajo. */
-export function ProjectionTable({ title, points, lowest, before, currency }: { title: string; points: readonly ProjectionPoint[]; lowest: ProjectionPoint; before?: readonly ProjectionPoint[] | undefined; currency: Currency }) {
+function ProjectionTable({ title, points, lowest, before, currency }: { title: string; points: readonly ProjectionPoint[]; lowest: ProjectionPoint; before?: readonly ProjectionPoint[] | undefined; currency: Currency }) {
   const t = useT();
   return (
     <TableFallback

@@ -247,6 +247,7 @@ export const COVERAGE = {
     suggest: escribe('fijos_y_suscripciones'),
     accept: escribe('fijos_y_suscripciones'),
     dismiss: ORDEN,
+    keep: ORDEN,
     create: escribe('fijos_y_suscripciones'),
     mark: escribe('fijos_y_suscripciones'),
     unmark: escribe('fijos_y_suscripciones'),
@@ -290,6 +291,7 @@ export const COVERAGE = {
   transferTax: { pay: escribe('anotar_movimientos') },
   debts: {
     list: lee('consultar_personas'),
+    outlook: fuera('El camino a cero lo dibuja la pantalla de Deudas; ninguna herramienta lo lee todavía.'),
     get: lee('consultar_personas'),
     totals: lee('consultar_personas'),
     create: escribe('deudas_y_cobros'),

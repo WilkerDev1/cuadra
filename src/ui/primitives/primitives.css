@@ -785,6 +785,10 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 /* La fila ancha (`WideRow`). Los datos, bajo el nombre con «·»; con sitio, cada uno en su columna. */
 .ui-row-swipe--wide .ui-row__title { font: var(--type-title-md); hyphens: manual; }
 .ui-row-swipe--wide .ui-row__meta { hyphens: manual; }
+/* Dos renglones: si el paréntesis no cabe detrás ni debajo del nombre, no sale. */
+.ui-row__yield { display: flex; flex-wrap: wrap; column-gap: 0.3em; max-block-size: 2lh; overflow: clip; }
+.ui-row__yield > * { flex: 0 1 auto; min-inline-size: 0; }
+.ui-row__aside { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--c-on-surface-variant); }
 .ui-row__cell[data-tone="warn"] { color: var(--c-warn); font-weight: var(--w-strong); }
 @container (width < 54rem) {
   .ui-row__cell:is([data-wide], [data-empty]) { display: none; }

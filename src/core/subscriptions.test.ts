@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { equivalents, monthlyEquivalent, yearlyEquivalent } from './schedule-rule';
 import { COMMON_SERVICES, matchService } from './service-catalog';
-import { chargesAfterCancel, duplicateKinds, priceChange, trialState, type Charge } from './subscriptions';
+import { askUse, chargesAfterCancel, duplicateKinds, priceChange, trialState, type Charge } from './subscriptions';
 import type { ScheduleRule } from './types';
 import { prng } from '../test/prng';
 
@@ -49,6 +49,22 @@ describe('al mes y al año, exactos', () => {
       expect(Math.abs(monthlyMinor * 12 - yearlyMinor)).toBeLessThanOrEqual(6);
       expect(equivalents([...items].reverse())).toEqual({ monthlyMinor, yearlyMinor });
     }
+  });
+});
+
+describe('¿la sigues usando?', () => {
+  const monthly = charges(['2026-03-10', 500], ['2026-04-10', 500], ['2026-05-10', 500]);
+  it('se pregunta cuando ya se ha pagado tres veces, no recién puesta', () => {
+    expect(askUse({ charges: monthly, keptOn: null }, '2026-06-15')).toBe(true);
+    expect(askUse({ charges: monthly.slice(1), keptOn: null }, '2026-06-15')).toBe(false);
+  });
+  it('al decir que sí, no se vuelve a preguntar en medio año', () => {
+    expect(askUse({ charges: monthly, keptOn: '2026-06-15' }, '2026-06-15')).toBe(false);
+    expect(askUse({ charges: monthly, keptOn: '2026-01-01' }, '2026-06-15')).toBe(false);
+    expect(askUse({ charges: monthly, keptOn: '2025-12-15' }, '2026-06-15')).toBe(true);
+  });
+  it('una que se paga al año, con dos veces basta', () => {
+    expect(askUse({ charges: charges(['2025-05-10', 9_000], ['2026-05-12', 9_000]), keptOn: null }, '2026-06-15')).toBe(true);
   });
 });
 
