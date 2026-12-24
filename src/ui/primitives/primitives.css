@@ -741,6 +741,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row__text { flex: 1 1 0; }
   .ui-row__title, .ui-row__meta { white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   .ui-row__trail { order: 1; flex: 1 0 100%; align-items: flex-start; }
+  .ui-row__trail .ui-amount__figure { font-size: min(1em, calc((100cqi - 2 * var(--s-4)) / ((var(--chars) + var(--sym, 3)) * 0.6))); }
   .ui-row__main:has(> .ui-row__extra) { grid-template-columns: auto minmax(0, 1fr); }
   .ui-row__lead { align-self: start; }
   .ui-row__extra, .ui-row__extra ~ .ui-row__trail { grid-column: 1 / -1; }

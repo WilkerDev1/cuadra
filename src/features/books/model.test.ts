@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { booksKit, expense, income, type BooksKit } from '../../test/booksKit';
 import {
-  accountsFor, balanceBlocks, cashBlocks, chartGroups, checkDraft, emptyLine, fillMissing, fixesOf, hasFigures, incomeBlocks, linkSections, shareText, showsBefore, type Draft, type StatementBlock,
+  accountsFor, balanceBlocks, cashBlocks, chartGroups, checkDraft, emptyLine, fillMissing, fixesOf, hasFigures, incomeBlocks, linkSections, shareText, showsBefore, templateDraft, templatesFor, type Draft, type StatementBlock,
 } from './model';
 
 const keys = (blocks: readonly StatementBlock[]): string[] => blocks.flatMap((b) => (b.type === 'figure' ? [b.key] : [b.key, ...keys(b.groups).map((k) => `  ${k}`)]));
@@ -110,3 +110,27 @@ describe('borrador de un asiento', () => {
     expect(fillMissing([line(1, 'a', '300', '')], missing, String, 9)[1]).toMatchObject({ key: 9, accountId: null, credit: '300' });
   });
 });
+
+describe('asientos que ya traen sus dos cuentas', () => {
+  let k: BooksKit;
+  beforeEach(async () => {
+    k = await booksKit();
+  });
+  afterEach(() => k.driver.close());
+
+  it('cada uno pone la del debe y la del haber del catálogo, sin montos', async () => {
+    const { accounts } = await k.cuadra.books.catalog(k.ws);
+    const key = (id: string | null) => accounts.find((a) => a.id === id)?.systemKey;
+    expect(templatesFor(accounts)).toEqual(['depreciacion', 'nomina', 'itbis']);
+    const draft = templateDraft('depreciacion', accounts, '2026-05-31', 'Depreciación de mayo');
+    expect(draft).toMatchObject({ date: '2026-05-31', memo: 'Depreciación de mayo' });
+    expect(draft.lines.map((l) => [key(l.accountId), l.debit, l.credit])).toEqual([['depreciation', '', ''], ['accumulated_depreciation', '', '']]);
+    expect(templateDraft('nomina', accounts, '2026-05-31', '').lines.map((l) => key(l.accountId))).toEqual(['payroll', 'payable']);
+    expect(templateDraft('itbis', accounts, '2026-05-31', '').lines.map((l) => key(l.accountId))).toEqual(['vat_payable', 'vat_advance']);
+  });
+
+  it('el que no tiene sus cuentas en este catálogo no se ofrece', () => {
+    expect(templatesFor([])).toEqual([]);
+  });
+});
+

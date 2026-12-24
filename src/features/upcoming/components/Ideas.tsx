@@ -114,7 +114,7 @@ function useSubscriptionsTile(): StartItem {
 }
 
 /** Sin ningún fijo: lo que ya se repite en el libro o, si no se ve nada, lo de casi todas las casas. */
-export function StartFixed() {
+export function StartFixed({ extra = [] }: { /** Lo que además se espera ver en la pantalla que la pinta. */ extra?: readonly StartItem[] }) {
   const t = useT();
   const ws = useWorkspaceId();
   const ideas = useIdeas();
@@ -129,6 +129,7 @@ export function StartFixed() {
       items={[
         ...common,
         subscriptions,
+        ...extra,
         { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws) },
       ]}
       leadLast

@@ -3,6 +3,7 @@
 import { Link } from 'react-router';
 import { ChevronRight } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { firstRows } from '../../../app/data/young';
 import type { HomeLayout } from '../../../app/registry/types';
 import { useGo } from '../../../app/registry/navigation';
 import { hrefOf } from '../../../app/registry/links';
@@ -12,8 +13,7 @@ import { askOpening } from '../../../app/state/setupStep';
 import type { AccountWithBalance, Currency, DashboardData } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDayHeader } from '../../../i18n/format';
-import { ACCOUNT_ICON, AmountText, cx, LeafRows, MoneyNotes } from '../../../ui';
-import { firstRows } from '../logic/young';
+import { ACCOUNT_ICON, AmountText, cx, Hole, LeafRows, MoneyNotes } from '../../../ui';
 import { useCategoryField, useHomeLinks } from '../useHomeModel';
 import { PaydayFigure, usePayday } from './Payday';
 import { useRowMeta } from './Side';
@@ -79,7 +79,7 @@ function Slot({ account: a, currency, blank }: { account: AccountWithBalance; cu
   return (
     <button type="button" className="home-open__row ui-state" aria-label={t(a.type === 'card' ? 'home.open.owe' : 'home.open.have', { name: a.name })} onClick={() => askOpening(a)}>
       {what}
-      <span className="home-open__hole" aria-hidden="true">{currency.symbol ?? currency.code}</span>
+      <Hole symbol={currency.symbol ?? currency.code} />
     </button>
   );
 }

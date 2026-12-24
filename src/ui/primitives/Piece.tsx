@@ -32,6 +32,18 @@ export interface PieceProps {
   state?: string;
 }
 
+/**
+ * La cifra que nadie ha escrito todavía. Con `onOpen` es el botón que la pide; sin él, solo su sitio (la fila entera ya
+ * es el botón).
+ */
+export function Hole({ symbol, label, onOpen }: { symbol: string; label?: string; onOpen?: () => void }) {
+  return onOpen === undefined ? (
+    <span className="ui-hole" aria-hidden="true">{symbol}</span>
+  ) : (
+    <button type="button" className="ui-hole ui-state" aria-label={label} onClick={onOpen}>{symbol}</button>
+  );
+}
+
 /** Cuando hay una, dos o tres: cada una en su pieza, con más de sí. Una sola ocupa el ancho. */
 export function Pieces({ label, children }: { label: string; children: ReactNode }) {
   return <ul className="ui-pieces" aria-label={label}>{children}</ul>;

@@ -12,7 +12,13 @@ import { Banner, Button, Field as FormField, FieldGroup, Input, Sheet, TextList 
 import { FIELD_TYPES, findDuplicateLabel } from '../lib/fieldRules';
 import { useRun } from '../lib/useRun';
 
-export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClose: () => void; fields: readonly Field[] }) {
+/** Lo que ya se sabe del campo antes de abrir: el que se tocó en la pantalla. */
+export interface FieldStart {
+  label: string;
+  type: FieldType;
+}
+
+export function NewFieldDialog({ open, onClose, fields, initial }: { open: boolean; onClose: () => void; fields: readonly Field[]; initial?: FieldStart | undefined }) {
   const t = useT('settings');
   const [dirty, setDirty] = useState(false);
   // Cada vez que se abre, en blanco. No al cerrar: se vería vaciarse mientras se va.
@@ -24,19 +30,19 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
   };
   return (
     <Sheet open={open} onClose={close} title={t('new.title')} dirty={dirty}>
-      <NewField key={turn.n} onClose={close} onDirty={() => setDirty(true)} fields={fields} />
+      <NewField key={turn.n} onClose={close} onDirty={() => setDirty(true)} fields={fields} initial={initial} />
     </Sheet>
   );
 }
 
-function NewField({ onClose, onDirty, fields }: { onClose: () => void; onDirty: () => void; fields: readonly Field[] }) {
+function NewField({ onClose, onDirty, fields, initial }: { onClose: () => void; onDirty: () => void; fields: readonly Field[]; initial?: FieldStart | undefined }) {
   const t = useT('settings');
   const wsId = useWorkspaceId();
   const go = useGo();
   const name = useRef<HTMLInputElement>(null);
   const { run, error, busy } = useRun();
-  const [label, setLabel] = useState('');
-  const [type, setType] = useState<FieldType>('list');
+  const [label, setLabel] = useState(initial?.label ?? '');
+  const [type, setType] = useState<FieldType>(initial?.type ?? 'list');
   const [options, setOptions] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
 

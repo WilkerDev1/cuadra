@@ -57,7 +57,7 @@ export { EmptyState, StartLead, tap } from './primitives/Empty';
 export type { EmptyStateProps, StartTile } from './primitives/Empty';
 export { LeafRows } from './primitives/Leaf';
 export type { LeafRow } from './primitives/Leaf';
-export { FEW, Piece, Pieces } from './primitives/Piece';
+export { FEW, Hole, Piece, Pieces } from './primitives/Piece';
 export type { PieceProps } from './primitives/Piece';
 export { TintMark, tintVars } from './primitives/Tint';
 export type { Tint, TintMarkProps } from './primitives/Tint';
