@@ -1,0 +1,23 @@
+/* Material 3 Expressive: barra gruesa, el asa es una raya que la parte en dos y se estrecha al arrastrar. El `input` es el del
+   navegador: teclado, tacto y lector vienen con él. */
+.ui-slider { --slider-color: var(--c-primary); --slider-rest: var(--c-secondary-container); --slider-h: 1rem; --slider-handle: 4px; --slider-gap: 6px; position: relative; display: block; block-size: 3rem; inline-size: 100%; }
+.ui-slider input { appearance: none; inline-size: 100%; block-size: 100%; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y; outline: none; }
+/* Dónde cae el centro del asa: su recorrido es el ancho menos ella misma. */
+.ui-slider { --slider-at: calc(var(--slider-handle) / 2 + (100% - var(--slider-handle)) * var(--v)); }
+.ui-slider::before, .ui-slider::after { content: ""; position: absolute; inset-block: calc((100% - var(--slider-h)) / 2); pointer-events: none; }
+.ui-slider::before { inset-inline-start: 0; inline-size: max(0px, calc(var(--slider-at) - var(--slider-handle) / 2 - var(--slider-gap))); border-radius: var(--shape-full) 2px 2px var(--shape-full); background: var(--slider-color); }
+.ui-slider::after { inset-inline-end: 0; inline-size: max(0px, calc(100% - var(--slider-at) - var(--slider-handle) / 2 - var(--slider-gap))); border-radius: 2px var(--shape-full) var(--shape-full) 2px; background: var(--slider-rest); }
+.ui-slider input::-webkit-slider-runnable-track { block-size: 100%; background: transparent; }
+.ui-slider input::-moz-range-track { block-size: 100%; background: transparent; }
+.ui-slider input::-webkit-slider-thumb { appearance: none; inline-size: var(--slider-handle); block-size: 2.75rem; margin-block-start: 0.125rem; border: 0; border-radius: var(--shape-full); background: var(--slider-color); transition: scale var(--motion-spatial-fast); }
+.ui-slider input::-moz-range-thumb { inline-size: var(--slider-handle); block-size: 2.75rem; border: 0; border-radius: var(--shape-full); background: var(--slider-color); transition: scale var(--motion-spatial-fast); }
+.ui-slider input:active::-webkit-slider-thumb { scale: 0.5 1; }
+.ui-slider input:active::-moz-range-thumb { scale: 0.5 1; }
+.ui-slider:has(input:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; border-radius: var(--shape-md); }
+.ui-slider > i { position: absolute; inset-inline-start: calc(var(--slider-handle) / 2 + (100% - var(--slider-handle)) * var(--n) - 0.1875rem); inset-block-start: calc(50% - 0.1875rem); inline-size: 0.375rem; block-size: 0.375rem; border-radius: 50%; background: var(--c-on-secondary-container); pointer-events: none; }
+@media (forced-colors: active) {
+  .ui-slider::before { background: Highlight; }
+  .ui-slider::after { background: ButtonBorder; }
+  .ui-slider input::-webkit-slider-thumb { background: Highlight; }
+  .ui-slider input::-moz-range-thumb { background: Highlight; }
+}

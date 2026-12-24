@@ -4,9 +4,9 @@
 import { isOpenAccount } from '../../../core';
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
-import { useSheet } from '../../../app/registry/sheet';
+import { useAskedFor, useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
-import { useAccounts, useAuth, useFormSchema, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useFields, useFormSchema, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { linesOfDraft } from '../../../app/record/split';
@@ -18,18 +18,22 @@ import { captureDefs } from '../data';
 import { OpeningForm } from '../components/OpeningForm';
 import { LoadError, Loading, NoAccounts, OtherWorkspace, VoidedNotice } from '../components/States';
 import { TransferForm } from '../components/TransferForm';
-import { useCurrency, useToday } from '../hooks';
+import { useCurrency, useKeypadMode, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { categoryField, parseEntryParams, pickAccount, stateFromTransaction, type EntryParams } from '../logic/entry';
 import { clearInbox, peekInbox } from '../logic/inbox';
 import '../capture.css';
 
 export function Component() {
+  return <Entry key={useAskedFor()} />;
+}
+
+function Entry() {
   const [search] = useSearchParams();
   const ws = useWorkspaceId();
   const asked = parseEntryParams(search);
   // Con el aparato prestado solo se anota: ni se abre lo que ya hay ni se pasa dinero entre cuentas.
-  const params = useAuth().lent === null ? asked : { ...asked, editId: null, fromTxId: null, kind: asked.kind === 'transfer' ? null : asked.kind };
+  const params = useAuth().lent === null ? asked : { ...asked, editId: null, fromTxId: null, contactId: null, kind: asked.kind === 'transfer' ? null : asked.kind };
   const t = useT();
   const { setTitle } = useSheet();
   const titleKey = params.editId !== null ? 'capture.entry.editTitle' : params.fromTxId !== null ? 'capture.entry.duplicateTitle' : 'capture.entry.newTitle';
@@ -64,17 +68,28 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
   useEffect(() => clearInbox(delivered), [delivered]);
   useEffect(() => forgetFile(file), [file]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
-  if (accounts.isPending || defaults.isPending) return <Loading />;
+  const fields = useFields();
+  // En escritorio los campos van a la vista: si llegan después, empujan el botón de anotar y el clic se pierde.
+  const keypad = useKeypadMode();
+  const expense = useFormSchema('expense');
+  const income = useFormSchema('income');
+  if (accounts.isPending || defaults.isPending || (params.contactId !== null && fields.isPending) || (!keypad && (expense.isPending || income.isPending))) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, ...(defaults.data?.accountIds ?? [])]);
   if (accountId === null) return <NoAccounts />;
-  const kind = params.kind === 'income' || params.kind === 'expense' ? params.kind : (defaults.data?.kind ?? 'expense');
+  const usual = defaults.data?.kind ?? 'expense';
+  const asked = params.kind === 'income' || params.kind === 'expense' ? params.kind : null;
+  // Nacida de un papel, lo que se anota es casi siempre una salida: el tipo que más se usa no dice nada de él.
+  const kind = asked ?? (file !== null ? 'expense' : usual);
   const expr = monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '';
+  const contact = params.contactId === null ? undefined : fields.data?.find((f) => f.role === 'contact' && f.type === 'list');
   return (
     <EntryForm
       key={textMode ? 'texto' : 'campos'}
-      initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
+      initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: contact === undefined ? {} : { [contact.id]: { type: 'list', optionId: params.contactId! } } }}
       accountSaid={params.accountId === accountId}
+      // El botón «Anotar» también pone el tipo en la dirección: si es el de siempre, nadie lo ha elegido.
+      kindSaid={asked !== null && asked !== usual}
       quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, file, open: textMode }}
     />
   );

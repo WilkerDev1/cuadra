@@ -280,6 +280,9 @@ describe('planes de consulta y viajes al motor', () => {
     const statement = await watch(() => cuadra.contacts.statement(field.options[0]!.id));
     const outlook = await watch(() => cuadra.contacts.outlook(ws));
     const waiting = await watch(() => cuadra.invoices.outlook(ws));
+    await cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 5_000, description: 'Cuota', mode: 'confirm', debtId: (await cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Banco', initial: { amountMinor: 50_000 } })).value.id, rule: { freq: 'month', startDate: '2026-07-01' } });
+    const zero = await watch(() => cuadra.debts.outlook(ws));
+    expect(zero.trips).toBeLessThanOrEqual(8);
     const habits = await watch(() => cuadra.contacts.habits(field.options[0]!.id));
     expect(outlook.trips).toBeLessThanOrEqual(6);
     expect(habits.trips).toBeLessThanOrEqual(6);
@@ -292,7 +295,7 @@ describe('planes de consulta y viajes al motor', () => {
     expect(statement.trips).toBeLessThanOrEqual(8);
     expect(issued.trips).toBeLessThanOrEqual(28);
     expect(collected.trips).toBeLessThanOrEqual(34);
-    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans, ...outlook.plans, ...habits.plans, ...waiting.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans, ...outlook.plans, ...habits.plans, ...waiting.plans, ...zero.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 
   it('el mes fiscal cuesta lo mismo con una compra que con cuarenta, y no recorre el libro', async () => {
@@ -329,6 +332,34 @@ describe('planes de consulta y viajes al motor', () => {
       const { plans } = await watch(read);
       expect(planOf(plans, 'attachments a')).toMatch(/SEARCH a USING INDEX attachments_tx \(transaction_id=\?\)/);
     }
+  });
+
+  it('filtrar por una opción lee su lista una vez, no movimiento a movimiento', async () => {
+    const category = (await cuadra.fields.list(ws)).find((f) => f.role === 'category')!;
+    const filter = { period: { preset: 'last_12_months' as const }, fields: [{ fieldId: category.id, op: 'any_of' as const, optionIds: [category.options[0]!.id] }] };
+    const { plans } = await watch(() => cuadra.queries.summarize(ws, { filter, groupBy: { by: 'period', unit: 'month' } }));
+    const grouped = planOf(plans, 'AS k1');
+    expect(grouped).toMatch(/SEARCH v USING (COVERING )?INDEX tfv_field_option/);
+    expect(grouped).not.toMatch(/SEARCH v EXISTS|CORRELATED/);
+  });
+
+  it('el buscador: lo escrito se cuenta de una pasada; las primeras salen por la fecha y con los mismos viajes haya lo que haya', async () => {
+    const few = await watch(() => cuadra.search.find(ws, { text: 'venta', only: 'transaction' }));
+    expect(planOf(few.plans, 'NOT INDEXED WHERE')).toMatch(/SCAN t/);
+    // Con pocas coincidencias las filas se piden por su id: no se vuelve a recorrer el libro.
+    expect(planOf(few.plans, 'AS category')).not.toMatch(FULL_SCAN);
+
+    const fx = ledgerFixture(h.driver, h.ids);
+    const other = await fx.workspace({ name: 'Grande' });
+    const till = await fx.account(other, 'Caja grande');
+    for (let i = 0; i < 1_100; i++) await fx.income(till, 100 + i, '2026-06-10', 'Venta repetida');
+    const many = await watch(() => cuadra.search.find(other, { text: 'repetida', only: 'transaction' }));
+    expect(planOf(many.plans, 'AS category')).toMatch(/SEARCH t USING INDEX tx_ws_date/);
+    // Una pasada de más para contar, y nada que crezca con lo encontrado.
+    expect(many.trips).toBe(few.trips + 1);
+    expect(many.trips).toBeLessThanOrEqual(8);
+    // Con un número o una fecha se pregunta antes, una sola vez, si hay algo que se llame así.
+    expect((await watch(() => cuadra.search.find(ws, { text: 'venta 5', only: 'transaction' }))).trips).toBe(few.trips + 1);
   });
 
   it('quien no usa asistente no paga nada: el historial no pregunta por grupos ni lo anotado los lleva', async () => {

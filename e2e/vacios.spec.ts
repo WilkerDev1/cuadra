@@ -35,7 +35,7 @@ test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en gra
   const form = sheet(page, mobile, 'Nuevo fijo');
   await expect(form.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Luz');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('2300');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear fijo', exact: true }).click();
   await expect(form).toBeHidden();
   const piece = main.getByRole('article').filter({ hasText: 'Luz' });
   await expect(piece).toContainText('2,300.00');
@@ -58,10 +58,11 @@ test('con algo que se repite y ningún fijo, también se crea uno que no está e
   });
   await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
   await page.keyboard.press('ControlOrMeta+V');
-  const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
-  await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
+  const many = page.getByRole('dialog', { name: 'Anotar varios' });
+  await many.locator('[data-save]').click();
+  await expect(many.getByRole('region', { name: 'Anotado' })).toContainText('3 anotados');
 
+  const main = page.getByRole('main');
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('button', { name: /^Sí, .+ se repite/ })).toBeVisible();
   await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otra cosa', exact: true }).click();
@@ -139,19 +140,21 @@ test('una cuenta nueva: la pieza trae la clase puesta, y lo que hay en ella se v
 });
 
 test('al final de la pantalla ninguna pieza queda bajo «Anotar»', async ({ page, mobile }) => {
-  test.skip(!mobile, 'el botón flotante solo está en el teléfono');
+  test.skip(!mobile, 'la barra de abajo solo está en el teléfono');
   await page.setViewportSize({ width: 360, height: 740 });
   const ws = await fresh(page);
   for (const path of ['', '/movimientos', '/por-venir/fijos', '/cuentas']) {
     await go(page, `/e/${ws}${path}`);
     await expect(page.locator('.shell-main .ui-start').first()).toBeVisible();
-    // En su forma corta: cuadrado, y con su nombre para quien no lo ve.
-    const button = page.locator('.anotar--float .ui-fab');
-    await expect(button).toHaveAccessibleName('Anotar');
-    await expect.poll(async () => { const box = (await button.boundingBox())!; return box.width - box.height; }).toBeLessThanOrEqual(1);
-    await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); });
+    // «Anotar» va en la barra, con su nombre a la vista.
+    const bar = page.getByRole('navigation', { name: 'Navegación principal' });
+    const button = bar.getByRole('button', { name: 'Anotar', exact: true });
+    await expect(button).toHaveText('Anotar');
+    await expect(button).toBeInViewport({ ratio: 1 });
+    // Ni bajo él ni bajo el resto de la barra. Se baja en cada intento: lo que llega tarde alarga la página.
     await expect.poll(() => page.evaluate(() => {
-      const over = document.querySelector('.anotar--float .ui-fab')!.getBoundingClientRect();
+      scrollTo(0, document.documentElement.scrollHeight);
+      const over = document.querySelector('.shell > .navbar')!.getBoundingClientRect();
       return [...document.querySelectorAll('.shell-main :is(.ui-start, .ui-lead, .ui-piece)')]
         .filter((el) => { const r = el.getBoundingClientRect(); return r.right > over.left && r.left < over.right && r.bottom > over.top && r.top < over.bottom; })
         .map((el) => el.textContent);
@@ -170,12 +173,29 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   await expect(form.getByRole('textbox', { name: 'De qué es' })).toHaveValue('Préstamo del banco');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('60000');
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.locator('.ui-detail')).toContainText('60,000.00');
   await go(page, `/e/${ws}/deudas`);
   const piece = main.getByRole('article').filter({ hasText: 'Préstamo del banco' });
   await expect(piece).toContainText('60,000.00');
   // Con una sola no hay dos totales que repitan su cifra.
   await expect(main.getByText('60,000.00', { exact: false })).toHaveCount(2);
-  await expect(main.getByRole('region', { name: '¿Qué más se debe?' })).toBeVisible();
+  // Sin ninguna en cuotas, lo que se ofrece es eso: se anota y lo siguiente es ponerle los plazos.
+  await main.getByRole('region', { name: '¿Alguna se paga por partes?' }).getByRole('link', { name: 'Algo que compraste' }).click();
+  const bought = sheet(page, mobile, 'Nueva deuda');
+  await bought.getByRole('textbox', { name: 'De qué es' }).fill('Nevera');
+  await bought.getByRole('textbox', { name: 'Monto', exact: true }).fill('24000');
+  await bought.getByRole('button', { name: 'Guardar', exact: true }).click();
+  const terms = sheet(page, mobile, 'Poner plazos');
+  await terms.getByRole('textbox', { name: 'Cuántos pagos' }).fill('6');
+  await terms.getByRole('button', { name: 'Poner plazos', exact: true }).click();
+  await expect(terms).toBeHidden();
+  await go(page, `/e/${ws}/deudas`);
+  const plans = main.getByRole('list', { name: 'En cuotas' });
+  await expect(plans).toContainText('Nevera');
+  await expect(plans).toContainText('Cuota 1 de 6');
+  await expect(plans).toContainText('4,000.00');
+  await expect(plans).toContainText('En cero');
+  await expect(main.getByRole('region', { name: '¿Alguna se paga por partes?' })).toHaveCount(0);
 });
 
 test('un tope: se toca la categoría, se escribe en las teclas y queda en grande', async ({ page }) => {

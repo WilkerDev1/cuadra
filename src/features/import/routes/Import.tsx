@@ -211,8 +211,15 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     const reason = 'reason' in result ? result.reason : null;
     const why = isDomainError(reason) ? reason.details?.['reason'] : reason;
     const asks = why === 'password' || why === 'wrong_password';
+    // Una factura se anota, no se trae: sin nada más a medias, se va derecho a Nuevo con ella.
+    if (why === 'invoice' && !wanted && open === null && text.trim() === '') {
+      leaveFile(file);
+      sheet.setDirty(false);
+      go(`/e/${ws}/nuevo`, { replace: true });
+      return;
+    }
     setLocked(asks && isDomainError(reason) ? { file, wrong: why === 'wrong_password' } : null);
-    const paperless = why === 'image' || why === 'fakePdf' || why === 'scanned' || (why === 'no_lines' && /pdf$/i.test(file.type || file.name));
+    const paperless = why === 'image' || why === 'fakePdf' || why === 'scanned' || why === 'invoice' || (why === 'no_lines' && /pdf$/i.test(file.type || file.name));
     setPapers(paperless ? (('photo' in result ? result.photo : undefined) ?? file) : null);
     take(result, into);
     if (asks && isDomainError(reason)) setFailure(null);

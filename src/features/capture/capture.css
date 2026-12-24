@@ -3,7 +3,6 @@
 
 /* ───────────────────────── Comunes ───────────────────────── */
 .cap-meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
-.cap-error { font: var(--type-body-md-em); color: var(--c-warn); }
 .cap-label { font: var(--type-label-lg); }
 .cap-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-inline-size: 0; }
 .cap-chip--warn { color: var(--c-warn); }
@@ -25,10 +24,8 @@
 .cap-form__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-form__actions > * { flex: 1 1 auto; }
 .cap-receipt { display: grid; gap: var(--s-2); }
-/* «No dividir» va al otro lado de «Añadir parte», en su mismo renglón. */
-.cap-split { display: grid; }
-.cap-split > * { grid-area: 1 / 1; }
-.cap-split > .ui-btn { place-self: end; }
+.cap-split { display: grid; gap: var(--s-2); }
+.cap-split > .ui-btn { justify-self: end; }
 
 /* ───────────────────────── La foto y sus datos ───────────────────────── */
 /* La miniatura va donde el dibujo de «Leído de tu texto». */
@@ -36,6 +33,17 @@
 .cap-photo__face img, .cap-photo__large img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .cap-photo__face:focus-visible, .cap-photo__large:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: 2px; }
 .cap-photo__large { display: none; }
+/* De una hoja se ve su cabecera, no el medio; el borde separa el papel blanco del fondo claro. */
+.cap-photo[data-pdf] .cap-photo__face img { object-position: top; }
+.cap-photo[data-pdf] .cap-photo__face:not(:focus-visible) { outline: var(--bw) solid var(--c-outline-variant); outline-offset: calc(-1 * var(--bw)); }
+/* La pieza ya dice «PDF con contraseña»: el rótulo del campo queda para quien lee la pantalla, y en un teléfono bajo no
+   quita sitio a las categorías. */
+.cap-photo .rec-unlock .ui-field__head { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cap-photo .rec-unlock .ui-field__head + * { margin-block: 0; }
+.cap-photo .rec-unlock > .ui-field { justify-content: center; min-block-size: var(--touch); padding-block: var(--s-1); }
+/* El nombre que trae el papel se lee entero, aunque sea largo. */
+.cap-photo__create.cap-photo__create { justify-self: start; max-inline-size: 100%; min-block-size: var(--touch); block-size: auto; padding-block: var(--s-1); white-space: normal; text-align: start; }
+.cap-photo__create > .ui-btn__label { white-space: normal; overflow-wrap: anywhere; }
 .cap-photo__card { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .cap-photo__again { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-photo__again > * { flex: 1 1 auto; }
@@ -68,6 +76,13 @@
   .cap-entry--keypad:has(.cap-photo) .cap-shelf[data-shelf="category"] { min-block-size: 3.5rem; }
   .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
   .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
+}
+/* Con un aviso bajo la pieza (mes cerrado, lo que no coincide) la segunda fila de categorías quedaba bajo las teclas también
+   en un teléfono alto: cede igual. */
+@media (48rem <= height < 60rem) {
+  .cap-entry--keypad:has(.cap-photo__note) .cap-shelf[data-shelf="category"] { min-block-size: 3.5rem; }
+  .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
+  .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
 }
 /* En uno estrecho, «Leído de tu factura» sigue en un renglón. */
 @media (width < 23rem) {

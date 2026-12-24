@@ -745,9 +745,18 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row__extra { grid-area: 1 / 3; }
   .ui-row__extra ~ .ui-row__trail { grid-area: 1 / 4; }
 }
+/* La cifra arriba a la derecha y el texto corriendo por debajo: el concepto entero en los renglones justos. */
+.ui-row-swipe--flow .ui-row__text { display: block; }
+.ui-row-swipe--flow :is(.ui-row__title, .ui-row__meta) { display: block; overflow-wrap: break-word; text-wrap: pretty; }
+.ui-row-swipe--flow .ui-row__trail { float: inline-end; margin-inline-start: var(--s-3); font-weight: var(--w-medium); }
+.ui-row-swipe--flow .ui-row__lead { align-self: start; }
+/* Un botón propio ocupa lo mismo que el ⋯: las cifras quedan en columna. */
+.ui-row-swipe--flow .ui-row__control { padding-inline-end: var(--s-1); }
 .ui-row__control { align-self: center; padding-inline-end: var(--s-3); display: flex; align-items: center; gap: var(--s-1); }
 .ui-row__void { margin-inline-start: var(--s-2); padding: 0.0625rem 0.375rem; border-radius: var(--shape-xs); background: var(--c-error-container); color: var(--c-on-error-container); font: var(--type-label-sm-em); text-decoration: none; display: inline-block; vertical-align: 0.1em; }
 .ui-row__more { align-self: center; flex-shrink: 0; margin-inline: 0 var(--s-1); }
+/* Con ratón, el ⋯ de cada renglón sale al pasar o con el foco: su sitio ya estaba. */
+@media (hover: hover) and (pointer: fine) { .ui-row-swipe--flow:not(:hover, :focus-within, [data-selected]) .ui-row__more:not(:has(:popover-open)) { opacity: 0; } }
 /* En el móvil las acciones están deslizando la fila o en su detalle: el sitio es para el concepto. */
 @container page (width < 37.5rem) { @media (pointer: coarse) { .ui-row-swipe--actions .ui-row__more { display: none; } .ui-row-swipe--actions .ui-row__main { padding-inline-end: var(--s-4); } } }
 /* Letra al 200 % o un panel muy estrecho: la cifra baja a su línea antes que cortarse. */
@@ -781,10 +790,16 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row-swipe--stacked > .ui-row:has(.ui-row__go--down) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .ui-row-swipe--stacked .ui-row__go--down { grid-area: 1 / 4 / 2 / 5; align-self: end; }
   .ui-row-swipe--stacked > .ui-row:has(.ui-row__go--down) > .ui-row__control { grid-column: 3 / 5; }
+  /* Sin datos ni botón, la fila es de un renglón: la cifra va a la altura del nombre y no encima. */
+  .ui-row-swipe--bare.ui-row-swipe--stacked .ui-row__main:not(:has(+ .ui-row__control)) > .ui-row__trail { grid-row: 1 / -1; align-self: center; }
 }
 /* La fila ancha (`WideRow`). Los datos, bajo el nombre con «·»; con sitio, cada uno en su columna. */
 .ui-row-swipe--wide .ui-row__title { font: var(--type-title-md); hyphens: manual; }
 .ui-row-swipe--wide .ui-row__meta { hyphens: manual; }
+/* Dos renglones: si el paréntesis no cabe detrás ni debajo del nombre, no sale. */
+.ui-row__yield { display: flex; flex-wrap: wrap; column-gap: 0.3em; max-block-size: 2lh; overflow: clip; }
+.ui-row__yield > * { flex: 0 1 auto; min-inline-size: 0; }
+.ui-row__aside { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--c-on-surface-variant); }
 .ui-row__cell[data-tone="warn"] { color: var(--c-warn); font-weight: var(--w-strong); }
 @container (width < 54rem) {
   .ui-row__cell:is([data-wide], [data-empty]) { display: none; }
@@ -962,6 +977,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 }
 .ui-tile__mark svg { position: relative; inline-size: var(--icon-row); block-size: var(--icon-row); }
 .ui-tile__label { min-inline-size: 0; }
+.ui-tile:has(.ui-tile__picture) { padding-block: var(--s-3); background-color: var(--c-surface-container); }
 .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) { background-color: var(--c-primary-container); color: var(--c-on-primary-container); border-radius: var(--shape-xl); }
 .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) .ui-tile__mark { color: var(--c-on-primary); scale: 1.08; }
 .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) .ui-tile__mark::before { background: var(--c-primary); clip-path: var(--morph-clover); }

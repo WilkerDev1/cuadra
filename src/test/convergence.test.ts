@@ -84,6 +84,7 @@ describe('funciones', () => {
     auth: ['decrypt', 'encrypt'],
     // La forma corta de `save` (una clase, una cuenta): la hoja manda filas de cualquier clase.
     batches: ['capture', 'previewCapture'],
+    connections: ['contact', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
     fields: ['retireOption'],
     settings: ['all'],
     transactions: ['createMany'], // los datos de muestra (core/demo)

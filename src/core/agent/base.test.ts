@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES } from '../../app/registry/modules';
 import type { Currency } from '../types';
 import { count, day, isPartial, money, own, period, phrase, quote, rate, rows, trim, type Out } from './out';
-import { RefBook } from './refs';
+import { newMark, RefBook } from './refs';
 import { moduleName, type ModuleId } from './tool';
 import { flag, integer, listOf, object, oneOf, text, validate } from './schema';
 
@@ -75,14 +75,40 @@ describe('lo que entra', () => {
 
 describe('referencias', () => {
   it('la misma cosa, la misma referencia; y solo en su libro', () => {
-    const book = new RefBook();
-    expect([book.give('a', 'persona', '1'), book.give('a', 'persona', '2'), book.give('a', 'persona', '1'), book.give('b', 'persona', '1')]).toEqual(['per_1', 'per_2', 'per_1', 'per_3']);
-    expect(book.find('a', 'persona', ' per_2 ')).toMatchObject({ ok: true, id: '2' });
-    expect(book.find('a', 'persona', 'per_3')).toEqual({ ok: false, why: 'unknown' });
-    expect(book.find('a', 'cuenta', 'per_1')).toEqual({ ok: false, why: 'kind', is: 'persona' });
-    expect(book.find('b', 'cuenta', 'per_1')).toEqual({ ok: false, why: 'unknown' });
+    const book = new RefBook('k7qm');
+    expect([book.give('a', 'persona', '1'), book.give('a', 'persona', '2'), book.give('a', 'persona', '1'), book.give('b', 'persona', '1')]).toEqual(['per_k7qm_1', 'per_k7qm_2', 'per_k7qm_1', 'per_k7qm_3']);
+    expect(book.find('a', 'persona', ' per_k7qm_2 ')).toMatchObject({ ok: true, id: '2' });
+    expect(book.find('a', 'persona', 'per_k7qm_3')).toEqual({ ok: false, why: 'unknown' });
+    expect(book.find('a', 'cuenta', 'per_k7qm_1')).toEqual({ ok: false, why: 'kind', is: 'persona' });
+    expect(book.find('b', 'cuenta', 'per_k7qm_1')).toEqual({ ok: false, why: 'unknown' });
     const next = book.page('a', { tool: 'x', input: {}, cursor: 'c' });
-    expect([book.resume('a', 'x', next)?.cursor, book.resume('b', 'x', next), book.resume('a', 'y', next)]).toEqual(['c', null, null]);
+    expect(next).toBe('mas_k7qm_1');
+    expect(book.resume('a', 'x', next)).toMatchObject({ ok: true, page: { cursor: 'c' } });
+    expect([book.resume('b', 'x', next), book.resume('a', 'y', next), book.resume('a', 'x', 'mas_k7qm_9')]).toEqual(Array(3).fill({ ok: false, why: 'unknown' }));
+  });
+  it('la de otra conversación no vale nunca, exista aquí o no, y se contesta igual', () => {
+    const [here, there] = [new RefBook('k7qm'), new RefBook('z2xw')];
+    const old = there.give('a', 'movimiento', 'el de allá');
+    here.give('a', 'movimiento', 'el de aquí');
+    const foreign = { ok: false, why: 'foreign' };
+    // El 1 existe en las dos; el 9, en ninguna. Sin marca, tampoco se sabe de cuál es.
+    for (const ref of [old, 'mov_z2xw_9', 'mov_1', 'mov_9']) for (const kind of ['movimiento', 'cuenta', null] as const) expect(here.find('a', kind, ref)).toEqual(foreign);
+    const page = there.page('a', { tool: 'x', input: {}, cursor: 'c' });
+    here.page('a', { tool: 'x', input: {}, cursor: 'c' });
+    for (const ref of [page, 'mas_z2xw_9', 'mas_1']) expect(here.resume('a', 'x', ref)).toEqual(foreign);
+    // Un nombre o un identificador no son de otra conversación: no son una referencia.
+    for (const text of ['María', '0190b5a0-0000-7000-8000-000000000001', 'xyz_k7qm_1']) expect(here.find('a', 'persona', text)).toEqual({ ok: false, why: 'unknown' });
+  });
+  it('un nombre con guiones bajos sigue siendo un nombre', () => {
+    expect(['mov_k7qm_3', 'mas_k7qm_1', 'mov_3', ' per_1 '].map((x) => RefBook.looksLikeRef(x))).toEqual([true, true, true, true]);
+    expect(['san_juan_3', 'abc_k7qm_3', 'mov_k7qm', 'mov_k7q_3', 'cuenta_1'].map((x) => RefBook.looksLikeRef(x))).toEqual([false, false, false, false, false]);
+  });
+  it('cada marca nueva es otra, y se puede copiar sin confundir letras', () => {
+    const marks = Array.from({ length: 200 }, newMark);
+    expect(new Set(marks).size).toBeGreaterThan(195);
+    for (const m of marks) expect(m).toMatch(/^[^aeiou01l\W_A-Z]{4}$/);
+    expect(() => new RefBook('')).toThrow();
+    expect(() => new RefBook('a_1')).toThrow();
   });
 });
 

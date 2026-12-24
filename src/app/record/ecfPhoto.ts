@@ -1,11 +1,13 @@
-// De la foto de un recibo a su comprobante electrónico: el QR se lee en el aparato (data/qr.ts) y lo entiende el núcleo
-// (`fiscal.readEcf`). Lo usan Nuevo, la ficha de un movimiento y las preguntas del contador.
-import { DomainError, isDomainError, type Cuadra, type EcfReading, type FieldValue, type Id, type Voucher } from '../../core';
+// Del papel de un gasto a su comprobante electrónico: el QR de la foto o del PDF se lee en el aparato (data/qr.ts) y lo
+// entiende el núcleo (`fiscal.readEcf`); de un PDF se toma además lo que su texto dice sin duda. Lo usan Nuevo, la ficha de
+// un movimiento y las preguntas del contador.
+import { DomainError, isDomainError, readPaperFacts, withPaper, type Cuadra, type EcfReading, type FieldValue, type Id, type IsoDate, type PaperReading, type Voucher } from '../../core';
 import { t } from '../../i18n';
 import { readQr } from '../data/qr';
 import type { Undo } from '../data/useReversible';
 import { entityPath } from '../registry/entities';
 import { isPhoto } from '../state/sharedText';
+import { isPdf, lookAtPdf, type PdfLook } from './pdfPaper';
 
 /**
  * Lo que dice la factura electrónica que haya entre esos textos. Los otros QR (un menú, un pago) no son asunto nuestro; con
@@ -30,9 +32,25 @@ export async function ecfAmong(cuadra: Pick<Cuadra, 'fiscal'>, ws: Id, texts: re
   return null;
 }
 
-/** `null`: en esa foto no hay ninguna factura electrónica. Falla si el lector no cargó o si el enlace viene roto. */
-export async function ecfInPhoto(cuadra: Pick<Cuadra, 'fiscal'>, ws: Id, file: File): Promise<EcfReading | null> {
-  return isPhoto(file) ? ecfAmong(cuadra, ws, await readQr(file)) : null;
+/** La factura de un PDF ya mirado, con lo que añade su texto. */
+export async function ecfInLook(cuadra: Pick<Cuadra, 'fiscal'>, ws: Id, look: PdfLook, today: IsoDate): Promise<PaperReading | null> {
+  const reading = await ecfAmong(cuadra, ws, look.codes).catch((error: unknown) => {
+    if (isDomainError(error) && error.details?.['reason'] === 'several') throw new DomainError('ecf_invalid', { reason: 'several_pdf' });
+    throw error;
+  });
+  return reading === null ? null : withPaper(reading, readPaperFacts(look.pages, reading, today));
+}
+
+/**
+ * `null`: en ese papel no hay ninguna factura electrónica. Falla si el lector no cargó, si el enlace viene roto o si el PDF
+ * pide contraseña y no se dio.
+ */
+export async function ecfInPaper(cuadra: Pick<Cuadra, 'fiscal'>, ws: Id, file: File, today: IsoDate): Promise<PaperReading | null> {
+  if (isPhoto(file)) return ecfAmong(cuadra, ws, await readQr(file));
+  if (!isPdf(file)) return null;
+  const look = await lookAtPdf(file, today);
+  if (look.qrMissing) throw new Error('el lector de QR no cargó');
+  return ecfInLook(cuadra, ws, look, today);
 }
 
 /** Dónde está lo que esa factura ya respalda. */
@@ -52,7 +70,7 @@ export interface BackWith {
  * Pone la factura leída como comprobante de un movimiento. No añade ITBIS: el QR no lo trae. El RNC sí, y si la ficha de esa
  * persona no lo tenía ni lo tiene otra, se queda con él.
  */
-export async function backWithEcf(cuadra: Pick<Cuadra, 'vouchers' | 'contacts' | 'transactions'>, transactionId: Id, reading: EcfReading, { contactId, vatIsGuess = false }: BackWith): Promise<{ voucher: Voucher; undo: Undo }> {
+export async function backWithEcf(cuadra: Pick<Cuadra, 'vouchers' | 'contacts' | 'transactions'>, transactionId: Id, reading: PaperReading, { contactId, vatIsGuess = false }: BackWith): Promise<{ voucher: Voucher; undo: Undo }> {
   const { draft } = reading;
   // El número se escribe en su campo: deshacer deja lo que hubiera.
   const before = (await cuadra.transactions.get(transactionId)).values;
@@ -61,6 +79,8 @@ export async function backWithEcf(cuadra: Pick<Cuadra, 'vouchers' | 'contacts' |
     source: 'qr',
     ...(draft.date === null ? {} : { docDate: draft.date }),
     ...(contactId === null ? {} : { contactId }),
+    // La propina solo la dice el PDF, y solo entra si sus cuentas dan el total del QR.
+    ...(reading.paper?.tipMinor == null ? {} : { tipMinor: reading.paper.tipMinor }),
     extra: { issuerTaxId: reading.document.issuer.value, ...(vatIsGuess ? { estimated: ['vat'] } : {}) },
   });
   const taxId = draft.counterparty.taxId;

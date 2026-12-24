@@ -1,5 +1,6 @@
 // Ajustes compartido por las features: el marco, las filas y el índice con su buscador. Mismas reglas que el registro.
 export { SettingsHome, SettingsPage } from './SettingsPage';
+export { useSettingsGroup } from './SettingsList';
 export type { SettingsPageProps } from './SettingsPage';
 export { ChoiceRow, ControlRow, SettingGroup, SettingRow, SwitchRow } from './rows';
 export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpaceSetting, useSpaceSettingParts } from './space';
@@ -12,4 +13,4 @@ export { PurgeDialog } from './PurgeDialog';
 export { CardMini } from './HomePreview';
 export { mergeOrder, SortGrip, useSortable } from '../../ui';
 export type { SortItem } from '../../ui';
-export { BarItem, BarMini, TabsMini } from './NavMini';
+export { BarItem, TabsMini } from './NavMini';

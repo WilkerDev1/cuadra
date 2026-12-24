@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useT } from '../../i18n';
-import { Fab, useScrollingDown, type FabHandle } from '../../ui';
+import { Fab, type FabHandle } from '../../ui';
 import { useOptionalWorkspaceId } from '../data/hooks';
 import { queryDefs } from '../data/queryDefs';
 import { useCuadraQuery } from '../data/useCuadraQuery';
@@ -13,9 +13,9 @@ import { pickDefaultAction } from './anotar';
 
 /**
  * «Anotar»: tocar abre Nuevo con el último tipo usado o el que elija el espacio; mantener pulsado, clic derecho, flecha arriba o la tecla `n`
- * abren las demás formas de anotar. `float` flota en el móvil y se queda en el icono al bajar; `rail` va en el riel.
+ * abren las demás formas de anotar. `bar` va en la barra del teléfono; `rail`, en el riel.
  */
-export function Anotar({ variant, extended = true, wsId: given }: { variant: 'float' | 'rail'; extended?: boolean; wsId?: string }) {
+export function Anotar({ variant, extended = true, wsId: given }: { variant: 'bar' | 'rail'; extended?: boolean; wsId?: string }) {
   const t = useT();
   const go = useGo();
   const routeId = useOptionalWorkspaceId();
@@ -27,7 +27,6 @@ export function Anotar({ variant, extended = true, wsId: given }: { variant: 'fl
   const closeOverlay = useUiStore((s) => s.closeOverlay);
   const box = useRef<HTMLDivElement>(null);
   const fab = useRef<FabHandle>(null);
-  const down = useScrollingDown(variant === 'float');
 
   // `n` pide el menú: lo atiende la instancia visible (hay una por tamaño de pantalla).
   useEffect(() => {
@@ -45,8 +44,8 @@ export function Anotar({ variant, extended = true, wsId: given }: { variant: 'fl
         ref={fab}
         label={t('common.fab.label')}
         icon={Plus}
-        extended={extended && !down}
-        flat={variant === 'rail'}
+        extended={extended}
+        flat
         menuAt={variant === 'rail' ? 'beside' : 'above'}
         shortcut="n"
         menuLabel={t('common.fab.menu')}

@@ -165,12 +165,12 @@ export function createReportsService(deps: CoreDeps): ReportsService {
 
   async function statementByAccount(
     exec: SqlExecutor,
-    workspaceId: Id,
+    ctx: WsContext,
     filter: TxFilter,
     period: { from: IsoDate | null; to: IsoDate | null },
   ): Promise<Map<Id, StatementLine>> {
-    // El periodo ya viene resuelto: aquí el reloj no decide nada.
-    const compiled = compileFilter(withStatus(withoutPeriod(filter), 'active'), { workspaceId, clock });
+    // El periodo ya viene resuelto; el reloj solo decide qué es «este mes» si viene escrito, con las reglas del espacio.
+    const compiled = compileFilter(withStatus(withoutPeriod(filter), 'active'), { workspaceId: ctx.workspace.id, clock: withRules(clock, ctx.rules) });
     const params: Record<string, SqlValue> = { ...compiled.params };
     let before = '0';
     let inPeriod = '1';
@@ -223,7 +223,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     filter: TxFilter,
     period: { from: IsoDate | null; to: IsoDate | null },
   ): Promise<{ lines: Map<Id, StatementLine>; statement: StatementLine }> {
-    const lines = await statementByAccount(exec, ctx.workspace.id, filter, period);
+    const lines = await statementByAccount(exec, ctx, filter, period);
     if ((filter.accountIds?.length ?? 0) === 0) {
       for (const { id, heldFor } of ctx.accounts) if (heldFor !== undefined) lines.set(id, { ...emptyStatement(), ...heldFlow(lines.get(id) ?? emptyStatement()) });
     }

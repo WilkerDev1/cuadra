@@ -1,7 +1,7 @@
 // Filtros y vistas guardadas, panel → movimientos y Resumen por categoría: las cifras cuadran entre pantallas.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
-import { choose } from './helpers';
+import { choose, chooseItem, titleMenu } from './helpers';
 
 /** Todas las cifras visibles de un texto, en orden. */
 function amounts(text: string): number[] {
@@ -9,7 +9,7 @@ function amounts(text: string): number[] {
 }
 
 async function filterTotals(page: Page) {
-  const region = page.getByRole('main').getByRole('region', { name: 'Totales del filtro' });
+  const region = page.getByRole('main').getByRole('region', { name: 'Lo que entró y salió' });
   await expect(region).toContainText('RD$');
   // Por su nombre: el neto va antes o después según el ancho.
   const text = (await region.innerText()).replace(/\s+/g, ' ');
@@ -19,7 +19,7 @@ async function filterTotals(page: Page) {
   return { inMinor: Math.abs(inMinor), outMinor: Math.abs(outMinor), count };
 }
 
-test('filtro y vista guardada', async ({ page, colmado }) => {
+test('filtro y vista guardada', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const all = await filterTotals(page);
   await page.getByRole('button', { name: 'Filtros', exact: true }).click();
@@ -40,15 +40,17 @@ test('filtro y vista guardada', async ({ page, colmado }) => {
   await save.getByRole('button', { name: /^Guardar/ }).click();
   await expect(save).toBeHidden();
 
-  const views = page.getByRole('group', { name: 'Vistas guardadas' });
-  // Tocar la que se está viendo la quita.
-  await views.getByRole('button', { name: 'Luz E2E', exact: true }).click();
+  // Las vistas están en el título, que lleva el nombre de la puesta.
+  const title = (name: string) => titleMenu(page, mobile).getByRole('button', { name, exact: true });
+  await title('Luz E2E').click();
+  await chooseItem(page, 'Todos los movimientos');
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(all.outMinor);
-  await views.getByRole('button', { name: 'Luz E2E', exact: true }).click();
+  await title('Movimientos').click();
+  await chooseItem(page, 'Luz E2E');
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(filtered.outMinor);
   // La vista sobrevive a recargar la página.
   await page.reload();
-  await expect(page.getByRole('group', { name: 'Vistas guardadas' }).getByRole('button', { name: 'Luz E2E', exact: true })).toBeVisible();
+  await expect(title('Luz E2E')).toBeVisible();
 });
 
 test.describe('panel de escritorio', () => {

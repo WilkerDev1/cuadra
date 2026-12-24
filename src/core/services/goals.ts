@@ -5,7 +5,7 @@
 // - No se aparta más de lo disponible hoy ni se saca más de lo que había en esa fecha.
 // - Si después el saldo baja de lo apartado, se avisa (`reserved_over_balance`) y no se impide: el gasto ya pasó.
 // - Cerrar devuelve el dinero al disponible y conserva lo que se había juntado; reabrir lo vuelve a apartar.
-import { addMonths, monthKey } from '../dates';
+import { addMonths, monthKey, shiftMonth } from '../dates';
 import { DomainError } from '../errors';
 import { goalReached } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
@@ -40,7 +40,17 @@ export interface GoalPlan {
 export interface GoalView extends Goal, GoalPlan {
   /** Lo metido menos lo sacado este mes. */
   thisMonthMinor: Minor;
+  /** Lo mismo de cada mes en que se movió algo, del más viejo al más nuevo. */
+  months: GoalMonth[];
+  /** Lo que se viene metiendo al mes (`goalPace`). */
+  paceMinor: Minor | null;
+  /** El mes en que se llega a ese paso: `2027-03`. null sin objetivo, sin paso o ya completo. */
+  arrivesIn: string | null;
   createdAt: string;
+}
+export interface GoalMonth {
+  month: string;
+  minor: Minor;
 }
 export interface GoalDetail extends GoalView {
   /** De lo más nuevo a lo más viejo. */
@@ -130,6 +140,49 @@ export function goalPlan(g: {
   return { ...base, monthsLeft, monthlyMinor, dueThisMonthMinor: Math.min(remainingMinor!, Math.max(0, monthlyMinor - g.thisMonthMinor)) };
 }
 
+// ── A este paso ──────────────────────────────────────────────────────────────────────
+
+/** Meses que mira el paso: lo de hace un año ya no dice cómo se guarda ahora. */
+const PACE_MONTHS = 6;
+/** Más lejos que esto no es una fecha con la que se pueda contar. */
+const MAX_ARRIVAL_MONTHS = 600;
+const monthsBetween = (from: string, to: string): number => monthNumber(`${to}-01`) - monthNumber(`${from}-01`);
+
+/**
+ * Lo que se mete al mes: lo neto de los últimos seis meses entre los que han pasado desde la primera vez. Un mes sin
+ * meter nada cuenta; el de hoy, solo cuando ya se movió algo en él. null si no se mete nada o se saca más.
+ */
+export function goalPace(months: readonly GoalMonth[], month: string): Minor | null {
+  const from = shiftMonth(month, 1 - PACE_MONTHS);
+  const first = months.find((m) => m.month <= month)?.month;
+  if (first === undefined) return null;
+  const seen = months.filter((m) => m.month >= from && m.month <= month);
+  const start = first > from ? first : from;
+  const count = monthsBetween(start, month) + (seen.at(-1)?.month === month ? 1 : 0);
+  const pace = Math.floor(seen.reduce((sum, m) => Money.add(sum, m.minor), 0) / Math.max(1, count));
+  return pace > 0 ? pace : null;
+}
+
+/**
+ * En qué mes se llega metiendo `monthlyMinor` cada mes. Este cuenta por lo que falta hasta esa cantidad: subir el paso a
+ * mitad de mes ya sirve de algo.
+ */
+export function arrivalMonth(g: { remainingMinor: Minor; monthlyMinor: Minor; thisMonthMinor: Minor; month: string }): string | null {
+  if (g.remainingMinor <= 0 || g.monthlyMinor <= 0) return null;
+  const now = Math.max(0, g.monthlyMinor - Math.max(0, g.thisMonthMinor));
+  const after = Math.ceil(Math.max(0, g.remainingMinor - now) / g.monthlyMinor);
+  return after > MAX_ARRIVAL_MONTHS ? null : shiftMonth(g.month, after);
+}
+
+/** Lo menos que hay que meter al mes para llegar en `by` o antes. */
+export function paceToArrive(g: { remainingMinor: Minor; thisMonthMinor: Minor; month: string; by: string }): Minor {
+  const after = Math.max(0, monthsBetween(g.month, g.by));
+  const put = Math.max(0, g.thisMonthMinor);
+  // Si toca menos de lo que ya se metió este mes, este no pone nada más.
+  const alone = after === 0 ? Infinity : Math.ceil(g.remainingMinor / after);
+  return Math.min(alone <= put ? alone : Infinity, Math.ceil((g.remainingMinor + put) / (after + 1)));
+}
+
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
 type GoalRow = GoalRecord & { saved: number; this_month: number };
@@ -158,10 +211,20 @@ export async function loadGoals(tx: SqlExecutor, where: { ids: readonly Id[] } |
      ORDER BY g.closed_at IS NOT NULL, g.sort_order, g.created_at, g.id`,
     params,
   );
+  const byGoal = new Map<Id, GoalMonth[]>(rows.map((r) => [r.id, []]));
+  for (const m of await tx.all<{ goal_id: string; month: string; minor: number }>(
+    `SELECT goal_id, substr(date, 1, 7) AS month, SUM(amount_minor) AS minor FROM goal_moves
+     WHERE goal_id IN (SELECT value FROM json_each(?)) GROUP BY 1, 2 HAVING SUM(amount_minor) <> 0 ORDER BY 1, 2`,
+    [JSON.stringify(rows.map((r) => r.id))],
+  )) byGoal.get(m.goal_id)!.push({ month: m.month, minor: Number(m.minor) });
+  const now = monthKey(today);
   return rows.map((r) => {
     const savedMinor = Number(r.saved);
     const thisMonthMinor = Number(r.this_month);
     const targetMinor = r.target_minor === null ? null : Number(r.target_minor);
+    const plan = goalPlan({ targetMinor, targetDate: r.target_date, savedMinor, thisMonthMinor, closed: r.closed_at !== null, today });
+    const months = byGoal.get(r.id)!;
+    const paceMinor = goalPace(months, now);
     return {
       id: r.id,
       workspaceId: r.workspace_id,
@@ -175,7 +238,10 @@ export async function loadGoals(tx: SqlExecutor, where: { ids: readonly Id[] } |
       savedMinor,
       thisMonthMinor,
       createdAt: r.created_at,
-      ...goalPlan({ targetMinor, targetDate: r.target_date, savedMinor, thisMonthMinor, closed: r.closed_at !== null, today }),
+      ...plan,
+      months,
+      paceMinor,
+      arrivesIn: plan.state === 'closed' || paceMinor === null ? null : arrivalMonth({ remainingMinor: plan.remainingMinor ?? 0, monthlyMinor: paceMinor, thisMonthMinor, month: now }),
     };
   });
 }

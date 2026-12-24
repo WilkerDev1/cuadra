@@ -16,6 +16,7 @@ import { backupDefs } from '../features/backup/data';
 import { booksDefs } from '../features/books/data';
 import { captureDefs } from '../features/capture/data';
 import { closingDefs } from '../features/closing/data';
+import { connectionDefs } from '../features/connections/data';
 import { ledgerDefs } from '../features/ledger/data';
 import { reportsDefs } from '../features/reports/data';
 import { reviewDefs } from '../features/review/data';
@@ -25,7 +26,7 @@ import { workspacesDefs } from '../features/workspaces/data';
 import { createTestCuadra, type TestCuadra } from './harness';
 import { recordTables } from './tablesRead';
 
-const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs };
+const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs, connectionDefs };
 type Groups = typeof GROUPS;
 /** Las llamadas de cada consulta, con los parámetros que cambian lo que lee. `null`: no es una consulta. */
 type Cases = { [G in keyof Groups]: { [K in keyof Groups[G]]: Groups[G][K] extends (...args: never[]) => QueryDef<unknown> ? QueryDef<unknown>[] : null } };
@@ -70,6 +71,8 @@ let spaces: Space[];
 let assisted: { ws: Id; group: Id };
 /** El libro de otro equipo abierto para revisar: solo en él hay algo que devolver. */
 let copy: Id;
+/** Un programa de fuera conectado: sin él no hay de quién leer lo que salió. */
+let connected: Id;
 
 const ids = async (sql: string, ...params: string[]): Promise<Id[]> => (await k.driver.all<{ id: Id }>(sql, params)).map((r) => r.id);
 
@@ -230,6 +233,23 @@ function casesFor(): Cases {
       spaceProfile: each((w) => queryDefs.spaceProfile(w.id)),
       accounts: each((w) => [queryDefs.accounts(w.id), queryDefs.accounts(w.id, { includeArchived: true, asOf: RANGE.to })]),
       accountsOverview: each((w) => queryDefs.accountsOverview(w.id)),
+      search: each((w) => [{ text: 'luz' }, { text: 'a 500' }, { text: 'caja 2 marzo' }, { text: 'de', only: 'contact' as const }].map((input) => queryDefs.search(w.id, input))),
+      searchRecent: each((w) =>
+        queryDefs.searchRecent(w.id, [
+          ...w.txs.slice(0, 3).map((id) => ({ kind: 'transaction' as const, id })),
+          ...w.contacts.slice(0, 2).map((id) => ({ kind: 'contact' as const, id })),
+          { kind: 'account', id: w.accounts[0]!.id },
+          ...w.debts.slice(0, 1).map((id) => ({ kind: 'debt' as const, id })),
+          ...w.invoices.slice(0, 1).map((id) => ({ kind: 'invoice' as const, id })),
+          ...w.schedules.slice(0, 1).map((id) => ({ kind: 'schedule' as const, id })),
+          ...w.goals.slice(0, 1).map((id) => ({ kind: 'goal' as const, id })),
+          ...w.sans.slice(0, 1).map((id) => ({ kind: 'san' as const, id })),
+          ...w.views.slice(0, 1).map((id) => ({ kind: 'report' as const, id })),
+        ]),
+      ),
+      searchFrequent: each((w) => queryDefs.searchFrequent(w.id)),
+      searchDue: each((w) => w.schedules.map((id) => queryDefs.searchDue(w.id, id, TODAY))),
+      namesakes: each((w) => [null, TODAY].map((day) => queryDefs.namesakes(w.id, { name: 'luz', kind: 'expense', day }))),
       archiveCheck: forAccount((w, id) => queryDefs.archiveCheck(w.id, id)),
       cashExpected: forAccount((w, id) => queryDefs.cashExpected(w.id, id)),
       cashCompare: each((w) => w.accounts.filter((a) => a.type !== 'card').flatMap((a) => [queryDefs.cashCompare(w.id, a.id, 100), queryDefs.cashCompare(w.id, a.id, 100_000_00)])),
@@ -259,6 +279,8 @@ function casesFor(): Cases {
       transactionHistory: forTx((w, id) => queryDefs.transactionHistory(w.id, id)),
       totals: each((w) => filters(w).map((f) => queryDefs.totals(w.id, f))),
       summary: each((w) => [...groupings(w).map((groupBy) => queryDefs.summary(w.id, { filter: {}, groupBy, split: { by: 'account' } })), ...filters(w).map((f) => queryDefs.summary(w.id, { filter: f, groupBy: { by: 'kind' } }))]),
+      rhythm: each((w) => filters(w).map((f) => queryDefs.rhythm(w.id, f))),
+      rhythmSplit: each((w) => filters(w).map((f) => queryDefs.rhythmSplit(w.id, f, { by: 'field', fieldId: field(w, 'category').id }))),
       home: each((w) => [queryDefs.home(w.id), queryDefs.home(w.id, { month: MONTH })]),
       dashboard: each((w) => [queryDefs.dashboard(w.id), queryDefs.dashboard(w.id, { months: 6 })]),
       attention: each((w) => queryDefs.attention(w.id)),
@@ -307,6 +329,7 @@ function casesFor(): Cases {
       contactStatement: each((w) => w.contacts.map((id) => queryDefs.contactStatement(w.id, id))),
       contactDuplicates: each((w) => queryDefs.contactDuplicates(w.id)),
       debts: each((w) => [queryDefs.debts(w.id), queryDefs.debts(w.id, { side: 'owed', includeSettled: true })]),
+      debtOutlook: each((w) => queryDefs.debtOutlook(w.id)),
       debt: each((w) => w.debts.map((id) => queryDefs.debt(w.id, id))),
       debtTotals: each((w) => queryDefs.debtTotals(w.id)),
       invoices: each((w) => [queryDefs.invoices(w.id), queryDefs.invoices(w.id, { text: 'a', limit: 5 })]),
@@ -412,6 +435,7 @@ function casesFor(): Cases {
       build: each((w) => (['summary', 'detailed'] as const).map((form) => reportsDefs.build(w.id, k.cuadra.reports.preset(form, YEAR)))),
     },
     auditDefs: { history: each((w) => auditDefs.history(w.id, {}, 50)) },
+    connectionDefs: { list: [connectionDefs.list()], outgoing: [connectionDefs.outgoing(connected)] },
   };
 }
 
@@ -433,6 +457,7 @@ beforeAll(async () => {
   spaces = [];
   for (const w of await k.cuadra.workspaces.list()) if (w.id !== copy) spaces.push(await space(w.id));
   assisted = await assistedExpense();
+  connected = (await k.cuadra.connections.add({ program: 'claude-code', name: 'Claude Code', spaces: [spaces[0]!.id] })).connection.id;
 }, 120_000);
 
 describe('las tablas de cada consulta', () => {

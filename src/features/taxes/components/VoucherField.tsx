@@ -1,11 +1,14 @@
-// Un campo para poner el comprobante como se tenga: el número, el enlace del QR, el XML entero o la foto del QR.
+// Un campo para poner el comprobante como se tenga: el número, el enlace del QR, el XML entero, o la foto o el PDF con su QR.
 import { useEffect, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { readQr } from '../../../app/data/qr';
-import { formatTaxId, parseVoucher, type EcfReading, type Minor } from '../../../core';
+import { PdfPassword } from '../../../app/record/PdfPassword';
+import { isPdf, lookAtPdf } from '../../../app/record/pdfPaper';
+import { useToday } from '../../../app/state/day';
+import { formatTaxId, isDomainError, parseVoucher, type EcfReading, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Button, Field, FieldGroup, Input } from '../../../ui';
@@ -21,7 +24,9 @@ export interface VoucherEntry {
   error: string | null;
   setError: (error: string | null) => void;
   busy: boolean;
-  pick: (file: File) => Promise<void>;
+  pick: (file: File, password?: string) => Promise<void>;
+  /** Un PDF que pide contraseña. */
+  locked: { file: File; wrong: boolean } | null;
 }
 
 export function useVoucherEntry(initial = ''): VoucherEntry {
@@ -32,6 +37,8 @@ export function useVoucherEntry(initial = ''): VoucherEntry {
   const [reading, setReading] = useState<EcfReading | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState<{ file: File; wrong: boolean } | null>(null);
+  const today = useToday();
   const ecf = looksLikeEcf(text);
   useEffect(() => {
     setReading(null);
@@ -52,23 +59,33 @@ export function useVoucherEntry(initial = ''): VoucherEntry {
     setRaw(next);
     setError(null);
   };
-  const pick = async (file: File) => {
-    if (!file.type.startsWith('image/')) return setText(await file.text());
+  /** Los QR del papel: de la foto, o de las hojas del PDF dibujadas. */
+  const codesOf = async (file: File, password?: string): Promise<readonly string[]> => {
+    if (!isPdf(file)) return readQr(file);
+    const look = await lookAtPdf(file, today, password);
+    if (look.qrMissing) throw new Error('el lector de QR no cargó');
+    return look.codes;
+  };
+  const pick = async (file: File, password?: string) => {
+    if (!isPdf(file) && !file.type.startsWith('image/')) return setText(await file.text());
     setError(null);
     setBusy(true);
     try {
-      const found = await readQr(file);
+      const found = await codesOf(file, password);
+      setLocked(null);
       // Una factura lleva a veces otro QR, para pagar o para seguirlos.
       const text = found.find((x) => /dgii\.gov\.do/i.test(x)) ?? found[0];
-      if (text === undefined) setError(t('taxes.ecf.noQr'));
+      if (text === undefined) setError(t(isPdf(file) ? 'taxes.ecf.noQrPdf' : 'taxes.ecf.noQr'));
       else setText(text);
-    } catch {
-      setError(t('common.ecf.offline'));
+    } catch (error) {
+      const reason = isDomainError(error) ? error.details?.['reason'] : null;
+      if (reason === 'password' || reason === 'wrong_password') setLocked({ file, wrong: reason === 'wrong_password' });
+      else setError(isDomainError(error) ? errorMessage(error, t) : t(isPdf(file) ? 'common.ecf.offlinePdf' : 'common.ecf.offline'));
     } finally {
       setBusy(false);
     }
   };
-  return { text, setText, reading, number: parsed?.ok === true ? parsed.value.value : null, error, setError, busy, pick };
+  return { text, setText, reading, number: parsed?.ok === true ? parsed.value.value : null, error, setError, busy, pick, locked };
 }
 
 export function VoucherField({ entry, label, expectedMinor, autoFocus }: { entry: VoucherEntry; label: string; /** Lo anotado, para avisar si no es el mismo papel. */ expectedMinor?: Minor; autoFocus?: boolean }) {
@@ -84,6 +101,7 @@ export function VoucherField({ entry, label, expectedMinor, autoFocus }: { entry
         </Field>
       </FieldGroup>
       {suggestion === null ? null : <Button size="sm" className="tx-suggest" onClick={() => entry.setText(suggestion)}>{t('taxes.fix.use', { value: suggestion })}</Button>}
+      {entry.locked === null || entry.reading !== null ? null : <PdfPassword name={entry.locked.file.name} wrong={entry.locked.wrong} busy={entry.busy} onOpen={(password) => void entry.pick(entry.locked!.file, password)} />}
       {entry.reading === null ? (
         <>
           <Button size="sm" variant="ghost" icon={FileUp} loading={entry.busy} onClick={() => file.current?.click()}>{t('taxes.ecf.pick')}</Button>
@@ -91,7 +109,7 @@ export function VoucherField({ entry, label, expectedMinor, autoFocus }: { entry
             ref={file}
             type="file"
             hidden
-            accept=".xml,text/xml,application/xml,image/*"
+            accept=".xml,text/xml,application/xml,image/*,.pdf,application/pdf"
             onChange={(e) => {
               const picked = e.currentTarget.files?.[0];
               e.currentTarget.value = '';

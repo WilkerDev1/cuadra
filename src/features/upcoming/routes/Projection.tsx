@@ -2,6 +2,7 @@
 // un fijo. Se prueba sin guardar.
 import { useContext, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { ChartLine } from 'lucide-react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -11,12 +12,14 @@ import type { ForecastView, IsoDate, TryingChange } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, ButtonGroup, HeroAmount, List, PageHeader, Skeleton } from '../../../ui';
 import { AgendaRow } from '../components/AgendaRow';
-import { Balance, BalanceTable, useLowWords } from '../components/Balance';
+import { Balance, useLowWords } from '../components/Balance';
 import { StartFixed } from '../components/Ideas';
 import { useItemMark } from '../components/ItemMark';
+import { PathExport, PathTable } from '../components/PathTable';
+import { TableToggle, useTableView } from '../components/TableView';
 import { WhatIf } from '../components/WhatIf';
 import { useWords } from '../components/words';
-import { pathMarks } from '../logic/path';
+import { pathMarks, tryResult } from '../logic/path';
 import '../upcoming.css';
 
 type Days = 30 | 60 | 90;
@@ -35,6 +38,7 @@ export function Component() {
   const beside = useContext(InspectorContext).mode === 'inspector';
   const [params, setParams] = useSearchParams();
   const id = params.get(TRY);
+  const table = useTableView();
   const [days, setDays] = useState<Days>(30);
   const [day, setDay] = useState<IsoDate | null>(null);
   const [trying, setTrying] = useState<TryingChange | null>(null);
@@ -55,11 +59,16 @@ export function Component() {
   if (view === undefined || now.data === undefined || fixed.data === undefined || (maybe && far.isPending)) return <div className="up">{header}<Skeleton rows={7} /></div>;
 
   const low = lowWords(view);
-  const was = now.data.lowest;
-  // Probando, lo que importa es de dónde venía. Si acaba en lo más bajo, la cifra ya está escrita.
-  const meta =
-    trying !== null && was.balanceMinor !== view.lowest.balanceMinor ? t('upcoming.try.was', { amount: words.money(was.balanceMinor) })
-    : low.warn ?? (view.endMinor === view.lowest.balanceMinor ? undefined : t('upcoming.endsWith', { date: words.short(view.to), amount: words.money(view.endMinor) }));
+  const before = trying === null ? undefined : now.data;
+  // Lo que pasa al probar se dice una vez, donde se está mirando: en la losa si está al lado de los campos; si no, junto a ellos.
+  const result = before === undefined || then.data === undefined ? undefined : tryResult(before, then.data);
+  const says =
+    result === undefined ? null
+    : result === null ? t('upcoming.try.same', { date: words.short(view.to) })
+    : beside && result.what === 'low' ? t('upcoming.try.was', { amount: words.money(result.from) })
+    : t(`upcoming.try.${result.what}`, { from: words.money(result.from), to: words.money(result.to), date: words.short(result.date) });
+  // Si acaba en lo más bajo, la cifra ya está escrita.
+  const meta = (beside ? says : null) ?? low.warn ?? (view.endMinor === view.lowest.balanceMinor ? undefined : t('upcoming.endsWith', { date: words.short(view.to), amount: words.money(view.endMinor) }));
   if (nothing) return <div className="up">{header}<HeroAmount label={low.label} minor={view.lowest.balanceMinor} currency={currency} {...(meta === undefined ? {} : { meta })} /><StartFixed /></div>;
 
   const pick = (next: string | null) => {
@@ -71,12 +80,14 @@ export function Component() {
       return out;
     }, { replace: true });
   };
-  const whatIf = fixed.data.some((s) => s.status === 'active') ? <WhatIf schedules={fixed.data} before={now.data} after={trying === null ? null : (then.data ?? null)} id={id} onPick={pick} trying={trying} onTry={setTrying} /> : null;
+  const whatIf = fixed.data.some((s) => s.status === 'active') ? <WhatIf schedules={fixed.data} items={now.data.items} says={beside ? null : says} id={id} onPick={pick} trying={trying} onTry={setTrying} /> : null;
   const one = <Day view={view} day={day ?? view.lowest.date} />;
+  const top = <PageHeader title={t('upcoming.projection')} actions={<>{table ? <PathExport view={view} before={before} /> : null}<TableToggle icon={ChartLine} label={t('upcoming.table.path')} /></>} />;
+  if (table) return <div className="up">{top}<PathTable view={view} before={before} /></div>;
   return (
     <div className="up">
-      {header}
-      <HeroAmount className="up-path" label={low.label} minor={view.lowest.balanceMinor} currency={currency} {...(meta === undefined ? {} : { meta })}>
+      {top}
+      <HeroAmount className="up-path" label={low.label} minor={view.lowest.balanceMinor} currency={currency} {...(meta === undefined ? {} : { meta: <span role="status">{meta}</span> })}>
         <ButtonGroup
           label={t('upcoming.span')}
           value={String(days)}
@@ -86,7 +97,7 @@ export function Component() {
           }}
           options={SPANS.map((d, i) => ({ value: String(d), label: i === SPANS.length - 1 ? t('upcoming.span.days', { n: d }) : <><span aria-hidden="true">{d}</span><span className="visually-hidden">{t('upcoming.span.days', { n: d })}</span></> }))}
         />
-        <Balance view={view} before={trying === null ? undefined : now.data} selected={day} onSelect={setDay} marks={marks} height={beside ? 280 : 208} />
+        <Balance view={view} before={before} selected={day} onSelect={setDay} marks={marks} height={beside ? 280 : 208} />
       </HeroAmount>
       {/* Al tocar un día, lo suyo va justo debajo del dedo; si no, primero lo que se puede cambiar. */}
       {day === null ? null : one}
@@ -97,7 +108,6 @@ export function Component() {
         </section>
       )}
       {day === null ? one : null}
-      <BalanceTable view={view} before={trying === null ? undefined : now.data} />
     </div>
   );
 }

@@ -149,7 +149,7 @@
 /* ---------- Listas ---------- */
 .lb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 /* Con la letra grande, ni las cifras ni el total de un grupo ensanchan la página: el total baja de renglón. */
-.lb-list :is([role="listitem"], .ui-listgroup, .ui-list) { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+.lb-list :is([role="listitem"]:not(.ui-row-swipe), .ui-listgroup, .ui-list) { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .lb-list .ui-listgroup__head { flex-wrap: wrap; }
 /* Aquí el nombre es media respuesta: se lee entero aunque ocupe dos líneas. */
 .lb-list .ui-row__title { white-space: normal; overflow: visible; }
@@ -181,23 +181,23 @@
 /* ---------- Enlaces ---------- */
 .lb-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--seg-gap); border-radius: var(--seg-outer); overflow: clip; }
 .lb-links .ui-field { border-radius: var(--seg-inner); }
-@container lb (width >= 40rem) { .lb-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container lb (width >= 40rem) {
+  .lb-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* La que queda sola llena su fila: un hueco en blanco parece algo que falta. */
+  .lb-links > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 
 /* ---------- Fichas y formulario ---------- */
 .lb-form { display: grid; gap: var(--s-5); }
-.lb-form > .ui-btn--ghost { justify-self: start; }
-.lb-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .lb-table--entry .lb-main { min-inline-size: 0; }
 .lb-table--entry th .lb-source { margin-inline-start: 0; display: block; }
-.lb-into { display: grid; gap: var(--s-1); justify-items: start; }
-.lb-into > p { margin: 0; color: var(--c-on-surface-variant); }
-.lb-into > .ui-btn { margin-inline-start: calc(-1 * var(--s-3)); }
-.lb-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
-.lb-lines > li + li { border-block-start: var(--bw) solid var(--c-outline-variant); padding-block-start: var(--s-4); }
-.lb-lines fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); position: relative; }
-.lb-lines__account { grid-column: 1 / -1; }
-.lb-lines__drop { position: absolute; inset-block-start: calc(-1 * var(--s-3)); inset-inline-end: calc(-1 * var(--s-2)); }
-.lb-lines input.num { text-align: end; font-variant-numeric: var(--num); }
+/* La × va en la esquina de la cuenta: así el renglón en blanco y los escritos miden lo mismo. */
+.lb-entry .ui-rowedit:not(.ui-rowedit--gone) { position: relative; grid-template-columns: auto minmax(0, 1fr); padding-inline-end: calc(var(--s-1) + var(--s-3)); }
+.lb-entry .ui-rowedit:not(:has(> .ui-rowedit__x)) .ui-rowedit__body { padding-inline-end: 0; }
+.lb-entry .ui-rowedit__x { position: absolute; inset: var(--s-1) var(--s-1) auto auto; }
+.lb-entry .ui-rowedit:has(> .ui-rowedit__x) .lb-entry-line__account { padding-inline-end: var(--touch); }
+.lb-entry-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-3); }
+.lb-entry-line__account { grid-column: 1 / -1; }
 .lb-balance { display: flex; align-items: center; gap: var(--s-2); min-block-size: var(--ctl-h); font: var(--type-body-lg-em); }
 .lb-balance:empty { display: none; }
 .lb-balance > .ui-btn { margin-inline-start: auto; }

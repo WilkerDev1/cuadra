@@ -97,7 +97,7 @@ function Body({ section, filter, accounts, fields, minorDigits, onChange, onClea
           >
             {t('ledger.filter.clear')}
           </Button>
-          <Button variant="filled" size="lg" onClick={onClose}>
+          <Button variant="primary" size="lg" onClick={onClose}>
             {count === undefined ? '…' : t('ledger.filter.see', { n: count })}
           </Button>
         </div>

@@ -1,5 +1,5 @@
 // Lo que un san dice en una línea, y el formulario convertido en sus condiciones.
-import { sanPot, sanTurns, type Id, type IsoDate, type SanTerms, type SanView } from '../../core';
+import { roundOf, sanPot, sanTurns, type Id, type IsoDate, type SanTerms, type SanView } from '../../core';
 
 export type SanLine =
   | { kind: 'done' }
@@ -24,8 +24,7 @@ export function lineOf(san: SanView): SanLine {
 /** La ronda que está poniéndose ahora, para quien lo organiza. */
 export const currentRound = (san: SanView) => san.board?.rounds.find((r) => r.state === 'late' || r.state === 'next') ?? null;
 
-/** En qué ronda va: la mía si juego; si solo lo organizo, la que toca. */
-export const roundOf = (san: SanView): number => san.state?.round ?? san.board?.rounds.find((r) => r.state === 'next')?.number ?? san.terms.numbers;
+export { roundOf };
 
 /** Las rondas de hoy en adelante de todos los que siguen abiertos, por su día. */
 export function roundsAhead(sans: readonly SanView[], today: IsoDate): { san: SanView; turn: SanView['turns'][number]; potMinor: number }[] {
@@ -33,6 +32,37 @@ export function roundsAhead(sans: readonly SanView[], today: IsoDate): { san: Sa
     .filter((s) => s.closedAt === null)
     .flatMap((san) => san.turns.filter((t) => t.date >= today).map((turn) => ({ san, turn, potMinor: sanPot(san.terms) })))
     .sort((a, b) => (a.turn.date < b.turn.date ? -1 : a.turn.date > b.turn.date ? 1 : Number(b.turn.mine) - Number(a.turn.mine)));
+}
+
+/**
+ * Las rondas partidas en dos: las que ya cobró su dueño y las que faltan, en orden. La mía es cobrada cuando anoto la mano,
+ * no cuando pasa su día; la de hoy todavía no.
+ */
+export function splitRounds(san: SanView, today: IsoDate): { collected: SanView['turns']; coming: SanView['turns'] } {
+  let hands = san.state === null ? 0 : Math.floor(san.state.receivedMinor / sanPot(san.terms));
+  const collected = san.turns.filter((r) => (r.mine ? hands-- > 0 : r.date < today));
+  return { collected, coming: san.turns.filter((r) => !collected.includes(r)) };
+}
+
+/** Lo que no distingue a nadie: «Doña», «El de». El nombre corto no puede acabar ahí. */
+const JOINS = /^(don|doña|sr|sra|srta|dr|dra|el|la|los|las|lo|de|del|y|mi)\.?$/i;
+/** Cada nombre, lo más corto que se pueda sin que dos se confundan: «Juan», y si hay otro, «Juan Pérez» y «Juan Gómez». */
+export function shortNames(names: ReadonlyArray<string | null>): string[] {
+  const words = names.map((n) => (n ?? '').trim().split(/\s+/).filter(Boolean));
+  const reach = (w: string[], from: number) => {
+    let n = from;
+    while (n < w.length && JOINS.test(w[n - 1]!)) n++;
+    return Math.min(n, w.length);
+  };
+  const take = words.map((w) => reach(w, 1));
+  const short = (i: number) => words[i]!.slice(0, take[i]).join(' ');
+  for (;;) {
+    const seen = new Map<string, number[]>();
+    words.forEach((_, i) => seen.set(short(i).toLowerCase(), [...(seen.get(short(i).toLowerCase()) ?? []), i]));
+    const clash = [...seen.values()].filter((g) => g.length > 1).flat().filter((i) => take[i]! < words[i]!.length);
+    if (clash.length === 0) return words.map((_, i) => short(i));
+    for (const i of clash) take[i] = reach(words[i]!, take[i]! + 1);
+  }
 }
 
 /** Qué ofrece el botón principal: cobrar si ya tocaba; si no, poner. */

@@ -2,7 +2,7 @@
 import { toIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import type { SqlExecutor } from '../ports';
-import { nextOccurrence, occurrencesBetween, type RuleOccurrence } from '../schedule-rule';
+import { nextOccurrence, occurrencesBetween, occurrencesOf, type RuleOccurrence } from '../schedule-rule';
 import {
   insertSql,
   recordValues,
@@ -169,6 +169,16 @@ export function nextOpen(s: Schedule, rows: OccurrenceRows, today: IsoDate): Rul
     o = nextOccurrence(s.rule, dayAfter(o.dueDate), 'dueDate');
   }
   return o;
+}
+/** Las fechas sin resolver en orden, las atrasadas primero, hasta `most`. Con la fecha en que se apuntan. */
+export function openDates(s: Schedule, rows: OccurrenceRows, most: number): IsoDate[] {
+  const out: IsoDate[] = [];
+  if (s.endedAt !== null) return out;
+  for (const o of occurrencesOf(s.rule)) {
+    if (out.length === most) break;
+    if (!isResolved(rows.get(o.dueDate))) out.push(o.date);
+  }
+  return out;
 }
 const dayAfter = (iso: IsoDate): IsoDate => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 

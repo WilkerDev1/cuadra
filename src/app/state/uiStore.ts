@@ -49,6 +49,9 @@ export interface UiState {
   /** Con qué se exportó la última vez: es lo que `ExportButton` deja a la vista. */
   exportAs: ExportFormat;
   setExportAs(format: ExportFormat): void;
+  /** Movimientos a lo ancho: por días o en tabla. Es del aparato: quien lleva los libros la quiere siempre en tabla. */
+  movementsAs: 'days' | 'table';
+  setMovementsAs(as: 'days' | 'table'): void;
   setTheme(theme: ThemeChoice): void;
   /** Lo demás de Apariencia, Formatos y Seguridad que es de este aparato. */
   prefs: DevicePrefs;
@@ -97,6 +100,8 @@ export const useUiStore = create<UiState>()(
       rememberProfile: (id, profile) => set((s) => (JSON.stringify(s.profiles[id]) === JSON.stringify(profile) ? s : { profiles: { ...s.profiles, [id]: profile } })),
       exportAs: 'xlsx',
       setExportAs: (exportAs) => set({ exportAs }),
+      movementsAs: 'days',
+      setMovementsAs: (movementsAs) => set({ movementsAs }),
       setTheme: (theme) => set({ theme }),
       prefs: DEFAULT_PREFS,
       setPref: (key, value) => set((s) => ({ prefs: { ...s.prefs, [key]: value }, ...(key === 'hideAmounts' ? { peeking: false } : {}) })),
@@ -122,7 +127,7 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, exportAs: s.exportAs, prefs: s.prefs, accentTint: s.accentTint }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, exportAs: s.exportAs, movementsAs: s.movementsAs, prefs: s.prefs, accentTint: s.accentTint }),
       merge: (saved, current) => {
         const from = (saved ?? {}) as Partial<UiState>;
         return { ...current, ...from, prefs: readPrefs(from.prefs) };

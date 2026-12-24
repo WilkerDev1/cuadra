@@ -3,6 +3,7 @@ import { ArrowLeft, Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { closeTopLayer, cx, enterFocus, htmlAttrs, lightDismissFallback } from '../lib';
 import { morphTo } from '../motion';
+import { useInBarMenu } from './barItems';
 import { Button } from './Button';
 
 // Un `<dialog>` avisa igual (`cancel`) con Esc, al tocar fuera y con el gesto o el botón Atrás del teléfono. Los dos
@@ -73,6 +74,8 @@ export interface SheetProps {
   height?: 'half' | 'tall' | 'full' | 'auto';
   /** Hay cambios sin guardar: Esc/Atrás/fuera piden confirmación antes de cerrar. */
   dirty?: boolean;
+  /** Lo que se pregunta entonces, cuando lo que se pierde no son «cambios sin guardar». */
+  unsaved?: { title: string; body: string; discard: string; keep: string };
   /** Acción a la derecha de la barra superior, antes de la ×. */
   headerAction?: ReactNode;
   /** Un hueco en el sitio del título. Mientras lleva algo, el título solo se lee; si no caben, van en dos renglones. */
@@ -88,7 +91,7 @@ export interface SheetProps {
 }
 
 /** Hoja sobre `<dialog>` + `showModal()`; entra con muelle, sale con fundido, guarda cambios sin guardar. */
-export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', height = 'tall', dirty = false, headerAction, slot, footer, tint, hideTitle, children, className }: SheetProps) {
+export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', height = 'tall', dirty = false, unsaved, headerAction, slot, footer, tint, hideTitle, children, className }: SheetProps) {
   const t = useT();
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -158,17 +161,17 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
       {pending !== null ? (
         <div className="ui-sheet__guard" role="alertdialog" aria-labelledby={`${titleId}-g`} aria-describedby={`${titleId}-gd`}>
           <p id={`${titleId}-g`} className="ui-sheet__guard-title">
-            {t('ui.unsaved.title')}
+            {unsaved?.title ?? t('ui.unsaved.title')}
           </p>
           <p id={`${titleId}-gd`} className="ui-sheet__guard-body">
-            {t('ui.unsaved.body')}
+            {unsaved?.body ?? t('ui.unsaved.body')}
           </p>
           <div className="ui-sheet__guard-actions">
             <Button variant="danger" onClick={pending}>
-              {t('ui.unsaved.discard')}
+              {unsaved?.discard ?? t('ui.unsaved.discard')}
             </Button>
             <Button variant="secondary" autoFocus onClick={() => setPending(null)}>
-              {t('ui.unsaved.keep')}
+              {unsaved?.keep ?? t('ui.unsaved.keep')}
             </Button>
           </div>
         </div>
@@ -311,17 +314,19 @@ export interface MenuProps {
   className?: string;
 }
 
-/** Menú de acciones en popover anclado; flechas para moverse, Esc para cerrar. */
+/** Menú de acciones en popover anclado; flechas para moverse, Esc para cerrar. Un ⋯ en la cabecera del teléfono se junta con los demás. */
 export function Menu({ label, items, icon: Icon = Ellipsis, trigger, className }: MenuProps) {
   const id = useId();
   const anchor = useAnchorName();
   const popRef = useRef<HTMLDivElement>(null);
+  const inBar = useInBarMenu(label, items, 0, trigger === undefined && Icon === Ellipsis);
   const triggerProps: Record<string, string> = { popoverTarget: id, 'aria-haspopup': 'menu' };
   const move = (dir: number) => {
     const buttons = Array.from(popRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
     buttons[(i + dir + buttons.length) % buttons.length]?.focus();
   };
+  if (inBar) return null;
   return (
     <span className={cx('ui-menu', className)}>
       {trigger === undefined ? (

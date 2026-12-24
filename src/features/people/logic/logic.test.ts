@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { afterCharge, type ContactSummary, type DebtStatus, type InvoiceDetail, type Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { afterText, balanceAfter, creditTexts, crowdOf, dueCell, dueText, firstDate, groupDebts, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { afterText, balanceAfter, creditTexts, crowdOf, dueText, firstDate, debtStanding, inPieces, installmentsOf, isRealDebt, lastDate, lastText, limitState, netPending, positionOf, remindedText, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -24,6 +24,11 @@ describe('personas', () => {
     expect(positionOf(both, 'owe')).toEqual({ side: 'owe', minor: 900, overdue: false });
     expect(positionOf(late)).toMatchObject({ overdue: true });
     expect(positionOf(clear)).toBeNull();
+  });
+
+  it('en las piezas va primero quien te debe, y quien no tiene nada no sale', () => {
+    const owe = person('Dani', { oweMinor: 100 });
+    expect(inPieces([owe, clear, late, both]).map((c) => c.name)).toEqual(['Ana', 'Beto', 'Dani']);
   });
 
   it('dice cuándo vence como se dice', () => {
@@ -132,7 +137,7 @@ describe('deshacer un borrador tirado', () => {
 
 describe('deudas', () => {
   const debt = (over: Partial<DebtStatus>): DebtStatus => ({ id: 'd', side: 'owed', settledAt: null, settledAs: null, nextDueDate: null, overdueMinor: 0, chargedMinor: 100, paidMinor: 0, balanceMinor: 100, ...over }) as DebtStatus;
-  it('primero lo vencido; lo abierto y deshecho no sale', () => {
+  it('cada una en lo suyo; lo abierto y deshecho no sale', () => {
     const items = [
       debt({ id: 'cerrada', settledAt: '2026-06-01T00:00:00Z' }),
       debt({ id: 'cero', balanceMinor: 0, paidMinor: 100 }),
@@ -140,11 +145,7 @@ describe('deudas', () => {
       debt({ id: 'ayer', nextDueDate: '2026-06-14', overdueMinor: 40 }),
       debt({ id: 'deshecha', chargedMinor: 0, balanceMinor: 0 }),
     ];
-    expect(groupDebts(items).map((g) => [g.id, g.items.map((d) => d.id)])).toEqual([['overdue', ['ayer']], ['pending', ['hoy']], ['clear', ['cero']], ['closed', ['cerrada']]]);
-  });
-  it('bajo «Vence» va la fecha sola, y lo atrasado con sus días', () => {
-    const cell = (due: string | null) => dueCell(due, '2026-06-15', t);
-    expect([cell(null), cell('2026-06-12'), cell('2026-06-15'), cell('2026-06-20')]).toEqual(['', 'Venció hace 3 días', 'Hoy', '20 jun']);
+    expect(items.filter(isRealDebt).map((d) => [d.id, debtStanding(d)])).toEqual([['cerrada', 'closed'], ['cero', 'clear'], ['hoy', 'pending'], ['ayer', 'overdue']]);
   });
   it('los plazos suman justo lo que falta: la diferencia va en el último', () => {
     expect(installmentsOf(10_000, 3)).toEqual({ eachMinor: 3_334, lastMinor: 3_332 });

@@ -1,6 +1,6 @@
 // Lo que un archivo dice de verdad, puesto en la hoja: la factura de un QR en su fila y las líneas de un PDF como texto.
 // Lo que no trae se queda vacío. Puro.
-import type { EcfReading, IsoDate, Minor, PdfText } from '../../../core';
+import { paperFits, type IsoDate, type Minor, type PaperReading, type PdfText } from '../../../core';
 import { isoToDmy } from './dates';
 import { COL_AMOUNT, COL_DATE } from './grid';
 import { amountOf, paperClosed, paperValues } from './invoice';
@@ -16,13 +16,15 @@ export interface ReceiptContext {
 }
 
 /** La factura leída en la foto de una fila: entra donde no había nada escrito. */
-export function fillReceipt(row: SheetRow, r: EcfReading, ctx: ReceiptContext): SheetRow {
+export function fillReceipt(row: SheetRow, r: PaperReading, ctx: ReceiptContext): SheetRow {
   const cells = { ...row.cells };
   const put = (key: string, value: string) => {
     if ((cells[key] ?? '').trim() === '') cells[key] = value;
   };
-  // Sin el RNC propio no se sabe si es compra o venta.
-  if (!r.draft.warnings.includes('own_unknown')) cells[COL_KIND] = r.kind;
+  // La misma regla que en Nuevo: sin el RNC propio el papel no sabe de qué lado está y vale lo que la fila decía; una
+  // transferencia no lo es nunca.
+  const said = cells[COL_KIND];
+  if (!((said === 'income' || said === 'expense') && paperFits(r, said))) cells[COL_KIND] = r.kind;
   const amount = amountOf(r, ctx.currency);
   if (amount !== null) put(COL_AMOUNT, ctx.money(amount));
   if (r.draft.date !== null && r.draft.date !== ctx.date && !paperClosed(r, ctx.closedThrough)) put(COL_DATE, isoToDmy(r.draft.date));

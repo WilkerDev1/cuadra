@@ -9,7 +9,7 @@ import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import type { ForecastItem, NotedDate, ScheduleAgendaItem } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, cx, IconButton, ListItem } from '../../../ui';
+import { Button, IconButton, WideRow, type RowCell } from '../../../ui';
 import { blockOf, refOf } from '../logic/agenda';
 import { useReply } from './answer';
 import { ItemAmount } from './ItemAmount';
@@ -58,10 +58,9 @@ export function AgendaRow({ item, noted, selected = false, dated = false, answer
   const block = blockOf(item);
   const same = other ? undefined : noted;
   const facts = [dated ? words.short(item.date) : undefined, from(item)].filter((x) => x !== undefined && x !== '');
-  const meta =
-    block !== null ? <span className="ui-row__cell" data-tone="warn">{blockText(t, block)}</span>
-    : same !== undefined ? <span className="ui-row__cell">{t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) })}</span>
-    : facts.length === 0 ? undefined : <span className="ui-row__cell">{facts.join(' · ')}</span>;
+  const fact: RowCell =
+    block !== null ? { id: 'fact', value: blockText(t, block), tone: 'warn' }
+    : { id: 'fact', value: same !== undefined ? t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) }) : facts.join(' · ') };
 
   const control =
     !answers ? undefined
@@ -77,17 +76,14 @@ export function AgendaRow({ item, noted, selected = false, dated = false, answer
     );
 
   return (
-    <ListItem
+    <WideRow
       rowId={item.key}
-      className={cx('ui-row-swipe--wide', 'ui-row-swipe--c1', meta === undefined && 'ui-row-swipe--bare')}
-      stacked
-      wrap
       lead={mark(item)}
       title={item.description}
-      meta={meta ?? <span className="ui-row__cell" data-empty="" />}
-      trailing={<ItemAmount item={item} />}
+      cells={[fact]}
+      amount={<ItemAmount item={item} />}
       selected={selected}
-      {...(control === undefined ? {} : { control })}
+      {...(control === undefined ? {} : { action: control })}
       {...(path === null ? {} : { href: hrefOf(path), onOpen: () => go(path) })}
     />
   );

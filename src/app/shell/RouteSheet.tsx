@@ -7,7 +7,7 @@ import { SheetContext, type SheetApi } from '../registry/sheet';
 import { entryKey, type Trail } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { elementScroller, find, locate, placeOf, remember, returnTo } from './placeMemory';
-import { useDocumentTitle } from './useRouteEffects';
+import { focusTitle, useDocumentTitle } from './useRouteEffects';
 import { openAfterLeaving } from './leaveTo';
 
 interface Meta {
@@ -95,11 +95,15 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   }, [mode, close, back, leaveTo, pathname, trail.below, slot]);
 
   // Salir con cambios sin guardar por otro camino (barra lateral, cambio de espacio, Atrás del navegador) pregunta como
-  // lo hace la ×. Cambiar solo la búsqueda (?tipo=…) no sale de la hoja.
+  // lo hace la ×. En las que guardan borrador (`keepsDraft`), también pedirle a la misma hoja otra cosa (?editar=…): lo
+  // escrito era para lo anterior. Quien cambia de formulario llevándose el borrador lo dice antes con `setDirty(false)`.
+  const keepsDraft = handle?.keepsDraft === true;
   const shouldBlock = useCallback<BlockerFunction>(
     ({ currentLocation, nextLocation }) =>
-      unsaved.current === currentLocation.pathname && leaving.current !== currentLocation.key && currentLocation.pathname !== nextLocation.pathname,
-    [],
+      unsaved.current === currentLocation.pathname &&
+      leaving.current !== currentLocation.key &&
+      (currentLocation.pathname !== nextLocation.pathname || (keepsDraft && currentLocation.search !== nextLocation.search)),
+    [keepsDraft],
   );
   const blocker = useBlocker(shouldBlock);
   const shownTitle = title ?? t(handle?.titleKey ?? 'common.sheet.default');
@@ -165,8 +169,12 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
         el.focus({ preventScroll: true });
         return;
       }
+      if (main.current === null) return;
       const place = pageKey.current === null ? undefined : placeOf(pageKey.current);
-      if (place?.focus != null && main.current !== null) find(main.current, place.focus)?.focus({ preventScroll: true });
+      const row = place?.focus != null ? find(main.current, place.focus) : null;
+      // Si ya no está lo que la abrió, al título: nunca se queda en ninguna parte.
+      if (row === null || row === undefined) focusTitle(main.current);
+      else row.focus({ preventScroll: true });
     },
     [main],
   );

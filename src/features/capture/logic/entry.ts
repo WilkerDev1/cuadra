@@ -44,6 +44,8 @@ export interface EntryParams {
   fromTxId: Id | null;
   /** `editar`: editar este movimiento. */
   editId: Id | null;
+  /** `persona`: anotar con ella ya puesta. */
+  contactId: Id | null;
 }
 
 const KIND_PARAM: Record<string, EntryKind | 'transfer'> = {
@@ -57,7 +59,7 @@ const KIND_PARAM: Record<string, EntryKind | 'transfer'> = {
 
 const nonEmpty = (v: string | null): string | null => (v === null || v.trim() === '' ? null : v.trim());
 
-/** `?tipo=entrada|salida&cuenta=&desde=&editar=` → parámetros tipados. Valores desconocidos se ignoran. */
+/** `?tipo=entrada|salida&cuenta=&persona=&desde=&editar=` → parámetros tipados. Valores desconocidos se ignoran. */
 export function parseEntryParams(search: URLSearchParams): EntryParams {
   const tipo = nonEmpty(search.get('tipo'));
   return {
@@ -65,6 +67,7 @@ export function parseEntryParams(search: URLSearchParams): EntryParams {
     accountId: nonEmpty(search.get('cuenta')),
     fromTxId: nonEmpty(search.get('desde')),
     editId: nonEmpty(search.get('editar')),
+    contactId: nonEmpty(search.get('persona')),
   };
 }
 

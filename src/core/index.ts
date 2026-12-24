@@ -13,6 +13,7 @@ import { createAttachmentsService, type AttachmentsService } from './services/at
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type BackupService } from './services/backup';
+import { createConnectionsService, type ConnectionsService } from './services/connections';
 import type { CopyStore } from './services/copies';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
@@ -30,6 +31,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createRhythmService, type RhythmService } from './services/rhythm';
 import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
 import { createMonthCloseService, type MonthCloseService } from './services/month-close';
 import { createQuestionsService, type QuestionsService } from './services/questions';
@@ -57,6 +59,7 @@ import { createFiscalService, type FiscalService } from './services/fiscal';
 import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createSearchService, type SearchService } from './services/search';
 import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
@@ -97,11 +100,16 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  /** Cualquier cosa del libro, dicha como se dice. */
+  readonly search: SearchService;
+  readonly rhythm: RhythmService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
   readonly audit: AuditService;
   /** Inicio de sesión local: contraseña opcional, clave de recuperación, bloqueo automático. */
   readonly auth: AuthService;
+  /** Qué IA de fuera puede leer, de qué espacios, y qué se llevó. Del aparato: no viaja en un respaldo. */
+  readonly connections: ConnectionsService;
   readonly settings: SettingsService;
   readonly templates: TemplatesService;
   readonly backup: BackupService;
@@ -180,8 +188,8 @@ export interface Cuadra {
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
 }
 
-/** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, respaldos) y lo que siembra o sustituye uno entero. */
-export type Services = Omit<Cuadra, 'auth' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
+/** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, conexiones, respaldos) y lo que siembra o sustituye uno entero. */
+export type Services = Omit<Cuadra, 'auth' | 'connections' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
 export type ComposedCuadra = Bound<Services>;
 
 /** Los servicios sobre un driver: el de verdad, o el atado a la transacción de `compose`. */
@@ -203,6 +211,8 @@ function createServices(core: CoreDeps): Services {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    search: createSearchService(core),
+    rhythm: createRhythmService(core),
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -270,6 +280,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   return {
     ...createServices(core),
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
+    connections: createConnectionsService(core),
     backup,
     reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     demo: createDemoService(core),
@@ -283,7 +294,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
 // ── Tipos y módulos puros públicos ───────────────────────────────────────────────────
 
 export type * from './types';
-export type { Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
+export type { AgentLink, AgentProgram, AgentRefusal, AgentTerminal, AgentWritten, Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
 export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
 export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
@@ -430,7 +441,7 @@ export {
   type TaxRules,
   printedTaxes,
 } from './tax-math';
-export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
+export { isCreditNote, looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
 export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
 export {
   AGING_BUCKETS,
@@ -446,6 +457,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { extraScale, payoffWith, type DebtOutlook, type DebtPlan, type DebtSideOutlook, type Payoff, type PlanGap } from './debt-path';
 export { paidSince, type InvoiceOutlook, type WaitingInvoice } from './invoice-outlook';
 export { paperOf, type PaperInput } from './invoice-paper';
 export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';
@@ -462,6 +474,8 @@ export {
   type StatementTextFormat,
 } from './contacts';
 export { groupFilter } from './services/queries';
+export { SEARCH_KINDS, SEARCH_LIMIT, searchFilter, type Namesake, type SearchGroup, type SearchHit, type SearchInput, type SearchKind, type SearchRef, type SearchResults, type SearchService } from './services/search';
+export { mayBeName, readAsName, readQuery, saysName, saysWords, withoutPiece, type QueryPiece } from './search/read';
 export type { SpaceClock } from './services/space-clock';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
@@ -498,6 +512,7 @@ export type { AccountsOverview, AccountStanding } from './services/account-overv
 export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
+export { MAX_OUTGOING, type Connection, type ConnectionsService, type Face, type Grant, type Outgoing } from './services/connections';
 export type {
   BackupExport,
   BackupFile,
@@ -518,7 +533,9 @@ export type { BatchCounts, BatchInput, BatchMissing, BatchPreview, BatchRow, Bat
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
 export { paceOf } from './services/budgets';
+export { arrivalMonth, paceToArrive } from './services/goals';
 export type {
+  BudgetDue,
   BudgetItemInput,
   BudgetMonth,
   BudgetPace,
@@ -607,7 +624,7 @@ export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
 export type { It1Check, It1Sheet } from './fiscal/do/sheets/it1';
 export type { SheetBox } from './fiscal/do/sheets/sheet';
-export type { EcfWarning } from './fiscal/do/ecf/draft';
+export { paperFits, type EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';
@@ -615,7 +632,7 @@ export type { VoucherTarget } from './services/voucher-store';
 export { paperDate } from './services/voucher-store';
 export type { DemoBook, DemoBuilder, DemoBuildRequest, DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
-export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
+export type { GoalDetail, GoalMonth, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema, OptionUse } from './services/fields';
 export { OPTION_USE_TABLES } from './services/option-links';
 export type {
@@ -654,6 +671,7 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type { LedgerRhythm, RhythmService, RhythmStep, RhythmUnit } from './services/rhythm';
 export type {
   AccountReconciliation,
   ReconciliationService,
@@ -672,6 +690,7 @@ export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, Sta
 export { fileInvalid, MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
 export { hasText, pdfTables, type PdfTable, type PdfText } from './statements/pdf';
+export { isEcfLink, MAX_INVOICE_PAGES, mightBeEcf, NO_FACTS, readPaperFacts, withPaper, type PaperFacts, type PaperReading, type PaperTax } from './fiscal/do/ecf/paper';
 export { pairGap, type PairGap, type PairProblem } from './statements/pair';
 export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
@@ -798,7 +817,7 @@ export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
 export type { SmallMovement, SmallSpendView } from './services/small-spend';
 export { isOpenAccount } from './accounts';
-export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export { invalidSanField, MAX_SAN_NUMBERS, roundOf, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';

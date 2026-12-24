@@ -24,12 +24,29 @@ interface Op {
 }
 type Page = Op[];
 
+export interface PdfImage {
+  width: number;
+  height: number;
+  /** Ya comprimida como diga `dictionary`. */
+  data: Uint8Array;
+  /** `/ColorSpace`, `/BitsPerComponent` y `/Filter`. */
+  dictionary: string;
+  /** Dónde va en la hoja, desde abajo a la izquierda: x, y, ancho y alto. */
+  at: readonly [number, number, number, number];
+}
+
 export interface PdfOptions {
   /** Con contraseña para abrirlo. */
   password?: string;
   cipher?: 'rc4' | 'aes';
   /** Solo una imagen gris por página, sin texto: un papel escaneado. */
   scanned?: boolean;
+  /** Lo que cada página dibuja además de su texto: trazos (operadores de PDF) e imágenes. */
+  art?: ReadonlyArray<{ raw?: string; images?: readonly PdfImage[] } | undefined>;
+  /** La hoja va tumbada por dentro y con la marca de girarla: se ve derecha. */
+  rotated?: boolean;
+  /** Tumbada y sin marca, como sale de un escáner mal puesto: se ve de lado. */
+  sideways?: boolean;
 }
 
 const latin = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -90,11 +107,20 @@ export function makePdf(pages: readonly Page[], opts: PdfOptions = {}): Uint8Arr
   add('<< /Type /Catalog /Pages 2 0 R >>');
   add(''); // las páginas, cuando se sepa cuántas son
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
-  const kids = pages.map((ops) => {
+  const kids = pages.map((ops, n) => {
     const escape = (s: string) => s.replace(/[\\()]/g, '\\$&');
-    const content = opts.scanned === true ? stream('', latin('q 612 0 0 792 0 0 cm /I Do Q')) : stream('', latin(ops.map((o) => `BT /F ${o.size} Tf 1 0 0 1 ${o.x.toFixed(2)} ${(HEIGHT - o.y).toFixed(2)} Tm (${escape(o.text)}) Tj ET`).join('\n')));
-    const image = opts.scanned === true ? stream('/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8', Buffer.from([200, 220, 220, 200])) : null;
-    return add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ${HEIGHT}] /Contents ${content} 0 R /Resources << /Font << /F 3 0 R >>${image === null ? '' : ` /XObject << /I ${image} 0 R >>`} >> >>`);
+    const art = opts.art?.[n];
+    const images = art?.images ?? [];
+    const drawn = images.map(({ at: [x, y, w, h] }, i) => `q ${w} 0 0 ${h} ${x} ${y} cm /I${i} Do Q`);
+    const words = ops.map((o) => `BT /F ${o.size} Tf 1 0 0 1 ${o.x.toFixed(2)} ${(HEIGHT - o.y).toFixed(2)} Tm (${escape(o.text)}) Tj ET`);
+    const upright = [...drawn, ...(art?.raw === undefined ? [] : [art.raw]), ...words].join('\n');
+    const turn = opts.rotated === true ? `0 1 -1 0 ${HEIGHT} 0` : opts.sideways === true ? '0 0.77 -0.77 0 612 0' : null;
+    const content = opts.scanned === true ? stream('', latin('q 612 0 0 792 0 0 cm /I Do Q')) : stream('', latin(turn === null ? upright : `q ${turn} cm\n${upright}\nQ`));
+    const objectsOfImages = opts.scanned === true
+      ? [`/I ${stream('/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8', Buffer.from([200, 220, 220, 200]))} 0 R`]
+      : images.map((image, i) => `/I${i} ${stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} ${image.dictionary}`, Buffer.from(image.data))} 0 R`);
+    const box = opts.rotated === true ? `/MediaBox [0 0 ${HEIGHT} 612] /Rotate 90` : `/MediaBox [0 0 612 ${HEIGHT}]`;
+    return add(`<< /Type /Page /Parent 2 0 R ${box} /Contents ${content} 0 R /Resources << /Font << /F 3 0 R >>${objectsOfImages.length === 0 ? '' : ` /XObject << ${objectsOfImages.join(' ')} >>`} >> >>`);
   });
   objects[1] = latin(`<< /Type /Pages /Count ${kids.length} /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] >>`);
   const encrypt = secret === null ? null : add(secret.dictionary);
@@ -112,7 +138,7 @@ export function makePdf(pages: readonly Page[], opts: PdfOptions = {}): Uint8Arr
 
 // ── La hoja ───────────────────────────────────────────────────────────────────────────
 
-class Sheet {
+export class Sheet {
   pages: Page[] = [[]];
   y = 40;
   size = 8;

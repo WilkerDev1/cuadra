@@ -1,6 +1,6 @@
 // El botón de guardar dice qué va a pasar: cuántas entran, si cuadran o no, o qué falta antes. Lima solo cuando cuadra.
 import { useT } from '../../../i18n';
-import { Button } from '../../../ui';
+import { Button, FieldNote } from '../../../ui';
 import { unfinished } from '../logic/count';
 import type { ManySheet } from './useManySheet';
 
@@ -38,7 +38,7 @@ export function SaveButton(props: SaveButtonProps) {
   if (action === null) return null;
   return (
     <div className="bt-save">
-      {props.error === null ? null : <p className="cap-error" role="alert">{props.error}</p>}
+      {props.error === null ? null : <FieldNote>{props.error}</FieldNote>}
       <Button variant={action.variant} size="lg" fullWidth loading={props.busy} onClick={action.run} aria-keyshortcuts="Control+Enter" data-save="">
         {action.label}
       </Button>

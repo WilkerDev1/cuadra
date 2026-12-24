@@ -5,6 +5,7 @@ import { setNavDirection } from '../../ui';
 import type { Destination } from '../registry/select';
 import type { NavEntry } from '../registry/types';
 import { tabHref } from './navigation';
+import { tabGap } from './phone';
 import { tabScroll } from './tabScroll';
 
 export interface SectionTabsProps {
@@ -14,13 +15,15 @@ export interface SectionTabsProps {
   wsId: string;
   /** El hueco, en la misma fila, donde la pantalla pone sus botones. Sin él, van en la barra de arriba. */
   actions?: (slot: HTMLElement | null) => void;
+  /** En el teléfono: si apretándolas caben todas, se aprietan; si no, la del borde se corta a la vista. */
+  fit?: boolean;
 }
 
 /**
  * Pestañas de un destino con varias pantallas (Movimientos · Captura · Lotes). Hacen de título: el `h1` de la página
  * se queda solo para lectores de pantalla (shell.css), así el nombre no sale dos veces. Si no caben, se desplazan.
  */
-export function SectionTabs({ destination, sections, current, wsId, actions }: SectionTabsProps) {
+export function SectionTabs({ destination, sections, current, wsId, actions, fit = false }: SectionTabsProps) {
   const t = useT();
   const [search] = useSearchParams();
   const list = useRef<HTMLUListElement>(null);
@@ -36,6 +39,10 @@ export function SectionTabs({ destination, sections, current, wsId, actions }: S
     // La pestaña actual siempre entera, sin mover la página. También cuando se abre el panel y queda menos sitio.
     const resize = new ResizeObserver(() => {
       const tabs = [...ul.querySelectorAll('li')];
+      if (fit) {
+        const { paddingInlineStart, fontSize } = getComputedStyle(ul);
+        ul.style.columnGap = `${tabGap(tabs.map((li) => li.offsetWidth), ul.clientWidth - parseFloat(paddingInlineStart), parseFloat(fontSize) * 1.25)}px`;
+      }
       const boxes = tabs.map((li) => ({ start: li.offsetLeft, end: li.offsetLeft + li.offsetWidth }));
       ul.scrollLeft = tabScroll(boxes, tabs.findIndex((li) => li.querySelector('[aria-current]') !== null), ul.clientWidth, parseFloat(getComputedStyle(ul).paddingInlineStart));
       edges();
@@ -46,7 +53,7 @@ export function SectionTabs({ destination, sections, current, wsId, actions }: S
       resize.disconnect();
       ul.removeEventListener('scroll', edges);
     };
-  }, [current, sections.length]);
+  }, [current, sections, fit]);
   return (
     <nav className="sections" aria-label={t('common.nav.sections', { name: t(destination.labelKey) })} data-many={sections.length > 4 ? '' : undefined}>
       <ul ref={list}>

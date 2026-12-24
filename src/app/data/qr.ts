@@ -31,6 +31,11 @@ export async function readQr(file: Blob): Promise<string[]> {
   } catch {
     return [];
   }
+  return readQrIn(bitmap);
+}
+
+/** Lo mismo sobre algo ya dibujado (una hoja de un PDF). Se queda con la imagen. */
+export async function readQrIn(bitmap: ImageBitmap): Promise<string[]> {
   const worker = new Worker(workerUrl, { type: 'module' });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

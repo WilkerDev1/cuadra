@@ -173,8 +173,9 @@ export default {
   'taxes.fix.again': 'Verlas ahora',
   'taxes.fix.see': 'Ver {name}',
   'taxes.fix.close': 'Cerrar',
-  'taxes.ecf.pick': 'Elegir el XML o la foto del QR',
+  'taxes.ecf.pick': 'Elegir el XML, el PDF o la foto del QR',
   'taxes.ecf.noQr': 'En esa foto no se ve un QR. Prueba más cerca y con luz.',
+  'taxes.ecf.noQrPdf': 'En ese PDF no se ve un QR de la DGII.',
   'taxes.ecf.other': 'El total no es el que anotaste: mira que sea este papel.',
 
   // ── Un formulario ──
@@ -457,7 +458,9 @@ export default {
   'taxes.unused.from': 'Primer número',
   'taxes.unused.to': 'Último número',
   'taxes.unused.date': 'Fecha',
-  'taxes.unused.note': 'Van al 608 de ese mes. No se puede deshacer.',
+  'taxes.unused.ask': '{n, plural, one {¿Anular este número?} other {¿Anular # números?}}',
+  'taxes.unused.ask.one': 'El {from} va al 608 de ese mes. No se puede deshacer.',
+  'taxes.unused.ask.range': 'Del {from} al {to}, al 608 de ese mes. No se puede deshacer.',
   'taxes.unused.closed': '{n, plural, one {Va} other {Van}} al 608 de un periodo cerrado: ya no cambia.',
   'taxes.unused.why': 'No están en tu libro. Si se dañaron o se perdieron, anúlalos. Si los usaste, falta anotar la venta.',
   'taxes.unused.save': '{n, plural, one {Anular ese número} other {Anular los # números}}',
@@ -555,8 +558,8 @@ export default {
   // ── La tarjeta ──
   'taxes.card.title': 'Lo que retuvo la tarjeta',
   'taxes.card.amount': 'ITBIS que te retuvo la tarjeta',
-  'taxes.card.why': 'Cobraste {collected} con tarjeta. La retención sale en el estado de cuenta de la tarjeta; lo propuesto es el 2 % de lo cobrado.',
-  'taxes.card.none': 'No hay cobros con tarjeta anotados en {month}. Si te retuvieron ITBIS, escríbelo como sale en el estado de cuenta de la tarjeta.',
+  'taxes.card.why': 'Se propone el 2 % de {collected} cobrados con tarjeta.',
+  'taxes.card.none': 'Sin cobros con tarjeta en {month}.',
   'taxes.card.save': 'Guardar',
   'taxes.card.go': 'Anotar lo que retuvo la tarjeta',
   'taxes.card.bad': 'Escribe un monto. Si no te retuvo nada, pon 0.',

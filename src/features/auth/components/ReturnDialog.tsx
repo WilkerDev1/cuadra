@@ -29,6 +29,7 @@ export function ReturnDialog({ onClose }: { onClose: () => void }) {
     e?.preventDefault();
     if (pending || (waiting && !released)) return;
     if (!released && secret === '') {
+      setErrors({ current: t(by === 'pin' ? 'auth.lent.pinRequired' : 'auth.lock.passwordRequired') });
       input.current?.focus();
       return;
     }

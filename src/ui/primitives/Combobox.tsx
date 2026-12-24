@@ -69,7 +69,7 @@ export function Combobox({
   const creating = useRef(false);
   const [open, setOpen] = useState(false);
   const [moved, setMoved] = useState<number | null>(null);
-  const resting = free ? written : inline ? '' : (selected?.label ?? (value === null || value === '' ? '' : created));
+  const resting = free ? written : inline ? '' : (selected?.short ?? selected?.label ?? (value === null || value === '' ? '' : created));
   const text = typed ?? resting;
   const { rows, canCreate, initial } = rankOptions(options, free ? written : (typed ?? ''), { create: onCreate !== undefined, value });
   const total = rows.length + (canCreate ? 1 : 0);

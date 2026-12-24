@@ -17,7 +17,7 @@ const sheet = (page: Page) => page.getByRole('dialog').or(page.getByRole('comple
  */
 async function count(page: Page): Promise<number> {
   if (await main(page).getByText('Nada con estos filtros.').isVisible()) return 0;
-  const shown = (await main(page).getByRole('region', { name: 'Totales del filtro' }).allInnerTexts()).join(' ');
+  const shown = (await main(page).getByRole('region', { name: 'Lo que entró y salió' }).allInnerTexts()).join(' ');
   const n = /([\d,]+) movimientos?/.exec(shown)?.[1];
   return n === undefined ? Number.NaN : Number(n.replace(/,/g, ''));
 }
@@ -30,13 +30,15 @@ async function atFirst(page: Page): Promise<number> {
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { sinRecargar: true }));
 const marked = (page: Page) => page.evaluate(() => 'sinRecargar' in window);
 
-test('con «sin foto» puesto, el que recibe una foto sale de la lista', async ({ page, colmado, mobile }) => {
+test('con «sin foto» puesto, el que recibe una foto sale de la lista', async ({ page, colmado }) => {
   const list = `/e/${colmado}/movimientos?periodo=all&f=${filter({ hasAttachment: false })}`;
   await go(page, list);
   const before = await atFirst(page);
   await mark(page);
-  const rows = mobile ? main(page).getByRole('listitem').getByRole('link', { name: /pesos/ }) : main(page).getByRole('table', { name: 'Movimientos' }).getByRole('link');
-  await rows.first().click();
+  // Una entrada o una salida: el tipo lo dice cómo se lee su cifra.
+  const money = page.getByRole('img', { name: /^(entrada|salida) de / });
+  const rows = main(page).getByRole('list', { name: 'Movimientos' }).getByRole('listitem').filter({ has: money });
+  await rows.getByRole('link').first().click();
   await page.locator('input[data-receipt="file"]').first().setInputFiles({ name: 'recibo.png', mimeType: 'image/png', buffer: PNG });
   await expect(sheet(page).getByRole('button', { name: /recibo/ }).first()).toBeVisible();
   await page.goBack();

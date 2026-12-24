@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { ecfInPhoto } from '../../../app/record/ecfPhoto';
-import type { EcfReading } from '../../../core';
+import { ecfInPaper } from '../../../app/record/ecfPhoto';
+import type { PaperReading } from '../../../core';
 import { useT } from '../../../i18n';
 import { COL_AMOUNT, COL_DESCRIPTION } from '../logic/grid';
 import { fillReceipt } from '../logic/receipt';
@@ -17,13 +17,13 @@ export function useReceipts(sheet: ManySheet, papers: Papers) {
   const cuadra = useCuadra();
   const { ws, data, fields, currency, money, edit } = sheet;
   const closing = useCuadraQuery(queryDefs.closing(ws));
-  const [readings, setReadings] = useState<ReadonlyMap<string, EcfReading | null>>(new Map());
+  const [readings, setReadings] = useState<ReadonlyMap<string, PaperReading | null>>(new Map());
   const ready = sheet.ready && closing.data !== undefined;
   const next = ready ? data.rows.find((r) => r.photo !== undefined && !readings.has(r.photo) && papers.files.get(r.photo) != null)?.photo : undefined;
   useEffect(() => {
     if (next === undefined) return undefined;
     let live = true;
-    ecfInPhoto(cuadra, ws, papers.files.get(next)!)
+    ecfInPaper(cuadra, ws, papers.files.get(next)!, sheet.today)
       // Sin lector o con un QR roto, es una foto como otra cualquiera.
       .catch(() => null)
       .then((reading) => {

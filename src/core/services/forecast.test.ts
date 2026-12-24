@@ -159,7 +159,7 @@ describe('el mes de un vistazo', () => {
     const paid = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'C', initial: { amountMinor: 10 } })).value.id;
     await h.cuadra.debts.addPayment(paid, { accountId: cash, amountMinor: 25 });
     const m = await F().monthly(ws);
-    expect(m).toMatchObject({ inMinor: 4_000_000, outMinor: 143_452, netMinor: 3_856_548, oweMinor: 700, owedMinor: 300, approximate: true });
+    expect(m).toMatchObject({ inMinor: 4_000_000, outMinor: 143_452, outYearlyMinor: 1_721_429, netMinor: 3_856_548, oweMinor: 700, owedMinor: 300, approximate: true });
     expect(m.items.map((i) => [i.description, i.monthlyMinor])).toEqual([['Fijo', 4_000_000], ['Seguro', 100_000], ['Agua', 43_452]]);
   });
 });

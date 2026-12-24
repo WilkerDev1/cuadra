@@ -7,7 +7,6 @@ import type { FeatureModule, FeatureRoute, RouteHandle } from './registry/types'
 import { AppShell } from './shell/AppShell';
 import { LentShell } from './shell/LentShell';
 import { LoadingScreen } from './shell/LoadingScreen';
-import { MorePage } from './shell/MorePage';
 import { NotFound } from './shell/NotFound';
 import { PageFailed } from './shell/PageFailed';
 import { RootShell } from './shell/RootShell';
@@ -30,15 +29,15 @@ function toRoute(route: FeatureRoute): RouteObject {
     ready = (await route.lazy()).Component;
     return { Component: ready };
   };
-  const { titleKey, sheetHeight, fab, behind } = route;
+  const { titleKey, sheetHeight, behind, keepsDraft } = route;
   const handle: RouteHandle = {
     presentation: route.presentation ?? 'page',
     // El mismo componente siempre: si cambiara de «por cargar» a «cargado», la página se volvería a montar.
     screen: () => (screen ??= ready ?? lazy(async () => ({ default: (await load()).Component }))),
     ...(titleKey === undefined ? {} : { titleKey }),
     ...(sheetHeight === undefined ? {} : { sheetHeight }),
-    ...(fab === undefined ? {} : { fab }),
     ...(behind === undefined ? {} : { behind }),
+    ...(keepsDraft === undefined ? {} : { keepsDraft }),
   };
   // El fallo de una pantalla se queda en su sitio: el marco sigue.
   const errorElement = <PageFailed />;
@@ -109,14 +108,8 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
   const workspaceRoutes = all.filter((r) => r.scope === 'workspace').map(toRoute);
   const claimsRoot = all.some((r) => r.scope === 'root' && r.path === '');
   const claimsWorkspaceIndex = all.some((r) => r.scope === 'workspace' && r.path === '');
-  // «Más» es del shell (la página móvil con lo que no cabe en la barra inferior): ninguna feature la define.
-  const more: RouteObject = {
-    path: 'mas',
-    element: <MorePage />,
-    handle: { presentation: 'page', titleKey: 'common.more.title', screen: () => MorePage } satisfies RouteHandle,
-  };
   const status: RouteObject = { index: true, element: <WorkspaceStatus />, handle: { presentation: 'page', screen: () => WorkspaceStatus } satisfies RouteHandle };
-  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [more, ...workspaceRoutes, lost] : [status, more, ...workspaceRoutes, lost];
+  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [...workspaceRoutes, lost] : [status, ...workspaceRoutes, lost];
   const workspace: RouteObject = { path: '/e/:wsId', children: workspaceChildren };
   return [
     {

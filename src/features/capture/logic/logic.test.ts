@@ -190,7 +190,8 @@ describe('montos como texto', () => {
 
 describe('parámetros y cuenta inicial', () => {
   it('lee tipo, cuenta, desde y editar', () => {
-    expect(parseEntryParams(new URLSearchParams('tipo=entrada&cuenta=caja'))).toEqual({ kind: 'income', accountId: 'caja', fromTxId: null, editId: null });
+    expect(parseEntryParams(new URLSearchParams('tipo=entrada&cuenta=caja'))).toEqual({ kind: 'income', accountId: 'caja', fromTxId: null, editId: null, contactId: null });
+    expect(parseEntryParams(new URLSearchParams('persona=ana'))).toMatchObject({ contactId: 'ana' });
     expect(parseEntryParams(new URLSearchParams('tipo=raro&desde=t1'))).toMatchObject({ kind: null, fromTxId: 't1' });
     expect(parseEntryParams(new URLSearchParams('editar=t2')).editId).toBe('t2');
   });

@@ -53,7 +53,7 @@ export function EditableValue({ label, value, display, placeholder, onSave, vali
   const errorId = useId();
   // Una fecha se edita con la misma pieza que en un formulario: escribir o elegir el día ya la guarda.
   const editor: EditableValueProps['editor'] =
-    given ?? (type === 'date' ? ({ save }) => <DateField aria-label={label} value={value} today={today ?? value} quick={false} future="ok" clearable={placeholder !== undefined} onChange={save} /> : undefined);
+    given ?? (type === 'date' ? ({ save }) => <DateField aria-label={label} value={value} today={today ?? value} quick={false} future="ok" clearable={placeholder !== undefined} keepNone onChange={save} /> : undefined);
   const root = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [phase, setPhase] = useState<Phase>(startOpen ? { type: 'edit', text: value, error: null } : { type: 'rest' });

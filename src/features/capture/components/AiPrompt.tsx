@@ -5,7 +5,7 @@ import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { useT } from '../../../i18n';
 import { usePushToast } from '../../../app/data/hooks';
-import { Button, Dialog, FieldAction, Textarea } from '../../../ui';
+import { Button, Dialog, FieldAction, FieldNote, Textarea } from '../../../ui';
 import { useToday } from '../hooks';
 import { isoToDmy } from '../logic/dates';
 
@@ -46,9 +46,7 @@ export function AiPrompt({ compact = false }: { compact?: boolean }) {
         <p className="cap-ai__warning">{t('ai.warning')}</p>
         {failed ? (
           <>
-            <p className="cap-error" role="alert">
-              {t('ai.copyFailed')}
-            </p>
+            <FieldNote>{t('ai.copyFailed')}</FieldNote>
             <Textarea readOnly rows={6} value={prompt} aria-label={t('ai.copy')} onFocus={(e) => e.currentTarget.select()} />
           </>
         ) : null}

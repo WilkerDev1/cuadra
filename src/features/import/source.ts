@@ -2,9 +2,10 @@
 // lista escrita, un archivo del banco o un libro de Cuadra, que se abre en otro sitio.
 import { filledSheets, readWorkbook, type WorkbookSheet } from '../../app/data/workbook';
 import { MAX_BACKUP_BYTES } from '../../app/data/backupFile';
-import { readPdf } from '../../app/data/pdf';
+import { pdfText } from '../../app/data/pdf';
+import { invoiceInPages } from '../../app/record/pdfPaper';
 import {
-  attachmentName, DomainError, fileInvalid, isComplete, isDomainError, normalizeSearch, pdfTables, rowTotals, sniffMime, statementTable,
+  attachmentName, DomainError, fileInvalid, hasText, isComplete, isDomainError, normalizeSearch, pdfTables, rowTotals, sniffMime, statementTable,
   type Account, type BalanceCheck, type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type IsoDate, type Minor, type PaceOptions, type PdfTable, type RawTable, type SkippedRow,
 } from '../../core';
 import type { Reading } from './logic';
@@ -16,7 +17,7 @@ export const MAX_IMPORT_ROWS = 50_000;
 const PREAMBLE = 50;
 export const IMPORT_ACCEPT = '.xlsx,.csv,.tsv,.txt,.ofx,.qfx,.qif,.xml,.sta,.mt940,.zip,.cuadra,.json,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export type ReadFailure = 'unsupported' | 'xls' | 'password' | 'empty' | 'tooBig' | 'tooMany' | 'failed' | 'image' | 'fakePdf';
+export type ReadFailure = 'unsupported' | 'xls' | 'password' | 'empty' | 'tooBig' | 'tooMany' | 'failed' | 'image' | 'fakePdf' | 'invoice';
 
 /** Un estado de cuenta en PDF, ya abierto: no hay que volver a pedir su contraseña, que no se guarda en ningún sitio. */
 export interface Paper {
@@ -248,7 +249,12 @@ export const reread = (ctx: ReadContext, source: Source): Promise<ReadResult> =>
   source.kind !== 'table' || source.reconciled === null ? Promise.resolve({ ok: true, source }) : source.paper !== null ? readBank(ctx, source.file!, source.paper.sheetsRead) : readFile(ctx, source.file!);
 
 async function readPaper(ctx: ReadContext, file: File, password: string | undefined): Promise<ReadResult> {
-  const tables = pdfTables(await readPdf(new Uint8Array(await file.arrayBuffer()), password), ctx.today);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const pages = await pdfText(bytes, password);
+  // La factura de un gasto no es un estado de cuenta: va a Nuevo, como la foto que sería. Un papel largo ni se mira.
+  if (await invoiceInPages(file, bytes, pages, ctx.today, password)) return { ok: false, reason: 'invoice', photo: file };
+  if (!hasText(pages)) throw fileInvalid('scanned');
+  const tables = pdfTables(pages, ctx.today);
   if (tables.length === 0) throw fileInvalid('no_lines');
   return readBank(ctx, file, tables);
 }

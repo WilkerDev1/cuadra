@@ -1,10 +1,10 @@
-// La cabecera de Movimientos: qué se está viendo (el periodo, lo buscado, las vistas guardadas) y, debajo, los criterios puestos,
-// que se leen como una frase.
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Search, SlidersHorizontal } from 'lucide-react';
+// La cabecera de Movimientos: el nombre, que es también la vista guardada que se está viendo, y una fila con el periodo, buscar y
+// los filtros. Los criterios puestos (`Filters`) van aparte, junto a la lista: ponerlos o quitarlos no mueve las cifras.
+import { useMemo, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { Bookmark, BookOpenText, Check, ChevronDown, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { DateRange, SavedView, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { useMoneyFormat, useSpaceClock, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useToday } from '../../../app/state/day';
@@ -15,65 +15,48 @@ import { filterChips } from '../logic/filterChips';
 import { useCurrency, useFilterNames, useLookups } from '../data';
 import { FilterSheet, type FilterSection } from './FilterSheet';
 import { SearchBox } from './SearchBox';
+import type { TypedSearch } from './useTypedSearch';
 
 const PRESETS = ['today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_quarter', 'this_year', 'last_year', 'all'] as const;
+
+type SetFilter = (f: TxFilter, how?: { replace?: boolean }) => void;
 
 export interface FilterBarProps {
   title: string;
   /** Lo que se hace con la pantalla entera. */
   actions: ReactNode;
   filter: TxFilter;
-  setFilter: (f: TxFilter, how?: { replace?: boolean }) => void;
+  setFilter: SetFilter;
   defaultPeriod: DateRange;
+  search: Ref<HTMLInputElement>;
+  typed: TypedSearch;
   /** La hoja de filtros: también la abren las cabeceras de la tabla. */
   sheet: readonly [FilterSection | null, (section: FilterSection | null) => void];
 }
 
-export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sheet: [section, setSection] }: FilterBarProps) {
+export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, search, typed, sheet: [section, setSection] }: FilterBarProps) {
   const t = useT();
   const currency = useCurrency();
   const today = useToday();
   const { accounts, fields } = useLookups();
-  const [seeking, setSeeking] = useState(false);
-  const seek = useRef<HTMLButtonElement>(null);
-  const seekTo = (open: boolean, byKey = false) => {
-    setSeeking(open);
-    // Donde buscar es un icono, el foco vuelve a él; a lo ancho no se ve y el foco se queda en el campo.
-    if (byKey) requestAnimationFrame(() => seek.current?.focus());
-  };
-  const money = useMoneyFormat();
-  const names = useFilterNames(filter);
-  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names });
-  const clear = () => setFilter({ period: filter.period ?? defaultPeriod });
-
+  const { views, active } = useSavedViews(filter);
   return (
-    <div className="lg-bar">
-      {/* Una sola fila: el mes, los filtros, buscar y las vistas. A lo ancho, junto al título. En el teléfono se desliza, y buscar la ocupa entera mientras se escribe. */}
+    <>
       <PageHeader
-        title={title}
+        title={active?.name ?? title}
+        {...(views.length === 0 ? {} : { titleMenu: <ViewTitle title={title} views={views} active={active} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} /> })}
         actions={actions}
         className="lg-head"
         tools={
-          <div className="lg-bar__row lg-bar__row--what lg-scroll" data-seeking={seeking || undefined}>
+          <div className="lg-find">
             <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
-            <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" className="lg-filters">
-              {t('ledger.filter.button')}
+            <SearchBox ref={search} value={filter.text ?? ''} onChange={(text) => typed.write(text, { replace: true })} />
+            <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" aria-label={t('ledger.filter.button')} className="lg-filters">
+              <span>{t('ledger.filter.button')}</span>
             </Chip>
-            <Chip ref={seek} icon={Search} aria-label={t('ledger.search.open')} onClick={() => setSeeking(true)} className="lg-seek" />
-            <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} open={seeking} onOpen={seekTo} />
-            <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} />
           </div>
         }
       />
-      {chips.length > 0 ? (
-        <div className="lg-bar__row lg-scroll">
-          <FilterChips
-            filters={chips.map((c) => ({ id: c.id, label: c.lead, value: c.value, onOpen: () => (c.id === 'text' ? setSeeking(true) : setSection(sectionOf(c.id))), onRemove: () => setFilter(c.without) }))}
-            onClear={clear}
-          />
-          <SaveView filter={filter} />
-        </div>
-      ) : null}
       <FilterSheet
         section={section}
         filter={filter}
@@ -81,9 +64,41 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sh
         fields={fields}
         minorDigits={currency.minorDigits}
         onChange={(f) => setFilter(f, { replace: true })}
-        onClear={clear}
+        onClear={typed.clear}
         onClose={() => setSection(null)}
       />
+    </>
+  );
+}
+
+/** Los criterios puestos, que se leen como una frase, y guardarlos como vista. */
+export function Filters({ filter, setFilter, typed, onSection, onSearch }: { filter: TxFilter; setFilter: SetFilter; typed: TypedSearch; onSection: (section: FilterSection) => void; onSearch: () => void }) {
+  const t = useT();
+  const { accounts, fields } = useLookups();
+  const money = useMoneyFormat();
+  const names = useFilterNames(filter);
+  const currency = useCurrency();
+  const today = useToday();
+  const { rules } = useSpaceClock();
+  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, today, currency, rules });
+  if (chips.length === 0) return null;
+  return (
+    <div className="lg-chips">
+      <FilterChips
+        filters={chips.map((c) => {
+          // Las fichas de lo escrito (palabras, montos y fechas) llevan al campo; quitar una es escribir sin ese trozo.
+          const said = c.id.startsWith('text');
+          return {
+            id: c.id,
+            label: c.lead,
+            value: c.value,
+            onOpen: () => (said ? onSearch() : onSection(sectionOf(c.id))),
+            onRemove: () => (said ? typed.write(c.without.text ?? '') : setFilter(c.without)),
+          };
+        })}
+        onClear={typed.clear}
+      />
+      <SaveView filter={filter} />
     </div>
   );
 }
@@ -105,10 +120,9 @@ function useSavedViews(filter: TxFilter) {
   return useMemo(() => ({ views: views ?? [], active: views?.find((v) => sameFilter(viewFilter(v), filter)) ?? null }), [views, filter]);
 }
 
-/** Tocar una la abre; tocar la que se está viendo la quita. */
-function SavedViews({ filter, onPick }: { filter: TxFilter; onPick: (filter: TxFilter | null) => void }) {
+/** El nombre de la pantalla. Con vistas guardadas se abre: están ahí, y la que se está viendo le da el nombre. */
+function ViewTitle({ title, views, active, onPick }: { title: string; views: readonly SavedView<'filter'>[]; active: SavedView<'filter'> | null; onPick: (filter: TxFilter | null) => void }) {
   const t = useT();
-  const { views, active } = useSavedViews(filter);
   const [dialog, setDialog] = useState<{ mode: 'rename' | 'remove'; view: SavedView<'filter'> } | null>(null);
   const rename = useCuadraMutation((c, input: { id: string; name: string }) => c.views.update(input.id, { name: input.name }), {
     successToast: 'ledger.views.renamed',
@@ -122,25 +136,28 @@ function SavedViews({ filter, onPick }: { filter: TxFilter; onPick: (filter: TxF
     { successToast: 'ledger.views.removed' },
   );
 
-  if (views.length === 0) return null;
   return (
-    <div className="lg-views" role="group" aria-label={t('ledger.views.label')}>
-      <div className="lg-views__scroll lg-scroll">
-        {views.map((v) => (
-          <Chip key={v.id} selected={active?.id === v.id} onClick={() => onPick(active?.id === v.id ? null : viewFilter(v))}>
-            {v.name}
-          </Chip>
-        ))}
-      </div>
-      {active === null ? null : (
-        <Menu
-          label={t('ledger.views.menu', { name: active.name })}
-          items={[
-            { id: 'rename', label: t('ledger.views.rename'), onSelect: () => setDialog({ mode: 'rename', view: active }) },
-            { id: 'remove', label: t('ledger.views.remove'), tone: 'danger', onSelect: () => setDialog({ mode: 'remove', view: active }) },
-          ]}
-        />
-      )}
+    <>
+      <Menu
+        className="lg-title"
+        label={active?.name ?? title}
+        items={[
+          { id: 'all', label: t('ledger.views.all'), icon: active === null ? Check : BookOpenText, onSelect: () => onPick(null) },
+          ...views.map((v) => ({ id: v.id, label: v.name, icon: active?.id === v.id ? Check : Bookmark, onSelect: () => onPick(viewFilter(v)) })),
+          ...(active === null
+            ? []
+            : [
+                { id: 'rename', label: t('ledger.views.rename'), icon: Pencil, onSelect: () => setDialog({ mode: 'rename' as const, view: active }) },
+                { id: 'remove', label: t('ledger.views.remove'), icon: Trash2, tone: 'danger' as const, onSelect: () => setDialog({ mode: 'remove' as const, view: active }) },
+              ]),
+        ]}
+        trigger={(p) => (
+          <button type="button" className="lg-title__open ui-state" {...p}>
+            {active?.name ?? title}
+            <ChevronDown aria-hidden="true" />
+          </button>
+        )}
+      />
       {dialog === null ? null : dialog.mode === 'remove' ? (
         <Dialog
           open
@@ -162,7 +179,7 @@ function SavedViews({ filter, onPick }: { filter: TxFilter; onPick: (filter: TxF
           onSubmit={async (name) => void (await rename.mutateAsync({ id: dialog.view.id, name }))}
         />
       )}
-    </div>
+    </>
   );
 }
 

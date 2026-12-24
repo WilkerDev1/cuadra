@@ -12,8 +12,6 @@
 .imp-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* La contraseña y su botón, en una línea si caben. */
-.imp-unlock { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s-3); }
-.imp-unlock > .ui-field { flex: 1 1 16rem; min-inline-size: 0; }
 .imp-squares { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
 /* La columna de al lado es estrecha aunque la pantalla no: el botón de un aviso va debajo de lo que dice. */
 .imp-aside .ui-banner:has(> .ui-banner__action) { grid-template-columns: auto 1fr; }

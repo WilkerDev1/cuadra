@@ -5,6 +5,7 @@ import type { Currency, Minor } from '../../core/types';
 import { cx } from '../lib';
 import { ListItem, type ListItemProps } from '../primitives/List';
 import { AmountText } from './AmountText';
+import { splitAside } from './rowTitle';
 
 /** Desde un millón, en el teléfono, la cifra y el nombre no caben en la misma línea. */
 const LONG = 1_000_000;
@@ -27,21 +28,33 @@ export interface WideRowProps extends Omit<ListItemProps, 'lead' | 'meta' | 'ext
   /** Su cifra. Sin ella, la fila no lleva dinero. */
   minor?: Minor;
   currency?: Currency;
+  /** En lugar de `minor`, la cifra ya puesta: con signo, con «aprox.» delante. */
+  amount?: ReactNode;
   /** Un botón: lo que se hace casi siempre. En estrecho va bajo la cifra. `null` guarda su sitio. */
   action?: ReactNode;
 }
 
-export function WideRow({ lead, minor, currency, cells = [], action, trailingMeta, className, ...row }: WideRowProps) {
+/** Lo que va entre paréntesis cede entero antes que cortarse el nombre. */
+function Title({ children }: { children: string }) {
+  const [name, aside] = splitAside(children);
+  if (aside === null) return children;
+  return <span className="ui-row__yield"><span className="ui-row__two">{name}</span> <span className="ui-row__aside">{aside}</span></span>;
+}
+
+export function WideRow({ title, name = title, lead, minor, currency, amount, cells = [], action, trailingMeta, className, ...row }: WideRowProps) {
   const some = cells.some((c) => c.value !== null && c.value !== '');
   const long = minor !== undefined && currency !== undefined && Math.abs(minor) >= LONG * 10 ** currency.minorDigits;
+  const figure = amount ?? (minor === undefined || currency === undefined ? undefined : <AmountText minor={minor} currency={currency} neutral />);
   return (
     <ListItem
       {...row}
+      title={<Title>{title}</Title>}
+      name={name}
       wrap
       stacked
       lead={lead}
       className={cx('ui-row-swipe--wide', `ui-row-swipe--c${cells.length}`, !some && 'ui-row-swipe--bare', long && 'ui-row-swipe--long', className)}
-      {...(minor === undefined || currency === undefined ? {} : { trailing: <AmountText minor={minor} currency={currency} neutral /> })}
+      {...(figure === undefined ? {} : { trailing: figure })}
       {...(cells.length === 0
         ? {}
         : {

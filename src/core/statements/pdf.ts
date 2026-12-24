@@ -164,6 +164,9 @@ function piecesOf(line: Line, stops: readonly number[] = []): PdfText[] {
 
 const textOf = (line: Line): string => piecesOf(line).map((p) => p.text).join(' ');
 
+/** Los renglones de una hoja, cada uno con sus trozos ya juntos. Lo usa quien lee un PDF que no es una tabla. */
+export const textLines = (page: readonly PdfText[]): Array<{ height: number; pieces: PdfText[] }> => linesOf(page, 1).map((line) => ({ height: line.height, pieces: piecesOf(line) }));
+
 // ── Cabeceras ────────────────────────────────────────────────────────────────────────
 
 /** «Fecha de corte · Límite · Pago mínimo» es el resumen de una tarjeta, no la cabecera de una tabla. */

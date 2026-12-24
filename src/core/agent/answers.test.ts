@@ -233,7 +233,7 @@ describe('lo que se guarda y lo que se le puede pedir', () => {
       for (const [tool, input] of [['contexto_del_libro', {}], ['buscar_movimientos', {}], ['calcular', { operacion: 'sumar', montos: ['1'] }]] as const) {
         const reply = await t.session.call(tool, input);
         expect([reply.ok, reply.show]).toEqual([false, []]);
-        expect(reply.text).toBe('{"error":"libro_no_disponible","mensaje":"Cuadra está bloqueada."}');
+        expect(reply.text).toBe('{"error":"bloqueada","mensaje":"Cuadra está bloqueada."}');
       }
       expect((await t.session.tools()).length).toBe(10);
     }

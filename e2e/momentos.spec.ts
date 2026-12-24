@@ -186,7 +186,7 @@ test('un lote que llega a su total: el sello se dibuja una vez por vez que cuadr
 
 test('lo recién anotado entra en su lista una vez, y el resaltador no se vuelve a trazar', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
-  await expect(page.getByRole('main').getByText(/movimientos/).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText(/^[\d,]+ movimientos/).first()).toBeVisible();
   await forget(page);
   await quickExpense(page, colmado, mobile, '321', 'Entra una vez');
   await expect(page.locator('.ui-toast')).toContainText('Anotado');
@@ -234,10 +234,11 @@ test('a medianoche «Hoy» pasa a «Ayer» sin tocar nada', async ({ page, mobil
   await go(page, `/e/${ws}/movimientos`);
   const main = page.getByRole('main');
   await expect(main.getByText('Antes de medianoche').first()).toBeVisible();
-  // En la tabla de escritorio el día es la cabecera de su fila.
-  const day = (name: RegExp) => main.getByRole(mobile ? 'heading' : 'rowheader', { name });
-  await expect(day(/^Hoy/)).toBeVisible();
+  // En la tabla de escritorio el día es la cabecera de su fila; en la lista del teléfono, un título que empieza por su número.
+  if (!mobile) await main.getByRole('button', { name: 'Ver en tabla' }).click();
+  const day = (name: 'Hoy' | 'Ayer') => main.getByRole(mobile ? 'heading' : 'rowheader', { name: new RegExp(mobile ? `^\\d+\\s*${name}` : `^${name}`) });
+  await expect(day('Hoy')).toBeVisible();
   await page.clock.runFor('10:00');
-  await expect(day(/^Hoy/)).toHaveCount(0);
-  await expect(day(/^Ayer/)).toBeVisible();
+  await expect(day('Hoy')).toHaveCount(0);
+  await expect(day('Ayer')).toBeVisible();
 });

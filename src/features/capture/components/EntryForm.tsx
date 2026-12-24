@@ -1,11 +1,12 @@
 // Nuevo movimiento y editar (RECORRIDOS R1 y R5). Basta el monto: lo demás es opcional y lo habitual se rellena solo, a la
 // vista y con cómo quitarlo (`logic/propose`). Móvil: monto, papel, estante y teclas, siempre en el mismo sitio; tocar la
 // cuenta o la fecha cambia lo que ofrece el estante, y solo las listas largas ocupan el de las teclas. Escritorio: una columna
-// de campos, con Ctrl+Enter / Ctrl+Mayús+Enter. Con la foto de una factura, lo que trae su QR entra solo y lo que no, se dice.
-import { Camera, CalendarDays, CircleDashed, ClipboardPaste, Keyboard, QrCode, SlidersHorizontal } from 'lucide-react';
+// de campos, con Ctrl+Enter / Ctrl+Mayús+Enter. Con la foto o el PDF de una factura, lo que trae su QR (y lo que el PDF dice
+// sin duda) entra solo y lo que no, se dice.
+import { Camera, CalendarDays, CircleDashed, ClipboardPaste, FileText, Keyboard, QrCode, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
+import { AccountPicker, OptionPicker, useCreateOption } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useAuth, useFormSchema, usePushToast, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -23,8 +24,9 @@ import { useGo } from '../../../app/registry/navigation';
 import { isPhoto } from '../../../app/state/sharedText';
 import { backWithEcf, knownPath } from '../../../app/record/ecfPhoto';
 import { useBackMovement } from '../../../app/record/useBackMovement';
+import { isPdf } from '../../../app/record/pdfPaper';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { electronicExempts, formatTaxId, isDomainError, isOpenAccount, type EcfReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { computeTaxes, electronicExempts, formatTaxId, isDomainError, isOpenAccount, paperFits, type PaperReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { ACCOUNT_ICON, Button, ButtonGroup, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
@@ -47,7 +49,7 @@ import {
   type EntryState,
 } from '../logic/entry';
 import { exprFromMinor } from '../logic/amount';
-import { fillInvoice, invoiceDateField, invoiceMarks, NO_MARKS, paperClosed, type PaperPart } from '../logic/invoice';
+import { fillInvoice, invoiceDateField, invoiceMarks, NO_MARKS, newContactName, paperApplies, paperClosed, paperTaxes, withPaperTaxes, type PaperPart } from '../logic/invoice';
 import { propose, type ProposedPart } from '../logic/propose';
 import { fillEntry, unfill, type QuickPart, type Reading } from '../logic/quick';
 import { AmountEntry } from './AmountEntry';
@@ -76,6 +78,8 @@ export interface EntryFormProps {
   initial: EntryState;
   /** La cuenta la pidió la persona o el enlace, y no es solo la de siempre. */
   accountSaid?: boolean;
+  /** El tipo lo pidió el enlace, y no es solo el que más se usa. */
+  kindSaid?: boolean;
   /** Las partes de la compra dividida que se duplica. */
   parts?: readonly PartLine[];
   /** Editar: el movimiento tal como está guardado. */
@@ -96,7 +100,7 @@ export interface EntryQuick {
   open: boolean;
 }
 
-export function EntryForm({ initial, accountSaid: asked = false, parts, original, quick }: EntryFormProps) {
+export function EntryForm({ initial, accountSaid: asked = false, kindSaid: askedKind = false, parts, original, quick }: EntryFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const go = useGo();
@@ -119,6 +123,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     return draft === undefined ? initial : fillEntry(initial, draft, quick!.reading!.fields, currency.minorDigits);
   });
   const [accountSaid, setAccountSaid] = useState(asked || said.accountId !== initial.accountId);
+  const [kindSaid, setKindSaid] = useState(askedKind);
   const [declined, setDeclined] = useState<ReadonlySet<ProposedPart>>(NOTHING);
   const [lines, setLines] = useState<readonly PartLine[] | null>(parts ?? null);
   const [files, setFiles] = useState<readonly File[]>(() => (quick?.file == null ? [] : [quick.file]));
@@ -263,13 +268,15 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       const q = new URLSearchParams();
       if (state.expr !== '') q.set('monto', state.expr);
       if (state.accountId !== null) q.set('cuenta', state.accountId);
-      setDirty(false);
+      // Allí solo viajan el monto y la cuenta: soltar un papel adjunto o un reparto se pregunta, como al cerrar.
+      if (files.length === 0 && lines === null) setDirty(false);
       go(`/e/${ws}/transferencia?${q.toString()}`, { replace: true });
       return;
     }
     if (kind === state.kind) return;
-    // Al crear, las categorías de un tipo no sirven para el otro: se vacían. Al editar se conservan.
-    patch(editing ? { kind } : { kind, values: {} });
+    setKindSaid(true);
+    if (editing) patch({ kind });
+    else turnKind(kind);
     setLines(null);
   };
 
@@ -298,14 +305,17 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   /** El formulario antes y después de leerla: al quitar la foto se va con ella lo que puso. */
   const paperBy = useRef<{ before: EntryState; after: EntryState } | null>(null);
   /** La ya anotada que se quiere anotar otra vez. */
-  const [again, setAgain] = useState<EcfReading | null>(null);
+  const [again, setAgain] = useState<PaperReading | null>(null);
   const closingQuery = useCuadraQuery(queryDefs.closing(ws));
   const closedThrough = closingQuery.data?.closing?.throughDate ?? null;
+  /** Para poner el ITBIS que diga un PDF. */
+  const taxRules = taxesOn ? allTaxes : undefined;
+  const paperContext = { fields, currency, openedOn: baseline.date, closedThrough, taxRules };
   /** `anyway`: aunque ya esté anotada. */
-  const putPaper = (read: EcfReading | null, { force = false, anyway = false } = {}) => {
+  const putPaper = (read: PaperReading | null, { force = false, anyway = false } = {}) => {
     const last = paperBy.current;
     const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
-    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { fields, currency, openedOn: baseline.date, closedThrough, force, again: read.known !== null });
+    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { ...paperContext, force, again: read.known !== null, kindSaid });
     paperBy.current = after === before ? null : { before, after };
     setSaid(after);
     setMinor(minorOf(after.expr));
@@ -313,11 +323,36 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     setSaveError(null);
   };
   // Con el cierre a la vista antes de leer: una fecha de entonces no llega a ponerse.
-  const invoice = usePhotoInvoice({ files, ready: !editing && schema.data !== undefined && closingQuery.data !== undefined, wanted: !editing && currency.code === 'DOP', onReading: putPaper });
+  const invoice = usePhotoInvoice({ files, ready: !editing && schema.data !== undefined && closingQuery.data !== undefined && (!taxesOn || allTaxes !== undefined), wanted: !editing && currency.code === 'DOP', onReading: putPaper });
   const repeated = invoice.reading !== null && invoice.reading.known !== null && again !== invoice.reading;
   const paper = repeated ? null : invoice.reading;
-  const marks = paper === null ? NO_MARKS : invoiceMarks(state, paper, { fields, currency, closedThrough, taxes: taxesOn });
-  const mark = (part: PaperPart) => (marks.read.has(part) || marks.missing.includes(part) ? <PaperMark part={part} marks={marks} /> : undefined);
+  const marks = paper === null ? NO_MARKS : invoiceMarks(state, paper, { ...paperContext, taxes: taxesOn, again: paper.known !== null });
+  /**
+   * Cambiar de tipo al crear: las categorías de uno no sirven para el otro y se vacían. Con una factura puesta, su número,
+   * de quién es y su ITBIS solo valen en su sentido: al otro no van y, al volver, vuelven.
+   */
+  const turnKind = (kind: 'income' | 'expense') => {
+    const turned: EntryState = { ...latest.current, kind, values: {} };
+    const last = paperBy.current;
+    if (paper !== null && last !== null && paperFits(paper, kind)) {
+      const after = fillInvoice(turned, paper, { ...paperContext, again: paper.known !== null, kindSaid: true });
+      paperBy.current = { before: { ...last.before, kind }, after };
+      setSaid(after);
+    } else {
+      // Los impuestos que puso el papel se van con él; los que marcó la persona, no.
+      if (last !== null && turned.taxes === last.after.taxes && last.after.taxes !== last.before.taxes) delete turned.taxes;
+      setSaid(turned);
+    }
+    setSaveError(null);
+  };
+  const fromPdfFile = invoice.file !== null && isPdf(invoice.file);
+  const mark = (part: PaperPart) => (marks.read.has(part) || marks.missing.includes(part) ? <PaperMark part={part} marks={marks} pdf={fromPdfFile} /> : undefined);
+  /** El ITBIS con los montos del PDF, mientras el monto y los impuestos sigan siendo los suyos. */
+  const paperTax = paper === null || minor === null || !paperFits(paper, state.kind) ? null : paperTaxes(paper, taxRules, state.kind, paper.draft.date ?? day);
+  const paperLines = useMemo(() => {
+    if (!paperApplies(paperTax, minor, state.taxes) || allTaxes === undefined) return undefined;
+    return computeTaxes('total', minor!, paperTax.inputs, new Map(allTaxes.map((x) => [x.id, x]))).lines;
+  }, [paperTax, minor, state.taxes, allTaxes]);
 
   /** El nombre y el valor de un campo, tal como se ve. */
   const valueText = (id: Id): { name: string; value: string } => {
@@ -353,8 +388,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     setPanel(keypad && (part === 'taxes' || part.startsWith('field:')) && !own ? 'fields' : null);
     requestAnimationFrame(() => focusPart(root.current, part));
   };
-  // Con una foto se copia de ella: la entrada de texto se quita al ponerla, y no al llegar lo leído, para que nada salte.
-  const hasPhoto = files.some(isPhoto);
+  // Con una foto o un PDF se copia de él: la entrada de texto se quita al ponerlo, y no al llegar lo leído, para que nada salte.
+  const hasPhoto = files.some((f) => isPhoto(f) || isPdf(f));
   const quickView =
     quick === undefined || !takesText || (hasPhoto && reading === null && !quickOpen) || (invoice.reading !== null && reading === null) ? null : (
       <QuickText
@@ -436,11 +471,12 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         sheet.back();
         return;
       }
-      const d = buildTxDraft(state, amount, fields, word);
-      if (d === null) {
+      const built = buildTxDraft(state, amount, fields, word);
+      if (built === null) {
         saving.current = false;
         return;
       }
+      const d = withPaperTaxes(built, paperTax);
       const saved = lines !== null ? (await createSplit.mutateAsync(splitDraft(d, lines, category?.id))).value.parts[0]! : tax.on ? (await tax.pay(d)).value.payment : (await create.mutateAsync(d)).value;
       if (accountSaid) void saveLastAccount(d.accountId).catch(() => undefined);
       // La foto se prepara después: nunca frena el guardado.
@@ -483,7 +519,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   };
 
   /** El número ya va en su campo; esto dice que salió del QR, la fecha del papel y de quién es. */
-  const backWithPaper = (id: Id, read: EcfReading) => {
+  const backWithPaper = (id: Id, read: PaperReading) => {
+    // El número de una compra no respalda una entrada, ni al revés.
+    if (!paperFits(read, state.kind)) return;
     const written = referenceId === undefined ? undefined : state.values[referenceId];
     // Se corrigió a mano: manda lo escrito.
     if (written !== undefined && (written.type !== 'text' || written.value.trim().toUpperCase() !== read.draft.voucher)) return;
@@ -530,6 +568,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   );
   const missing = new Set(fields.filter((f) => missingOf(errors).has(f.id) && state.values[f.id] === undefined).map((f) => f.id));
   const submitLabel = editing ? t('saveChanges') : tGlobal(`ui.keypad.submit.${state.kind}`);
+  const dateRequired = t(fromPdfFile && paper !== null ? 'date.requiredPdf' : 'date.required');
 
   const catValue = category === undefined ? undefined : state.values[category.id];
   const selectedCat = catValue?.type === 'list' ? catValue.optionId : null;
@@ -586,15 +625,14 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         onChange={setTaxes}
         voucher={voucher}
         aside={mark('taxes')}
-        {...(unchanged ? { saved: original.taxes } : {})}
+        {...(unchanged ? { saved: original.taxes } : paperLines === undefined ? {} : { saved: paperLines })}
       />
     </div>
   ) : null;
   const addFiles = (more: readonly File[]) => setFiles((now) => [...now, ...more]);
   const over = useWindowFiles(addFiles, !editing);
-  /** El PDF que se enseña arriba cuando no hay ninguna foto. */
-  const doc = invoice.photo === null ? (files.find((f) => f.type === 'application/pdf') ?? null) : null;
-  const shown = invoice.photo ?? doc;
+  /** La foto o el PDF que se ve arriba. */
+  const shown = invoice.file;
   const receiptView = editing ? null : (
     <div className="cap-receipt">
       {/* Lo que ya se ve arriba no se repite. */}
@@ -612,20 +650,35 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       ? null
       : t(chosenContact !== undefined && whoId !== null && chosenContact.taxId !== null && chosenContact.taxId.value !== paperTaxId.value ? 'invoice.otherTaxId' : 'invoice.taxId', { id: formatTaxId(paperTaxId) });
   const nameOfPart = (part: PaperPart) => (part === 'taxes' ? t('invoice.vat') : describePart(part).name);
-  const onPaper = (part: PaperPart) => (paper === null ? '' : part === 'amount' ? money(paper.amountMinor) : part === 'date' || part === `field:${invoiceDateField(fields)?.id ?? ''}` ? formatDate(paper.draft.date ?? '') : part === `field:${referenceId ?? ''}` ? paper.draft.voucher : (paper.contact?.name ?? ''));
+  const onPaper = (part: PaperPart) => {
+    if (paper === null) return '';
+    if (part === 'amount') return money(paper.amountMinor);
+    if (part === 'date' || part === `field:${invoiceDateField(fields)?.id ?? ''}`) return formatDate(paper.draft.date ?? '');
+    if (part === `field:${referenceId ?? ''}`) return paper.draft.voucher;
+    if (part === 'taxes') return t('invoice.vatOf', { amount: money((paper.paper?.vat ?? []).reduce((n, x) => n + x.amountMinor, 0)) });
+    return paper.contact?.name ?? paper.paper?.name ?? '';
+  };
+  // El nombre que trae el PDF y aún no tiene ficha: se crea de un toque, nunca sola.
+  const createContact = useCreateOption(contactId ?? '');
+  const toCreate = paper === null || lent || who !== undefined ? null : newContactName(paper, fields);
   const knownAt = repeated && !lent ? knownPath(ws, invoice.reading!.known!) : null;
   const photoView = (fieldsBelow: boolean) => editing ? null : (
     <PhotoBeside
       fieldsBelow={fieldsBelow}
       invoice={invoice}
-      doc={doc}
       marks={marks}
       keypad={keypad}
       nudge={nudge}
       nameOf={nameOfPart}
       paper={marks.other.map(onPaper).join(' · ')}
       onUsePaper={() => putPaper(paper, { force: true, anyway: true })}
+      onTurn={(kind) => {
+        changeKind(kind);
+        // El botón se va con el aviso: el foco vuelve al monto.
+        setFocusSignal((n) => n + 1);
+      }}
       onPart={goToPart}
+      create={toCreate === null || contactId === undefined ? null : { name: toCreate, run: async () => setValue(contactId, { type: 'list', optionId: await createContact(toCreate) }) }}
       onReplace={(next) => setFiles(files.map((f) => (f === shown ? next : f)))}
       onRemove={() => {
         setFiles(files.filter((f) => f !== shown));
@@ -635,7 +688,14 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       repeated={
         repeated
           ? {
-              onSee: knownAt === null ? null : () => go(knownAt),
+              onSee:
+                knownAt === null
+                  ? null
+                  : () => {
+                      // Con solo el papel de algo que ya está, salir a verlo no pierde nada.
+                      if (files.length === 1 && lines === null && !isDirty(baseline, said)) setDirty(false);
+                      go(knownAt);
+                    },
               onAgain: () => {
                 setAgain(invoice.reading);
                 putPaper(invoice.reading, { anyway: true });
@@ -714,7 +774,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     return (
       <div className="cap-entry cap-entry--form" ref={root}>
         {kinds}
-        <div className="cap-cols" data-photo={(!editing && invoice.photo !== null) || undefined}>
+        <div className="cap-cols" data-photo={(!editing && invoice.file !== null && invoice.locked === null && (invoice.picture !== null || invoice.searching)) || undefined}>
         {photoView(false)}
         <div className="cap-cols__form">
         {quickView}
@@ -795,7 +855,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
                 onChange={(date) => date !== '' && patch({ date })}
                 today={today}
                 aside={mark('date')}
-                error={errors.includes('date') && state.date === '' ? t('date.required') : null}
+                error={errors.includes('date') && state.date === '' ? dateRequired : null}
               />
             </>
           }
@@ -957,7 +1017,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           )
         }
         beside={<Beside onText={blank && quickView !== null ? () => setQuickOpen(true) : undefined} tape={tape.map((l) => (l.kind === 'income' ? l.minor : -l.minor))} mark={mark('amount')} />}
-        error={saveError ?? (errors.includes('account') ? t('account.required') : errors.includes('date') && state.date === '' ? t('date.required') : null)}
+        error={saveError ?? (errors.includes('account') ? t('account.required') : errors.includes('date') && state.date === '' ? dateRequired : null)}
         focusSignal={focusSignal}
       >
         {panel !== null ? (
@@ -993,8 +1053,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
                   {account?.name ?? t('account.choose')}
                 </Slot>
                 <Slot
-                  icon={marks.read.has('date') ? QrCode : CalendarDays}
-                  name={`${t('date.change', { date: state.date === '' ? t('date.missing') : formatDate(state.date) })}${marks.read.has('date') ? `. ${t('invoice.fromQr')}` : ''}`}
+                  icon={marks.fromPdf.has('date') ? FileText : marks.read.has('date') ? QrCode : CalendarDays}
+                  name={`${t('date.change', { date: state.date === '' ? t('date.missing') : formatDate(state.date) })}${marks.read.has('date') ? `. ${t(marks.fromPdf.has('date') ? 'invoice.fromPdf' : 'invoice.fromQr')}` : ''}`}
                   open={shelf === 'date'}
                   warn={state.date === '' || state.date > today}
                   onPress={() => turnTo('date')}

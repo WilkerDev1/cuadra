@@ -6,7 +6,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import type { LockScreenProps } from '../../../app/registry/types';
 import { isValidRecoveryKey } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, DoubleRule, Field, Input } from '../../../ui';
+import { Button, Field, FieldGroup, Input, Wordmark } from '../../../ui';
 import { PasswordField } from '../components/PasswordField';
 import { useCountdown } from '../components/useCountdown';
 import { attemptsLeft, classifyUnlockError, formatCountdown, laterRetryAt, type UnlockFailure } from '../logic/lock';
@@ -24,39 +24,30 @@ export function Component({ busy }: LockScreenProps) {
 
   return (
     <div className="auth-lock">
-      <div className="auth-lock__paper" aria-hidden="true">
-        <div className="auth-lock__cols">
-          <span>{t('auth.paper.date')}</span>
-          <span>{t('auth.paper.concept')}</span>
-          <span className="auth-lock__col-num">{t('auth.paper.in')}</span>
-          <span className="auth-lock__col-num">{t('auth.paper.out')}</span>
-          <span className="auth-lock__col-num">{t('auth.paper.balance')}</span>
-        </div>
+      <div className="auth-lock__stage">
+        <p className="auth-lock__mark">
+          <Wordmark stamp />
+        </p>
       </div>
-      <div className="auth-lock__inner">
-        <div className="auth-lock__brand">
-          <p className="auth-lock__mark">
-            {t('common.appName')}
-            <span className="auth-lock__dot" aria-hidden="true" />
-          </p>
-          <DoubleRule className="auth-lock__rule" />
-        </div>
-        <section className="auth-lock__card" aria-labelledby="auth-lock-title">
-          <p className="auth-lock__status">
-            <Lock aria-hidden="true" />
-            <span>{t('auth.lock.locked')}</span>
-          </p>
-          <h1 id="auth-lock-title" className="auth-lock__name">
-            {profileName ?? t('auth.lock.title')}
-            {profileName === null ? null : <span className="visually-hidden"> · {t('auth.lock.title')}</span>}
-          </h1>
+      <section className="auth-lock__panel" aria-labelledby="auth-lock-title">
+        <div className="auth-lock__ask">
+          <div>
+            <p className="auth-lock__status">
+              <Lock aria-hidden="true" />
+              <span>{t('auth.lock.locked')}</span>
+            </p>
+            <h1 id="auth-lock-title" className="auth-lock__name">
+              {profileName ?? t('auth.lock.title')}
+              {profileName === null ? null : <span className="visually-hidden"> · {t('auth.lock.title')}</span>}
+            </h1>
+          </div>
           {mode === 'password' ? (
             <PasswordForm busy={busy} profileName={profileName} onForgot={() => setMode('recovery')} />
           ) : (
             <RecoveryForm busy={busy} onBack={() => setMode('password')} />
           )}
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -92,6 +83,7 @@ function PasswordForm({ busy, profileName, onForgot }: { busy: boolean; profileN
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<UnlockFailure | null>(null);
+  const [missing, setMissing] = useState(false);
   const { waiting, clock } = useWait(failure);
 
   // Al terminar la espera, el cursor vuelve al campo.
@@ -105,6 +97,7 @@ function PasswordForm({ busy, profileName, onForgot }: { busy: boolean; profileN
     e.preventDefault();
     if (waiting || pending) return;
     if (password.length === 0) {
+      setMissing(true);
       input.current?.focus();
       return;
     }
@@ -123,7 +116,9 @@ function PasswordForm({ busy, profileName, onForgot }: { busy: boolean; profileN
 
   let error: string | undefined;
   let hint: string | null = null;
-  if (failure?.kind === 'wrong') {
+  if (missing) {
+    error = t('auth.lock.passwordRequired');
+  } else if (failure?.kind === 'wrong') {
     error = t('auth.lock.wrong');
     const left = attemptsLeft(failure.failedAttempts);
     if (left > 0) hint = t('auth.lock.attemptsLeft', { count: left });
@@ -135,25 +130,29 @@ function PasswordForm({ busy, profileName, onForgot }: { busy: boolean; profileN
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
       {/* Para que el gestor de contraseñas asocie la contraseña al perfil. */}
       <input type="text" name="username" autoComplete="username" value={profileName ?? ''} readOnly hidden />
-      <PasswordField
-        ref={input}
-        id="current-password"
-        label={t('auth.lock.passwordLabel')}
-        value={password}
-        onChange={(v) => {
-          setPassword(v);
-          if (failure?.kind === 'other') setFailure(null);
-        }}
-        autoComplete="current-password"
-        autoFocus
-        enterKeyHint="go"
-        error={error}
-        help={hint ?? undefined}
-      />
+      <FieldGroup>
+        <PasswordField
+          ref={input}
+          id="current-password"
+          label={t('auth.lock.passwordLabel')}
+          value={password}
+          onChange={(v) => {
+            setPassword(v);
+            setMissing(false);
+            if (failure?.kind === 'other') setFailure(null);
+          }}
+          autoComplete="current-password"
+          autoFocus
+          enterKeyHint="go"
+          error={error}
+          help={hint ?? undefined}
+        />
+      </FieldGroup>
       {waiting ? <WaitNotice clock={clock} /> : null}
       <Button
         type="submit"
         variant="primary"
+        size="lg"
         fullWidth
         loading={pending || busy}
         disabled={waiting}
@@ -225,63 +224,70 @@ function RecoveryForm({ busy, onBack }: { busy: boolean; onBack: () => void }) {
 
   return (
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
-      <h2 className="auth-form__title">{t('auth.recovery.useTitle')}</h2>
-      <Field
-        id="recovery-key"
-        label={t('auth.recovery.keyLabel')}
-        help={
-          keyOk ? (
-            <span className="auth-ok">
-              <CircleCheck aria-hidden="true" />
-              {t('auth.recovery.keyComplete')}
-            </span>
-          ) : (
-            t('auth.recovery.keyHint')
-          )
-        }
-        error={errors.key === undefined ? undefined : t(errors.key)}
-      >
-        <Input
-          ref={refs.key}
-          name="recovery-key"
-          className="auth-key-input"
-          value={key}
-          onChange={(e) => {
-            setKey(e.currentTarget.value);
-            if (errors.key !== undefined) {
-              setErrors(({ key: _drop, ...rest }) => rest);
-            }
+      <FieldGroup>
+        <Field
+          id="recovery-key"
+          label={t('auth.recovery.keyLabel')}
+          help={
+            keyOk ? (
+              <span className="auth-ok">
+                <CircleCheck aria-hidden="true" />
+                {t('auth.recovery.keyComplete')}
+              </span>
+            ) : (
+              t('auth.recovery.keyHint')
+            )
+          }
+          error={errors.key === undefined ? undefined : t(errors.key)}
+        >
+          <Input
+            ref={refs.key}
+            name="recovery-key"
+            className="auth-key-input"
+            value={key}
+            onChange={(e) => {
+              setKey(e.currentTarget.value);
+              if (errors.key !== undefined) {
+                setErrors(({ key: _drop, ...rest }) => rest);
+              }
+            }}
+            autoComplete="off"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
+            required
+            maxLength={64}
+          />
+        </Field>
+        <PasswordField
+          ref={refs.password}
+          id="new-password"
+          label={t('auth.recovery.newPasswordLabel')}
+          value={password}
+          onChange={(v) => {
+            setPassword(v);
+            setErrors(({ password: _drop, ...rest }) => rest);
           }}
-          autoComplete="off"
-          autoCapitalize="characters"
-          autoCorrect="off"
-          spellCheck={false}
+          autoComplete="new-password"
+          meter
           enterKeyHint="next"
-          required
-          maxLength={64}
+          error={errors.password === undefined ? undefined : t(errors.password)}
         />
-      </Field>
-      <PasswordField
-        ref={refs.password}
-        id="new-password"
-        label={t('auth.recovery.newPasswordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        meter
-        enterKeyHint="next"
-        error={errors.password === undefined ? undefined : t(errors.password)}
-      />
-      <PasswordField
-        ref={refs.confirm}
-        id="confirm-password"
-        label={t('auth.setup.confirmLabel')}
-        value={confirm}
-        onChange={setConfirm}
-        autoComplete="new-password"
-        enterKeyHint="go"
-        error={errors.confirm === undefined ? undefined : t(errors.confirm)}
-      />
+        <PasswordField
+          ref={refs.confirm}
+          id="confirm-password"
+          label={t('auth.setup.confirmLabel')}
+          value={confirm}
+          onChange={(v) => {
+            setConfirm(v);
+            setErrors(({ confirm: _drop, ...rest }) => rest);
+          }}
+          autoComplete="new-password"
+          enterKeyHint="go"
+          error={errors.confirm === undefined ? undefined : t(errors.confirm)}
+        />
+      </FieldGroup>
       {otherError === null ? null : (
         <p className="auth-form__error" role="alert">
           {otherError}
@@ -291,6 +297,7 @@ function RecoveryForm({ busy, onBack }: { busy: boolean; onBack: () => void }) {
       <Button
         type="submit"
         variant="primary"
+        size="lg"
         fullWidth
         loading={pending || busy}
         disabled={waiting}

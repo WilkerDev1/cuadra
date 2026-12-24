@@ -279,6 +279,9 @@ describe('emparejar', () => {
     expect(await ids({ text: 'CAFE jab' })).toEqual(['Café y jabón']);
     expect(await ids({ text: '790.0' })).toEqual(['Café y jabón']);
     expect(await ids({ text: '100%' })).toEqual([]);
+    // Lo escrito se lee como en Movimientos y en Buscar: también por la cuenta, el mes y el monto.
+    expect(await ids({ text: 'banco junio' })).toEqual(['Café y jabón', 'Reembolso']);
+    expect(await ids({ text: '12/6' })).toEqual(['Reembolso']);
     expect(await codeOf(R().candidates(id, 'no-existe', { limit: 1 }))).toBe('not_found');
 
     await R().match(id, [{ lineIds: [cheque.id], transactionIds: [old] }]);

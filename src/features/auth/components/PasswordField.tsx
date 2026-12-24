@@ -25,7 +25,13 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(fu
   ref,
 ) {
   return (
-    <Field id={id} label={label} error={error} help={meter ? <PasswordMeter password={value} /> : help}>
+    <Field
+      id={id}
+      label={label}
+      error={error}
+      // Con un error, el medidor diría lo mismo dos veces; vuelve en cuanto se escribe.
+      help={meter ? (error === undefined ? <PasswordMeter password={value} /> : undefined) : help}
+    >
       <Input
         ref={ref}
         name={id}
@@ -59,9 +65,7 @@ export function PasswordMeter({ password }: { password: string }) {
           <span key={i} className="auth-meter__seg" data-on={i <= m.filled || undefined} />
         ))}
       </span>
-      <span className="auth-meter__text">
-        {text} <span className="auth-meter__note">{t('auth.meter.note')}</span>
-      </span>
+      <span className="auth-meter__text">{text}</span>
       {/* Solo cambia 4 veces (por tramo): anunciar cada tecla sería ruido. */}
       <span className="visually-hidden" aria-live="polite">
         {m.level === 'empty' ? '' : t(`auth.meter.level.${m.level}`)}

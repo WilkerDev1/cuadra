@@ -1,5 +1,5 @@
 // /e/:wsId/cierres — lo que falta antes de cerrar, cada cosa con su enlace, y los cierres anteriores.
-import { CalendarDays, CircleCheck, CircleDashed } from 'lucide-react';
+import { CircleCheck, CircleDashed } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { formatCode, type CloseStep, type IsoDate, type MonthClose, type PeriodClosing } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -18,7 +18,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { hasKey, useT } from '../../../i18n';
 import { formatDate, formatPeriod, getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, Field, IconButton, Input, LeafRows, List, ListItem, PageHeader, Piece, Pieces, Skeleton, TintMark } from '../../../ui';
+import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, enterSaves, Field, FieldGroup, Input, LeafRows, List, ListItem, PageHeader, Piece, Pieces, Skeleton, TintMark } from '../../../ui';
 import { closingDefs } from '../data';
 import { isMonthEnd, stepHref, stepNames } from '../logic';
 import '../closing.css';
@@ -169,7 +169,6 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
   const notedOf = useNotedText();
   const landingOf = useLanding(ws);
   const [asking, setAsking] = useState(false);
-  const [dates, setDates] = useState(false);
   const name = nameOf(review.throughDate);
   const pending = review.steps.filter((s) => !s.done);
   // Lo que quedaba por hacer se escribe en el cierre: quien lo lea después sabe con qué se cerró.
@@ -181,7 +180,7 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
         <h2 id="cls-month" className="cls-month">
           {name}
         </h2>
-        {dates ? null : <IconButton icon={CalendarDays} label={t('closing.otherDate')} onClick={() => setDates(true)} />}
+        <DateField size="chip" aria-label={t('closing.date')} value={review.throughDate} onChange={onDate} today={today} min={bounds.min ?? undefined} max={bounds.max} />
       </div>
       <List label={t('closing.steps')}>
         {review.steps.map((s) => {
@@ -204,11 +203,6 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
           );
         })}
       </List>
-      {dates ? (
-        <Field label={t('closing.date')}>
-          <DateField value={review.throughDate} onChange={onDate} today={today} quick={false} min={bounds.min ?? undefined} max={bounds.max} />
-        </Field>
-      ) : null}
       <div className="cls-actions">
         <Button variant="filled" size="lg" onClick={() => setAsking(true)}>
           {pending.length === 0 ? t('closing.close', { name }) : t('closing.closeWith', { n: pending.length })}
@@ -258,17 +252,21 @@ function Past({ closings, latest, onReopened }: { closings: readonly PeriodClosi
   const password = useRef<HTMLInputElement>(null);
   const reopen = useCuadraMutation((c, x: { id: string; reason: string }) => c.closings.reopen(x.id, x.reason), { successToast: 'closing.reopened' });
 
+  // Comprobar la clave tarda: otro Enter mientras tanto no reabre dos veces.
+  const busy = useRef(false);
   const submit = async () => {
-    if (target === null) return;
+    if (target === null || busy.current) return;
     const why = reason.current?.value.trim() ?? '';
     if (why === '') {
       setErrors({ reason: t('errors.reason_required') });
       return reason.current?.focus();
     }
+    busy.current = true;
     if (auth.enabled) {
       try {
         await cuadra.auth.confirmPassword(password.current?.value ?? '');
       } catch (error) {
+        busy.current = false;
         setErrors({ password: errorMessage(error, t) });
         return password.current?.focus();
       }
@@ -277,6 +275,9 @@ function Past({ closings, latest, onReopened }: { closings: readonly PeriodClosi
       onSuccess: () => {
         setTarget(null);
         onReopened();
+      },
+      onSettled: () => {
+        busy.current = false;
       },
     });
   };
@@ -332,15 +333,17 @@ function Past({ closings, latest, onReopened }: { closings: readonly PeriodClosi
           confirmLoading={reopen.isPending}
           onConfirm={() => void submit()}
         >
-          <div className="cls-form">
-            <Field label={t('closing.reason')} error={errors.reason}>
-              <Input ref={reason} name="reason" maxLength={200} autoComplete="off" autoFocus />
-            </Field>
-            {auth.enabled ? (
-              <Field label={t('closing.password')} error={errors.password}>
-                <Input ref={password} type="password" name="password" autoComplete="current-password" />
+          <div onKeyDown={(e) => { if (enterSaves(e)) void submit(); }}>
+            <FieldGroup>
+              <Field label={t('closing.reason')} error={errors.reason}>
+                <Input ref={reason} name="reason" maxLength={200} autoComplete="off" autoFocus />
               </Field>
-            ) : null}
+              {auth.enabled ? (
+                <Field label={t('closing.password')} error={errors.password}>
+                  <Input ref={password} type="password" name="password" autoComplete="current-password" />
+                </Field>
+              ) : null}
+            </FieldGroup>
           </div>
         </Dialog>
       )}

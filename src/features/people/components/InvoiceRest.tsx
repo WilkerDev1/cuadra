@@ -8,11 +8,12 @@ import { RestPanel } from '../../../app/registry/inspector';
 import type { InvoiceOutlook, WaitingInvoice } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { Agenda, AmountText, Button, PersonMark, tap } from '../../../ui';
+import { AmountText, Button, PersonMark, tap } from '../../../ui';
 import { byDue } from '../logic/invoices';
 import { dueText } from '../logic/people';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
 import { usePaperWords, usePlace, useRemind } from '../use';
+import { Ahead } from './Ahead';
 import { PaperSheet } from './InvoicePiece';
 
 const NEXT = 6;
@@ -26,23 +27,18 @@ export function InvoiceRest({ outlook }: { outlook: InvoiceOutlook }) {
     <RestPanel title={t('contacts.today')}>
       <div className="ppl-today">
         {first === undefined ? <p className="ppl-today__none">{t('invoices.none.waiting')}</p> : <First w={first} today={outlook.date} />}
-        {rest.length === 0 ? null : (
-          <section aria-labelledby="ppl-next">
-            <h3 id="ppl-next">{t('contacts.today.next')}</h3>
-            <Agenda
-              items={rest.slice(0, NEXT).map((w) => ({
-                id: w.id,
-                day: w.dueDate === null ? '·' : formatShortDate(w.dueDate, outlook.date),
-                ...(w.dueDate === null ? {} : { date: w.dueDate }),
-                late: w.overdue,
-                title: w.contact?.name ?? t('invoices.noCustomer'),
-                meta: invoiceTitle({ kind: 'invoice', number: w.number }, t),
-                amount: <AmountText minor={w.pendingMinor} currency={currency} neutral />,
-                ...open(`facturas/${w.id}`),
-              }))}
-            />
-          </section>
-        )}
+        <Ahead
+          items={rest.slice(0, NEXT).map((w) => ({
+            id: w.id,
+            day: w.dueDate === null ? '·' : formatShortDate(w.dueDate, outlook.date),
+            ...(w.dueDate === null ? {} : { date: w.dueDate }),
+            late: w.overdue,
+            title: w.contact?.name ?? t('invoices.noCustomer'),
+            meta: invoiceTitle({ kind: 'invoice', number: w.number }, t),
+            amount: <AmountText minor={w.pendingMinor} currency={currency} neutral />,
+            ...open(`facturas/${w.id}`),
+          }))}
+        />
       </div>
     </RestPanel>
   );

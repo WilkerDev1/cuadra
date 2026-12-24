@@ -3,7 +3,8 @@
 import { Blocks, Bookmark, CalendarRange, Gavel, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 import { canVibrate } from '../../ui';
-import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasTouch, useAmountStyle, useCaptureKind, usePeriodUnit, useSingleKeys, useSystemKeypad, useThemeChoice, useWeekStart } from './lib/controls';
+import { BarCenter, BarPill } from '../../app/settings/PhoneBarPicture';
+import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasPhoneBar, hasTouch, useAmountStyle, useCaptureKind, usePeriodUnit, useSingleKeys, useSystemKeypad, useThemeChoice, useWeekStart } from './lib/controls';
 import { useBarValue, useCaptureValue, useCurrencyValue, useFieldsValue, useFormatsValue, useHomeValue, useModulesValue, usePeriodsValue, useRulesValue, useThemeValue, useVersionValue } from './lib/values';
 
 export const feature: FeatureModule = {
@@ -82,6 +83,7 @@ export const feature: FeatureModule = {
       },
     },
     { id: 'appearance.accent', section: 'appearance', labelKey: 'settings.accent', wordsKey: 'settings.accent.words', control: deviceChoice('accent', ['cuadra', 'space']) },
+    { id: 'appearance.phoneBar', section: 'appearance', labelKey: 'settings.phoneBar', wordsKey: 'settings.phoneBar.words', control: deviceChoice('phoneBar', ['center', 'pill'], { center: BarCenter, pill: BarPill }), available: hasPhoneBar },
     { id: 'appearance.text', section: 'appearance', labelKey: 'settings.textSize', wordsKey: 'settings.textSize.words', control: deviceChoice('textSize', ['normal', 'large', 'larger']) },
     { id: 'appearance.density', section: 'appearance', labelKey: 'settings.tableDensity', wordsKey: 'settings.tableDensity.words', control: deviceChoice('tableDensity', ['auto', 'compact', 'roomy']) },
     { id: 'appearance.motion', section: 'appearance', labelKey: 'settings.lessMotion', wordsKey: 'settings.lessMotion.words', control: deviceSwitch('lessMotion') },

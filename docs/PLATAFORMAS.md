@@ -56,6 +56,21 @@ El navegador y la app nativa son libros distintos, aunque estén en el mismo equ
 
 En Android, la copia de seguridad de Google no incluye el libro; el traspaso directo de un teléfono a otro, sí.
 
+## Dos ejecutables
+
+En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el ayudante que usan los programas de IA y la terminal ([ARCHITECTURE.md, 3.21](ARCHITECTURE.md)). Los dos van en la misma carpeta y uno sin el otro no conecta nada.
+
+| Sistema | Dónde queda `cuadra` | Estado |
+|---|---|---|
+| Linux, deb y rpm | `/usr/bin/cuadra`, ya en la ruta | El deb lleva los dos en `/usr/bin` (mirado por dentro). Sin instalar ninguno |
+| Linux, AppImage | Copia en `~/.local/share/app.cuadra.desktop/puente/bin/`, que se renueva al arrancar | Sin probar |
+| Windows | Copia en `%APPDATA%\app.cuadra.desktop\puente\bin\`. No se pone en el `PATH` | Solo se comprobaron los tipos |
+| macOS | Dentro de `Cuadra.app` | Solo se comprobaron los tipos. Antes de publicar el dmg universal hay que mirar que el ayudante lleve las dos arquitecturas (`lipo -info`) |
+
+- **Windows, antes de publicar.** El ayudante no comprueba de quién es la tubería antes de mandar la clave (en Linux y macOS sí se comprueba el usuario del socket): otro programa que la creara antes, con Cuadra cerrada, la recibiría.
+- **`pnpm tauri dev` no compila el ayudante.** Para probar las conexiones en desarrollo, antes: `cargo build --bin cuadra` dentro de `src-tauri`.
+- **Con otro identificador** (`--config '{"identifier":"app.cuadra.pruebas"}'`) la app usa otra carpeta de datos y no toca el libro de siempre. La entrada que escribe en los programas lleva entonces `CUADRA_ENLACE` con la ruta de su enlace.
+
 ## Compilar
 
 Hace falta en todos los sistemas: Node 26, pnpm (la versión de `packageManager` en `package.json`; `corepack enable` la instala) y Rust 1.90 o posterior con [rustup](https://rustup.rs). La primera compilación tarda varios minutos y ocupa unos gigas en `src-tauri/target`.
@@ -106,7 +121,7 @@ Arch:
 sudo pacman -S --needed base-devel webkit2gtk-4.1 openssl librsvg patchelf
 ```
 
-Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra`. Con esa variable, o sin composición acelerada por otra causa, las pantallas cambian sin animación, porque ahí WebKitGTK cierra la página al animar el cambio.
+Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra-app`. Con esa variable, o sin composición acelerada por otra causa, las pantallas cambian sin animación, porque ahí WebKitGTK cierra la página al animar el cambio.
 
 ### macOS
 

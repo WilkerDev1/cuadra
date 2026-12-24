@@ -4,8 +4,8 @@ import { t as translate } from '../../../i18n';
 import { paperSum, type BatchPaper, type PaperItem, type PaperRule } from '../../../core';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
-import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
-import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
+import { activeDayIndex, collapseTransfers, groupByDay, inARow, padSeq } from './days';
+import { filterChips, withSearchText, isDateLimited, setFieldCondition, toggle } from './filterChips';
 import {
   decodeBase64Url,
   encodeBase64Url,
@@ -156,6 +156,21 @@ describe('days', () => {
     expect(collapseTransfers([out, inn], ['a2']).map((r) => r.id)).toEqual(['o', 'i']);
   });
 
+  it('ordenados por otra cosa van seguidos, sin días, y la compra dividida es una fila', () => {
+    const split = (part: number) => ({ groupId: 'g', part, parts: 2, totalMinor: 900 });
+    const items = inARow([
+      row({ id: 'p2', date: '2026-11-23', amountMinor: 600, split: split(2) }),
+      row({ id: '1', date: '2026-11-24', amountMinor: 500 }),
+      row({ id: 'p1', date: '2026-11-23', amountMinor: 300, split: split(1) }),
+      row({ id: '2', date: '2026-11-22', amountMinor: 100 }),
+    ]);
+    // En el sitio de la primera parte que aparece y en el orden que venían, no por fecha.
+    expect(items.map((i) => (i.type === 'row' ? [i.row.id, i.row.amountMinor] : i.type))).toEqual([['p1', 900], ['1', 500], ['2', 100]]);
+    const first = items[0];
+    expect(first?.type === 'row' && first.parts?.map((p) => p.id)).toEqual(['p1', 'p2']);
+    expect(inARow([])).toEqual([]);
+  });
+
   it('cabecera activa y n.º', () => {
     const items = groupByDay([row({ id: '1', date: '2026-11-24' }), row({ id: '2', date: '2026-11-23' })], { hasMore: false });
     expect(activeDayIndex(items, [0, 2], 0)).toBe(0);
@@ -197,6 +212,57 @@ describe('filterChips', () => {
       expect(`${c.lead}${c.value}`, c.id).not.toContain('ledger.');
     }
     expect(filterChips({ ids: [], taxIds: [] }, base).map((c) => `${c.lead} ${c.value}`)).toEqual(['solo ninguno']);
+  });
+
+  it('lo escrito dice sus montos y fechas en fichas que se quitan solas', () => {
+    const read = { today: '2026-12-22', currency: { code: 'DOP', symbol: 'RD$', minorDigits: 2 as const } };
+    const chips = filterChips({ text: 'luz de 500 enero' }, { ...base, ...read });
+    expect(chips.map((c) => `${c.lead} ${c.value}`.trim())).toEqual(['con «luz»', 'de RD$500', 'en enero 2026']);
+    expect(chips.map((c) => c.without.text)).toEqual(['500 enero', 'luz de enero', 'luz de 500']);
+    expect(chips.every((c) => c.id.startsWith('text'))).toBe(true);
+    // Un día, un rango y varias palabras.
+    expect(phrase({ text: 'pago juana ayer' }, read)).toBe('con «pago juana» · el 21 dic');
+    expect(phrase({ text: 'mes pasado' }, read)).toBe('en noviembre 2026');
+    expect(phrase({ text: 'factura de luz 500' }, read)).toBe('con «factura de luz» · de RD$500');
+    expect(phrase({ text: 'pago 500 juana' }, read)).toBe('con «pago juana» · de RD$500');
+    // Sin monto ni fecha se dice como se escribió; quitar la última ficha no deja texto.
+    expect(phrase({ text: ' de la ' }, read)).toBe('con «de la»');
+    expect(filterChips({ text: '2150', incomplete: true }, { ...base, ...read })[0]!.without).toEqual({ incomplete: true });
+  });
+
+  it('las fichas cuentan como la consulta: el mes del espacio, y un nombre con número es un nombre', () => {
+    const read = { today: '2026-12-22', currency: { code: 'DOP', symbol: 'RD$', minorDigits: 2 as const } };
+    expect(phrase({ text: 'este mes' }, read)).toBe('en diciembre 2026');
+    // Con el mes empezando el 15, «este mes» es del 15 al 14: se dice como rango.
+    expect(phrase({ text: 'este mes' }, { ...read, rules: { monthStart: 15, weekStart: 1 } })).toBe('15 dic 2026 – 14 ene 2027');
+    const account = { id: 'a4', name: 'Caja 2' } as never;
+    expect(phrase({ text: 'caja 2' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2»');
+    expect(phrase({ text: 'caja 2' }, read)).toBe('con «caja» · de RD$2');
+    // Delante de un mes, el número es del nombre si lo completa; si no, es un día.
+    expect(phrase({ text: 'caja 2 marzo' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2» · en marzo 2026');
+    expect(phrase({ text: 'caja 2 marzo' }, read)).toBe('con «caja» · el 2 mar');
+    // Ni abre «Todo» por lo que solo parece una fecha.
+    const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };
+    const month: TxFilter = { period: { preset: 'this_month' } };
+    expect(withSearchText(month, 'obra enero 2025', clock, null).filter.period).toEqual({ preset: 'all' });
+    expect(withSearchText(month, 'obra 2025', clock, null, ['Obra 2025']).filter.period).toEqual({ preset: 'this_month' });
+  });
+
+  it('una fecha dicha fuera del periodo abre todas las fechas, y al quitarla vuelve', () => {
+    const month: TxFilter = { period: { preset: 'this_month' } };
+    const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };
+    const said = withSearchText(month, 'luz enero', clock, null);
+    expect(said).toEqual({ filter: { text: 'luz enero', period: { preset: 'all' } }, before: { preset: 'this_month' } });
+    // Sigue escribiendo: el periodo de antes no se pierde.
+    const more = withSearchText(said.filter, 'luz enero 500', clock, said.before);
+    expect(more.before).toEqual({ preset: 'this_month' });
+    expect(withSearchText(more.filter, 'luz', clock, more.before)).toEqual({ filter: { text: 'luz', period: { preset: 'this_month' } }, before: null });
+    expect(withSearchText(more.filter, '', clock, more.before)).toEqual({ filter: month, before: null });
+    // Lo que ya cae dentro no mueve nada.
+    expect(withSearchText(month, 'ayer', clock, null)).toEqual({ filter: { ...month, text: 'ayer' }, before: null });
+    // Quien cambió el periodo a mano se queda con el suyo.
+    const picked: TxFilter = { ...said.filter, period: { preset: 'last_year' } };
+    expect(withSearchText(picked, 'luz', clock, said.before).filter.period).toEqual({ preset: 'last_year' });
   });
 
   it('cambia y alterna', () => {

@@ -1,7 +1,7 @@
 // Ajustes por dentro: lo que se cambia se guarda al momento, se ve y se puede deshacer.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { concept, fillDate, keypad, pickAccount } from './helpers';
+import { concept, fillDate, keypad, pickAccount, titleMenu } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last().click();
@@ -18,7 +18,9 @@ test('un campo: añadir, renombrar, ordenar, apartar y eliminar opciones', async
   const box = main(page).getByRole('textbox', { name: 'Buscar o añadir' });
   await box.fill('EFECTIVO');
   await expect(options.locator('.ajfold')).toHaveCount(1);
-  await expect(main(page).getByRole('button', { name: 'Añadir' })).toBeDisabled();
+  await box.press('Enter');
+  await expect(main(page).getByText('Ya está en la lista.')).toBeVisible();
+  await expect(options.locator('.ajfold')).toHaveCount(1);
   await box.fill('Vale de regalo');
   await main(page).getByRole('button', { name: 'Añadir' }).click();
   await expect(row('Vale de regalo')).toBeVisible();
@@ -67,7 +69,7 @@ test('un campo: añadir, renombrar, ordenar, apartar y eliminar opciones', async
   await expect(row('Vale')).toBeVisible();
 });
 
-test('las vistas guardadas se renombran, se eliminan y vuelven', async ({ page, colmado }) => {
+test('las vistas guardadas se renombran, se eliminan y vuelven', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/ajustes/vistas`);
   const list = main(page).getByRole('region', { name: 'Movimientos' });
   const fold = (name: string) => list.getByRole('button', { name: new RegExp(`^${name}`) });
@@ -83,7 +85,8 @@ test('las vistas guardadas se renombran, se eliminan y vuelven', async ({ page, 
   await expect(fold('Los anulados')).toHaveAttribute('aria-expanded', 'true');
   await list.getByRole('button', { name: 'Abrir' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}/movimientos\\?`));
-  await expect(page.getByRole('heading', { level: 1, name: 'Movimientos' })).toBeAttached();
+  // Abierta, el título de Movimientos lleva el nombre de la vista.
+  await expect(titleMenu(page, mobile).getByRole('button', { name: 'Los anulados', exact: true })).toBeVisible();
 });
 
 test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve con el PIN', async ({ page, colmado, mobile }) => {

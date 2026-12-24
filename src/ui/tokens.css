@@ -103,6 +103,9 @@
   --band-now: var(--c-inverse-primary);
   --band-next: var(--c-secondary-container);
   --band-open: var(--c-surface-container-highest);
+  /* El ritmo de un periodo (`RhythmBars`): lo que entró y lo que salió, sin que el rojo mande */
+  --flow-in: var(--c-in);
+  --flow-out: color-mix(in oklab, var(--c-out) 68%, var(--c-surface));
   --c-focus: light-dark(var(--c-primary), var(--c-highlight));
   --c-scrim: rgb(6 20 12 / 0.45);
   --c-shadow: 9 32 20;
@@ -204,7 +207,7 @@
   --z-base: 0;  --z-sticky: 10;  --z-header: 20;  --z-nav: 30;  --z-fab: 40;
 
   /* ---------- Medidas de estructura ---------- */
-  --nav-h: 4.5rem;                /* barra inferior, sin el área segura */
+  --nav-h: 4rem;                  /* barra inferior, sin el área segura */
   --rail-w: 6rem;
   --rail-w-open: 15rem;
   --inspector-w: 23.75rem;

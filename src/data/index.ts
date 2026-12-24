@@ -6,7 +6,7 @@
 //   2. Candado 'cuadra-db' (navigator.locks); si otra pestaña lo tiene → onBlocked(takeOver).
 //   3. Worker con opfs-sahpool. 4. Si OPFS falla → ':memory:' + IndexedDB en el mismo worker.
 //   5. Copia automática en IndexedDB antes de migrar una BD existente. 6. migrate().
-import type { SqlDriver, SqlDriverInfo } from '../core/ports';
+import type { AgentLink, SqlDriver, SqlDriverInfo } from '../core/ports';
 import { DomainError } from '../core/errors';
 import { DataError } from './errors';
 import { migrate, type MigrateResult } from './migrate';
@@ -155,6 +155,12 @@ export async function nativeFileSaver(): Promise<NativeFileSaver | null> {
 /** Lo que la cáscara nativa ofrece a la interfaz (botón Atrás, tema, texto compartido); null en el navegador. */
 export async function openNativeShell(): Promise<NativeShell | null> {
   return isNative() ? (await import('./tauri/nativeShell')).createNativeShell() : null;
+}
+
+/** El puente con otras IA: solo en escritorio. En Android ningún programa de fuera puede llegar a él. */
+export async function openAgentLink(): Promise<AgentLink | null> {
+  const shell = await openNativeShell();
+  return shell?.platform === 'desktop' ? (await import('./tauri/agentLink')).createAgentLink() : null;
 }
 
 /** ¿Corre dentro de Tauri (escritorio o Android)? */

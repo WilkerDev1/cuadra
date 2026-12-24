@@ -1,0 +1,38 @@
+/* Lo que se crea en la pantalla, en la cabecera del teléfono: su nombre corto, al final de la fila del título. Se ve de
+   40 px y se toca de 48. */
+.ui-own { display: inline-flex; gap: 2px; }
+.ui-own button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1);
+  block-size: 2.5rem; border-radius: 1.25rem; white-space: nowrap;
+  background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-label-lg-em);
+  touch-action: manipulation; transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
+}
+.ui-own button::after { content: ""; position: absolute; inset: -0.25rem 0; }
+.ui-own svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); }
+.ui-own__main { padding-inline: 0.625rem 0.875rem; }
+.ui-own[data-split] .ui-own__main { border-start-end-radius: var(--shape-xs); border-end-end-radius: var(--shape-xs); padding-inline-end: 0.625rem; }
+.ui-own .ui-own__more { inline-size: 2.25rem; border-start-start-radius: var(--shape-xs); border-end-start-radius: var(--shape-xs); }
+/* En un teléfono estrecho, el aire se lo quedan las pestañas de al lado. */
+@container page (width < 24.5rem) {
+  .ui-own .ui-own__main { gap: 0.125rem; padding-inline: 0.5rem 0.625rem; }
+  .ui-own[data-split] .ui-own__main { padding-inline-end: 0.5rem; }
+  .ui-own .ui-own__more { inline-size: 2rem; }
+}
+.ui-own button:active { border-radius: var(--shape-md); }
+.ui-own .ui-own__more:has(+ :popover-open) { border-radius: 1.25rem; }
+.ui-own .ui-own__more:has(+ :popover-open) svg { rotate: 180deg; }
+
+/* Sitios a los que ir, de dos en dos */
+.ui-links { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--s-1); }
+.ui-links > li { display: grid; min-inline-size: 0; }
+.ui-links__tile {
+  display: flex; align-items: center; gap: var(--s-3); min-inline-size: 0; min-block-size: 3.5rem; padding: var(--s-2) var(--s-3);
+  border-radius: var(--shape-lg); background-color: var(--card); color: var(--c-on-surface); text-align: start; text-decoration: none;
+  transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
+}
+.ui-links__tile:active { border-radius: var(--shape-sm); }
+.ui-links__tile svg { flex: none; inline-size: var(--icon-nav); block-size: var(--icon-nav); color: var(--c-on-surface-variant); }
+.ui-links__name { flex: 1; min-inline-size: 0; font: var(--type-label-lg); font-weight: var(--w-strong); overflow-wrap: break-word; }
+.ui-links__tile[aria-current] { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.ui-links__tile[aria-current] svg { color: inherit; }
+@media (forced-colors: active) { .ui-links__tile { border: 1px solid ButtonBorder; } .ui-links__tile[aria-current] { border-color: Highlight; } }

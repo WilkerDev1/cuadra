@@ -88,6 +88,7 @@ export default {
   'errors.ecf_invalid': 'No se pudo leer ese comprobante electrónico.',
   'errors.ecf_invalid.no_link': 'Ahí no hay un enlace de la DGII.',
   'errors.ecf_invalid.several': 'En la foto hay dos facturas. Usa una por foto.',
+  'errors.ecf_invalid.several_pdf': 'En el PDF hay dos facturas. Anótalas una por una.',
   'errors.ecf_invalid.direction': 'Ese comprobante no es de este movimiento.',
   'errors.period_closed': 'Esa fecha está en un periodo cerrado.',
   'errors.period_closed.paper': 'Su comprobante se informa en {month}, que está cerrado.',

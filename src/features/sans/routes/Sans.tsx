@@ -56,7 +56,7 @@ export function Component() {
   return (
     <div className="sans">
       {/* Sin ninguno, se crea desde las piezas: la cabecera no lo repite. */}
-      <PageHeader title={t('sans.title')} {...(open.length === 0 ? {} : { create: { label: t('sans.add'), onSelect: () => go(newSanPath(ws)) } })} />
+      <PageHeader title={t('sans.title')} {...(open.length === 0 ? {} : { create: { label: t('sans.add'), short: t('sans.add.short'), at: 'title', onSelect: () => go(newSanPath(ws)) } })} />
       {open.length === 0 ? (
         <Start
           ask={t('sans.start')}

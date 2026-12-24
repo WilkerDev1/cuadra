@@ -93,7 +93,7 @@ test('con el archivo: se anota lo que falta, se deja fuera lo devuelto, se termi
 
   // Desde el movimiento se vuelve a ella, y ahí se dice por qué ya no cambia.
   await main.getByRole('link', { name: /COMISION POR TRANSFERENCIA ACH/ }).first().click();
-  const movement = sheet(page, mobile, 'Movimiento');
+  const movement = sheet(page, mobile, 'Salida');
   await expect(movement.getByText(/Está conciliado con el banco/)).toBeVisible();
   await expect(movement.getByRole('button', { name: 'Reabrir' })).toBeVisible();
   await movement.getByRole('link', { name: 'Ver la conciliación' }).click();
@@ -115,7 +115,7 @@ test('a mano: se escribe lo que dice el banco, se marca lo que pasó y se termin
   await expect(ask.getByRole('textbox', { name: 'Lo que se debe' })).toBeFocused();
   await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill(typed(owed));
   // Con la cifra puesta se ve hacia qué lado es. Un menos lo cambia a favor, y se vuelve con el botón.
-  const side = ask.getByRole('radiogroup', { name: 'Sentido del saldo' });
+  const side = ask.getByRole('radiogroup', { name: 'Ese dinero' });
   await expect(side.getByRole('radio', { name: 'Debo' })).toBeChecked();
   await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill(`-${typed(owed)}`);
   await expect(side.getByRole('radio', { name: 'Tengo' })).toBeChecked();
@@ -187,7 +187,7 @@ test('lo emparejado a mano entra en la misma cola: Z deshace eso, no lo anterior
   await chooseItem(page, 'Emparejar a mano');
   const pairing = sheet(page, mobile, 'Emparejar');
   // Se busca por lo que dice o por el monto, y lo elegido sigue ahí al buscar otra cosa.
-  await pairing.getByRole('searchbox').fill('1,234.5');
+  await pairing.getByRole('searchbox').fill('1,234.56');
   await expect(pairing.getByRole('checkbox')).toHaveCount(1);
   await pairing.getByRole('checkbox', { name: /Pago suelto/ }).click();
   await pairing.getByRole('searchbox').fill('nada que se llame así');

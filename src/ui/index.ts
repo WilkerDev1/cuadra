@@ -3,7 +3,7 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, ctrlEnterSaves, enterSaves, focusFirstInvalid, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
 export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
@@ -17,8 +17,11 @@ export { Fab, Toolbar } from './primitives/Fab';
 export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitives/Fab';
 
 // Estructura
-export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, Skeleton } from './primitives/Layout';
+export { PageActionsSlot, PageHeader, Stack, Card, Banner, Skeleton } from './primitives/Layout';
 export type { PageHeaderProps, StackProps, CardProps, BannerProps, SkeletonProps } from './primitives/Layout';
+export { useInBarMenu } from './primitives/barItems';
+export { LinkTile, LinkTiles } from './primitives/LinkTiles';
+export type { LinkTileProps } from './primitives/LinkTiles';
 export { PageCreateButton } from './primitives/PageCreate';
 export type { PageCreate } from './primitives/PageCreate';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
@@ -31,12 +34,12 @@ export { Table, sortRows } from './primitives/Table';
 export type { TableProps, TableColumn, TableSort } from './primitives/Table';
 
 // Elegir y escribir
-export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
-export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
+export { Chip, ToggleGrid, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
+export type { ChipProps, ToggleGridProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
 export { Field, FieldAction, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
 export { DateField, DateRulesProvider, DayShelf } from './primitives/DateField';
-export { TextList } from './primitives/TextList';
+export { cleanList, TextList } from './primitives/TextList';
 export { EditableRows } from './primitives/EditableRows';
 export { SortGrip, useSortable } from './primitives/Sortable';
 export { mergeOrder } from './primitives/order';
@@ -74,6 +77,7 @@ export { LoadingIndicator, Progress } from './primitives/Progress';
 export { Disclosure } from './primitives/Disclosure';
 export type { DisclosureProps } from './primitives/Disclosure';
 export { Meter } from './primitives/Meter';
+export { Slider, type SliderProps } from './primitives/Slider';
 export type { MeterProps } from './primitives/Meter';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
 
@@ -87,6 +91,8 @@ export { Agenda } from './domain/Agenda';
 export type { AgendaItem } from './domain/Agenda';
 export { DayStrip } from './domain/DayStrip';
 export type { DayStripProps, StripDay } from './domain/DayStrip';
+export { RhythmBars } from './domain/RhythmBars';
+export type { RhythmBarsProps, RhythmColumn, RhythmRange } from './domain/RhythmBars';
 export { SumBand, SumBands } from './domain/SumBand';
 export type { SumBandProps, SumPart, SumPiece, SumTone } from './domain/SumBand';
 export { WideRow } from './domain/WideRow';
@@ -96,6 +102,8 @@ export type { MovementRowProps } from './domain/MovementRow';
 export { SelectionBar } from './domain/SelectionBar';
 export type { SelectionAction, SelectionBarProps } from './domain/SelectionBar';
 export { Detail, DetailData, DetailHistory, DetailSection } from './domain/Detail';
+export { MoneyPath } from './domain/MoneyPath';
+export type { PathEnd } from './domain/MoneyPath';
 export type { DetailAction, DetailProps, DetailRow } from './domain/Detail';
 export { MoneyNotes } from './domain/MoneyNotes';
 export type { MoneyNotesProps } from './domain/MoneyNotes';
@@ -114,7 +122,7 @@ export { personInitials } from './domain/personInitials';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
-export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
+export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, AccountMark, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
 export type { StampProps, StampSlotProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
 export { FieldInput, FilterChips, PeriodPicker, FIELD_TYPE_ICON } from './domain/Filters';
 export type { FieldInputProps, FilterChipsProps, ActiveFilter, PeriodPickerProps } from './domain/Filters';
@@ -132,7 +140,9 @@ export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
 export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
-export { Projection, ProjectionTable } from './charts/Projection';
+export { Trend } from './charts/Glance';
+export type { TrendPoint, TrendProps } from './charts/Glance';
+export { Projection } from './charts/Projection';
 export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';

@@ -18,8 +18,7 @@
 //     routes: [
 //       { path: 'nuevo', scope: 'workspace', presentation: 'sheet', titleKey: 'capture.new.title',
 //         lazy: () => import('./routes/QuickEntry') },                // el módulo exporta `Component`
-//       // `fab: false`: la pantalla ya tiene su acción principal y el botón flotante «Anotar» estorbaría (solo móvil).
-//       { path: 'captura', scope: 'workspace', titleKey: 'capture.many.title', fab: false,
+//       { path: 'captura', scope: 'workspace', titleKey: 'capture.many.title',
 //         lazy: () => import('./routes/Many') },
 //     ],
 //
@@ -94,8 +93,6 @@ export interface FeatureRoute {
   sheetHeight?: 'half' | 'tall' | 'full';
   /** Clave i18n del título: encabezado de la hoja y título del documento. */
   titleKey?: string;
-  /** `false`: sin el botón flotante «Anotar» en móvil, porque la pantalla ya tiene su acción principal. */
-  fab?: false;
   /**
    * Qué lista va detrás de una hoja abierta por enlace directo (`facturas`, relativo al espacio; `''` = inicio). Sin
    * decirlo es la página más cercana por arriba: `movimientos/:txId` → `movimientos`.
@@ -103,10 +100,15 @@ export interface FeatureRoute {
   behind?: string;
   /** También se abre con el aparato prestado. No puede enseñar nada que no haya escrito quien lo tiene. */
   whileLent?: true;
+  /**
+   * Con algo escrito sin guardar, pedirle a la misma hoja otra cosa por la dirección (`?editar=`) pregunta antes. Sin esto
+   * se cambia sin más: cobrarle a otro desde la lista de al lado.
+   */
+  keepsDraft?: true;
 }
 
 /** Lo que cada ruta lleva en `handle` (lo pone `router.tsx` a partir de `FeatureRoute`). */
-export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'fab' | 'behind'> {
+export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'behind' | 'keepsDraft'> {
   presentation: 'page' | 'sheet' | 'task';
   /** La pantalla de una página, para pintarla también detrás de una hoja. */
   screen?: () => ComponentType;
@@ -125,7 +127,7 @@ export interface NavEntry {
   to: string;
   /** Otras rutas que son de esta pantalla aunque no cuelguen de `to`: el mayor y los asientos son de Libros. */
   covers?: readonly string[];
-  /** Nombre de la pantalla: búsqueda, página «Más» y atajos. */
+  /** Nombre de la pantalla: búsqueda, la puerta del espacio y atajos. */
   labelKey: string;
   /** Nombre corto en las pestañas del destino. Por defecto, `labelKey`. */
   tabKey?: string;
@@ -138,7 +140,7 @@ export interface NavEntry {
   goKey?: string;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;
-  /** Id de la sección que la contiene: se encuentra en la búsqueda y en «Más», pero no lleva pestaña propia. */
+  /** Id de la sección que la contiene: se encuentra en la búsqueda y en la puerta del espacio, pero no lleva pestaña propia. */
   within?: string;
 }
 
@@ -217,8 +219,8 @@ export type SettingControl =
   | { kind: 'switch'; use: (wsId: Id | undefined) => readonly [boolean | undefined, (on: boolean) => void] }
   | {
       kind: 'choice';
-      /** De 2 a 5 salen como `ButtonGroup`; más, como `Select`. */
-      options: readonly { value: string; labelKey: string; icon?: LucideIcon }[];
+      /** De 2 a 5 salen como `ButtonGroup`; más, como `Select`; con `picture` (un dibujo de lo que se elige), como piezas. */
+      options: readonly { value: string; labelKey: string; icon?: LucideIcon; picture?: ComponentType }[];
       /** Nombre de un valor guardado que no está entre las opciones (`{n}`): sale como una más mientras siga puesto. */
       otherKey?: string;
       use: (wsId: Id | undefined) => readonly [string | undefined, (value: string) => void];

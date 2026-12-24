@@ -255,6 +255,7 @@
 .hormiga { display: grid; gap: var(--s-3); }
 .hormiga__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
 .hormiga__cap { justify-self: start; }
+.hormiga-cap { display: grid; gap: var(--s-5); }
 .hormiga__sum { display: grid; justify-items: start; gap: var(--s-1); padding-block-end: var(--s-3); }
 
 /* El libro que empieza: el eje de las barras sin barras, y luego la hoja con lo que hay */

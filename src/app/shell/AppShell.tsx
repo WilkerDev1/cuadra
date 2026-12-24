@@ -4,30 +4,31 @@ import { useT } from '../../i18n';
 import { PageActionsSlot } from '../../ui';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
 import { SpaceDateRules } from '../data/SpaceDateRules';
-import { useDestinations, useQuickActions, useSettingsSections } from '../registry/hooks';
+import { useDestinations, useSettingsSections } from '../registry/hooks';
 import { InspectorContext } from '../registry/inspector';
 import { entryKey, trailOf } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { useBreakpoint, type Breakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
-import { Anotar } from './Anotar';
 import { useArrival } from './leaveTo';
-import { NavBar } from './NavBar';
 import { locate, tabFor, tabsOf } from './navigation';
 import { PageAt } from './PageAt';
+import { PhoneBar } from './PhoneBar';
+import { PhoneTop, type PhoneSpot } from './PhoneTop';
 import { Rail } from './Rail';
 import { RouteSheet } from './RouteSheet';
 import { SectionTabs } from './SectionTabs';
 import { ShellBanners } from './ShellBanners';
 import { ShellChrome } from './ShellChrome';
 import { SkipLink } from './SkipLink';
-import { TopBar } from './TopBar';
+import { usePhoneFrame } from './usePhoneFrame';
 import { useRouteEffects } from './useRouteEffects';
+import { useRememberOpened } from '../data/recent';
 import { useSpaceAccent } from './useSpaceAccent';
 import './shell.css';
 
 /**
- * Marco de las rutas de un espacio (`/e/:wsId`): encabezado, barra inferior y botón flotante en móvil; riel desde
+ * Marco de las rutas de un espacio (`/e/:wsId`): cabecera y barra en el teléfono (`PhoneTop`, `PhoneBar`); riel desde
  * 600 px (se abre desde 1024) y, desde 1280, inspector fijo. Las rutas con `presentation: 'sheet'` salen como hoja o
  * inspector, con su página detrás: cuál, lo dice el rastro de cada entrada del historial (`registry/trail.ts`).
  */
@@ -35,6 +36,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const t = useT();
   const { wsId = '' } = useParams();
   const location = useLocation();
+  useRememberOpened(location.pathname);
   const matches = useMatches();
   const outlet = useOutlet();
   const navigationType = useNavigationType();
@@ -53,12 +55,15 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
 
   // Panel fijo: el aside existe siempre en ancho amplio; la columna solo se abre mientras alguien lo ocupa.
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  // Los botones de la página: en la barra de arriba en el teléfono, en la fila de las pestañas en lo demás.
+  const shell = useRef<HTMLDivElement>(null);
+  // Los botones de la página: en la cabecera en el teléfono, en la fila de las pestañas en lo demás.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const bar = breakpoint === 'compact';
-  // Lo que se crea en la página flota en la esquina; en el teléfono esa esquina es de «Anotar».
+  const layout = useUiStore((s) => s.prefs.phoneBar);
+  // Lo que se crea en la página: en la esquina o, en el teléfono, al final de la fila del título.
   const [corner, setCorner] = useState<HTMLElement | null>(null);
-  const actionsSlot = useMemo(() => ({ at: slot, bar, create: corner }), [slot, bar, corner]);
+  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const actionsSlot = useMemo(() => ({ at: slot, bar, create: corner, title: heading }), [slot, bar, corner, heading]);
   const [claims, setClaims] = useState(0);
   const claim = useCallback(() => {
     setClaims((n) => n + 1);
@@ -86,26 +91,26 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const place = useMemo(() => locate(destinations, wsSettings, pagePath, wsId), [destinations, wsSettings, pagePath, wsId]);
   const destination = destinations.find((d) => d.id === place?.destination);
   const tabs = tabsOf(destination);
-  const inMore = pagePath === `/e/${wsId}/mas`;
+  const active = place?.destination ?? null;
+  // En el teléfono el título lo pone el marco, menos en Inicio, que es el propio espacio.
+  const spot: PhoneSpot | null = destination === undefined || place?.section == null || destination.id === 'home' ? null : { destination, tabs, current: tabFor(tabs, place.section) };
+  const titled = bar ? spot !== null : place?.section != null && tabs.length > 0;
   const railOpen = useRailOpen(breakpoint);
-  // En Ajustes y en «Más» no se anota nada: el botón solo taparía la lista.
-  const canRecord = useQuickActions().length > 0;
-  const showFab = pageHandle?.fab !== false && !missing && !inMore && place?.destination !== 'settings' && canRecord;
 
   useRouteEffects(main, { page, covered: isSheet, titleKey: missing ? 'common.wsMissing.title' : pageHandle?.titleKey });
+
+  usePhoneFrame(shell, bar, pagePath);
 
   return (
     <SpaceDateRules ws={missing ? '' : wsId}>
       <InspectorContext.Provider value={inspector}>
-        <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab ? '' : undefined}>
+        <div ref={shell} className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-bar={layout} data-rows={spot === null ? 1 : 2}>
           <SkipLink target={main} />
-          <TopBar {...(bar ? { actions: setSlot } : {})} />
-          <Rail wsId={wsId} active={place?.destination ?? null} open={railOpen} />
-          <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
+          {bar ? <PhoneTop wsId={wsId} layout={layout} active={active} spot={missing ? null : spot} actions={setSlot} own={setCorner} heading={setHeading} /> : null}
+          <Rail wsId={wsId} active={active} open={railOpen} />
+          <main id="main" ref={main} className="shell-main" data-sections={titled ? '' : undefined}>
             <ShellBanners />
-            {destination !== undefined && place?.section != null && tabs.length > 0 ? (
-              <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
-            ) : null}
+            {bar || !titled || destination === undefined || place?.section == null ? null : <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} actions={setSlot} />}
             {bar ? null : <div ref={setCorner} className="shell-create" />}
             <PageActionsSlot value={actionsSlot}>
               {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
@@ -117,8 +122,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
             aria-label={t('common.inspector.label')}
             hidden={claims === 0}
           />
-          {showFab ? <Anotar variant="float" /> : null}
-          <NavBar wsId={wsId} active={inMore ? 'more' : (place?.destination ?? null)} />
+          {bar ? <PhoneBar wsId={wsId} layout={layout} active={active} /> : null}
           {trail === null ? null : (
             <RouteSheet trail={trail} handle={handle} main={main}>
               {outlet}

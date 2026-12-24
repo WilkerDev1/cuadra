@@ -7,10 +7,11 @@ import { RestPanel } from '../../../app/registry/inspector';
 import type { ContactSummary, PeopleOutlook } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { Agenda, AmountText, Button, LeafRows, tap } from '../../../ui';
+import { AmountText, Button, LeafRows, tap } from '../../../ui';
 import { agendaOf, type AgendaItem } from '../logic/agenda';
 import { dueText, remindedText, statementLabel } from '../logic/people';
 import { sideWord, usePlace, useRemind } from '../use';
+import { Ahead } from './Ahead';
 import { WhoMark } from './WhoMark';
 
 const LINES = 4;
@@ -27,23 +28,18 @@ export function TodayPanel({ outlook, items }: { outlook: PeopleOutlook; items: 
     <RestPanel title={t('contacts.today')}>
       <div className="ppl-today">
         {first === undefined ? <p className="ppl-today__none">{t('contacts.today.none')}</p> : <First item={first} contact={items.find((c) => c.id === first.part.contactId)} today={outlook.date} />}
-        {next.length === 0 ? null : (
-          <section aria-labelledby="ppl-next">
-            <h3 id="ppl-next">{t('contacts.today.next')}</h3>
-            <Agenda
-              items={next.map((a) => ({
-                id: `${a.side}${a.part.when}${a.part.who}`,
-                day: formatShortDate(a.date, outlook.date),
-                date: a.date,
-                late: a.when === 'overdue',
-                title: a.part.name,
-                meta: sideWord(a.side),
-                amount: <AmountText minor={a.minor} currency={currency} neutral />,
-                ...open(pathOf(a)),
-              }))}
-            />
-          </section>
-        )}
+        <Ahead
+          items={next.map((a) => ({
+            id: `${a.side}${a.part.when}${a.part.who}`,
+            day: formatShortDate(a.date, outlook.date),
+            date: a.date,
+            late: a.when === 'overdue',
+            title: a.part.name,
+            meta: sideWord(a.side),
+            amount: <AmountText minor={a.minor} currency={currency} neutral />,
+            ...open(pathOf(a)),
+          }))}
+        />
       </div>
     </RestPanel>
   );

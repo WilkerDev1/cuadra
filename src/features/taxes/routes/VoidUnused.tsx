@@ -10,7 +10,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { parseVoucher, type VoidedUnused } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, DateField, Field, FieldGroup, Input, List, ListItem, Select, SheetSave } from '../../../ui';
+import { Banner, Button, DateField, Dialog, Field, FieldGroup, Input, List, ListItem, Select, SheetSave } from '../../../ui';
 import { focusBad } from '../components/bits';
 import { VOID_CODES } from '../words';
 import '../taxes.css';
@@ -25,6 +25,8 @@ export function Component() {
   const [code, setCode] = useState('4');
   const [date, setDate] = useState<string>(today);
   const [tried, setTried] = useState(false);
+  /** El rango que se va a anular, a la espera del sí. */
+  const [ask, setAsk] = useState<{ n: number; from: string; to: string } | null>(null);
   const go = useGo();
   const pushToast = useUiStore((s) => s.pushToast);
   const run = useCuadraMutation((c, i: { from: string; to: string; date: string; code: number }) => c.fiscal.voidUnused(ws, i), { errorToast: false });
@@ -41,7 +43,15 @@ export function Component() {
     focusBad(e.currentTarget);
     setTried(true);
     if (!a.ok || (b !== null && !b.ok) || date === '') return;
-    run.mutate({ from: a.value.value, to: b === null ? a.value.value : b.value.value, date, code: Number(code) }, {
+    const last = b === null ? a.value : b.value;
+    const range = { from: a.value.value, to: last.value, n: last.sequence - a.value.sequence + 1 };
+    // Un rango que no puede ser lo dice el núcleo, sin preguntar nada: no escribe ni uno.
+    if (last.type.code === a.value.type.code && a.value.type.series === 'B' && range.n >= 1 && range.n <= 1000) setAsk(range);
+    else send(range);
+  };
+  const send = ({ from, to }: { from: string; to: string }) => {
+    setAsk(null);
+    run.mutate({ from, to, date, code: Number(code) }, {
       onSuccess: ({ value }) => {
         if (value.count > 0) pushToast({ message: 'taxes.toast.unused', params: { n: value.count } });
         sheet.setDirty(false);
@@ -58,7 +68,6 @@ export function Component() {
         <Field label={t('invoices.void.code')}><Select value={code} onChange={edit(setCode)} options={VOID_CODES.map((c) => ({ value: String(c), label: t(`invoices.void.code.${c}`) }))} /></Field>
         <Field label={t('taxes.unused.date')}><DateField value={date} today={today} max={today} onChange={edit(setDate)} /></Field>
       </FieldGroup>
-      <p className="tx-note">{t('taxes.unused.note')}</p>
       {run.error === null ? null : <Banner tone="error">{errorMessage(run.error, t)}</Banner>}
       {used.length === 0 ? null : (
         <div className="tx-used" role="alert">
@@ -71,7 +80,10 @@ export function Component() {
           </List>
         </div>
       )}
-      <SheetSave><Button type="submit" variant="primary" size="lg" fullWidth loading={run.isPending}>{t('taxes.unused.title')}</Button></SheetSave>
+      <SheetSave><Button type="submit" variant="danger" size="lg" fullWidth loading={run.isPending}>{t('taxes.unused.title')}</Button></SheetSave>
+      {ask === null ? null : (
+        <Dialog open variant="destructive" onClose={() => setAsk(null)} title={t('taxes.unused.ask', { n: ask.n })} description={t(ask.n === 1 ? 'taxes.unused.ask.one' : 'taxes.unused.ask.range', ask)} confirmLabel={t('taxes.unused.save', { n: ask.n })} onConfirm={() => send(ask)} />
+      )}
     </form>
   );
 }
