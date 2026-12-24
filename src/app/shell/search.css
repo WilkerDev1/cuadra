@@ -1,10 +1,9 @@
 /* Buscar. El panel nace del botón: `CommandPalette` pone dónde (`--x`, `--y`, `--w`, `--h`) y de qué hueco (`--from`), y aquí
-   solo crece el recorte. La lupa del panel cae sobre la del botón: `.search__bar` y `searchPlace.ts` llevan los mismos números. */
+   solo crece el recorte. `--h` es lo más que puede medir: el diálogo es ese sitio, y la hoja, lo que lleva dentro. La lupa del panel cae sobre la del botón: `.search__bar` y `searchPlace.ts` llevan los mismos números. */
 .search {
   position: fixed; inset: var(--y) auto auto var(--x);
   inline-size: var(--w); block-size: var(--h); max-inline-size: none; max-block-size: none;
-  margin: 0; padding: 0; border: 0; overflow: hidden; overscroll-behavior: contain;
-  border-radius: var(--shape-xl); background: var(--c-surface-container-low); color: var(--c-on-surface); box-shadow: var(--elev-4);
+  margin: 0; padding: 0; border: 0; overflow: visible; background: none; color: var(--c-on-surface);
   --out: var(--s-16);                       /* la sombra cae fuera: el recorte abierto llega más allá del borde */
   clip-path: var(--from, inset(calc(-1 * var(--out)) round calc(var(--shape-xl) + var(--out))));
   opacity: 0;
@@ -15,8 +14,9 @@
   @starting-style { clip-path: var(--from, inset(calc(-1 * var(--out)) round calc(var(--shape-xl) + var(--out)))); opacity: 0; }
 }
 /* En el teléfono la hoja es toda la pantalla y lo de dentro, lo que el teclado deja a la vista: mientras sube no asoma nada */
-.search[data-full] { inset: 0; inline-size: 100%; block-size: 100%; border-radius: 0; box-shadow: none; --out: 0px; }
-.search[data-full] .search__in { block-size: var(--h); margin-block-start: var(--y); }
+.search[data-full] { inset: 0; inline-size: 100%; block-size: 100%; overflow: hidden; background: var(--c-surface-container-low); --out: 0px; }
+.search[data-full] .search__in { block-size: var(--h); max-block-size: none; min-block-size: 0; margin-block-start: var(--y); border-radius: 0; box-shadow: none; }
+.search[data-full] .search__in::before { content: none; }
 .search[data-full][open] { clip-path: inset(0 round 0px); }
 .search[data-gone] { transition: none; }
 .search::backdrop { background: var(--c-scrim); opacity: 0; overflow: hidden; overscroll-behavior: contain; transition: opacity var(--motion-effects), display var(--dur-spatial) allow-discrete, overlay var(--dur-spatial) allow-discrete; }
@@ -26,7 +26,14 @@
 /* Sin mover nada: aparece puesto */
 @media (prefers-reduced-motion: reduce) { .search, .search[open] { clip-path: none; @starting-style { clip-path: none; } } }
 
-.search__in { container: search / inline-size; display: flex; flex-direction: column; block-size: 100%; }
+/* Mide lo que lleva. `--held`: el alto que ya tenía, que no suelta mientras se escribe (`useCalmHeight`) */
+.search__in {
+  container: search / inline-size; position: relative; isolation: isolate; display: flex; flex-direction: column;
+  max-block-size: 100%; min-block-size: min(100%, max(16rem, var(--held, 0rem))); overscroll-behavior: contain;
+  border-radius: var(--shape-xl); background: var(--c-surface-container-low); box-shadow: var(--elev-4);
+}
+/* Al encoger, el borde de abajo sube deslizándose: es esta copia de la hoja, detrás de lo de dentro. Su mitad de arriba no se ve */
+.search__in::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: inherit; box-shadow: inherit; clip-path: inset(50% calc(-1 * var(--out)) calc(-1 * var(--out))); }
 
 /* ───────────── El campo ───────────── */
 .search__bar { flex: none; display: flex; align-items: center; min-block-size: 4rem; padding-inline: var(--s-4) var(--s-2); }
@@ -55,7 +62,7 @@
 .search__kinds .ui-chip--choice { background-color: var(--c-surface-container-highest); }
 
 /* ───────────── La lista ───────────── */
-.search__body { flex: 1; min-block-size: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.search__body { flex: 1 1 auto; min-block-size: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .search__list { min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom)); scroll-padding-block: var(--s-10); --above: 0rem; --below: 0rem; mask-image: linear-gradient(to bottom, transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
 .search__list[data-above] { --above: var(--s-4); }
 .search__list[data-below] { --below: var(--s-10); }
@@ -182,7 +189,7 @@
 }
 
 @media (forced-colors: active) {
-  .search { border: 1px solid CanvasText; }
+  .search__in { border: 1px solid CanvasText; }
   .search__opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .search__tile, .search__best, .search__card { border: 1px solid CanvasText; }
   .search mark { background: Mark; color: MarkText; }

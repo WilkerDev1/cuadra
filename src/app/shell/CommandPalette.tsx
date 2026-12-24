@@ -114,8 +114,21 @@ export function CommandPalette() {
     [close],
   );
 
+  // El diálogo guarda el sitio de la hoja más alta: tocar debajo de la hoja también es tocar fuera.
+  const pressed = useRef(false);
   return (
-    <dialog ref={ref} className="search" data-full={compact || undefined} aria-label={t('common.nav.search')} onClose={close} {...htmlAttrs({ closedby: 'any' })}>
+    <dialog
+      ref={ref}
+      className="search"
+      data-full={compact || undefined}
+      aria-label={t('common.nav.search')}
+      onClose={close}
+      onPointerDown={(e) => (pressed.current = e.target === e.currentTarget)}
+      onClick={(e) => {
+        if (pressed.current && e.target === e.currentTarget) close();
+      }}
+      {...htmlAttrs({ closedby: 'any' })}
+    >
       {live ? <SearchBody key={turn} input={input} breakpoint={breakpoint} open={open} close={close} leaveTo={leaveTo} /> : null}
     </dialog>
   );
@@ -371,8 +384,10 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
       </div>
     );
 
+  const sheet = useCalmHeight(`${text} ${only ?? ''}`, settled, !compact);
+
   return (
-    <div className="search__in">
+    <div ref={sheet} className="search__in">
       <div className="search__bar">
         {keys ? <Search aria-hidden className="search__lens" /> : <IconButton label={t('common.close')} icon={ArrowLeft} tooltip={false} onClick={close} />}
         <input
@@ -530,6 +545,47 @@ function useLate(on: boolean, ms: number, about?: string): boolean {
     };
   }, [on, ms, key]);
   return on && late === key;
+}
+
+/** Con esto sin escribir, ya se puede encoger. */
+const CALM_MS = 600;
+
+/**
+ * El alto de la hoja: crece en cuanto hace falta y encoge solo al parar de escribir, una vez por búsqueda. Mientras se
+ * escribe, y al ir de una fila a otra, guarda el que tenía: nada salta en cada letra.
+ */
+function useCalmHeight(about: string, ready: boolean, on: boolean): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null || !on) return;
+    const sizes = new ResizeObserver(() => el.style.setProperty('--held', `${el.offsetHeight}px`));
+    sizes.observe(el);
+    return () => {
+      sizes.disconnect();
+      el.style.removeProperty('--held');
+    };
+  }, [on]);
+  useEffect(() => {
+    if (!on || !ready) return;
+    const id = window.setTimeout(() => {
+      const el = ref.current;
+      if (el === null) return;
+      const was = el.offsetHeight;
+      el.style.setProperty('--held', '0rem');
+      const now = el.offsetHeight;
+      el.style.setProperty('--held', `${now}px`);
+      if (was - now < 2) return;
+      const css = getComputedStyle(el);
+      el.animate([{ translate: `0 ${was - now}px` }, { translate: '0 0' }], {
+        pseudoElement: '::before',
+        duration: Number.parseFloat(css.getPropertyValue('--dur-spatial')) || 0,
+        easing: css.getPropertyValue('--ease-spatial').trim() || 'ease-out',
+      });
+    }, CALM_MS);
+    return () => window.clearTimeout(id);
+  }, [about, ready, on]);
+  return ref;
 }
 
 /** Si queda lista por arriba o por abajo, su borde se desvanece: ninguna fila parece cortada. Otra búsqueda empieza arriba. */
