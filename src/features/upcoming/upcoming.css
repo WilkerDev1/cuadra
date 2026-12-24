@@ -227,11 +227,25 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 /* Lo que no cabe entero no se corta: se va, y la pieza sigue diciendo cuánto pesa. Primero el icono, si hay sitio para el nombre. */
 @container tile (width >= 6.5rem) and (height >= 6rem) { .up-tile__in { grid-template-rows: 1fr; } }
 @container tile (width >= 6.5rem) and (height >= 7.5rem) { .up-tile__name { -webkit-line-clamp: 2; line-clamp: 2; } }
-@container tile (width >= 6.5rem) and (height >= 3.5rem) and (height < 6rem) { .up-tile__icon { display: none; } }
+/* En una pieza baja, el icono va pequeño: encima si cabe; si no, al lado de la cifra; y si es además estrecha, ocupa el
+   sitio del nombre, que está en la lista. Ni el nombre ni la cifra se aprietan. */
+@container tile (width >= 6.5rem) and (height >= 3.5rem) and (height < 6rem) {
+  .up-tile__icon { inline-size: 1.25rem; block-size: 1.25rem; margin: 0; border-radius: var(--shape-sm); font: var(--type-label-sm-em); }
+  .up-tile__icon svg { inline-size: 0.875rem; block-size: 0.875rem; }
+}
+@container tile (width >= 8.5rem) and (height >= 3.5rem) and (height < 5rem) {
+  .up-tile__in:has(> .up-tile__icon) { grid-template-columns: minmax(0, 1fr) auto; }
+  .up-tile__in:has(> .up-tile__icon) > .up-tile__name { grid-area: 1 / 1 / 2 / -1; }
+  .up-tile__in > .up-tile__icon { grid-area: 2 / 2; align-self: center; }
+  .up-tile__in:has(> .up-tile__icon) > .ui-amount { grid-area: 2 / 1; }
+}
+@container tile (width >= 6.5rem) and (width < 8.5rem) and (height >= 3.5rem) and (height < 5rem) { .up-tile__in:has(> .up-tile__icon) > .up-tile__name { display: none; } }
 @container tile (width < 7.5rem) { .up-tile__in[data-long] > .ui-amount { display: none; } }
 @container tile (width < 6.5rem) or (height < 3.5rem) { .up-tile__in { padding: var(--s-2); align-content: start; } .up-tile__in > :not(.up-tile__icon) { display: none; } .up-tile__icon { margin: 0; } }
 @container tile (width < 3rem) or (height < 3rem) { .up-tile__in { padding: 0; place-content: center; justify-items: center; } .up-tile__icon { inline-size: 1.25rem; block-size: 1.25rem; border-radius: var(--shape-sm); font: var(--type-label-sm-em); } .up-tile__icon svg { inline-size: 0.875rem; block-size: 0.875rem; } }
-@container tile (width < 1.75rem) or (height < 1.75rem) { .up-tile__icon { display: none; } }
+/* En una astilla no cabe la chapa: queda el dibujo, con su color. */
+@container tile (width < 1.75rem) or (height < 1.75rem) { .up-tile__icon { background: none; color: var(--tint); font: var(--type-label-sm-em); } .up-tile__icon svg { inline-size: 0.75rem; block-size: 0.75rem; } }
+@container tile (width < 0.75rem) or (height < 0.75rem) { .up-tile__icon { display: none; } }
 @container tile (width >= 14rem) and (height >= 9rem) { .up-tile__in { padding: var(--s-3) var(--s-4); } .up-tile__name { font: var(--type-title-md); } .up-tile__icon { inline-size: 3rem; block-size: 3rem; } .up-tile__icon svg { inline-size: 1.5rem; block-size: 1.5rem; } }
 .up-tile:hover { background-color: color-mix(in oklab, var(--tint) 16%, var(--tint-soft)); }
 .up-tile[data-rest] { --tint-soft: var(--c-surface-container-highest); --tint: var(--c-on-surface-variant); cursor: default; }

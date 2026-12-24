@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gather, mosaic, readable, splitMonth } from './mosaic';
+import { drawnWeight, gather, mosaic, readable, splitMonth } from './mosaic';
 
 const self = (n: number) => n;
 const area = (t: { w: number; h: number }) => t.w * t.h;
@@ -14,6 +14,13 @@ describe('el mosaico', () => {
       expect(t.x + t.w).toBeLessThanOrEqual(1 + 1e-9);
       expect(t.y + t.h).toBeLessThanOrEqual(1 + 1e-9);
     }
+  });
+  it('a la más pequeña se le deja sitio para su icono, y las demás apenas lo notan', () => {
+    const list = [49_000, 45_000, 35_000, 9_800, 2_300, 850];
+    const tiles = mosaic(list, drawnWeight(list, self), 1.35);
+    expect(area(tiles.at(-1)!)).toBeGreaterThan(0.019);
+    expect(area(tiles[0]!)).toBeGreaterThan((49_000 / 141_950) * 0.97);
+    expect(tiles.reduce((n, t) => n + area(t), 0)).toBeCloseTo(1, 6);
   });
   it('ninguna pisa a otra', () => {
     const tiles = mosaic([9, 8, 7, 3, 3, 2, 1], self, 1.4);
