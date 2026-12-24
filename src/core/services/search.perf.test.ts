@@ -84,4 +84,12 @@ describe(`buscar entre ${N} movimientos`, () => {
     console.log(results.map(([t, ms]) => `«${t}» ${ms} ms`).join(' · '));
     for (const [text, ms] of results) expect(ms, `«${text}»`).toBeLessThan(underLoad(BUDGET_MS));
   }, 60_000);
+
+  it('la lista de Movimientos, con lo mismo escrito, no se queda atrás', async () => {
+    const results: Array<[string, number]> = [];
+    for (const text of ['l', 'luz', 'juana 500', 'luz enero', 'ayer banco']) results.push([text, Math.round(await time(() => h.cuadra.queries.listTransactions(ws, { filter: { text, period: { preset: 'all' } } })))]);
+    console.log(results.map(([t, ms]) => `lista «${t}» ${ms} ms`).join(' · '));
+    // Con su saldo de totales y su página: más que el buscador, pero sin irse de las manos.
+    for (const [text, ms] of results) expect(ms, `«${text}»`).toBeLessThan(underLoad(400));
+  }, 60_000);
 });
