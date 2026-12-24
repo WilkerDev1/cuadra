@@ -11,7 +11,7 @@ import { useToday } from '../../../app/state/day';
 import { Money, type AdjustmentInput, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName, getLocale } from '../../../i18n/format';
-import { Banner, Button, ctrlEnterSaves, DateField, EditableRows, Field, FieldGroup, FieldNote, Input, SheetSave, Skeleton, Stamp } from '../../../ui';
+import { Banner, Button, ctrlEnterSaves, DateField, EditableRows, Field, FieldGroup, FieldNote, Input, SheetSave, Skeleton, Stamp, Textarea } from '../../../ui';
 import { useAdjust } from '../actions';
 import { AccountPicker, postable } from '../components/AccountPicker';
 import { booksDefs, useBook } from '../data';
@@ -31,6 +31,11 @@ export function Component() {
   const as = search.get('como') === 'revertir' ? 'reverse' : 'repeat';
   const write = useWrite();
   const template = search.get('plantilla');
+  // Desde un asiento, el título dice lo que se le está haciendo.
+  const { setTitle } = useSheet();
+  useEffect(() => {
+    if (from !== null) setTitle(t(as === 'reverse' ? 'books.adjust.reverseTitle' : 'books.adjust.repeatTitle'));
+  }, [from, as, setTitle, t]);
   const catalog = useBook(booksDefs.catalog(ws)).data;
   // Una plantilla necesita las cuentas antes de poder escribirlas.
   const ready = !isTemplate(template) || catalog !== undefined;
@@ -110,7 +115,21 @@ function Form({ start }: { start: Draft }) {
     <form className="lb-form" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
       <FieldGroup>
         <Field id="adj-memo" label={t('books.adjust.memo')} {...err('memo', 'books.adjust.memoEmpty')}>
-          <Input value={draft.memo} maxLength={200} autoComplete="off" autoFocus={start.memo === ''} placeholder={t('books.adjust.memoPlaceholder')} onChange={(e) => change({ memo: e.target.value })} />
+          {/* Dos renglones si hace falta: el de un reverso no cabe en uno. Es un solo párrafo, así que Enter guarda. */}
+          <Textarea
+            rows={1}
+            value={draft.memo}
+            maxLength={200}
+            autoComplete="off"
+            autoFocus={start.memo === ''}
+            placeholder={t('books.adjust.memoPlaceholder')}
+            onChange={(e) => change({ memo: e.target.value.replace(/[\r\n]+/g, ' ') })}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
+          />
         </Field>
         <Field id="adj-date" label={t('books.adjust.date')} {...err('date', 'books.adjust.dateEmpty')}>
           <DateField posting value={draft.date} today={today} onChange={(date) => change({ date })} />
@@ -119,8 +138,8 @@ function Form({ start }: { start: Draft }) {
       <EditableRows label={t('books.adjust.lines')} rows={rows.slice(0, -1)} blank={blank} sortable={false} min={1} className="lb-entry" onChange={(next) => change({ lines: [...next.map((r) => r.line), blank.line] })}>
         {({ line: l, name }) => (
           <div className="lb-entry-line" role="group" aria-label={name}>
-            <Field id={`adj-account-${l.key}`} className="lb-entry-line__account" label={t('books.col.account')} {...err('account', 'books.adjust.accountEmpty', l.key)}>
-              <AccountPicker accounts={accounts} value={l.accountId} placeholder={t('books.fix.placeholder')} onChange={(accountId) => setLine(l.key, { accountId })} />
+            <Field id={`adj-account-${l.key}`} className="lb-entry-line__account" label={t('books.col.account')} aside={accounts.find((a) => a.id === l.accountId)?.code} {...err('account', 'books.adjust.accountEmpty', l.key)}>
+              <AccountPicker codeApart accounts={accounts} value={l.accountId} placeholder={t('books.fix.placeholder')} onChange={(accountId) => setLine(l.key, { accountId })} />
             </Field>
             <Field id={`adj-amount-${l.key}`} label={t('books.col.debit')} {...err('amount', 'books.adjust.amountBad', l.key)}>
               {amount(l.debit, (debit) => ({ debit, ...(debit === '' ? {} : { credit: '' }) }), l.key)}

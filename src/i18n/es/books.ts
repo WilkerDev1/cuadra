@@ -237,6 +237,8 @@ export default {
   'books.adjust.lines': 'Líneas del asiento',
   'books.adjust.repeat': 'Repetir',
   'books.adjust.reverse': 'Revertir',
+  'books.adjust.reverseTitle': 'Revertir asiento',
+  'books.adjust.repeatTitle': 'Repetir asiento',
   'books.adjust.void': 'Anular',
   'books.adjust.voidTitle': '¿Anular el asiento n.º {number}?',
   'books.adjust.voidText': 'Deja de contar en los libros y no se puede recuperar. Queda en el historial con su motivo.',

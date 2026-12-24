@@ -14,7 +14,7 @@ export interface SelectOption {
   hint?: ReactNode;
   /** A la derecha, alineado: el saldo de la cuenta, un conteo. */
   detail?: ReactNode;
-  /** En una rejilla (`Select columns`): lo que se ve en su casilla; el nombre entero sigue siendo `label`. */
+  /** Lo que se ve donde no cabe entero: su casilla en una rejilla (`Select columns`) o el `Combobox` una vez elegida. El nombre sigue siendo `label`. */
   short?: string;
   /** En una rejilla: cuántas casillas ocupa. */
   span?: number;

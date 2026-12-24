@@ -1,5 +1,5 @@
 // Crear y editar un fijo. El mismo para una suscripción: solo añade si está a prueba.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { useAccounts, useFormSchema, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
@@ -47,6 +47,11 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const canSubscribe = useModule('subscriptions') && original === undefined;
   const [d, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
+  // El título repite lo que se está creando, como el botón.
+  const { setTitle } = sheet;
+  useEffect(() => {
+    if (original === undefined) setTitle(t(d.subscription ? 'subscriptions.add' : 'upcoming.newFixed'));
+  }, [original, d.subscription, setTitle, t]);
   const schema = useFormSchema(d.kind === 'transfer' ? 'expense' : d.kind);
   const debts = useCuadraQuery({ ...queryDefs.openDebts(ws, d.kind === 'income' ? 'owed' : 'owe'), enabled: d.kind !== 'transfer' }).data ?? [];
 
