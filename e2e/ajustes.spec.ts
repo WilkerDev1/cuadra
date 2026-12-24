@@ -319,6 +319,7 @@ test('perfil fiscal: un RNC cuyo último dígito no cuadra avisa una vez y a la 
   await expect(main(page).getByText('Si está bien escrito, confírmalo otra vez.')).toBeVisible();
   await rnc.press('Enter');
   await expect(main(page).getByText('Si está bien escrito, confírmalo otra vez.')).toHaveCount(0);
+  await expect(page.getByText('Datos fiscales guardados').last()).toBeVisible();
   await page.reload();
   await expect(rnc).toHaveValue('1-01-00000-1');
 });
