@@ -1,17 +1,20 @@
 // El marco de todos los libros: el índice, el nombre del libro, su periodo y, arriba, lo que se hace con él.
 import type { ReactNode } from 'react';
+import { FileDown, ReceiptText } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { ANALYSIS_PRESETS, useAnalysisPeriod } from '../../../app/data/period';
+import { resolveTo } from '../../../app/registry/links';
+import { Start } from '../../../app/registry/start';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { cashEnd, type Sheet, type TrialBalance } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, PageHeader, PeriodPicker, Select } from '../../../ui';
+import { Banner, Button, PageHeader, PeriodPicker, Select } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
-import { fixesOf, reviewsOf } from '../model';
+import { balanceBlocks, cashBlocks, fixesOf, hasFigures, incomeBlocks, reviewsOf } from '../model';
 import { COMPARES, parseCompare, type BookId } from '../open';
 import { BookIndex, BookTitle } from './BookNav';
 import { BookPapers, type BookPapersProps } from './Paper';
@@ -29,10 +32,12 @@ export interface FrameProps {
   source?: ExportSource | null;
   /** En lugar de exportar: «Nuevo asiento», «Nueva cuenta». */
   action?: ReactNode;
+  /** Sin cifras no hay qué comparar. */
+  blank?: boolean;
   children: ReactNode;
 }
 
-export function Frame({ book, source = null, action, children }: FrameProps) {
+export function Frame({ book, source = null, action, blank = false, children }: FrameProps) {
   const t = useT();
   const ws = useWorkspaceId();
   const [search, setSearch] = useSearchParams();
@@ -57,7 +62,7 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
   const when = TIMELESS.includes(book) ? null : (
     <div className="lb-when">
       <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
-      {COMPARABLE.includes(book) && from !== null ? (
+      {!blank && COMPARABLE.includes(book) && from !== null ? (
         <Select
           className="lb-compare"
           aria-label={t('books.compare')}
@@ -92,16 +97,86 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
   );
 }
 
-/** Un libro sin nada en el periodo: el camino corto es mirar todas las fechas. */
-export function Nothing({ book }: { book: BookId }) {
+/** Los libros que llevan columnas. Los demás se abren por sus renglones. */
+const COLUMNS: Partial<Record<BookId, readonly string[]>> = {
+  trial: ['books.col.account', 'books.col.debit', 'books.col.credit', 'books.col.balance'],
+  journal: ['books.col.date', 'books.col.account', 'books.col.debit', 'books.col.credit'],
+  ledger: ['books.col.date', 'books.col.debit', 'books.col.credit', 'books.col.balance'],
+};
+
+const WORDS = ['books.col.date', 'books.col.account'];
+
+/** La hoja del libro sin escribir: sus columnas, o los renglones por los que se abre. */
+function BlankBook({ book, titles, note }: { book: BookId; titles: readonly string[]; note: boolean }) {
   const t = useT();
-  const { from, setPeriod } = useAnalysisPeriod();
+  const columns = COLUMNS[book];
   return (
-    <Frame book={book}>
-      {from === null ? (
-        <EmptyState message={t('books.empty.ever')} />
+    <div className="lb-empty">
+      {note ? <p className="visually-hidden">{t('books.empty')}</p> : null}
+      {columns === undefined ? null : (
+        <div className="lb-empty__head" aria-hidden="true">
+          {columns.map((key, i) => (
+            // Las palabras a la izquierda y las cifras a la derecha, como en la hoja llena.
+            <span key={key} className={WORDS.includes(key) && !WORDS.includes(columns[i + 1] ?? '') ? 'is-last-word' : undefined}>{t(key)}</span>
+          ))}
+        </div>
+      )}
+      <div aria-hidden="true">
+        {note ? <i>{t('books.empty.none')}</i> : null}
+        {titles.map((key) => <i key={key}>{t(key)}</i>)}
+        {titles.length > 0 ? null : Array.from({ length: note ? 4 : 5 }, (_, n) => <i key={n} />)}
+      </div>
+    </div>
+  );
+}
+
+/** ¿El mismo libro, con todas las fechas, trae algo? `null` mientras no se sabe. */
+function useElsewhere(book: BookId, from: string | null): boolean | null {
+  const ws = useWorkspaceId();
+  const all: Range = { from: null, to: useToday(), open: true };
+  const look = from !== null;
+  const income = useBook(booksDefs.income(ws, all, 'none'), look && book === 'income').data;
+  const balance = useBook(booksDefs.balance(ws, all, 'none', null), look && book === 'balance').data;
+  const cash = useBook(booksDefs.cash(ws, all, 'none'), look && book === 'cash').data;
+  const rest = book !== 'income' && book !== 'balance' && book !== 'cash';
+  const trial = useBook(booksDefs.trial(ws, all), look && rest).data;
+  if (!look) return false;
+  if (book === 'income') return income === undefined ? null : hasFigures(incomeBlocks(income)) || income.scheduledMinor !== 0;
+  if (book === 'balance') return balance === undefined ? null : hasFigures(balanceBlocks(balance));
+  if (book === 'cash') return cash === undefined ? null : hasFigures(cashBlocks(cash)) || cash.scheduledMinor !== 0;
+  return trial === undefined ? null : trial.rows.length > 0;
+}
+
+/**
+ * Un libro sin nada en el periodo: su hoja en blanco. Si hay algo en otras fechas, se va a ellas; si no hay nada en
+ * ninguna, el libro se llena solo y se dice por dónde.
+ */
+export function Nothing({ book, titles = [] }: { book: BookId; titles?: readonly string[] }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const { from, setPeriod } = useAnalysisPeriod();
+  const elsewhere = useElsewhere(book, from);
+  return (
+    <Frame book={book} blank>
+      {elsewhere === false ? (
+        <Start
+          ask={t('insights.start')}
+          said={t('books.empty.ever')}
+          lead={<BlankBook book={book} titles={titles} note={false} />}
+          items={[
+            { id: 'write', label: t('insights.start.write'), icon: ReceiptText, tint: 1, to: resolveTo('workspace', 'movimientos', ws) },
+            { id: 'import', label: t('insights.start.import'), icon: FileDown, tint: 7, to: resolveTo('workspace', 'importar', ws) },
+          ]}
+        />
       ) : (
-        <EmptyState message={t('books.empty')} action={<Button onClick={() => setPeriod({ preset: 'all' })}>{t('books.empty.all')}</Button>} />
+        <>
+          <BlankBook book={book} titles={titles} note />
+          {elsewhere === null ? null : (
+            <Button className="lb-all" onClick={() => setPeriod({ preset: 'all' })}>
+              {t('books.empty.all')}
+            </Button>
+          )}
+        </>
       )}
     </Frame>
   );

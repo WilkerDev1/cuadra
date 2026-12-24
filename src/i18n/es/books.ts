@@ -101,6 +101,7 @@ export default {
   'books.asOf': 'Al {date}',
   'books.empty': 'No hay nada anotado en este periodo.',
   'books.empty.all': 'Ver todas las fechas',
+  'books.empty.none': 'Sin movimientos',
   'books.empty.ever': 'Aún no hay nada anotado.',
   'books.error': 'No se pudieron armar los libros. Lo anotado sigue en su sitio.',
   'books.retry': 'Volver a intentar',

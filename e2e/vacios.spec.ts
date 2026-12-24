@@ -247,3 +247,21 @@ test('sin ningún movimiento, el informe es la hoja en blanco y no ofrece otras 
   await expect(main.getByText('Sin movimientos')).toBeVisible();
   await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
 });
+
+test('un libro de fechas sin nada enseña su hoja y lleva a las que sí tienen', async ({ page, colmado }) => {
+  const main = page.getByRole('main');
+  await go(page, `/e/${colmado}/libros?periodo=2001-01-01..2001-01-31`);
+  await expect(main.getByText('No hay nada anotado en este periodo.')).toBeAttached();
+  await main.getByRole('button', { name: 'Ver todas las fechas' }).click();
+  await expect(main.getByText('No hay nada anotado en este periodo.')).toHaveCount(0);
+});
+
+test('un libro sin nada dice cómo se llena', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/libros`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: '¿Cómo lo llenas?' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
+  await main.getByRole('link', { name: 'Anotar algo' }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
+});
