@@ -33,8 +33,12 @@ const accented = (term: string): string =>
 /** Lo que no es parte de una palabra. */
 const EDGE = `[^0-9${Object.values(CLASSES).join('')}bBdDfFgGhHjJkKlLmMpPqQrRsStTvVwWxXyYzZ]`;
 
-/** Sin las tildes sueltas, por si el nombre llegó descompuesto (NFD). */
-const bare = (column: string): string => `replace(replace(replace(replace(${column}, char(768), ''), char(769), ''), char(771), ''), char(776), '')`;
+/**
+ * Sin las tildes sueltas, por si el nombre llegó descompuesto (NFD). Si todo es ASCII no puede llevarlas, y se ahorran
+ * cuatro `replace` por valor: las referencias y los comprobantes son miles y se miran en cada búsqueda.
+ */
+export const bare = (column: string): string =>
+  `CASE WHEN length(${column}) = octet_length(${column}) THEN ${column} ELSE replace(replace(replace(replace(${column}, char(768), ''), char(769), ''), char(771), ''), char(776), '') END`;
 
 /** Cómo se compara un nombre: la condición sobre su columna. */
 type Has = (column: string) => string;

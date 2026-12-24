@@ -1,6 +1,6 @@
 // Anotar entradas, salidas y transferencias. Lo que la persona no dijo lo pone la costumbre del libro, como en el
 // formulario, y se dice; lo que ni así se sabe se pregunta o queda marcado.
-import { autofill, type FillContext, type FillResult } from '../../autofill';
+import { autofill, taxHintOf, type FillContext, type FillResult } from '../../autofill';
 import type { TaxInput } from '../../tax-math';
 import type { Field, FieldValue, FieldValues, Id } from '../../types';
 import { pick, roleField } from '../names';
@@ -110,8 +110,11 @@ async function one(desk: Desk, book: Book, m: Movement, at: (field: string) => S
   const uncategorized = (v: FieldValues): boolean => categoryField !== undefined && categoryField.active && v[categoryField.id] === undefined;
 
   let taxes: TaxInput[] | undefined;
-  if (desk.modules.has('taxes') && m.sin_impuestos !== true && fill.taxIds !== null && fill.taxIds.value.length > 0) {
-    taxes = fill.taxIds.value.map((taxId) => ({ taxId }));
+  const hint = desk.modules.has('taxes') && m.sin_impuestos !== true ? taxHintOf(fields, kind, date, values) : null;
+  // Se pregunta solo por lo que se va a anotar: saber los impuestos de siempre de todo lee miles de movimientos.
+  const proposed = hint === null ? [] : (await desk.cuadra.taxes.suggest(desk.ws, [hint]))[0]!;
+  if (proposed.length > 0) {
+    taxes = proposed;
     notes.push(phrase`${quote(description)}: con los impuestos de siempre.`);
   }
   const base = { accountId, kind, amountMinor, date, description, ...extra, ...(taxes === undefined ? {} : { taxes }) };
@@ -154,7 +157,7 @@ export const anotar = defineWrite({
     const items = input.movimientos;
     if (items.length === 0) throw badInput(own('movimientos'), own('Di al menos uno.'));
     if (items.length > MAX_ITEMS) throw badInput(own('movimientos'), own('Demasiados de una vez: repártelos en varias llamadas.'));
-    const [fields, context] = await Promise.all([desk.fields(), desk.cuadra.transactions.fillContext(desk.ws)]);
+    const [fields, context] = await Promise.all([desk.fields(), desk.cuadra.transactions.fillContext(desk.ws, { taxes: false })]);
     const plan: Step[] = [];
     const unsure: Said[] = [];
     const notes: Said[] = [];
