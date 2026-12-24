@@ -1,7 +1,8 @@
-import { forwardRef, useId, useRef, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { forwardRef, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx, htmlAttrs } from '../lib';
+import { useControlProps } from './Form';
 
 // ── Chip ────────────────────────────────────────────────────────────────────────────────
 
@@ -56,6 +57,67 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
     </button>
   );
 });
+
+// ── Varias de una tira fija ─────────────────────────────────────────────────────────────
+
+export interface ToggleGridProps<V extends string | number> {
+  /** Nombre accesible del grupo. */
+  label: string;
+  /** `name`: lo que se lee, si la casilla dice menos («Número 3», «miércoles»). */
+  options: readonly { value: V; label: ReactNode; name?: string }[];
+  value: readonly V[];
+  onChange: (value: V[]) => void;
+  /** Cuántas por fila; sin él, las que quepan. */
+  columns?: number;
+}
+
+/**
+ * Días de la semana, números de un san: casillas iguales que se encienden y apagan. Con Tab se entra una vez y las
+ * flechas se mueven por dentro, así cien casillas no son cien paradas. Para elegir una sola, `ButtonGroup` o `Select`.
+ */
+export function ToggleGrid<V extends string | number>({ label, options, value, onChange, columns }: ToggleGridProps<V>) {
+  const control = useControlProps(undefined, undefined, undefined);
+  const [at, setAt] = useState(0);
+  const cells = useRef<Array<HTMLButtonElement | null>>([]);
+  const entry = Math.min(at, options.length - 1);
+  const onKey = (e: KeyboardEvent, i: number) => {
+    // Cuántas hay en la primera fila: sin `columns` lo decide el ancho.
+    const first = cells.current[0]?.offsetTop;
+    const row = columns ?? Math.max(1, cells.current.slice(0, options.length).filter((c) => c?.offsetTop === first).length);
+    const to = ({ ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + row, ArrowUp: i - row, Home: 0, End: options.length - 1 } as Partial<Record<string, number>>)[e.key];
+    if (to === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    if (to < 0 || to >= options.length) return;
+    setAt(to);
+    cells.current[to]?.focus();
+  };
+  return (
+    <div id={control.id} role="group" aria-label={label} aria-describedby={control['aria-describedby']} className="ui-toggles" style={{ [columns === undefined ? '--cell-min' : '--cols']: columns ?? 'var(--touch)' } as CSSProperties}>
+      {options.map((o, i) => {
+        const on = value.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            ref={(el) => {
+              cells.current[i] = el;
+            }}
+            type="button"
+            className="ui-toggle"
+            data-control=""
+            aria-pressed={on}
+            aria-label={o.name}
+            tabIndex={i === entry ? 0 : -1}
+            onFocus={() => setAt(i)}
+            onClick={() => onChange(on ? value.filter((v) => v !== o.value) : [...value, o.value])}
+            onKeyDown={(e) => onKey(e, i)}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 // ── Grupo de botones conectado ──────────────────────────────────────────────────────────
 

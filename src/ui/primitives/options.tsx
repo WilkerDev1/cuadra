@@ -14,6 +14,10 @@ export interface SelectOption {
   hint?: ReactNode;
   /** A la derecha, alineado: el saldo de la cuenta, un conteo. */
   detail?: ReactNode;
+  /** En una rejilla (`Select columns`): lo que se ve en su casilla; el nombre entero sigue siendo `label`. */
+  short?: string;
+  /** En una rejilla: cuántas casillas ocupa. */
+  span?: number;
 }
 
 export function OptionMark({ option }: { option: SelectOption }) {

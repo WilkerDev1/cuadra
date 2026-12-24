@@ -1,7 +1,7 @@
 // Las de siempre, a un toque: piezas iguales en un bloque, sin desplazar nada de lado. La última («Otra») abre la lista
 // entera. Para lo que se elige a menudo dentro de un formulario; la lista completa es de `Combobox` o de su `picker`.
 import { useId, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, type LucideIcon } from 'lucide-react';
 import { haptic } from '../haptics';
 import { cx } from '../lib';
 import { FieldNote } from './Form';
@@ -11,6 +11,8 @@ export interface PickOption {
   label: ReactNode;
   /** Color que la distingue: el de la categoría. */
   mark?: string | undefined;
+  /** Icono propio, en el color de `mark`, en lugar del punto. */
+  icon?: LucideIcon | undefined;
 }
 
 export interface PickGridProps {
@@ -44,7 +46,11 @@ export function PickGrid({ label, options, value, onChange, more, error, classNa
               onChange(o.value === value ? null : o.value);
             }}
           >
-            {o.mark === undefined ? null : <span className="ui-pick__dot" style={{ background: o.mark }} aria-hidden="true" />}
+            {o.icon !== undefined ? (
+              <o.icon className="ui-pick__icon" style={o.mark === undefined ? undefined : { color: o.mark }} aria-hidden="true" />
+            ) : o.mark === undefined ? null : (
+              <span className="ui-pick__dot" style={{ background: o.mark }} aria-hidden="true" />
+            )}
             <span className="ui-pick__label">{o.label}</span>
           </button>
         ))}

@@ -11,7 +11,7 @@ import {
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, PersonMark, PickGrid, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
+  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, ToggleGrid, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -226,6 +226,8 @@ const FEW = [
   { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, hint: 'Corta el 20' },
 ];
 
+const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => (i === 30 ? { value: '31', label: 'Último día', span: 5 } : { value: String(i + 1), label: `Día ${i + 1}`, short: String(i + 1) }));
+
 /** Un formulario entero, como se compone: el protagonista, un bloque por asunto y las parejas de dos en dos. */
 function Fields() {
   const [date, setDate] = useState(TODAY);
@@ -240,6 +242,8 @@ function Fields() {
   const [on, setOn] = useState(true);
   const [picking, setPicking] = useState(false);
   const [usual, setUsual] = useState<string | null>('c0');
+  const [day, setDay] = useState('15');
+  const [days, setDays] = useState<number[]>([1, 3]);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
@@ -317,12 +321,26 @@ function Fields() {
               <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
             </Field>
           </FieldGroup>
+          <FieldGroup title="En rejilla">
+            <Field label="Qué día">
+              <Select columns={7} value={day} onChange={setDay} options={MONTH_DAYS} />
+            </Field>
+            <Field label="Qué días">
+              <ToggleGrid label="Qué días" columns={7} value={days} onChange={setDays} options={['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((label, i) => ({ value: i + 1, label }))} />
+            </Field>
+          </FieldGroup>
           <PickGrid
             label="Categorías de siempre"
             options={MANY.slice(0, 5).map((m, i) => ({ ...m, mark: `var(--tint-${i + 1})` }))}
             value={usual}
             onChange={setUsual}
             more={{ label: 'Otra', expanded: false, onPress: noop }}
+          />
+          <PickGrid
+            label="Con icono"
+            options={[{ value: 'casa', label: 'Alquiler', icon: House }, { value: 'agua', label: 'Agua', icon: Droplets }, { value: 'movil', label: 'Teléfono', icon: Smartphone }].map((o, i) => ({ ...o, mark: `var(--tint-${i + 1})` }))}
+            value={usual}
+            onChange={setUsual}
           />
           <FieldGroup title="Con icono, todos o ninguno">
             <Field label="Concepto" icon={Tag}>

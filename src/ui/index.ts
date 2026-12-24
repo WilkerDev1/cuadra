@@ -3,7 +3,7 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, ctrlEnterSaves, focusFirstInvalid, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
 export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
@@ -29,8 +29,8 @@ export { Table } from './primitives/Table';
 export type { TableProps, TableColumn } from './primitives/Table';
 
 // Elegir y escribir
-export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
-export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
+export { Chip, ToggleGrid, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
+export type { ChipProps, ToggleGridProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
 export { Field, FieldAction, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
 export { DateField, DateRulesProvider } from './primitives/DateField';

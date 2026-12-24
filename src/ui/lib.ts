@@ -1,5 +1,5 @@
 // Utilidades internas del sistema de diseño: clases, detección de funciones y top layer.
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { haptic } from './haptics';
 
 /** Une clases ignorando falsos. */
@@ -36,6 +36,18 @@ const hasWindow = typeof window !== 'undefined';
 export function enterFocus(body: Element | null | undefined, title: HTMLElement | null | undefined): void {
   if (body?.contains(document.activeElement) === true) return;
   (body?.querySelector<HTMLElement>('[data-autofocus]') ?? title)?.focus({ preventScroll: true });
+}
+
+/** En un formulario, Ctrl Enter (⌘ Enter en Mac) guarda: pulsa su botón, así vale lo mismo que tocarlo, y no dos veces. */
+export function ctrlEnterSaves(e: ReactKeyboardEvent<HTMLFormElement>): void {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return;
+  e.preventDefault();
+  e.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+}
+
+/** Tras un intento que no pasa, el foco va al primer campo que dice qué falta, ya pintado. */
+export function focusFirstInvalid(form: HTMLElement): void {
+  requestAnimationFrame(() => form.querySelector<HTMLElement>(':is(input, textarea, button)[aria-invalid="true"], .ui-field--invalid :is(input, textarea, button:not(.ui-field__action))')?.focus());
 }
 
 export const supports = {

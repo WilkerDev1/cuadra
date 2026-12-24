@@ -167,9 +167,11 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Fecha que puede faltar | `clearable` | Vacía se lee «Sin fecha» |
 | Una de 2 a 4, cortas | `ButtonGroup` | Todas a la vista. No para navegar |
 | Una de pocas y fijas | `Select` | Con 8 o más trae buscador |
+| Lo que se cuenta: un día del mes | `Select columns={7}` | Rejilla como un calendario, sin buscador. `short` es lo que dice la casilla |
+| Varias de una tira fija: días de la semana, números de un san | `ToggleGrid` | Casillas iguales que se encienden. Con Tab se entra una vez; las flechas se mueven |
 | Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
 | Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
-| Las de siempre, a un toque | `PickGrid` | Cinco piezas y «Otra», sin desplazar de lado. La lista entera la abre «Otra» |
+| Las de siempre, a un toque | `PickGrid` | Cinco piezas y «Otra», sin desplazar de lado. La lista entera la abre «Otra». Con `icon`, cada una con el suyo en su color |
 | Una persona, cuando es la primera pregunta | `Combobox layout="inline" featured={4}` | Las de siempre en grande, con lo que deben. Elegida, `PersonLine` |
 | Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
 | Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
@@ -322,7 +324,7 @@ nav: [
 
 **Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`).
 
-**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
+**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda (`ctrlEnterSaves` en su `onKeyDown`; `focusFirstInvalid` lleva a lo que falta). `Ctrl Z` deshace lo que ofrezca el aviso.
 
 ## 6. Movimiento
 
