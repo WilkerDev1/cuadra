@@ -11,6 +11,7 @@ import { formatDayTitle } from '../../../i18n/format';
 import { AmountText, IconButton, ListItem, MovementRow, cx } from '../../../ui';
 import { placeOf, type DayItem, type RowItem } from '../logic/days';
 import type { LedgerListProps } from './LedgerView';
+import { categoryIn } from '../../../app/data/categories';
 import { categoryOf, useRowActions, useRowText } from './rowParts';
 
 export function DayTotal({ day, currency }: { day: DayItem; currency: LedgerListProps['ctx']['currency'] }) {
@@ -83,6 +84,7 @@ export function LedgerRows({ items, ctx, entering, selection, keys, openParts, o
               title={text.title(row)}
               meta={text.meta(item, ctx)}
               kind={row.kind}
+              category={item.parts === undefined ? categoryIn(row.values, ctx.fields) : null}
               minor={row.kind === 'opening' && row.direction === 'out' ? -row.amountMinor : row.amountMinor}
               currency={ctx.currency}
               voided={row.status === 'voided'}

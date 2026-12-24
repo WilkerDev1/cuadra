@@ -70,8 +70,7 @@ export function OpeningForm({ original }: { original: Transaction }) {
     <div className={keypad ? 'cap-entry cap-entry--keypad' : 'cap-entry cap-entry--form'} data-kind="opening">
       <p className="cap-xfer__head">
         <Scale aria-hidden="true" />
-        {/* En el teléfono el visor ya dice «Saldo inicial»: aquí basta la cuenta. */}
-        {keypad ? (account?.name ?? '') : t('opening.title', { account: account?.name ?? '' })}
+        {t('opening.title', { account: account?.name ?? '' })}
         <InfoTip>{t('opening.info')}</InfoTip>
       </p>
       <AmountEntry

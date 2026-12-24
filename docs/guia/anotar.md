@@ -7,11 +7,14 @@ orden: 3
 1. Pulsa **Anotar**.
 2. Elige **Entrada** o **Salida**.
 3. Escribe el monto. Puedes sumar, restar y multiplicar: `1500+250*2` anota 2,000.00.
-4. Escribe el **Concepto**, como «Pago de luz».
-5. Revisa la cuenta y la fecha. La categoría y lo demás están debajo; en el teléfono, en **Más campos**.
-6. Pulsa **Anotar salida** o **Anotar entrada**. En el computador el botón es **Guardar**.
+4. Toca la categoría. Si no está entre las que se ven, pulsa **Todas**.
+5. Escribe el **Concepto**, como «Pago de luz». Si lo dejas vacío, el movimiento se llama como su categoría.
+6. Revisa la cuenta y la fecha. La persona, la forma de pago y lo demás están en **Más**.
+7. Pulsa **Anotar salida** o **Anotar entrada**.
 
-Para seguir con otro, usa **+ otro** en el teléfono o **Guardar y otro** en el computador.
+En el teléfono todo está en la misma hoja: **Cuenta** y **Fecha** cambian lo que hay encima de las teclas y, al elegir, las categorías vuelven solas. En el computador, escribe el nombre de una categoría sobre ellas para buscarla.
+
+Para seguir con otro, usa **Anotar y otro**. Para anotarlo con una frase, como «hielo 350 ayer», usa **Escribir o pegar**.
 
 ## Corregir
 

@@ -5,6 +5,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'r
 import { Link } from 'react-router';
 import { ArrowRight } from 'lucide-react';
 import type { Currency } from '../../../core';
+import { CategoryIcon } from '../../../app/data/categories';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { AmountText, cx } from '../../../ui';
@@ -279,7 +280,7 @@ function RankedBars({ points, measure, compare, currency, title, hrefFor, textOf
           return (
             <li key={p.id}>
               <Link to={hrefFor(p)} className="ins-rank__row" aria-label={label}>
-                <span className={cx('ins-rank__label', p.group.inactive && 'is-inactive')}>{p.label}</span>
+                <span className={cx('ins-rank__label', p.group.inactive && 'is-inactive')}><CategoryIcon id={p.group.key} size="sm" />{p.label}</span>
                 <span className="ins-rank__track" aria-hidden="true">
                   {d.lo < 0 ? <span className="ins-rank__zero" style={{ insetInlineStart: `${at(d, 0, false)}%` }} /> : null}
                   {p.value !== 0 ? (

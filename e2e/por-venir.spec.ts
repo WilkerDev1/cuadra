@@ -33,6 +33,91 @@ test('agenda: lo atrasado se paga con su monto, y se deshace', async ({ page, co
   await expect(page.getByRole('heading', { name: /^Venció/ })).toBeVisible();
 });
 
+test('agenda: tocar un día enseña solo lo suyo, y la tabla dice lo mismo en filas', async ({ page, mobile, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir`);
+  const main = page.getByRole('main');
+  const days = main.getByRole('listbox', { name: 'Los días que vienen' });
+  await expect(main.getByText(/^Sale (antes del|en \d+ días)/)).toBeVisible();
+  const late = main.getByRole('heading', { name: 'Atrasado' });
+  await expect(late).toBeVisible();
+  // Una sola parada del tabulador; dentro, las flechas. Entrar no elige: elige Intro.
+  await days.getByRole('option').and(main.locator('[tabindex="0"]')).focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await expect(days.getByRole('option', { selected: true })).toHaveCount(0);
+  const rent = days.getByRole('option', { name: /Alquiler del apartamento/ }).first();
+  await rent.focus();
+  await page.keyboard.press('Enter');
+  await expect(rent).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/[?&]dia=\d{4}-\d\d-01/);
+  await expect(main.getByText(/^Sale el .+ 1 /)).toBeVisible();
+  await expect(main.getByRole('link', { name: /Alquiler del apartamento/ })).toBeVisible();
+  await expect(late).toHaveCount(0);
+  await main.getByRole('button', { name: 'Ver todos los días' }).click();
+  await expect(late).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: 'Ver como tabla' }).click();
+  const table = main.getByRole('table', { name: 'Agenda' });
+  await expect(table).toBeVisible();
+  await expect(table.getByRole('link', { name: 'Alquiler del apartamento' }).first()).toBeVisible();
+  if (!mobile) {
+    await table.getByRole('button', { name: /^Sale/ }).click();
+    await expect(table.getByRole('columnheader', { name: /^Sale/ })).toHaveAttribute('aria-sort', /ascending|descending/);
+  }
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Ver por días' }).click();
+  await expect(days).toBeVisible();
+});
+
+test('agenda: el día en que se junta todo lleva a probar a moverlo', async ({ page, mobile, colmado }) => {
+  // Con la nómina, el alquiler y un préstamo, un colmado siempre tiene un día que pesa más.
+  await go(page, `/e/${colmado}/por-venir`);
+  if (mobile) await page.getByRole('main').getByRole('button', { name: /^Lo más cargado, el / }).click();
+  await page.getByRole('button', { name: 'Probar otro día' }).first().click();
+  await expect(page).toHaveURL(/\/proyeccion\?probar=/);
+  await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('1');
+  await expect(page.getByText(/^Lo más bajo pasa de/)).toBeVisible();
+  await expect(page.getByText(/^Sin tocar nada, RD\$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Elegir otro' }).click();
+  await expect(page.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Elige un fijo' })).toBeVisible();
+});
+
+test('agenda: el 31 de diciembre, con el cobro hoy y lo de mañana ya en enero', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-31T14:00:00Z'));
+  await page.goto('/');
+  await page.getByRole('radio', { name: 'Mi dinero' }).click();
+  await page.getByRole('button', { name: 'Saltar' }).click();
+  await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
+  const ws = wsFromUrl(page);
+  for (const [name, amount, day] of [['Sueldo', '47500', '31'], ['Alquiler', '18000', '1'], ['Internet', '1995', '5']] as const) {
+    await go(page, `/e/${ws}/por-venir/fijos/nuevo?tipo=${name === 'Sueldo' ? 'entrada' : 'salida'}&cual=${name}&dia=${day}`);
+    await page.getByRole('textbox', { name: 'Monto', exact: true }).fill(amount);
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    // El formulario se va del todo antes de abrir el siguiente: si no, sería el mismo con lo ya escrito.
+    await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveCount(0);
+  }
+  await go(page, `/e/${ws}/por-venir`);
+  const main = page.getByRole('main');
+  const days = main.getByRole('listbox', { name: 'Los días que vienen' });
+  await expect(days.getByRole('option', { name: /^jueves 31 dic, .*Sueldo/ })).toBeInViewport();
+  await expect(days.getByRole('option', { name: /^viernes 1 ene, .*Alquiler/ })).toBeInViewport();
+  // Con un solo día de diciembre por delante, los nombres de los dos meses caben sin tocarse.
+  const [december, january] = await Promise.all(['diciembre', 'enero'].map(async (m) => (await days.getByText(m, { exact: true }).boundingBox())!));
+  expect(december!.x).toBeGreaterThanOrEqual((await main.getByText('Sale antes del 31 ene').boundingBox())!.x - 1);
+  expect(january!.x - (december!.x + december!.width)).toBeGreaterThanOrEqual(8);
+  // El cobro de hoy no se da por hecho: lo que sale se cuenta hasta el siguiente.
+  await expect(main.getByText('Sale antes del 31 ene')).toBeVisible();
+  await expect(main.getByText('19,995').first()).toBeVisible();
+  await expect(main.getByRole('heading', { name: /^31\s*Hoy/ })).toBeVisible();
+  await expect(main.getByRole('heading', { name: /^1\s*viernes.*mañana/ })).toBeVisible();
+  await main.getByRole('button', { name: 'Llegó: Sueldo' }).click();
+  await expect(main.getByRole('button', { name: 'Llegó: Sueldo' })).toHaveCount(0);
+  await expect(days.getByRole('option', { name: /^jueves 31 dic, hecho, Sueldo/ })).toBeVisible();
+});
+
 test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/fijos`);
@@ -84,12 +169,13 @@ test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que
   await page.keyboard.press('ArrowRight');
   await expect(chart).not.toHaveAttribute('aria-valuetext', /^Lo más bajo/);
 
-  await main.getByRole('combobox', { name: 'Elige un fijo' }).fill('Alquiler');
+  // En ancho, lo que se prueba va en el panel de al lado.
+  await page.getByRole('combobox', { name: 'Elige un fijo' }).fill('Alquiler');
   await page.getByRole('option', { name: /Alquiler del apartamento/ }).click();
-  await main.getByRole('textbox', { name: 'Monto' }).fill('30000');
-  await expect(main.getByText(/^Lo más bajo pasa de/)).toBeVisible();
-  await main.getByRole('button', { name: 'Dejarlo como estaba' }).click();
-  await expect(main.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Monto' }).fill('30000');
+  await expect(page.getByText(/^Lo más bajo pasa de/)).toBeVisible();
+  await page.getByRole('button', { name: 'Dejarlo como estaba' }).click();
+  await expect(page.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('link', { name: /Alquiler del apartamento/ }).first()).toBeVisible();
   await expect(main.getByText('18,000').first()).toBeVisible();

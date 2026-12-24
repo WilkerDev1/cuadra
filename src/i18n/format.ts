@@ -115,11 +115,20 @@ export const isNearDate = (iso: IsoDate, today: IsoDate): boolean => iso.slice(0
 /** `26 nov`, y con el año si hace falta: `26 nov 2024`. */
 export const formatShortDate = (iso: IsoDate, today: IsoDate): string => (isNearDate(iso, today) ? formatDayMonth(iso) : formatDate(iso));
 
+/** `lunes`: qué día de la semana cae. */
+export function formatWeekday(iso: IsoDate, locale: string = activeLocale): string {
+  return dateFormatter(locale, 'weekday', { weekday: 'long' }).format(utcNoon(iso));
+}
+
 /** `martes 26 nov`, y con `year`, `martes 26 nov 2026`. */
 export function formatLongDay(iso: IsoDate, options: { year?: boolean } = {}, locale: string = activeLocale): string {
-  const weekday = dateFormatter(locale, 'weekday', { weekday: 'long' }).format(utcNoon(iso));
-  return `${weekday} ${options.year === true ? formatDate(iso, locale) : formatDayMonth(iso, locale)}`;
+  return `${formatWeekday(iso, locale)} ${options.year === true ? formatDate(iso, locale) : formatDayMonth(iso, locale)}`;
 }
+
+/** `miércoles`. */
+export const formatWeekdayOf = (iso: IsoDate, locale: string = activeLocale): string => dateFormatter(locale, 'weekday', { weekday: 'long' }).format(utcNoon(iso));
+/** `mié`. */
+export const formatWeekdayShort = (iso: IsoDate, locale: string = activeLocale): string => cleanMonth(dateFormatter(locale, 'weekdayShort', { weekday: 'short' }).format(utcNoon(iso)));
 
 export function dayDiff(a: IsoDate, b: IsoDate): number {
   return Math.round((utcNoon(a).getTime() - utcNoon(b).getTime()) / 86_400_000);

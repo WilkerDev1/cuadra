@@ -10,7 +10,7 @@ import { isOpenAccount } from '../../../core';
 import type { CaptureDrafts, FieldValues, Id, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AccountChip, Button, ButtonGroup, Chip, Dialog, Field, FieldGroup, Input, cssColor } from '../../../ui';
+import { AccountChip, Button, ButtonGroup, CategoryMark, Chip, Dialog, Field, FieldGroup, Input } from '../../../ui';
 import { useCurrency, useOptionCounts, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { exprFromMinor, parseAmountText } from '../logic/amount';
 import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from '../logic/burst';
@@ -246,7 +246,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
               <Chip
                 key={o.id}
                 data-category=""
-                {...(o.color === null ? {} : { tint: cssColor(o.color) })}
+                mark={<CategoryMark category={o} size="sm" />}
                 selected={selectedCat === o.id}
                 onClick={() =>
                   setValues((v) => {

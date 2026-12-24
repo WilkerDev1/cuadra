@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, test } from './fixtures';
-import { chooseItem, keypad, searchList, sheet } from './helpers';
+import { chooseItem, concept, keypad, searchList, sheet } from './helpers';
 
 const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
 
@@ -11,7 +11,7 @@ test('una salida solo con el monto se guarda y queda por completar', async ({ pa
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '87');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('87');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   // Se llama como su tipo y queda en «Por completar», donde se le pone la categoría.
   await go(page, `/e/${colmado}/movimientos?f=${incomplete}`);
@@ -24,14 +24,14 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '1000');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('1000');
-  const concept = form.getByRole('textbox', { name: 'Concepto' });
-  await concept.fill('Compra de pan para reventa');
+  const field = concept(form);
+  await field.fill('Compra de pan para reventa');
   await expect(form.getByText(/^Como otras veces/).first()).toBeVisible();
   if (mobile) {
-    await concept.press('Enter');
+    await field.press('Enter');
     await form.getByRole('button', { name: 'Quitar', exact: true }).click();
     await expect(form.getByText(/^Como otras veces/)).toHaveCount(0);
-    await form.getByRole('button', { name: /^Más campos/ }).click();
+    await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
   }
   await form.getByRole('button', { name: 'Dividir entre categorías' }).click();
   const first = form.getByRole('combobox', { name: 'Categoría de la parte 1' });
@@ -43,7 +43,7 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
   }
   await form.getByRole('textbox', { name: 'Monto de Suministros y empaques' }).fill('250');
   await expect(form).toContainText('750.00');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${colmado}/movimientos`);
   // Playwright desplaza la página para llegar a los campos de abajo, y la lista solo pinta lo que se ve.
@@ -57,7 +57,7 @@ test('un lote a medias se retoma aunque se cierre la app', async ({ page, colmad
   const main = page.getByRole('main');
   if (mobile) {
     await keypad(page, '400');
-    await main.getByRole('textbox', { name: 'Concepto' }).fill('Fundas a medias');
+    await main.getByRole('combobox', { name: 'Concepto' }).fill('Fundas a medias');
     await main.getByRole('button', { name: /^Añadir línea/ }).click();
   } else {
     await main.getByRole('textbox', { name: 'Concepto, fila 1' }).fill('Fundas a medias');

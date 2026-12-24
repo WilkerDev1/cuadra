@@ -2,6 +2,7 @@
 import { ArrowDownLeft, ArrowUpRight, Coins, FileDown } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
+import { categoryIn } from '../../../app/data/categories';
 import { useAccounts, useCurrency, useFields, useInfiniteTransactions, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { hrefOf } from '../../../app/registry/links';
@@ -14,7 +15,7 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import type { AccountWithBalance, Id, TransactionRow, TxFilter } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatDayTitle } from '../../../i18n/format';
-import { AmountText, Banner, Button, EmptyState, KindBadge, List, ListGroup, MovementRow, Skeleton, Table, type TableColumn } from '../../../ui';
+import { AmountText, Banner, Button, CategoryMark, EmptyState, KindBadge, List, ListGroup, MovementRow, Skeleton, Table, type TableColumn } from '../../../ui';
 import { byDay } from '../logic/accounts';
 
 const PAGE = 50;
@@ -93,14 +94,13 @@ export function useWords() {
   const t = useT();
   const fields = useFields({ includeInactive: true }).data;
   const accounts = useAccounts({ includeArchived: true }).data;
-  const category = fields?.find((f) => f.role === 'category');
   return {
+    category: (r: TransactionRow) => categoryIn(r.values, fields ?? []),
     title: (r: TransactionRow) => (r.description.trim() === '' ? t(`ui.kind.${r.kind}`) : r.description),
     about: (r: TransactionRow): string | null => {
       const other = r.counterpart;
       if (other !== null) return t(r.direction === 'out' ? 'accounts.page.to' : 'accounts.page.from', { name: accounts?.find((a) => a.id === other.accountId)?.name ?? '' });
-      const v = category === undefined ? undefined : r.values[category.id];
-      return v?.type === 'list' ? (category?.options.find((o) => o.id === v.optionId)?.label ?? null) : null;
+      return categoryIn(r.values, fields ?? [])?.label ?? null;
     },
   };
 }
@@ -121,6 +121,7 @@ function Days({ rows, onOpen }: RowsProps) {
                 title={words.title(r)}
                 meta={[words.about(r)]}
                 kind={r.kind}
+                category={words.category(r)}
                 minor={r.amountMinor}
                 currency={currency}
                 {...(r.runningMinor === null ? {} : { trailingMeta: <Left row={r} /> })}
@@ -159,7 +160,7 @@ function Book({ rows, onOpen }: RowsProps) {
       grow: true,
       render: (r) => (
         <span className="acc-name">
-          <KindBadge kind={r.kind} iconOnly />
+          {words.category(r) === null ? <KindBadge kind={r.kind} iconOnly /> : <CategoryMark category={words.category(r)!} size="sm" />}
           <Link to={`/e/${ws}/movimientos/${r.id}`} viewTransition tabIndex={-1} className="truncate" onClick={(e) => e.stopPropagation()}>
             {words.title(r)}
           </Link>

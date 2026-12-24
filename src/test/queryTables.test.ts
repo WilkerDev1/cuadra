@@ -284,6 +284,7 @@ function casesFor(): Cases {
       agenda: each((w) => queryDefs.agenda(w.id, { from: '2026-06-01', to: '2026-07-31' })),
       scheduleIdeas: each((w) => queryDefs.scheduleIdeas(w.id)),
       noted: each((w) => queryDefs.noted(w.id)),
+      settled: each((w) => queryDefs.settled(w.id, { from: '2026-05-01', to: '2026-06-30' })),
       forecast: each((w) => [queryDefs.forecast(w.id, { days: 30 }), ...w.schedules.slice(0, 1).map((scheduleId) => queryDefs.forecast(w.id, { days: 90, trying: { scheduleId, amountMinor: 1_00 } }))]),
       monthlyFixed: each((w) => queryDefs.monthlyFixed(w.id)),
       openDebts: each((w) => [queryDefs.openDebts(w.id, 'owe'), queryDefs.openDebts(w.id, 'owed')]),

@@ -294,6 +294,13 @@ export function topOptions<O extends { id: Id }>(
   return out;
 }
 
+/** Lo que cabe en el estante con la elegida siempre dentro: si no estaba, ocupa el sitio de la última y las demás no se mueven. */
+export function onShelf<O extends { id: Id }>(options: readonly O[], counts: ReadonlyArray<{ key: string | null; count: number }>, chosen: Id | null, n: number): O[] {
+  const top = topOptions(options, counts, n);
+  const own = options.find((o) => o.id === chosen);
+  return own === undefined || top.includes(own) ? top : [...top.slice(0, n - 1), own];
+}
+
 // ── Prefill ───────────────────────────────────────────────────────────────────────────
 
 export function stateFromTransaction(tx: Transaction, expr: string): EntryState {

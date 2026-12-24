@@ -1,10 +1,10 @@
 // Fotos y PDF: hacer la foto, elegir o soltar un archivo, verlo a pantalla completa y quitarlo. Lo usan la ficha de un
 // movimiento (lo ya guardado) y Nuevo (lo que se guardará con él). `prepareAttachment` comprime antes de guardar.
 import { Camera, ChevronLeft, ChevronRight, Download, FileText, ImagePlus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Attachment, Id, NewAttachment } from '../../core';
 import { useT } from '../../i18n';
-import { Button, Chip, IconButton, LoadingIndicator, Sheet, cx } from '../../ui';
+import { Button, IconButton, LoadingIndicator, Sheet, cx } from '../../ui';
 import { useCuadra } from '../data/CuadraProvider';
 import { hasNativeSaver, localUrl, saveFileOrWarn } from '../data/download';
 import { errorMessage } from '../data/errorMessage';
@@ -144,15 +144,12 @@ export function AddReceipt({ onFiles, busy = false, more = false, over = false }
   );
 }
 
-/** La cámara a un toque, para el formulario del móvil: cuántas van y otra más. */
-export function PhotoChip({ count, onFiles }: { count: number; onFiles: (files: File[]) => void }) {
-  const t = useT('common');
+/** La cámara (o un archivo, si no hay) desde el botón que ponga quien lo usa: `children` recibe cómo abrirla. */
+export function TakePhoto({ onFiles, children }: { onFiles: (files: File[]) => void; children: (open: () => void) => ReactNode }) {
   const photo = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Chip icon={Camera} selected={count > 0} aria-label={count === 0 ? t('receipt.photo') : t('receipt.photoMore', { n: count })} onClick={() => photo.current?.click()}>
-        {count === 0 ? '' : String(count)}
-      </Chip>
+      {children(() => photo.current?.click())}
       <input
         ref={photo}
         type="file"
