@@ -52,6 +52,21 @@ describe('lo que encuentra cada frase', () => {
     expect(all(r)).toEqual(expect.arrayContaining(has));
   });
 
+  it.each([
+    ['una palabra de 5,000 letras', 'a'.repeat(5_000)],
+    ['mil palabras con fechas', '24 de marzo '.repeat(1_000)],
+    ['mil nombres con número', 'Caja 2 marzo '.repeat(1_000)],
+  ])('lo que se pega entero se recorta y busca: %s', async (_name, text) => {
+    await expect(find('colmado', text)).resolves.toMatchObject({ text: text.trim() });
+    await expect(t.cuadra.queries.listTransactions(ws.colmado, { filter: { text } })).resolves.toHaveProperty('totals');
+  });
+
+  it('lo que sobra tras una frase larga no estorba para encontrarla', async () => {
+    const [first] = (await t.cuadra.queries.listTransactions(ws.colmado, { filter: { text: 'hielo' }, limit: 1 })).items;
+    const pasted = `${first!.description} ${'x'.repeat(5_000)}`;
+    expect((await t.cuadra.queries.listTransactions(ws.colmado, { filter: { text: pasted } })).items.map((i) => i.id)).toContain(first!.id);
+  });
+
   it('cada trozo acota: texto y mes, texto y monto, ayer y cuenta', async () => {
     const enero = await find('colmado', 'hielo enero');
     expect(moves(enero).length).toBeGreaterThan(0);
