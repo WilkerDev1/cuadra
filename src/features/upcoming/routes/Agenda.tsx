@@ -116,7 +116,7 @@ export function Component() {
           <>
             {table ? <AgendaExport items={view.items} days={days} /> : null}
             <IconButton icon={table ? ListIcon : Table2} label={t(table ? 'upcoming.table.off' : 'upcoming.table')} onClick={() => put('vista', table ? null : 'tabla')} />
-            <IconButton icon={Plus} label={t('upcoming.new')} onClick={() => go(newFixedPath(ws))} />
+            <IconButton icon={Plus} label={t('upcoming.new')} className="up-new" onClick={() => go(newFixedPath(ws))} />
           </>
         }
       />
