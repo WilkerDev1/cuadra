@@ -70,7 +70,22 @@ class Book {
       const t = await this.c.transactions.get(id);
       const [vat, v] = [t.taxes[0]!, (await this.voucherOf(id))!];
       const goodsMinor = this.rng.int(1, vat.baseMinor);
-      await this.c.vouchers.update(v.id, { goodsMinor, servicesMinor: vat.baseMinor - goodsMinor, vatToCostMinor: this.rng.pick([0, 0, vat.amountMinor, Math.floor(vat.amountMinor / 3)]) });
+      await this.c.vouchers.update(v.id, { goodsMinor, servicesMinor: vat.baseMinor - goodsMinor, vatToCostMinor: this.rng.pick([0, 0, vat.amountMinor, Math.floor(vat.amountMinor / 3)]), ...(this.rng.chance(0.3) ? { extra: { proportionalMinor: this.rng.int(1, vat.amountMinor) } } : {}) });
+    },
+    fuera: async () => {
+      const date = this.date();
+      const key = date < '2026-07-01' ? 'ret_isr_27' : this.rng.pick(['ret_isr_27', 'ret_isr_15']);
+      const who = await this.supplier('abroad');
+      this.abroad.add(who);
+      this.plain.push(await this.k.buy(this.rng.int(10_000, 900_000), { who, date, voucher: this.number('B17'), category: 'contador', taxes: [key] }));
+    },
+    /** El suplidor devuelve dinero con su nota de crédito. */
+    devolucion: async () => {
+      const [who, date, voucher] = [await this.supplier(), this.date(), this.number('B01')];
+      const net = this.rng.int(10_000, 900_000);
+      await this.k.buy(net, { who, date, voucher });
+      const id = await this.k.sell(this.rng.int(1_000, net), { who, date: addDays(date, this.rng.int(0, 40)), voucher: this.number('B04'), category: 'mercancia' });
+      await this.c.vouchers.update((await this.voucherOf(id))!.id, { modifies: voucher, vatToCostMinor: this.rng.pick([0, 0, 50]) });
     },
     enPartes: async () => {
       const abroad = this.rng.chance(0.3);
@@ -129,6 +144,12 @@ class Book {
       const [joined] = await read();
       expect([joined!.tipMinor, joined!.vatToCostMinor, joined!.otherTaxesMinor]).toEqual((['tipMinor', 'vatToCostMinor', 'otherTaxesMinor'] as const).map((x) => before[0]![x] + before[1]![x]));
     },
+    /** Se pagó, con su retención, antes de que la compra se informe: lo retenido no espera. */
+    adelantado: async () => {
+      const id = await this.k.buy(this.rng.int(10_000, 900_000), { who: await this.supplier(), date: this.date(), voucher: this.number('B01'), category: 'contador', taxes: ['itbis_18', 'ret_itbis_30'] });
+      const v = (await this.voucherOf(id))!;
+      await this.c.vouchers.update(v.id, { reportMonth: shiftMonth(v.reportMonth, 1) });
+    },
     otroMes: async () => {
       const v = this.plain.length === 0 ? undefined : await this.voucherOf(this.rng.pick(this.plain));
       if (v !== undefined) await this.c.vouchers.update(v.id, { reportMonth: shiftMonth(v.docDate.slice(0, 7), this.rng.int(0, 2)) });
@@ -157,7 +178,7 @@ class Book {
       { regime: 'rst_income' }, { regime: 'rst_purchases' }, { regime: 'ordinary' }, { regime: 'ordinary' }, { vatPayer: false }, { vatPayer: true }, { person: 'natural', soleProprietor: false }, { person: 'company' }, { billing: 'electronic' }, { billing: null },
       { hasEmployees: 'unknown' }, { hasEmployees: true }, { paysAbroad: 'unknown' }, { paysAbroad: true }, { paysAbroad: null }, { size: null }, { regime: null },
     ] as const), this.rng.chance(0.7) ? { from: `${this.rng.pick(MONTHS)}-${this.rng.pick(['01', '15'])}` } : {}),
-    principio: async () => this.c.fiscal.saveProfile(this.k.ws, this.rng.pick([{ since: this.rng.pick(MONTHS), openingCreditMinor: this.rng.int(0, 90_000) }, { since: '2026-01', openingCreditMinor: null }, { since: null, openingCreditMinor: null }])),
+    principio: async () => this.c.fiscal.saveProfile(this.k.ws, this.rng.pick([{ since: this.rng.pick(MONTHS), openingCreditMinor: this.rng.int(0, 90_000) }, { openingCreditMinor: this.rng.int(0, 90_000) }, { since: '2026-01', openingCreditMinor: null }, { since: null, openingCreditMinor: null }])),
     presentar: async () => {
       const m = await this.c.fiscal.month(this.k.ws, this.rng.pick(MONTHS));
       for (const o of m.obligations) {
@@ -180,15 +201,28 @@ class Book {
     dias: async () => this.k.clock.advance(this.rng.int(1, 12) * 86_400_000),
   };
 
-  async step(): Promise<string> {
+  /** Lo que decían los meses cerrados. Solo lo mueven estas, y se vuelve a leer después de cada una. */
+  private closed: unknown[] = [];
+  private static readonly MOVES: readonly string[] = ['cerrar', 'reabrir', 'tarjeta', 'presentar', 'quitar'];
+  private async readClosed(): Promise<unknown[]> {
+    const through = (await this.c.closings.current(this.k.ws))?.throughDate ?? '';
+    const months = await Promise.all(MONTHS.filter((m) => monthRange(m).to <= through).map((m) => this.c.fiscal.month(this.k.ws, m)));
+    return months.map(({ month, vat, withheld }) => ({ month, applies: vat.applies, boxes: vat.sheet.boxes.map((x) => [x.box, x.amountMinor]), held: [withheld.made.vatMinor, withheld.made.isrMinor] }));
+  }
+  async checkClosed(where: string): Promise<void> { expect(await this.readClosed(), `${where}: lo cerrado no se mueve`).toEqual(this.closed); }
+
+  async step(where: string): Promise<string> {
     const name = this.rng.pick(Object.keys(this.ops));
     this.k.clock.advance(1_000); // nada se anota en el mismo instante que lo anterior
+    const moves = Book.MOVES.includes(name);
+    if (moves) await this.checkClosed(where);
     try {
       await this.ops[name]!();
       this.done.add(name);
     } catch (e) {
       if (!isDomainError(e) || !REFUSED.includes(e.code)) throw e;
     }
+    if (moves) this.closed = await this.readClosed();
     return name;
   }
 }
@@ -197,7 +231,8 @@ interface Held { month: string; abroad: boolean; vat: boolean; amountMinor: Mino
 /** Lo retenido a otros, leído de las filas: sin comprobantes, sin formatos y sin perfil. */
 async function heldRows(b: Book): Promise<Held[]> {
   const rows = await b.k.driver.all<{ date: IsoDate; key: string; amount: number; rate: number; who: Id | null }>(
-    `SELECT t.date, x.key, tt.amount_minor AS amount, x.rate_bp AS rate, (SELECT d.contact_option_id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.transaction_id = t.id) AS who
+    `SELECT t.date, x.key, tt.amount_minor AS amount, x.rate_bp AS rate, COALESCE((SELECT d.contact_option_id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.transaction_id = t.id),
+       (SELECT v.value_option_id FROM transaction_field_values v JOIN fields f ON f.id = v.field_id AND f.role = 'contact' WHERE v.transaction_id = t.id)) AS who
      FROM transactions t JOIN transaction_taxes tt ON tt.transaction_id = t.id JOIN taxes x ON x.id = tt.tax_id WHERE t.workspace_id = ? AND t.status = 'active' AND t.direction = 'out' AND x.kind = 'withholding'`, [b.k.ws]);
   return rows.map((r) => ({ month: r.date.slice(0, 7), abroad: r.who !== null && b.abroad.has(r.who), vat: r.key.startsWith('ret_itbis'), amountMinor: Number(r.amount), rateBp: Number(r.rate) }));
 }
@@ -207,8 +242,10 @@ const columnOf = (lines: ReadonlyArray<{ columns: string[] }>, n: number): Minor
 
 /** Lo que cada compra en partes ha declarado hasta ahora. */
 type Declared = Map<string, { vatMinor: Minor; isrMinor: Minor; presumedMinor: Minor }>;
+/** Las columnas del 606 que dicen qué compra es: iguales cada vez que se repite. Las demás son de cómo y cuándo se pagó. */
+const PAPER = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 13, 14, 15, 19, 20, 21, 22];
 
-async function checkMonth(b: Book, month: string, held: readonly Held[], declared: Declared, where: string): Promise<FiscalMonth> {
+async function checkMonth(b: Book, month: string, held: readonly Held[], declared: Declared, papers: Map<string, string[]>, where: string): Promise<FiscalMonth> {
   const { c, k } = b;
   const m = await c.fiscal.month(k.ws, month);
   const [position, pack, f606, f609, documents] = [await c.taxes.position(k.ws, month), await c.fiscal.pack(k.ws, month), await c.fiscal.preview(k.ws, '606', month), await c.fiscal.preview(k.ws, '609', month), await c.fiscal.documents(k.ws, month)];
@@ -231,11 +268,17 @@ async function checkMonth(b: Book, month: string, held: readonly Held[], declare
   const ir17 = pack.ir17?.lines ?? [];
   const sheet = fiscalPackToSheets(pack).find((s) => s.columns.some((x) => x.key === 'expenseType'));
   const inSheet = sheet === undefined ? 0 : sum(sheet.rows.map((r) => Number(r[sheet.columns.findIndex((x) => x.key === 'isrWithheld')] ?? 0)));
-  const isrEarly = sum(early.map((d) => d.isrWithheldMinor));
+  const isrEarly = sum(early.filter((d) => d.number?.startsWith('B17') !== true).map((d) => d.isrWithheldMinor)); // el del exterior va al 609
   expect({ position: position.toRemit.isrMinor, month: m.withheld.made.isrMinor, ir17: sum(ir17.map((l) => l.withheldMinor)), f606: columnOf(f606.lines, 18) + isrEarly, pack: inSheet + isrEarly, f609: columnOf(f609.lines, 13) }, `${where}: ISR retenido`).toEqual({
     position: total(false), month: total(false), ir17: total(false), f606: total(false, false), pack: total(false, false), f609: total(false, true),
   });
 
+  for (const l of f606.lines) {
+    const paper = PAPER.map((n) => l.columns[n - 1]!);
+    const key = `${paper[0]!}|${paper[3]!}`;
+    expect(paper, `${where}: ${key} se informa entero`).toEqual(papers.get(key) ?? paper);
+    papers.set(key, paper);
+  }
   for (const [lines, number, vat, isr, presumed] of [[f606.lines, 4, 12, 18, 0], [f609.lines, 8, 0, 13, 12]] as const) {
     for (const l of lines) {
       const d = declared.get(l.columns[number - 1]!);
@@ -310,10 +353,12 @@ async function checkPending(b: Book, months: readonly FiscalMonth[], where: stri
 async function check(b: Book, where: string): Promise<FiscalMonth[]> {
   const held = await heldRows(b);
   const declared: Declared = new Map(b.parts.map((p) => [p.voucher, { vatMinor: 0, isrMinor: 0, presumedMinor: 0 }]));
+  const papers = new Map<string, string[]>();
   const months: FiscalMonth[] = [];
+  await b.checkClosed(where);
   // Los pagos pueden caer hasta en diciembre; lo que se compara entre pantallas, solo hasta agosto.
   for (let month = MONTHS[0] as string; month <= '2026-12'; month = shiftMonth(month, 1)) {
-    const m = await checkMonth(b, month, held, declared, `${where}, ${month}`);
+    const m = await checkMonth(b, month, held, declared, papers, `${where}, ${month}`);
     if (month <= MONTHS.at(-1)!) months.push(m);
   }
   // Lo que declaró cada mes de una compra pagada en partes es la compra, ni más ni menos.
@@ -342,7 +387,7 @@ async function checkBooks(b: Book, where: string): Promise<void> {
     expect([0 - moved('vat_payable'), moved('vat_advance'), 0 - moved('withholding_payable')], `${where}, ${month}: libros`).toEqual([position.chargedMinor, position.advancedMinor, position.toRemit.vatMinor + position.toRemit.isrMinor]);
   }
   // El ITBIS al costo sale una sola vez, aunque el papel respalde cosas de dos meses.
-  const cost = (await k.driver.get<{ n: number }>("SELECT COALESCE(SUM(vat_to_cost_minor), 0) AS n FROM vouchers WHERE workspace_id = ? AND side = 'received' AND voided_at IS NULL", [k.ws]))!;
+  const cost = (await k.driver.get<{ n: number }>("SELECT COALESCE(SUM(CASE WHEN number LIKE 'B04%' THEN -1 ELSE 1 END * vat_to_cost_minor), 0) AS n FROM vouchers WHERE workspace_id = ? AND side = 'received' AND voided_at IS NULL", [k.ws]))!;
   let excluded = 0;
   for (let month = MONTHS[0] as string; month <= '2026-12'; month = shiftMonth(month, 1)) excluded += sum((await c.taxes.position(k.ws, month)).excluded.filter((x) => x.reason === 'to_cost').map((x) => x.amountMinor));
   expect(excluded, `${where}: ITBIS al costo`).toBe(Number(cost.n));
@@ -390,7 +435,7 @@ describe('en cualquier libro, cada cifra es la misma en todas partes', () => {
     const b = new Book(k, rng);
     const steps: string[] = [];
     for (let i = 1; i <= STEPS; i += 1) {
-      steps.push(await b.step());
+      steps.push(await b.step(`semilla ${seed}, paso ${i} (${steps.join(' ')})`));
       if (i === STEPS / 2) await check(b, `semilla ${seed}, paso ${i}`);
     }
     const where = `semilla ${seed}, al final (${steps.join(' ')})`;

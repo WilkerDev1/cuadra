@@ -186,6 +186,15 @@ describe('el saldo a favor empieza en el primer mes que tiene algo que declarar'
     await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: id })).id, { docDate: '2026-04-29' });
     expect((await month(k, '2026-05')).vat.carried).toMatchObject({ amountMinor: 18_000, computedMonths: 1 });
   });
+
+  it('de cada mes manda la última marca: la que dijo que no tocaba borra el saldo de la anterior', async () => {
+    const k = await fiscalKit();
+    await k.buy(100_000, { who: await k.contact('Almacén Ficticio', '999000012'), voucher: ncf('B01', 1), date: '2026-05-04' });
+    await k.cuadra.fiscal.file(k.ws, { obligation: 'it1', period: '2026-05', newCreditMinor: 77_700 });
+    expect((await month(k, '2026-06')).vat.carried).toMatchObject({ amountMinor: 77_700, from: 'filed' });
+    await k.cuadra.fiscal.file(k.ws, { obligation: 'it1', period: '2026-05', status: 'not_applicable' });
+    expect((await month(k, '2026-06')).vat.carried).toMatchObject({ amountMinor: 18_000, from: 'book', confirmed: false });
+  });
 });
 
 describe('desde cuándo declara y el saldo con el que empezó', () => {
@@ -217,6 +226,16 @@ describe('desde cuándo declara y el saldo con el que empezó', () => {
     for (const m of ['2026-04', '2026-05', '2026-06']) vats.push((await month(k, m)).vat);
     expect(vats.map((v) => [v.carried.amountMinor, v.newCreditMinor])).toEqual([[100_000, 82_000], [82_000, 64_000], [64_000, 46_000]]);
     expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+  });
+});
+
+describe('los libros que ya guardaron el principio en una sola versión', () => {
+  it('lo leen en todas', async () => {
+    const k = await fiscalKit({ profile: { since: '2026-04' } });
+    await k.cuadra.fiscal.saveProfile(k.ws, { size: 'medium' }, { from: '2026-06-01' });
+    await k.driver.run("UPDATE fiscal_profiles SET details = json_set(details, '$.openingCreditMinor', 100000) WHERE from_date = '2026-06-01'");
+    for (const m of ['2026-04', '2026-05']) expect((await month(k, m)).profile).toMatchObject({ since: '2026-04', openingCreditMinor: 100_000 });
+    expect((await month(k, '2026-04')).vat.carried).toMatchObject({ amountMinor: 100_000, from: 'opening' });
   });
 });
 

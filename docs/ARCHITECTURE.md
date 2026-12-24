@@ -2306,13 +2306,13 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 | `fiscal-ecf.ts` | Del enlace o el XML a un gasto con su comprobante |
 | `fiscal-sequences.ts` | Rangos autorizados y el número que toca |
 
-**Dos cifras de ITBIS, y las dos son ciertas.** La de `taxes.position` y los libros va por la fecha de cada cosa. La del IT-1 va por el mes en que se informa su comprobante y solo con lo que admite la DGII. `month().vat` trae las dos y `bridge`, los pasos de una a otra con lo que forma cada uno: `byDateMinor + Σ bridge = bySheetMinor`, siempre. Un mes sin nada raro solo tiene `rounding`, los centavos de calcular sobre el total. `other` no debería salir nunca: es la alarma de `fiscal.month.test.ts`.
+**Dos cifras de ITBIS, y las dos son ciertas.** La de `taxes.position` y los libros va por la fecha de cada cosa. La del IT-1 va por el mes en que se informa su comprobante y solo con lo que admite la DGII. `month().vat` trae las dos y `bridge`, los pasos de una a otra con lo que forma cada uno: `byDateMinor + Σ bridge = bySheetMinor`, siempre. Un mes sin nada raro solo tiene `rounding`, los centavos de calcular sobre el total. Lo que retuvo la tarjeta se anota aparte y sale como `card_withheld`. `other` no debería salir nunca: es la alarma.
 
-**Perfil.** Tiene vigencia: cambiar de régimen en julio no reescribe junio, y lo cerrado lo protege la base. «No sé» (`'unknown'`) se guarda: se supone lo que más obligaciones enseña y todo lo que dependa de ello sale con `confirmed: false`. Al guardarlo por primera vez desde Impuestos se crean las tasas que falten (`taxes.enable`): sin ellas no hay ITBIS que marcar al anotar.
+**Perfil.** Tiene vigencia: cambiar de régimen en julio no reescribe junio, y lo cerrado lo protege la base. Cada mes usa el que valía al terminar: `versionOf(history, mes)`, y `Filer.profileAt(mes)` en plazos, avisos, cierre y cartera, que no tienen ningún «perfil de ahora» que usar por error. `since` y `openingCreditMinor` son del principio y no de una versión: se escriben en todas, y si ese mes está cerrado, `period_closed` con `details.reason: 'fiscal_start'` y el `month` que hay que reabrir. En `saveProfile`, `null` borra cualquier respuesta. «No sé» (`'unknown'`) se guarda: se supone lo que más obligaciones enseña y todo lo que dependa de ello sale con `confirmed: false`. Al guardarlo por primera vez desde Impuestos se crean las tasas que falten (`taxes.enable`): sin ellas no hay ITBIS que marcar al anotar.
 
-**Saldo a favor.** Sale del último IT-1 marcado como presentado, del que se puso en el perfil o, si no hay ninguno, del principio del libro, y desde ahí mes a mes con la misma hoja. `carried.confirmed` es falso si hubo que calcularlo. A más de 24 meses del último dato no se adivina: `from: 'unknown'`, con cero, y hay que preguntarlo.
+**Saldo a favor.** Sale del último IT-1 marcado como presentado, del que se puso en el perfil o, si no hay ninguno, del primer mes que tiene algo que declarar, y desde ahí mes a mes con la misma hoja y el perfil de cada mes. Uno sin IT-1 lo deja en cero, sin confirmar. `carried.confirmed` es falso si hubo que calcularlo. A más de 24 meses del último dato no se adivina: `from: 'unknown'`, con cero, y hay que preguntarlo.
 
-**Presentar** (`file`) guarda las cifras y la huella de lo que se presentó. Si el libro cambia después, la obligación pasa a `changed`. Volver a presentar es otra fila, y manda la última. La huella del IT-1 no incluye el saldo anterior: corregir enero obliga a rehacer enero, no todo el año. No lleva ids, así que un libro importado sigue presentado.
+**Presentar** (`file`) guarda las cifras y la huella de lo que se presentó. Si el libro cambia después, la obligación pasa a `changed`. Volver a presentar es otra fila, y manda la última. Lo que se marcó sale siempre en su mes, aunque hoy ya no toque (un 609 cuyo pago se anuló). La huella del IT-1 no incluye el saldo anterior: corregir enero obliga a rehacer enero, no todo el año. No lleva ids, así que un libro importado sigue presentado.
 
 **Problemas.** Cada uno trae `fix`, la acción que lo arregla, y `ref`, lo que hay que abrir. «Falta comprobante» usa el mismo filtro que el cierre y que la lista de Movimientos. Los descuadres de la hoja del IT-1 salen también aquí (`it1_check`, con `review_sheet`). `closedThrough` dice hasta dónde está cerrado, para no ofrecer lo que la base va a rechazar.
 
@@ -2323,6 +2323,14 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 **e-CF.** `readEcf` no guarda nada. La firma no se comprueba nunca (`signature: 'not_checked'`). Del enlace solo salen el total y un ITBIS calculado, que queda en `extra.estimated` hasta que se confirme o llegue el XML: entonces `saveEcf` completa el mismo comprobante. Anotar y poner el papel son dos acciones del historial.
 
 **Numeración.** Un rango por tipo (`addSequence`). La factura toma B01 si el cliente tiene RNC y B02 si no; la nota de crédito, B04, solo si la factura llevaba comprobante de papel. Escribir un número a mano también mueve el rango. Sin rangos se factura como siempre. Si los hay y ninguno sirve, `fiscal_sequence_unavailable`. Los números perdidos se anulan con `voidUnused` y van al 608; los que ya están en una factura se saltan y se devuelven, con la factura de cada uno.
+
+**Un comprobante, varios movimientos.** `loadTaxDocuments` reparte el ITBIS al costo entre todo lo que respalda (`TaxDocument.toCost`), también lo que cae fuera de lo pedido, con el mismo orden que los libros. Unir suma los importes propios del que se anula y separar los resta, sin bajar de cero; queda en el historial.
+
+**Lo que tiene que cuadrar siempre.** `fiscal-invariants.test.ts` arma libros al azar y comprueba, mes a mes, que lo retenido, el ISR, el costo, el saldo a favor y lo pendiente son la misma cifra en todas partes, y que lo cerrado no se mueve. Quien añada una cifra que ya sale en otro sitio la suma ahí. En la batería van unos pocos libros; para muchos:
+
+```sh
+SEMILLAS=20 DESDE=1000 pnpm exec vitest run --project unit fiscal-invariants
+```
 
 **Límites.**
 
