@@ -224,6 +224,7 @@
 
 /* ───────────────────────────── Clave de recuperación ───────────────────────────── */
 .auth-key {
+  container-type: inline-size;
   display: grid;
   gap: var(--s-4);
   max-inline-size: 40rem;
@@ -278,11 +279,16 @@
 .auth-key__print-foot {
   display: none;
 }
-/* Las tres, iguales: a la par si caben y, si no, una bajo otra. */
+/* A la par si caben y, si no, una bajo otra. La del centro tiene el rótulo largo: toma lo suyo
+   y las otras dos se reparten el resto, para que ninguna parta el texto. */
 .auth-key__actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: var(--s-2);
+}
+@container (min-width: 36rem) {
+  .auth-key__actions {
+    grid-template-columns: 1fr auto 1fr;
+  }
 }
 .auth-key__feedback {
   margin: 0;
