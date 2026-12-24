@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { keypad, sheet } from './helpers';
+import { concept, keypad, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -221,8 +221,7 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  // En ancho el concepto sugiere lo ya escrito.
-  await form.getByRole('textbox', { name: 'Concepto' }).or(form.getByRole('combobox', { name: 'Concepto' })).first().fill('Gasolina');
+  await concept(form).fill('Gasolina');
   await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${ws}/resumen`);
