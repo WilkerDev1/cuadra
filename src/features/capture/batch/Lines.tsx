@@ -1,6 +1,6 @@
 // Las filas en el teléfono y la tableta: un renglón cada una, con lo que la distingue. Tocar una la abre ahí mismo.
 import { Check, CircleAlert, Circle, Sparkles } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { Selection } from '../../../app/state/useSelection';
 import { formatShortDate } from '../../../i18n/format';
 import { useT } from '../../../i18n';
@@ -14,13 +14,15 @@ import type { ManySheet } from './useManySheet';
 export function useRowNote(sheet: ManySheet, repeated: ReadonlyMap<string, string>): (row: SheetRow, result: SheetResult) => { text: string; bad: boolean } | null {
   const t = useT('capture');
   return (row, result) => {
+    const same = repeated.get(row.id);
+    // La factura de la foto ya está en el libro: por eso la fila sigue vacía, y es lo primero que hay que saber.
+    if (same !== undefined && row.photo !== undefined) return { text: same, bad: false };
     const issue = result.issues.find((i) => i.issue !== 'required') ?? result.issues[0];
     if (issue !== undefined) {
       const field = sheet.fields.find((f) => f.id === issue.col);
       if (issue.issue === 'amount_missing' && row.doubts?.includes('foreign_currency') === true) return { text: t('text.foreign', { currency: sheet.currency.code }), bad: false };
       return { text: issue.issue === 'required' && field !== undefined ? t('many.needs', { name: field.label }) : t(`grid.issue.${issue.issue}`), bad: result.state === 'bad' };
     }
-    const same = repeated.get(row.id);
     if (same !== undefined) return { text: same, bad: false };
     if (row.check?.includes(COL_KIND) === true) return { text: t('many.checkKind'), bad: false };
     return row.doubts?.includes('several_dates') === true ? { text: t('text.severalDates'), bad: false } : null;
@@ -58,6 +60,49 @@ export function RowMarkOf({ sheet, result, row }: { sheet: ManySheet; result: Sh
   const option = category === undefined ? undefined : resolveOption(text, category.options);
   return option === undefined ? <KindBadge kind={result.kind} size="mark" iconOnly /> : <CategoryMark category={option} />;
 }
+
+interface LineAbout {
+  sheet: ManySheet;
+  noteOf: ReturnType<typeof useRowNote>;
+  metaOf: ReturnType<typeof useRowMeta>;
+}
+const LineBody = memo(function LineBody({ about, row, result, n, photo, live = false }: { about: LineAbout; row: SheetRow; result: SheetResult; n: number; photo: File | null | undefined; live?: boolean }) {
+  const t = useT('capture');
+  const { sheet, noteOf, metaOf } = about;
+  const note = live ? null : noteOf(row, result);
+  const meta = metaOf(result);
+  const name = result.kind === 'transfer' || (row.cells[COL_DESCRIPTION] ?? '').trim() !== '' || result.minor !== null ? result.description : t('review.noDescription');
+  const typed = (row.cells[COL_AMOUNT] ?? '').trim();
+  const usual = row.usual !== undefined && row.usual.length > 0;
+  return (
+    <>
+      <span className="bt-line__n num">{n}</span>
+      {row.photo === undefined ? <RowMarkOf sheet={sheet} result={result} row={row} /> : <ReceiptMark file={photo} />}
+      <span className="bt-line__text">
+        <b>{name}</b>
+        {meta.length === 0 ? null : (
+          <small>
+            {meta.join(' · ')}
+            {usual && live ? <Sparkles aria-label={t('many.usual')} /> : null}
+          </small>
+        )}
+        {note === null ? null : (
+          <small className="bt-line__note" data-bad={note.bad || undefined}>
+            <CircleAlert aria-hidden="true" />
+            {note.text}
+          </small>
+        )}
+      </span>
+      <span className={cx('bt-line__amount', result.state === 'ask' && 'is-ask')}>
+        {result.minor === null ? (
+          <span className="bt-line__none">{typed === '' ? t('many.noAmount') : typed}</span>
+        ) : (
+          <AmountText minor={result.minor} kind={result.kind} currency={sheet.currency} reveal symbol={false} />
+        )}
+      </span>
+    </>
+  );
+});
 
 export interface LinesProps {
   sheet: ManySheet;
@@ -97,41 +142,11 @@ export function Lines({ sheet, selection, repeated, photos, editing, editor, onO
     if (room) end.current?.scrollIntoView({ block: 'nearest' });
   }, [room]);
 
-  const line = (row: SheetRow, result: SheetResult, n: number, live = false) => {
-    const note = live ? null : noteOf(row, result);
-    const meta = metaOf(result);
-    const name = result.kind === 'transfer' || (row.cells[COL_DESCRIPTION] ?? '').trim() !== '' || result.minor !== null ? result.description : t('review.noDescription');
-    const typed = (row.cells[COL_AMOUNT] ?? '').trim();
-    const usual = row.usual !== undefined && row.usual.length > 0;
-    return (
-      <>
-        <span className="bt-line__n num">{n}</span>
-        {row.photo === undefined ? <RowMarkOf sheet={sheet} result={result} row={row} /> : <ReceiptMark file={photos.get(row.photo)} />}
-        <span className="bt-line__text">
-          <b>{name}</b>
-          {meta.length === 0 ? null : (
-            <small>
-              {meta.join(' · ')}
-              {usual && live ? <Sparkles aria-label={t('many.usual')} /> : null}
-            </small>
-          )}
-          {note === null ? null : (
-            <small className="bt-line__note" data-bad={note.bad || undefined}>
-              <CircleAlert aria-hidden="true" />
-              {note.text}
-            </small>
-          )}
-        </span>
-        <span className={cx('bt-line__amount', result.state === 'ask' && 'is-ask')}>
-          {result.minor === null ? (
-            typed === '' ? <span className="bt-line__none">{t('many.noAmount')}</span> : <span className="bt-line__none">{typed}</span>
-          ) : (
-            <AmountText minor={result.minor} kind={result.kind} currency={sheet.currency} reveal symbol={false} />
-          )}
-        </span>
-      </>
-    );
-  };
+  // Lo que una fila necesita de la hoja además de sí misma. Mientras no cambie, escribir abajo no vuelve a pintar las demás.
+  const { fields, accounts, today, currency, category, data, common } = sheet;
+  const about = useMemo<LineAbout>(() => ({ sheet, noteOf, metaOf }), [fields, accounts, today, currency, category, data.values, data.accountId, common, repeated]);
+
+  const photoOf = (row: SheetRow) => (row.photo === undefined ? undefined : photos.get(row.photo));
 
   return (
     <ol className="bt-lines" aria-label={t('many.rows')} {...(ink ? {} : selection.listProps)}>
@@ -141,11 +156,11 @@ export function Lines({ sheet, selection, repeated, photos, editing, editor, onO
         return (
           <li key={row.id} data-row={row.id} className={cx('bt-line', marked && 'is-marked', fresh.has(row.id) && 'is-fresh')} data-state={result.state}>
             {ink ? (
-              <div className="bt-line__open">{line(row, result, i + 1)}</div>
+              <div className="bt-line__open"><LineBody about={about} row={row} result={result} n={i + 1} photo={photoOf(row)} /></div>
             ) : (
               <button type="button" className="bt-line__open ui-state" aria-pressed={selection.active ? marked : undefined} onClick={() => onOpen(row.id)}>
                 {selection.active ? <span className="bt-line__mark" aria-hidden="true">{marked ? <Check /> : <Circle />}</span> : null}
-                {line(row, result, i + 1)}
+                <LineBody about={about} row={row} result={result} n={i + 1} photo={photoOf(row)} />
               </button>
             )}
             {result.state === 'ask' && !ink ? <IconButton variant="secondary" icon={Check} label={t('many.confirmOne', { name: result.description })} onClick={() => sheet.confirm([row.id])} /> : null}
@@ -154,7 +169,7 @@ export function Lines({ sheet, selection, repeated, photos, editing, editor, onO
       })}
       {writing.map((row, i) => (
         <li key={`w${i}`} className="bt-line is-now" aria-hidden="true">
-          <div className="bt-line__open">{line(row, readRow(row, sheet.ctx), last + i + 1, true)}</div>
+          <div className="bt-line__open"><LineBody about={about} row={row} result={readRow(row, sheet.ctx)} n={last + i + 1} photo={photoOf(row)} live /></div>
         </li>
       ))}
       {writing.length > 0

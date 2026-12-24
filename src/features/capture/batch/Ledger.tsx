@@ -328,15 +328,15 @@ const sameRow = (a: LedgerRowProps, b: LedgerRowProps): boolean =>
   a.row === b.row && a.result === b.result && a.at === b.at && a.last === b.last && a.on === b.on && a.ghost === b.ghost && a.checked === b.checked && a.picking === b.picking && a.repeated === b.repeated && a.fresh === b.fresh && a.photo === b.photo &&
   a.shared.accountId === b.shared.accountId && a.shared.date === b.shared.date && a.shared.values === b.shared.values && a.columns.length === b.columns.length && a.columns.every((c, i) => c.key === b.columns[i]!.key && c.field === b.columns[i]!.field);
 
-const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, on, ghost, columns, shared: data, checked, picking, fresh, photo }: LedgerRowProps) {
+const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, on, ghost, columns, shared: data, checked, picking, repeated, fresh, photo }: LedgerRowProps) {
   // Lo que pasa al tocar o escribir se pide a `api` en ese momento: la fila puede llevar rato sin pintarse.
   const { sheet, t, noteOf, place, valueOf, rowMenu } = api;
   const { accounts, locale, currency, money } = sheet;
   const blank = result.state === 'blank';
   const last = blank && isLast;
   const kind = (ghost?.cells[COL_KIND] ?? row.cells[COL_KIND] ?? 'expense') as QuickKind;
-  // Mientras se escribe la fila no se regaña: se dice al salir de ella.
-  const note = blank || on ? null : noteOf(row, result);
+  // Mientras se escribe la fila no se regaña: se dice al salir de ella. Que la factura ya está anotada, en cuanto se sabe.
+  const note = blank || (on && (photo === undefined || repeated === undefined)) ? null : noteOf(row, result);
   const named = result.description || t('grid.row', { n: at + 1 });
   return (
     <tr data-row={row.id} data-state={result.state} className={cx(on && 'is-on', last && 'is-next', checked && 'is-marked', fresh && 'is-fresh')}>

@@ -19,6 +19,12 @@
 .bt-paperbtn.has-paper { background: var(--c-surface-container-high); color: var(--c-on-surface); padding-inline-start: var(--s-2); }
 .bt-paperbtn[aria-pressed="true"] { background: var(--c-secondary-container); color: var(--c-on-secondary-container); border-radius: var(--shape-lg); }
 .bt-paperbtn img { inline-size: 2rem; block-size: 2rem; object-fit: cover; object-position: top; border-radius: var(--shape-sm); }
+/* En los teléfonos más estrechos el título va en una línea: la miniatura ya dice que hay papel. */
+@media (width < 24rem) {
+  .bt-bar__title { font: var(--type-title-md-em); }
+  .bt-paperbtn.has-paper { padding-inline: var(--s-2); }
+  .bt-paperbtn.has-paper span { display: none; }
+}
 
 /* Lo que vale para todas */
 .bt-shared { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); }
