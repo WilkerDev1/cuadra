@@ -1,10 +1,11 @@
 // Cómo se dicen las cosas en Por venir: una regla, una fecha, un monto que puede cambiar.
 import { useMemo } from 'react';
+import { groupedText } from '../../../app/data/MoneyInput';
 import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { onceOn, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatLongDay, formatShortDate, isNearDate, minorToDecimalString } from '../../../i18n/format';
+import { formatLongDay, formatShortDate, isNearDate } from '../../../i18n/format';
 import { ruleWords } from '../../../app/data/ruleWords';
 
 export function useWords() {
@@ -37,7 +38,7 @@ export function useAmountField() {
   const currency = useCurrency();
   return useMemo(
     () => ({
-      text: (minor: Minor) => (minor === 0 ? '' : minorToDecimalString(minor, currency.minorDigits)),
+      text: (minor: Minor) => (minor === 0 ? '' : groupedText(minor, currency)),
       /** Vacío vale cero: quitar un tope o una meta es una respuesta. */
       readOrZero: (text: string): Minor | null => {
         if (text.trim() === '') return 0;

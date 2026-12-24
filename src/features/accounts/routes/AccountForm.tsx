@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { accountTypeFromName } from '../../../app/data/accountType';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useCurrency, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
-import { MoneyInput, moneyText } from '../../../app/data/MoneyInput';
+import { groupedText, MoneyInput } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -138,7 +138,7 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
             lock={t(lock.code === 'period_closed' ? 'accounts.opening.lockedClosing' : 'accounts.opening.lockedStatement')}
             aside={blocker === null ? undefined : <FieldAction onClick={() => go(blocker)}>{t('accounts.opening.lockedOpen')}</FieldAction>}
           >
-            <Input value={moneyText(opening?.amountMinor ?? null, currency.minorDigits)} inputMode="decimal" prefix={currency.symbol ?? currency.code} />
+            <Input value={groupedText(opening?.amountMinor ?? null, currency)} inputMode="decimal" prefix={currency.symbol ?? currency.code} />
           </Field>
         ) : (
           <>
