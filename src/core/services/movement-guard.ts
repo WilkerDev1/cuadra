@@ -15,6 +15,7 @@ import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import { insertSql, recordValues, selectColumns, type AttachmentRecord } from '../sql/rows';
+import { sameTaxes } from '../tax-math';
 import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Transaction, Warning } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -26,6 +27,8 @@ import { settleVouchers } from './voucher-store';
 export type MovementState = Pick<Transaction, 'id' | 'direction' | 'amountMinor' | 'date' | 'status'> & {
   /** Lo que se le retuvo. Sin darlo, lo que dicen sus impuestos guardados: vale si no cambian. */
   withheldMinor?: Minor;
+  /** Sus impuestos, si el cambio puede tocarlos. */
+  taxes?: readonly TaxAmount[];
 };
 export interface MovementChange {
   before: MovementState;
@@ -58,8 +61,8 @@ export interface MovementLinks {
   /** El arqueo cuyo ajuste es. */
   cashCountId: Id | null;
   taxes: LinkedTax[];
-  /** Los comprobantes unidos que respalda, con el día con que cada uno entra en lo cerrado. */
-  papers: Array<{ id: Id; date: IsoDate }>;
+  /** Los comprobantes que respalda, con el día con que cada uno entra en lo cerrado. `joined`: con otro unido a él. */
+  papers: Array<{ id: Id; date: IsoDate; joined: boolean }>;
   /** Solo en un anulado que pasó a otra cuenta, o que vino de una. */
   moved: MovedLinks | null;
 }
@@ -109,12 +112,14 @@ type LinkRow = {
   moved: number;
 };
 
+/** Los comprobantes vigentes de `m`. */
+const PAPERS = `FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id AND v.voided_at IS NULL WHERE l.transaction_id = m.id`;
+
 /**
- * Los comprobantes vigentes de `m` a los que se unió otro: la copia que este soltó sigue ahí, anulada sin motivo y con sus
- * enlaces, que también son del papel.
+ * El comprobante `v` al que se unió otro: la copia que este soltó sigue ahí, anulada sin motivo y con sus enlaces, que
+ * también son del papel.
  */
-const JOINED = `FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id AND v.voided_at IS NULL
-  WHERE l.transaction_id = m.id AND EXISTS (SELECT 1 FROM vouchers c
+const JOINED = `EXISTS (SELECT 1 FROM vouchers c
     JOIN voucher_links a ON a.voucher_id = c.id
     JOIN voucher_links b ON b.voucher_id = v.id AND b.transaction_id IS a.transaction_id AND b.debt_entry_id IS a.debt_entry_id AND b.invoice_id IS a.invoice_id
     WHERE c.workspace_id = v.workspace_id AND c.number = v.number AND c.side = v.side AND c.voided_at IS NOT NULL AND c.void_code IS NULL AND c.void_reason IS NULL)`;
@@ -228,8 +233,9 @@ async function readLinks(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Prom
          FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = m.id) AS taxes,
        (SELECT json_group_array(t.id)
          FROM transaction_groups p JOIN transactions t ON t.id = p.transaction_id WHERE p.group_id = g.group_id AND t.amount_minor > 0) AS parts,
-       (SELECT json_group_array(json_object('id', v.id, 'date', CASE WHEN substr(v.doc_date, 1, 7) = v.report_month THEN v.doc_date ELSE date(v.report_month || '-01', '+1 month', '-1 day') END))
-         ${JOINED}) AS papers
+       (SELECT json_group_array(json_object('id', v.id, 'date', CASE WHEN substr(v.doc_date, 1, 7) = v.report_month THEN v.doc_date ELSE date(v.report_month || '-01', '+1 month', '-1 day') END,
+           'joined', ${JOINED}))
+         ${PAPERS}) AS papers
      FROM m
      LEFT JOIN debt_entries e ON e.transaction_id = m.id AND e.voided_at IS NULL
      LEFT JOIN debts d ON d.id = e.debt_id
@@ -241,7 +247,7 @@ async function readLinks(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Prom
      WHERE COALESCE(e.id, o.schedule_id, s.id, g.group_id, c.id) IS NOT NULL
        OR ${MOVED}
        OR EXISTS (SELECT 1 FROM transaction_taxes x WHERE x.transaction_id = m.id)
-       OR EXISTS (SELECT 1 ${JOINED})`,
+       OR EXISTS (SELECT 1 ${PAPERS})`,
     [JSON.stringify(ids)],
   );
   const links = new Map<Id, MovementLinks>(
@@ -266,7 +272,7 @@ async function readLinks(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Prom
         split: r.group_id === null ? null : { groupId: r.group_id, partIds: JSON.parse(r.parts) as Id[] },
         cashCountId: r.cash_count_id,
         taxes: JSON.parse(r.taxes) as LinkedTax[],
-        papers: JSON.parse(r.papers) as MovementLinks['papers'],
+        papers: (JSON.parse(r.papers) as Array<{ id: Id; date: IsoDate; joined: number }>).map((p) => ({ ...p, joined: Number(p.joined) === 1 })),
         moved: null,
       },
     ]),
@@ -302,13 +308,13 @@ export function applyRules(links: MovementLinks, before: MovementState, after: M
     throw new DomainError('movement_reconciled', { id, statementId: statement.statementId });
   }
   const effects: LinkEffect[] = [];
-  // Anular o restaurar algo de un papel unido cambia sus importes: con su mes cerrado, no.
-  if (before.status !== after.status) {
-    for (const p of links.papers) {
-      assertOpenDates(closed, [p.date], { id, voucherId: p.id });
-      effects.push({ settlePaper: p.id });
-    }
+  // El papel dice en qué mes se declara: con ese cerrado, su dinero no cambia aunque el movimiento sea de uno abierto.
+  const retaxed = before.taxes !== undefined && after.taxes !== undefined && !sameTaxes(before.taxes, after.taxes);
+  if (before.status !== after.status || turned || resized || retaxed) {
+    for (const p of links.papers) assertOpenDates(closed, [p.date], { id, voucherId: p.id, reason: 'paper', month: p.date.slice(0, 7) });
   }
+  // Anular o restaurar algo de un papel unido cambia además sus importes.
+  if (before.status !== after.status) for (const p of links.papers) if (p.joined) effects.push({ settlePaper: p.id });
   if (debt !== null) {
     const was = countsForDebt({ debt, taxes: links.taxes }, before);
     const is = countsForDebt({ debt, taxes: links.taxes }, after);

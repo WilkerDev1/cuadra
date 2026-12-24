@@ -739,3 +739,39 @@ describe('una compra que pasó a otra cuenta', () => {
     expect(await boxes(k, '2026-06', '2', '25')).toEqual(before);
   });
 });
+
+describe('con el mes del papel cerrado, el movimiento de un mes abierto no cambia lo declarado', () => {
+  const late = async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const tx = await k.buy(500_000, { who: await k.contact('Almacén Ficticio', '999000012'), date: '2026-06-10' });
+    const { value: paper } = await k.cuadra.vouchers.attach({ transactionId: tx }, { number: ncf('B01', 1), docDate: '2026-05-20' });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    const declared = async () => [(await file(k, '2026-05')).lines.map((l) => l.columns), await boxes(k, '2026-05', '2', '25')];
+    return { k, tx, paper, declared };
+  };
+  const closed = (e: unknown) => isDomainError(e) && e.code === 'period_closed' && e.details?.['reason'] === 'paper' && e.details['month'] === '2026-05';
+
+  it('ni el monto, ni los impuestos, ni anularlo: el 606 de ese mes se queda como estaba', async () => {
+    const { k, tx, paper, declared } = await late();
+    const c = k.cuadra;
+    const before = await declared();
+    const taxes = [{ taxId: k.tax['itbis_18']!, baseMinor: 500_000, amountMinor: 50_000 }];
+    await expect(c.transactions.update(tx, { taxes })).rejects.toSatisfy(closed);
+    await expect(c.transactions.update(tx, { amountMinor: 700_000 })).rejects.toSatisfy(closed);
+    await expect(c.transactions.void(tx, 'Prueba')).rejects.toSatisfy(closed);
+    await expect(c.vouchers.update(paper.id, { tipMinor: 1_000 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    for (const change of [{ op: 'void' }, { op: 'taxes', taxIds: [] }] as const) {
+      expect((await c.bulk.move({ workspaceId: k.ws, select: { ids: [tx] }, change })).value).toMatchObject({ changed: 0, skipped: [{ reason: 'period_closed', ids: [tx] }] });
+    }
+    expect(await declared()).toEqual(before);
+    expect((await c.relations.of({ type: 'movement', id: tx })).locks).toContainEqual(expect.objectContaining({ op: 'void', code: 'period_closed', paperMonth: '2026-05' }));
+  });
+
+  it('lo que no está declarado sí cambia, y reabriendo el mes, todo', async () => {
+    const { k, tx } = await late();
+    await k.cuadra.transactions.update(tx, { description: 'Con otro nombre', date: '2026-06-11' });
+    await k.cuadra.closings.reopen((await k.cuadra.closings.current(k.ws))!.id, 'Prueba');
+    await k.cuadra.transactions.update(tx, { amountMinor: 700_000 });
+    await k.cuadra.transactions.void(tx, 'Prueba');
+  });
+});

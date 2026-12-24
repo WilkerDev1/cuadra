@@ -127,7 +127,7 @@ const retaxing = (ws: WorkspaceContext, { row, taxes }: Leg, next: readonly TaxA
   const amountMinor = Number(row.amount_minor);
   const state = { id: row.id, direction: row.direction as Direction, amountMinor, date: row.date, status: row.status as 'active' };
   const held = (lines: readonly TaxAmount[]) => readBreakdown(amountMinor, lines, ws.taxes).withheldMinor;
-  return { before: { ...state, withheldMinor: held(taxes) }, after: { ...state, withheldMinor: held(next) } };
+  return { before: { ...state, taxes, withheldMinor: held(taxes) }, after: { ...state, taxes: next, withheldMinor: held(next) } };
 };
 
 const voiding = (legs: readonly Leg[]): MovementChange[] =>

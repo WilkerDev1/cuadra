@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CategoryType, Filing, FiscalDocument, FiscalIssue, FiscalMonth, It1Sheet, MonthObligation, SheetBox } from '../../core';
-import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, from607, heldIsr, ir17Filled, ir17Total, isBalance, it1Box, it1Count, it1Filled, it1Ids, it1Parts, locksWhenClosed, looksLikeEcf, markStart, monthIn, proposals, rangeNumber, sequenceTone, sinceClosed, sinceMonths, subjectOf, whyBlocked, withheldLabel, without } from './model';
+import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, from607, heldIsr, ir17Filled, ir17Total, isBalance, it1Box, it1Count, it1Filled, it1Ids, it1Parts, locksWhenClosed, looksLikeEcf, markStart, monthIn, paperLock, proposals, rangeNumber, sequenceTone, sinceClosed, sinceMonths, subjectOf, whyBlocked, withheldLabel, without } from './model';
 
 const obligation = (o: Partial<MonthObligation>): MonthObligation =>
   ({ key: '606', period: '2026-11', dueDate: '2026-12-15', confirmed: true, whenEmpty: 'file_zero', installment: null, note: null, state: 'pending', filing: null, deliverable: true, figures: null, changes: [], ...o }) as MonthObligation;
@@ -228,6 +228,14 @@ describe('arreglar un pago al exterior', () => {
 });
 
 describe('en un periodo cerrado', () => {
+  it('la hoja de un comprobante se bloquea por la fecha del movimiento o por el mes en que se informa', () => {
+    const paper = { docDate: '2026-05-20', reportMonth: '2026-05' };
+    expect(paperLock('2026-06-10', paper, '2026-05-31')).toBe('paper');
+    expect(paperLock('2026-05-10', paper, '2026-05-31')).toBe('movement');
+    // Llegó tarde y se informa en junio, que sigue abierto.
+    expect(paperLock('2026-06-10', { docDate: '2026-05-20', reportMonth: '2026-06' }, '2026-05-31')).toBeNull();
+    expect(paperLock('2026-06-10', paper, null)).toBeNull();
+  });
   it('anular números perdidos tampoco se puede', () => {
     expect((['void_unused', 'add_voucher', 'set_type', 'card_withheld'] as const).map((a) => locksWhenClosed(a))).toEqual([true, true, false, false]);
   });

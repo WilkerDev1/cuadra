@@ -49,6 +49,8 @@ export interface Lock {
   code: ErrorCode;
   /** Quién lo impide, para abrirlo desde el aviso. */
   ref: EntityRef | null;
+  /** El mes cerrado en que se declara su comprobante, cuando lo que impide es eso y no su fecha. */
+  paperMonth?: string;
 }
 
 export interface Relations {
@@ -230,7 +232,8 @@ function locksOf(self: Kin, legs: readonly Kin[], links: ReadonlyMap<Id, Movemen
       return [];
     } catch (e) {
       if (!isDomainError(e)) throw e;
-      return [{ op, code: e.code, ref: blockerOf(e, closing) }];
+      const paper = e.details?.['reason'] === 'paper' ? { paperMonth: e.details['month'] as string } : {};
+      return [{ op, code: e.code, ref: blockerOf(e, closing), ...paper }];
     }
   };
   if (self.status === 'voided') {

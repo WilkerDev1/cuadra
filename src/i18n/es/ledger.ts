@@ -155,6 +155,7 @@ export default {
   'ledger.lock.kind_change_forbidden': 'Una transferencia no se convierte en entrada ni salida.',
   'ledger.lock.split_mismatch': 'Se juntó con las demás partes de la compra. Para recuperarlo, divide otra vez.',
   'ledger.lock.movement_moved': 'Pasó a otra cuenta: el que cuenta es el nuevo.',
+  'ledger.lock.paper': 'Su comprobante se informa en {month}, que está cerrado.',
   'ledger.lock.open.reconciliation': 'Ver la conciliación',
   'ledger.lock.open.debt': 'Ver la deuda',
   'ledger.lock.open.closing': 'Ver el cierre',
