@@ -35,7 +35,7 @@ export const isWorthTotalling = (lines: readonly AttentionLine[]): boolean => ([
 const ANSWERS: Readonly<Record<string, readonly string[]>> = {
   schedules: ['post', 'postMany', 'link', 'runDue'],
   transactions: ['create', 'createMany', 'createSplit'],
-  batches: ['capture'],
+  batches: ['capture', 'save'],
   share: ['split'],
   transferTax: ['pay'],
   debts: ['addPayment'],

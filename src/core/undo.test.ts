@@ -908,6 +908,35 @@ describe('deshacer una acción a varias cosas', () => {
   });
 });
 
+describe('deshacer lo que se añadió a un lote, que es una acción aparte de la que lo creó', () => {
+  const add = async (c: ComposedCuadra | ComposeKit['cuadra'], description: string, batchId?: Id) => {
+    const r = (await c.batches.save({ workspaceId: k.ws, accountId: k.acc['caja']!, kind: 'expense', date: '2026-06-20', ...(batchId === undefined ? { label: 'Compras' } : { batchId }), rows: [{ amount: '10', description }] })).value;
+    if (r.status !== 'saved') throw new Error(r.status);
+    return r.batchId;
+  };
+  const states = (batch: Id) => k.driver.all('SELECT description, status FROM transactions WHERE batch_id = ? ORDER BY seq', [batch]);
+
+  it('deshacer lo añadido deja lo que el lote ya tenía', async () => {
+    const batch = await add(k.cuadra, 'a');
+    const before = await money(k);
+    const done = await save((c) => add(c, 'b', batch));
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await money(k)).toEqual(before);
+    expect(await states(batch)).toEqual([{ description: 'a', status: 'active' }, { description: 'b', status: 'voided' }]);
+    await clean();
+  });
+
+  it('deshacer el lote no se lleva lo que la persona le añadió después', async () => {
+    const done = await save((c) => add(c, 'a'));
+    await add(k.cuadra, 'b', done.value);
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await states(done.value)).toEqual([{ description: 'a', status: 'voided' }, { description: 'b', status: 'active' }]);
+    await clean();
+  });
+});
+
 it('cada vuelta atrás del registro se ha probado', () => {
   expect(Object.entries(INVERSES).filter(([message, inverse]) => 'step' in inverse && !proven.has(message)).map(([message]) => message)).toEqual([]);
 });

@@ -10,6 +10,7 @@ import type { Database, PreparedStatement, SAHPoolUtil, Sqlite3Static } from '@s
 import { DomainError } from '../../core/errors';
 import { assertSqliteVersion, DataError, SqlError } from '../errors';
 import { createWasmRunner, type WasmRunner } from './fastStmt';
+import { waitForFreeFiles } from './freeFiles';
 import { saveSnapshot, type ByteStore } from './idbStore';
 import {
   SAHPOOL_DIRECTORY,
@@ -319,6 +320,8 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
 
   async function open(body: Extract<WorkerRequestBody, { op: 'open' }>): Promise<OpenResult> {
     if (db) throw new Error('La base ya está abierta en este worker');
+    // A la vez que se carga SQLite, que tarda más: con los archivos libres, abrir no cuesta nada de más.
+    const free = body.mode === 'opfs' && pool === null ? waitForFreeFiles() : undefined;
     sqlite3 ??= await options.loadSqlite();
     runner ??= createWasmRunner(sqlite3, requireDb);
     const version = sqlite3.version.libVersion;
@@ -327,6 +330,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     let restored = false;
     let otherBook = false;
     if (body.mode === 'opfs') {
+      await free;
       pool ??= await sqlite3.installOpfsSAHPoolVfs({
         name: SAHPOOL_NAME,
         directory: SAHPOOL_DIRECTORY,

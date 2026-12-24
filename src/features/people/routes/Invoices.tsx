@@ -63,8 +63,8 @@ export function Component() {
     );
   const look = (next: InvoiceView) => set({ ver: INVOICE_VIEWS[next] });
   const failed = [all, q, outlook].filter((x) => x.isError);
-  if (failed.length > 0) return <><PageHeader title={t('invoices.title')} /><Banner tone="error" action={<Button onClick={() => void Promise.all(failed.map((x) => x.refetch()))}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></>;
-  if (q.data === undefined || all.data === undefined || outlook.data === undefined) return <><PageHeader title={t('invoices.title')} /><Skeleton rows={6} /></>;
+  if (failed.length > 0) return <div className="ppl"><PageHeader title={t('invoices.title')} /><Banner tone="error" action={<Button onClick={() => void Promise.all(failed.map((x) => x.refetch()))}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></div>;
+  if (q.data === undefined || all.data === undefined || outlook.data === undefined) return <div className="ppl"><PageHeader title={t('invoices.title')} /><Skeleton rows={6} /></div>;
   // En blanco, lo que se crea va en el sitio y no dos veces: sin botón en la barra.
   if (all.data.count === 0 && person === null) return <div className="ppl"><PageHeader title={t('invoices.title')} /><StartInvoices /></div>;
   if (all.data.count <= FEW && person === null && view === 'all' && !table) {

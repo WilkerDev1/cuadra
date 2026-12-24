@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { Currency, IsoDate, Minor } from '../../core/types';
 import { useT } from '../../i18n';
 import { formatDayMonth, getLocale } from '../../i18n/format';
@@ -145,31 +145,81 @@ export function Bars({ title, data, currency, sort = true, showShare = true }: B
 
 // ── Mes a mes ───────────────────────────────────────────────────────────────────────────
 
+export interface BarColumn {
+  id: string;
+  /** El nombre entero: el de la tabla y el que dice un lector de pantalla («enero 2026», «8 dic»). */
+  label: string;
+  minor: Minor;
+  /** Bajo la columna; sin decirlo, la inicial de `label`. */
+  tick?: string;
+  /** Segunda línea bajo la columna: el mes de ese día, solo donde cambia. */
+  under?: string;
+}
+
 export interface MonthBarsProps {
   title: string;
-  /** Del más viejo al de hoy, que va marcado: todavía no ha terminado. */
-  months: ReadonlyArray<{ id: string; label: string; minor: Minor }>;
+  /** Del más viejo al más nuevo: meses o, dentro de una ficha, veces. */
+  months: readonly BarColumn[];
   currency: Currency;
   /** El color de quien es, si es de alguien. */
   tint?: Tint;
+  /** La que va en color. Sin decirlo, la última: el mes de hoy, que todavía no ha terminado. */
+  marked?: string;
+  /** El color de la marcada cuando es dinero que entra o que sale, y no de alguien. */
+  tone?: 'in' | 'out';
+  /** De un vistazo, dentro de una ficha: llena el alto que le den, sin tabla, y señalar una columna dice su monto. */
+  glance?: boolean;
+  /** Con `glance`: el monto de la marcada ya se lee al lado, así que aquí sale solo el de la que se señale. */
+  said?: boolean;
 }
 
-/** Cuánto cada mes, en columnas pequeñas: el ritmo de un año de un vistazo. Los montos, en su tabla. */
-export function MonthBars({ title, months, currency, tint }: MonthBarsProps) {
+/** Cuánto cada mes (o cada vez), en columnas pequeñas: el ritmo de un vistazo. Los montos, en su tabla o al señalar. */
+export function MonthBars({ title, months, currency, tint, marked, tone, glance = false, said = false }: MonthBarsProps) {
   const t = useT();
+  const [over, setOver] = useState<string | null>(null);
+  const lit = marked ?? months.at(-1)?.id;
+  const shown = over ?? (said ? undefined : lit);
   const max = Math.max(1, ...months.map((m) => m.minor));
+  const height = (minor: Minor) => ({ '--v': minor / max }) as CSSProperties;
+  const tick = (m: BarColumn) => m.tick ?? m.label.slice(0, 1).toLocaleUpperCase();
   return (
-    <figure className="ui-chart ui-monthbars" style={tint === undefined ? undefined : tintVars(tint)}>
+    <figure
+      className={cx('ui-chart ui-monthbars', tone !== undefined && `ui-monthbars--${tone}`, glance && 'ui-monthbars--glance')}
+      style={tint === undefined ? undefined : tintVars(tint)}
+      {...(glance ? { onPointerLeave: () => setOver(null) } : {})}
+    >
       <figcaption className="visually-hidden">{title}</figcaption>
-      <ol aria-hidden="true">
-        {months.map((m) => (
-          <li key={m.id}>
-            <span style={{ blockSize: `${(m.minor / max) * 100}%` }} data-none={m.minor <= 0 || undefined} />
-            <small>{m.label.slice(0, 1).toLocaleUpperCase()}</small>
-          </li>
-        ))}
-      </ol>
-      <TableFallback caption={title} head={[t('ui.chart.label'), t('ui.chart.amount')]} rows={months.map((m) => ({ key: m.id, cells: [m.label, <AmountText key="a" minor={m.minor} size="table" currency={currency} neutral />] }))} />
+      {glance ? (
+        <ul role="list" style={{ '--n': months.length } as CSSProperties}>
+          {months.map((m, i) => (
+            <li key={m.id} data-lit={m.id === lit || undefined} data-shown={m.id === shown || undefined} style={{ '--i': i } as CSSProperties} onPointerEnter={() => setOver(m.id)}>
+              <span className="visually-hidden">{m.label}</span>
+              <span className={m.id === shown ? 'ui-monthbars__amount' : 'visually-hidden'}>
+                <AmountText minor={m.minor} currency={currency} size="row" neutral />
+              </span>
+              <span className="ui-monthbars__plot" aria-hidden="true">
+                <span className="ui-monthbars__bar" style={height(m.minor)} data-none={m.minor <= 0 || undefined} />
+              </span>
+              <small aria-hidden="true">
+                {tick(m)}
+                {m.under === undefined ? null : <span>{m.under}</span>}
+              </small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          <ol aria-hidden="true">
+            {months.map((m) => (
+              <li key={m.id} data-lit={m.id === lit || undefined}>
+                <span className="ui-monthbars__bar" style={height(m.minor)} data-none={m.minor <= 0 || undefined} />
+                <small>{tick(m)}</small>
+              </li>
+            ))}
+          </ol>
+          <TableFallback caption={title} head={[t('ui.chart.label'), t('ui.chart.amount')]} rows={months.map((m) => ({ key: m.id, cells: [m.label, <AmountText key="a" minor={m.minor} size="table" currency={currency} neutral />] }))} />
+        </>
+      )}
     </figure>
   );
 }

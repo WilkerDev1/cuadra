@@ -12,7 +12,7 @@ PENDIENTE: dónde se escribe, con tres ejemplos comprobados.
 
 ## Varias líneas
 
-PENDIENTE: pegar una lista y revisarla en la tabla.
+Si pegas varias líneas, se abre «Anotar varios» con una fila por línea (una tabla en pantallas anchas, una lista en el teléfono). Revisa, corrige lo que haga falta y pulsa «Anotar»: nada se guarda antes. Si una línea no dice si entra o sale, lleva un aviso («¿Entra o sale? El texto no lo dice.») que no impide guardar.
 
 ## Compartir desde otra app
 

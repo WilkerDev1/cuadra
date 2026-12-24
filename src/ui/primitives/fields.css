@@ -120,7 +120,11 @@
   background-origin: content-box, border-box; background-clip: content-box, border-box; background-attachment: local, scroll;
 }
 .ui-textarea:not([data-bare]):focus-visible { --field-bg: var(--c-secondary-container); }
-@supports (field-sizing: content) { .ui-textarea { field-sizing: content; resize: none; } }
+@supports (field-sizing: content) {
+  .ui-textarea { field-sizing: content; resize: none; }
+  /* Un renglón mientras quepa. Sin `field-sizing` se quedan dos, o lo que no cabe en el primero no se vería. */
+  .ui-textarea--wrap { min-block-size: var(--lh); }
+}
 
 /* El protagonista: la cifra es el formulario. */
 .ui-field--lead { padding-block: var(--s-4); }

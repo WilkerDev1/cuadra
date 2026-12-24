@@ -12,7 +12,7 @@ import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../erro
 import { statementBalanced } from '../facts';
 import { closedThrough } from '../integrity/period';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from '../integrity/statement';
-import type { SqlExecutor, SqlValue } from '../ports';
+import type { Clock, SqlExecutor, SqlValue } from '../ports';
 import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type StatementLineRowRecord, type StatementRecord, type WorkspaceRecord } from '../sql/rows';
 import { balanceOf, type LineState, type StatementBalance } from '../statements/balance';
 import { fileInvalid } from '../statements/limits';
@@ -22,11 +22,12 @@ import { proposeForLines, readable, type DebtCandidate, type LineProposal, type 
 import { readStatement, type StatementSource } from '../statements/read';
 import type { BalanceCheck, ParsedLine, ParsedStatement, StatementLayout, StatementNote, StatementTable } from '../statements/types';
 import type { TaxInput } from '../tax-math';
-import { escapeLike, searchTerms } from '../text';
+import { textConditions } from '../sql/text-filter';
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
 import { mutate, readTx, UowError, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { signedSql } from './balances';
+import { spaceClock } from './space-clock';
 import { addEntry, debtMovementKind } from './debts';
 import { loadFillContext } from './habits';
 import { loadUpcoming, planPost, scheduleItems, writePosts, type PostPlan, type UpcomingState } from './schedules';
@@ -203,7 +204,7 @@ export interface ReconciliationService {
   current(accountId: Id): Promise<StatementView | null>;
   /**
    * Con qué se puede emparejar a mano una línea: lo de la cuenta que no está en ninguna conciliación, por viejo que sea,
-   * de lo más parecido a lo menos. Con `text`, lo que lo lleva en el nombre, en las notas o en el monto.
+   * de lo más parecido a lo menos. Con `text`, lo que encontraría Movimientos con lo mismo escrito.
    */
   candidates(id: Id, lineId: Id, opts: { text?: string; limit: number }): Promise<{ list: StatementMovement[]; total: number }>;
   /** Empareja. Una línea con varios movimientos o un movimiento con varias líneas; tienen que sumar lo mismo. */
@@ -474,7 +475,8 @@ function summaryOf(core: Core, free: readonly StatementMovement[] = []): Stateme
 }
 
 /** Los de la cuenta que no están en ninguna conciliación, de más nuevo a más viejo. */
-const FREE = "t.account_id = ? AND t.status = 'active' AND NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.transaction_id = t.id)";
+const free = (account: string): string => `t.account_id = ${account} AND t.status = 'active' AND NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.transaction_id = t.id)`;
+const FREE = free('?');
 
 type FreeRow = MovementRow & { notes: string; extra: string | null; transfer_group_id: string | null; split_group: string | null };
 async function loadFree(tx: SqlExecutor, accountId: Id, from: IsoDate | null, to: IsoDate, limit: number): Promise<FreeRow[]> {
@@ -491,28 +493,25 @@ async function loadFree(tx: SqlExecutor, accountId: Id, from: IsoDate | null, to
  * Lo libre de la cuenta para una línea: primero lo que es justo ese monto, luego lo que va en el mismo sentido y, dentro,
  * lo más cercano en fecha.
  */
-async function loadAlike(tx: SqlExecutor, core: Core, line: Pick<LineCore, 'amountMinor' | 'date'>, text: string, limit: number): Promise<{ list: StatementMovement[]; total: number }> {
-  const where: string[] = [];
-  const asked: SqlValue[] = [];
-  const terms = searchTerms(text);
-  if (terms.length > 0) {
-    const named = terms.map(() => "t.search_text LIKE ? ESCAPE '\\'").join(' AND ');
-    asked.push(...terms.map((q) => `%${escapeLike(q)}%`));
-    const digits = text.replace(/[^\d.]/g, '');
-    if (digits.length > 1) {
-      const ws = await tx.get<WorkspaceRecord>(`SELECT ${selectColumns('workspaces')} FROM workspaces WHERE id = ?`, [core.row.workspace_id]);
-      const places = toCurrency(ws!).minorDigits;
-      const unit = 10 ** places;
-      const amount = places === 0 ? 't.amount_minor' : `(t.amount_minor / ${unit}) || '.' || substr('${'0'.repeat(places)}' || (t.amount_minor % ${unit}), -${places})`;
-      where.push(`((${named}) OR instr(${amount}, ?) > 0)`);
-      asked.push(digits);
-    } else where.push(`(${named})`);
+async function loadAlike(tx: SqlExecutor, core: Core, line: Pick<LineCore, 'amountMinor' | 'date'>, text: string, limit: number, clock: Clock): Promise<{ list: StatementMovement[]; total: number }> {
+  const params: Record<string, SqlValue> = { account: core.account.id, minor: line.amountMinor, date: line.date, limit };
+  const where = [free(':account')];
+  // Lo escrito se lee como en Movimientos y en Buscar: la misma regla.
+  if (text.trim() !== '') {
+    params['ws'] = core.row.workspace_id;
+    const add = (value: string | number): string => {
+      const key = `s${Object.keys(params).length}`;
+      params[key] = value;
+      return `:${key}`;
+    };
+    const { rules } = await spaceClock(tx, clock, core.row.workspace_id);
+    where.push(...textConditions(text, { t: 't', ws: ':ws', today: clock.today(), rules, add }));
   }
   const rows = await tx.all<MovementRow & { total: number }>(
     `SELECT ${MOVEMENT}, COUNT(*) OVER () AS total FROM transactions t
-     WHERE ${[FREE, ...where].join(' AND ')}
-     ORDER BY CASE WHEN ${SIGNED} = ? THEN 0 WHEN (${SIGNED} < 0) = (? < 0) THEN 1 ELSE 2 END, ABS(julianday(t.date) - julianday(?)), t.seq DESC LIMIT ?`,
-    [core.account.id, ...asked, line.amountMinor, line.amountMinor, line.date, limit],
+     WHERE ${where.join(' AND ')}
+     ORDER BY CASE WHEN ${SIGNED} = :minor THEN 0 WHEN (${SIGNED} < 0) = (:minor < 0) THEN 1 ELSE 2 END, ABS(julianday(t.date) - julianday(:date)), t.seq DESC LIMIT :limit`,
+    params,
   );
   return { list: rows.map(toMovement), total: Number(rows[0]?.total ?? 0) };
 }
@@ -1122,7 +1121,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
     candidates: (id, lineId, opts) =>
       readTx(deps, async (tx) => {
         const core = await loadCore(tx, id);
-        return loadAlike(tx, core, linesOf(core, [lineId])[0]!, opts.text ?? '', opts.limit);
+        return loadAlike(tx, core, linesOf(core, [lineId])[0]!, opts.text ?? '', opts.limit, deps.clock);
       }),
 
     match: (id, pairs) =>

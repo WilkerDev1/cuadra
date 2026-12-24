@@ -1,14 +1,12 @@
 // Lo que comparten las pantallas de Personas, Deudas y Facturas: a dónde se va, cómo se dicen las cosas en un papel y las
 // acciones que se hacen desde más de un sitio.
-import { useCallback, useLayoutEffect, useMemo, type MouseEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { useCallback, useMemo, type MouseEvent } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { useCurrency, useFields, useWorkspaceId, useWorkspaceSetting } from '../../app/data/hooks';
 import { openExternal } from '../../app/data/openExternal';
 import { useReversible } from '../../app/data/useReversible';
 import { hrefOf, resolveTo } from '../../app/registry/links';
 import { useGo } from '../../app/registry/navigation';
-import { useSheet } from '../../app/registry/sheet';
 import type { DebtSide, Id, Minor } from '../../core';
 import { t as tGlobal, useT } from '../../i18n';
 import { useUiStore } from '../../app/state/uiStore';
@@ -41,16 +39,6 @@ export function useScreenPaperWords(): PaperWords {
   const currency = useCurrency();
   const masked = useAmountsHidden();
   return useMemo(() => paperWords(t, currency, masked), [t, currency, masked]);
-}
-
-/** La clave de un formulario de la hoja: con la lista al lado se pide otra persona sin cerrarla. Lo escrito era para la
- *  anterior, así que se empieza de cero y cerrar ya no pregunta por ello. */
-export function useAskedFor(): string {
-  const [params] = useSearchParams();
-  const { setDirty } = useSheet();
-  const asked = params.toString();
-  useLayoutEffect(() => setDirty(false), [asked]);
-  return asked;
 }
 
 /** La lista de categorías y la de personas del espacio. */

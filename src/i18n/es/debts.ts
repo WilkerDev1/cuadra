@@ -18,7 +18,7 @@ export default {
   'debts.line.closed': 'mes cerrado',
   'debts.new.title': 'Nueva deuda',
   'debts.new.short': 'Deuda',
-  'debts.create': 'Guardar',
+  'debts.create': 'Crear deuda',
   'debts.error': 'No se pudieron leer las deudas.',
   'debts.side': 'De quién es la deuda',
   'debts.side.owe': 'Debo',

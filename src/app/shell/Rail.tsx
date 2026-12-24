@@ -13,7 +13,7 @@ import { PeekButton } from './PeekButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /**
- * Riel (desde 600 px): espacio, Anotar, los ocho destinos (Ajustes, al pie), buscar y bloquear. Plegado lleva el nombre bajo el icono;
+ * Riel (desde 600 px): espacio, Anotar, Buscar, los ocho destinos (Ajustes, al pie) y bloquear. Plegado lleva el nombre bajo el icono;
  * abierto (desde 1024 px, se recuerda), al lado. Cabe entero en 720 px de alto.
  */
 export function Rail({ wsId, active, open }: { wsId: string; active: DestinationId | null; open: boolean }) {
@@ -42,6 +42,13 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
       </div>
       <WorkspaceSwitcher wsId={wsId} />
       <Anotar variant="rail" extended={open} wsId={wsId} />
+      <button type="button" className="navitem rail__search" data-search="" aria-keyshortcuts="Control+K" onClick={() => openOverlay('palette')}>
+        <span className="navitem__pill">
+          <Search aria-hidden />
+        </span>
+        <span className="navitem__label">{t('common.nav.search')}</span>
+        <kbd aria-hidden>Ctrl K</kbd>
+      </button>
       <nav className="rail__nav" aria-label={t('common.nav.primary')}>
         <ul>
           {destinations.map((d, i) => (
@@ -51,13 +58,6 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
       </nav>
       <div className="rail__foot">
         <PeekButton variant="rail" />
-        <button type="button" className="navitem" aria-keyshortcuts="Control+K" onClick={() => openOverlay('palette')}>
-          <span className="navitem__pill">
-            <Search aria-hidden />
-          </span>
-          <span className="navitem__label">{t('common.nav.search')}</span>
-          <kbd aria-hidden>Ctrl K</kbd>
-        </button>
         {auth.enabled ? (
           <button type="button" className="navitem" onClick={() => void auth.lock()}>
             <span className="navitem__pill">

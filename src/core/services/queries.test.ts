@@ -644,7 +644,8 @@ describe('queries: inicio y panel', () => {
     const { q, ws, fx, caja, banco, cat, contacto } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.expense(tarjeta, 9000, '2026-06-03', 'Gasolina', { values: { [cat.id]: { option: cat.opt['Servicios']! } } });
-    const lote = await fx.batch(ws, { accountId: caja, control: 5000, accepted: true });
+    // Sin aceptar: uno aceptado ya no sale en Pendientes.
+    const lote = await fx.batch(ws, { accountId: caja, control: 5000 });
     await fx.income(caja, 2000, '2026-06-05', 'Venta lote 1', { batchId: lote });
     await fx.income(caja, 2500, '2026-06-05', 'Venta lote 2', { batchId: lote });
     const cuadrado = await fx.batch(ws, { accountId: caja, control: 1000 });

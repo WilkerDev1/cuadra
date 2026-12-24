@@ -50,7 +50,7 @@ export function PhoneTop({ wsId, layout, active, spot = null, actions, own, head
         <SpaceDoor wsId={wsId} active={active} />
         {actions === undefined ? null : <div ref={actions} className="topbar__actions" />}
         <PeekButton variant="bar" />
-        <IconButton label={t('common.nav.search')} icon={Search} onClick={() => openOverlay('palette')} />
+        <IconButton data-search="" label={t('common.nav.search')} icon={Search} onClick={() => openOverlay('palette')} />
       </div>
       {spot === null || wsId === undefined ? null : (
         <div className="topbar__here">

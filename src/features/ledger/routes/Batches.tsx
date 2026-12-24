@@ -1,21 +1,20 @@
 // /e/:wsId/lotes — lotes de captura, importación y datos de ejemplo: monto con signo, si cuadran contra su total
-// de control, filtro «Descuadrados» (el mismo conjunto que avisa Inicio) y paginación con «Ver más».
-// `?ver=descuadrados` abre la página ya filtrada.
+// de control, filtro «Descuadrados» (también los que se guardaron así a sabiendas, que Inicio ya no avisa) y paginación
+// con «Ver más». `?ver=descuadrados` abre la página ya filtrada.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ArrowLeft, Rows3 } from 'lucide-react';
-import type { AttentionItem, Id } from '../../../core';
-import { useAttention, useWorkspaceId } from '../../../app/data/hooks';
+import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Banner, Button, ButtonGroup, EmptyState, FEW, IconButton, List, PageHeader, Pieces, Skeleton } from '../../../ui';
 import { BatchPiece, BatchRow, StartBatch, Unfinished } from '../components/Batch';
 import { useBatches } from '../data';
+import { batchRowSummary } from '../logic/batch';
 import '../ledger.css';
 
 const PAGE = 40;
 type View = 'all' | 'unbalanced';
-const unbalancedBatches = (items: AttentionItem[]): Set<Id> => new Set(items.flatMap((it) => (it.kind === 'batch_unbalanced' && it.ref !== null ? [it.ref.id] : [])));
 
 export function Component() {
   const t = useT();
@@ -25,8 +24,7 @@ export function Component() {
   const view: View = search.get('ver') === 'descuadrados' ? 'unbalanced' : 'all';
   const [shown, setShown] = useState(PAGE);
   const batches = useBatches();
-  // Los mismos que avisa Inicio.
-  const { data: unbalanced } = useAttention(unbalancedBatches);
+  const unbalanced = batches.data?.filter((b) => ['missing', 'extra'].includes(batchRowSummary(b).status));
 
   const setView = (v: View) => {
     const next = new URLSearchParams(search);
@@ -44,7 +42,7 @@ export function Component() {
   else if (batches.isError)
     body = <Banner tone="warn" title={t('ledger.error.load')} action={<Button onClick={() => void batches.refetch()}>{t('ledger.retry')}</Button>} />;
   else {
-    const list = view === 'unbalanced' ? batches.data.filter((b) => unbalanced?.has(b.id) === true) : batches.data;
+    const list = view === 'unbalanced' ? unbalanced! : batches.data;
     if (blank) body = <StartBatch />;
     else if (list.length === 0) body = <EmptyState message={t('ledger.batches.noneUnbalanced')} action={<Button onClick={() => setView('all')}>{t('ledger.batches.seeAll')}</Button>} />;
     else if (few)
@@ -82,7 +80,7 @@ export function Component() {
       />
       <Unfinished />
       {/* Con todo cuadrado, o con tan pocos que se ven enteros, no hay nada que separar. */}
-      {blank || few || (view === 'all' && (unbalanced === undefined || unbalanced.size === 0)) ? null : (
+      {blank || few || (view === 'all' && (unbalanced === undefined || unbalanced.length === 0)) ? null : (
         <div>
           <ButtonGroup<View>
             label={t('ledger.batches.view')}
@@ -90,7 +88,7 @@ export function Component() {
             onChange={setView}
             options={[
               { value: 'all', label: t('ledger.batches.all') },
-              { value: 'unbalanced', label: unbalanced === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.size }) },
+              { value: 'unbalanced', label: unbalanced === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.length }) },
             ]}
           />
         </div>

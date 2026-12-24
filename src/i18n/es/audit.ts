@@ -61,6 +61,7 @@ export default {
 
   // ── Lotes, importación y datos de ejemplo ──
   'audit.batch.capture': '{count, plural, one {Se guardó un lote de # movimiento} other {Se guardó un lote de # movimientos}}',
+  'audit.batch.append': '{count, plural, one {Se añadió # movimiento al lote «{label}»} other {Se añadieron # movimientos al lote «{label}»}}',
   'audit.batch.import': '{count, plural, one {Se importó # movimiento} other {Se importaron # movimientos}}',
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',

@@ -25,7 +25,7 @@ Cuadra es una demo funcional de una libreta financiera (libro de caja, no partid
 
 - **Datos de ejemplo.** Desde la bienvenida se cargan cuatro espacios ficticios con unos 14 meses de actividad, generados con semilla fija: un colmado, un cliente de despacho contable, unas finanzas personales y una iglesia (organización sin fines de lucro).
 - **Anotar.** Entrada, salida y transferencia, con teclado numérico propio en móvil (admite sumas, restas y multiplicaciones) y sugerencias de concepto.
-- **Captura en lote.** Tabla de captura con total de control, pegado desde Excel y lotes que se pueden anular o restaurar.
+- **Anotar varios.** Una sola hoja para escribir, pegar (también desde Excel) o fotografiar varios movimientos, compararlos con lo que suma el papel y guardarlos juntos en un lote que se puede anular o restaurar.
 - **Plantillas.** Negocio pequeño, despacho contable, organización, finanzas personales y en blanco. Un espacio se guarda como plantilla y se exporta o importa como archivo.
 - **Traer lo que ya tienes.** Un Excel, un CSV, un archivo del banco o una lista pegada, en una sola pantalla que enseña cómo quedará, pregunta solo lo dudoso y se deshace de un toque. Hay plantilla modelo descargable.
 - **Exportar CSV y XLSX.** Desde Movimientos y desde los informes.

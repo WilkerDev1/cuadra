@@ -90,10 +90,13 @@ describe('funciones', () => {
     agentProposals: ['recent', 'recording', 'save', 'setReply', 'spent', 'usualLimit'], // lo que anota un asistente (core/agent/write.ts)
     audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
+    // La forma corta de `save` (una clase, una cuenta): la hoja manda filas de cualquier clase.
+    batches: ['capture', 'previewCapture'],
     connections: ['contact', 'levelOf', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
     debts: ['restoreEntry'], // la usa deshacer
     fields: ['retireOption'],
     settings: ['all'],
+    transactions: ['createMany'], // los datos de muestra (core/demo)
   };
 
   const read = (dir: string): string[] =>

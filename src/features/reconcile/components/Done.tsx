@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
-import { useCurrency } from '../../../app/data/hooks';
+import { useAccounts, useCurrency } from '../../../app/data/hooks';
 import { useReopenStatement } from '../../../app/data/useReopenStatement';
 import { PaperView } from '../../../app/paper/PaperView';
 import { paperWords } from '../../../app/paper/sheet';
@@ -17,14 +17,32 @@ import { setAside, stated } from '../logic/desk';
 import { donePaper, doneSheets } from '../logic/paper';
 import { BookRow } from './BookRow';
 import { OutRow, PairRow } from './Folds';
-import { accountOf, Head, Paused } from './Head';
+import { Paused } from './Head';
 import { useDesk } from './useDesk';
 
 const NONE = new Set<string>();
 
-export function Done({ view: v }: { view: StatementView }) {
+/** Sacar de la app lo conciliado: va en la cabecera. */
+export function DoneExport({ view: v }: { view: StatementView }) {
   const t = useT();
   const cuadra = useCuadra();
+  const currency = useCurrency();
+  const card = useAccounts({ includeArchived: true }).data?.find((a) => a.id === v.statement.accountId)?.type === 'card';
+  const { workspaceId, throughDate } = v.statement;
+  const day = formatDate(throughDate);
+  const source: ExportSource = {
+    name: t('reconciliation.done.file', { name: v.accountName, date: day }),
+    sheets: () => Promise.resolve(doneSheets(v, currency, t)),
+    printable: async () => {
+      const { issuer } = await cuadra.invoices.defaults(workspaceId, { date: throughDate });
+      return <PaperView paper={donePaper(v, issuer, card, paperWords(t, currency))} label={t('reconciliation.done.file', { name: v.accountName, date: day })} />;
+    },
+  };
+  return <ExportButton source={source} />;
+}
+
+export function Done({ view: v }: { view: StatementView }) {
+  const t = useT();
   const currency = useCurrency();
   const desk = useDesk(v);
   const { id, accountId, workspaceId, throughDate, closingMinor, doneAt } = v.statement;
@@ -39,18 +57,8 @@ export function Done({ view: v }: { view: StatementView }) {
   const ignored = v.lines.filter((l) => l.state === 'ignored');
   const marked = v.lineCount === 0 ? v.marked.filter((m) => !m.voided) : setAside(v, NONE);
 
-  const source: ExportSource = {
-    name: t('reconciliation.done.file', { name: v.accountName, date: day }),
-    sheets: () => Promise.resolve(doneSheets(v, currency, t)),
-    printable: async () => {
-      const { issuer } = await cuadra.invoices.defaults(workspaceId, { date: throughDate });
-      return <PaperView paper={donePaper(v, issuer, desk.card, paperWords(t, currency))} label={t('reconciliation.done.file', { name: v.accountName, date: day })} />;
-    },
-  };
-
   return (
-    <div className="rec">
-      <Head title={t('reconciliation.titleDone', { name: v.accountName })} to={accountOf(v)} actions={<ExportButton source={source} />} />
+    <>
       <Paused desk={desk} />
       <HeroAmount className="rec-hero rec-hero--done" label={t('reconciliation.done.through', { date: day })} minor={bank.minor} currency={currency} {...(said === '' ? {} : { meta: said })}>
         <Stamp play={play} delay={350} size="4.5rem" />
@@ -87,7 +95,7 @@ export function Done({ view: v }: { view: StatementView }) {
           {(movement, place) => <BookRow desk={desk} movement={movement} checked editable={false} place={place} />}
         </LongList>
       </Part>
-    </div>
+    </>
   );
 }
 

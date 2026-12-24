@@ -177,9 +177,18 @@ const oldReason = (e: AuditEntry, id?: Id): string | undefined =>
  * Anula lo que la acción puso en pie: lo capturado o importado junto, y lo que de ello se había pasado a otra cuenta. De un
  * lote recuperado, solo lo que se recuperó: lo demás ya estaba así.
  */
+/** Los movimientos que un lote creó al guardarse o importarse: los que se le añadieron después son de su propia acción. */
+const createdRows = async (driver: SqlDriver, batchIds: readonly Id[]): Promise<Id[]> =>
+  (
+    await driver.all<{ id: Id }>(
+      `SELECT t.id FROM transactions t WHERE t.batch_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (
+         SELECT 1 FROM audit_log_changes c JOIN audit_log a ON a.id = c.action_id WHERE c.entity_id = t.id AND c.path = '*' AND a.message = 'audit.batch.append')`,
+      [JSON.stringify(batchIds)],
+    )
+  ).map((r) => r.id);
+
 const voidBatch: Step = async (c, e, driver, renames) => {
-  const rows =
-    e.message === 'audit.batch.restore' ? idsAt(e, 'status') : (await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id = ?', [e.batchId])).map((r) => r.id);
+  const rows = e.message === 'audit.batch.restore' ? idsAt(e, 'status') : await createdRows(driver, [e.batchId!]);
   const live = await active(driver, 'transactions', rows);
   if (live.length > 0) await c.batches.void(e.batchId!, oldReason(e), { only: live });
   for (const id of await active(driver, 'transactions', rows.map(renames.resolve))) await c.transactions.void(id);
@@ -483,6 +492,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.bulk.account': back(undoBulkMove),
   'audit.bulk.revert': never('undo'),
   ...all('batch', 'capture restore import', back(voidBatch)),
+  'audit.batch.append': back(voidBorn),
   'audit.import.commit': back(voidBatch),
   'audit.batch.void': back(restoreBatch),
   ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
@@ -664,8 +674,7 @@ const goalSign = (value: unknown) => Math.sign((value as { amountMinor?: number 
 
 const batchRows = async (driver: SqlDriver, entries: readonly AuditEntry[]): Promise<Id[]> => {
   const batches = entries.flatMap((e) => (e.message === 'audit.batch.capture' || e.message === 'audit.import.commit' ? (e.batchId ?? []) : []));
-  if (batches.length === 0) return [];
-  return (await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id IN (SELECT value FROM json_each(?))', [JSON.stringify(batches)])).map((r) => r.id);
+  return batches.length === 0 ? [] : createdRows(driver, batches);
 };
 /** Lo que el grupo anotó de nuevo. Cambiar de cuenta no anota: traslada. */
 const madeBy = async (driver: SqlDriver, entries: readonly AuditEntry[]): Promise<Id[]> => [

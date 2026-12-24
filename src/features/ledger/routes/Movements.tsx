@@ -18,6 +18,7 @@ import type { FilterSection } from '../components/FilterSheet';
 import { StartLedger } from '../components/Leaf';
 import { LedgerView } from '../components/LedgerView';
 import { useLedgerRows } from '../components/useLedgerRows';
+import { useTypedSearch } from '../components/useTypedSearch';
 import { useExportSource, useUrlFilter } from '../data';
 import { filterChips } from '../logic/filterChips';
 import type { Order } from '../logic/order';
@@ -42,6 +43,7 @@ export function Component() {
   const canTable = atLeast(size, 'expanded');
   const pick = useRef<() => void>(() => undefined);
   const search = useRef<HTMLInputElement>(null);
+  const typed = useTypedSearch(filter, setFilter, DEFAULT_PERIOD);
 
   // `?vista=<id>`: abrir la vista y reescribir la URL con su filtro.
   useEffect(() => {
@@ -73,6 +75,7 @@ export function Component() {
         setFilter={setFilter}
         defaultPeriod={DEFAULT_PERIOD}
         search={search}
+        typed={typed}
         sheet={sheet}
         actions={
           <>
@@ -102,7 +105,7 @@ export function Component() {
         onClearFilters={() => setFilter({ period: DEFAULT_PERIOD })}
         onAllDates={() => setFilter({ ...filter, period: { preset: 'all' } })}
       >
-        <Filters filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} onSection={sheet[1]} onSearch={() => search.current?.focus()} />
+        <Filters filter={filter} setFilter={setFilter} typed={typed} onSection={sheet[1]} onSearch={() => search.current?.focus()} />
       </LedgerView>
     </div>
   );

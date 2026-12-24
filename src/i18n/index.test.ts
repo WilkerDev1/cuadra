@@ -10,6 +10,11 @@ describe('diccionario', () => {
     expect(dictionary['errors.not_found']).toBeDefined();
     expect(dictionary['ui.gallery.title']).toBeDefined();
   });
+  it('las palabras escondidas van separadas por comas: Buscar enseña la que coincidió, no la lista', () => {
+    for (const [key, value] of Object.entries(dictionary).filter(([k]) => k.endsWith('.words'))) {
+      for (const word of value.split(',')) expect(word.trim().split(' ').length, `${key}: «${word.trim()}»`).toBeLessThanOrEqual(8);
+    }
+  });
   it('acepta claves sin prefijo y objetos anidados', () => {
     const d = buildDictionary({
       './capture.ts': { default: { save: 'Guardar', nested: { deep: 'Hondo' }, 'capture.in': 'Entrada' } },

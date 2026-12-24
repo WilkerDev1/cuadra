@@ -58,10 +58,11 @@ test('con algo que se repite y ningún fijo, también se crea uno que no está e
   });
   await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
   await page.keyboard.press('ControlOrMeta+V');
-  const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
-  await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
+  const many = page.getByRole('dialog', { name: 'Anotar varios' });
+  await many.locator('[data-save]').click();
+  await expect(many.getByRole('region', { name: 'Anotado' })).toContainText('3 anotados');
 
+  const main = page.getByRole('main');
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('button', { name: /^Sí, .+ se repite/ })).toBeVisible();
   await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otra cosa', exact: true }).click();
@@ -171,7 +172,7 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   const form = sheet(page, mobile, 'Nueva deuda');
   await expect(form.getByRole('textbox', { name: 'De qué es' })).toHaveValue('Préstamo del banco');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('60000');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear deuda' }).click();
   await expect(page.locator('.ui-detail')).toContainText('60,000.00');
   await go(page, `/e/${ws}/deudas`);
   const piece = main.getByRole('article').filter({ hasText: 'Préstamo del banco' });
@@ -183,7 +184,7 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   const bought = sheet(page, mobile, 'Nueva deuda');
   await bought.getByRole('textbox', { name: 'De qué es' }).fill('Nevera');
   await bought.getByRole('textbox', { name: 'Monto', exact: true }).fill('24000');
-  await bought.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await bought.getByRole('button', { name: 'Crear deuda' }).click();
   const terms = sheet(page, mobile, 'Poner plazos');
   await terms.getByRole('textbox', { name: 'Cuántos pagos' }).fill('6');
   await terms.getByRole('button', { name: 'Poner plazos', exact: true }).click();
@@ -264,7 +265,7 @@ test('«Quién», creado desde su pieza, es el campo de Personas', async ({ page
   await go(page, `/e/${ws}/personas/nueva`);
   const form = sheet(page, mobile, 'Nueva persona');
   await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear persona' }).click();
   await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
   // Va a ese campo: no se crea otro aparte.
   await go(page, `/e/${ws}/ajustes/campos`);
@@ -390,7 +391,7 @@ test('con pocas personas, quien llega por «Debes» ve lo que debe y no lo que l
   await go(page, `/e/${ws}/personas/nueva`);
   const form = sheet(page, mobile, 'Nueva persona');
   await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear persona' }).click();
   await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
   const id = /personas\/([^/?]+)$/.exec(page.url())![1]!;
   for (const [side, title, button, amount] of [['owed', 'Fiar', 'Fiar', '300'], ['owe', 'Quedar debiendo', 'Anotar deuda', '120']] as const) {
@@ -414,7 +415,7 @@ test('el estado de cuenta de quien no tiene nada es su papel en blanco, y de ah�
   await go(page, `/e/${ws}/personas/nueva`);
   const form = sheet(page, mobile, 'Nueva persona');
   await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear persona' }).click();
   await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
   await page.goto(`${page.url()}/estado`);
   await expect(page.getByRole('heading', { name: '¿Le fías algo?' })).toBeVisible();
