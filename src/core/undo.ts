@@ -488,6 +488,8 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.voucher.edit': back(restoreVoucher),
   'audit.voucher.link': back(relink),
   'audit.voucher.unlink': back(relink),
+  // Anular un comprobante, presentar (también de nuevo, o quitar la marca) y dar por perdidos unos números van a la DGII o
+  // cierran algo: lo decide la persona en Impuestos.
   'audit.voucher.void': never('person'),
 
   // ── Personas, campos, cuentas y vistas ──
@@ -593,6 +595,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.statement.start': back((c, e) => c.reconciliation.discard(own(e))),
   'audit.statement.ignore': back((c, e) => c.reconciliation.unignore(own(e), idsAt(e, 'line'))),
   'audit.statement.group': back((c, e) => c.reconciliation.unmatch(own(e), idsAt(e, 'line'))),
+  // Devolver lo creado desde el extracto ya es la vuelta atrás de `record`: se vuelve a registrar desde su línea.
   'audit.statement.takeBack': never('undo'),
   ...all('statement', 'done reopen discard', never('person')),
   'audit.question.ask': back((c, e) => c.questions.close([own(e)])),

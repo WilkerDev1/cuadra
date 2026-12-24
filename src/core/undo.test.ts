@@ -1121,3 +1121,45 @@ describe('deshacer con un papel unido', () => {
     expect(await codeOf(undo(done.group))).toBe('changed_later');
   });
 });
+
+describe('lo de Conciliar e Impuestos que no se deshace desde aquí', () => {
+  const refusal = (group: Id) => k.cuadra.undo.group(null, k.ws, group).then(() => 'deshecho', (e: { code: string; details?: { reason?: string } }) => [e.code, e.details?.reason ?? null]);
+  const record = (c: ComposedCuadra | ComposeKit['cuadra']) => c.reconciliation.record(k.statement, [{ lineId: k.line, as: 'movement', values: { [k.categoryField]: list(k.cat['electricidad']!) } }]);
+
+  it('devolver lo creado desde el extracto ya era una vuelta atrás', async () => {
+    const { done: made } = (await record(k.cuadra)).value;
+    const done = await save((c) => c.reconciliation.takeBack(k.statement, made));
+    expect(done.entries.map((e) => e.message)).toEqual(['audit.statement.takeBack']);
+    expect(await refusal(done.group)).toEqual(['not_undoable', 'undo']);
+  });
+
+  it('si la persona devolvió lo que el grupo creó desde el extracto, el grupo ya no se deshace', async () => {
+    const done = await save(record);
+    k.clock.advance(60_000);
+    await k.cuadra.reconciliation.takeBack(k.statement, done.value.value.done);
+    expect(await refusal(done.group)).toEqual(['changed_later', null]);
+  });
+
+  it.each<[string, string[], (c: ComposedCuadra) => Promise<unknown>]>([
+    ['presentar', ['audit.filing.file'], (c) => c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' })],
+    ['volver a presentar', ['audit.filing.file', 'audit.filing.file'], async (c) => {
+      await c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' });
+      await c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' });
+    }],
+    ['quitar la marca de presentado', ['audit.filing.file', 'audit.filing.void'], async (c) => {
+      const filing = (await c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' })).value;
+      await c.fiscal.unfile(filing.id, 'Se marcó por error');
+    }],
+    ['anular números que se perdieron', ['audit.fiscal.unused'], (c) => c.fiscal.voidUnused(k.ws, { from: ncf('B01', 50), to: ncf('B01', 51), date: '2026-06-20', code: 5 })],
+    ['anular un comprobante', ['audit.debt.charge', 'audit.voucher.add', 'audit.voucher.void'], async (c) => {
+      const { entry } = (await c.debts.addCharge(k.debt, { amountMinor: 100_000, date: '2026-06-20' })).value;
+      const v = (await c.vouchers.attach({ debtEntryId: entry.id }, { number: ncf('B01', 60) })).value.id;
+      await c.vouchers.void(v, { reason: 'Se emitió mal' });
+    }],
+  ])('%s es de la persona', async (_, messages, op) => {
+    const done = await save(op);
+    expect(done.entries.map((e) => e.message)).toEqual(messages);
+    expect(await refusal(done.group)).toEqual(['not_undoable', 'person']);
+    await clean();
+  });
+});
