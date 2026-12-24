@@ -88,3 +88,21 @@ test('en el teléfono, Esc en el buscador de categoría no cierra la hoja', asyn
   await expect(form.getByRole('alertdialog')).toHaveCount(0);
   await expect(form.getByRole('status').first()).toContainText('350.00');
 });
+
+test('cambiar el ancho de la ventana a mitad de un formulario no borra lo escrito', async ({ page, colmado, mobile }) => {
+  test.skip(mobile);
+  await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+  const form = page.getByRole('region', { name: 'Nuevo movimiento' }).or(page.getByRole('dialog', { name: 'Nuevo movimiento' }));
+  await form.getByRole('textbox', { name: 'Monto' }).fill('450');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Bombillos');
+  // El panel fijo pasa a hoja, la hoja al teléfono, y vuelta.
+  for (const width of [1100, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByRole(width === 1440 ? 'region' : 'dialog', { name: 'Nuevo movimiento' })).toBeVisible();
+    await expect(form.getByRole('textbox', { name: 'Concepto' })).toHaveValue('Bombillos');
+  }
+  await expect(form.getByRole('textbox', { name: 'Monto' })).toHaveValue('450');
+  // Esc desde un campo sigue preguntando antes de cerrar.
+  await form.getByRole('textbox', { name: 'Concepto' }).press('Escape');
+  await expect(page.getByRole('dialog', { name: '¿Descartar los cambios?' })).toBeVisible();
+});

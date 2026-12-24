@@ -311,6 +311,7 @@
 .inspector__bar:has(> .ui-iconbtn:first-child) { padding-inline-start: var(--s-2); }
 .inspector__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
 .inspector__title:focus, .ui-sheet__title:focus-visible { outline: none; }
+.inspector__loose { display: contents; }
 .inspector__body { --gutter: var(--s-4); --sheet-bg: var(--c-surface-container); flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
 .inspector__footer { flex: none; padding: var(--s-3) var(--s-4); }
 
