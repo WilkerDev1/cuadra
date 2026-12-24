@@ -190,8 +190,7 @@ test('deuda nueva: el foco va donde se escribe, y con el dedo no salta el teclad
   if (mobile) await expect(page.locator(':is(input, textarea):focus')).toHaveCount(0);
   else await expect(who).toBeFocused();
 
-  // Con el qué ya puesto, lo que falta es la cifra.
-  await go(page, '/');
+  // Pedida otra con la hoja abierta, empieza de cero: con el qué ya puesto, lo que falta es la cifra.
   await go(page, `/e/${colmado}/deudas/nueva?lado=owe&que=Nevera`);
   await expect(sheet(page, mobile, 'Nueva deuda').getByRole('textbox', { name: 'Monto' })).toBeFocused();
 });

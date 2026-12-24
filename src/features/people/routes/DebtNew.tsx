@@ -12,12 +12,16 @@ import { isOpenAccount, type DebtSide, type Id, type Minor } from '../../../core
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, DateField, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
 import { PersonPick } from '../components/PersonPick';
-import { usePlace } from '../use';
+import { useAskedFor, usePlace } from '../use';
 import '../people.css';
 
 type Wrong = 'who' | 'amount';
 
 export function Component() {
+  return <DebtNew key={useAskedFor()} />;
+}
+
+function DebtNew() {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
