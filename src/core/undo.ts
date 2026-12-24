@@ -613,7 +613,7 @@ export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 
 const PROPS = new Set(['name', 'notes', 'color', 'icon', 'type', 'sort_order', 'description', 'due_date', 'target_minor', 'target_date', 'contact_option_id', 'holder_option_id']);
 const harmless = (path: string | null) => path !== null && (PROPS.has(path) || path.startsWith('field:') || path.startsWith('tax:') || path.startsWith('member:'));
 /** Lo que vuelve a abrirse: deshacerlo lo cierra otra vez, con lo que le hayan puesto encima. */
-const REOPENS = new Set(['audit.account.unarchive', 'audit.debt.reopen', 'audit.san.reopen', 'audit.goal.reopen']);
+const REOPENS = new Set(['audit.account.unarchive', 'audit.debt.reopen', 'audit.san.reopen', 'audit.goal.reopen', 'audit.schedule.reopen', 'audit.subscription.resume']);
 /** Resúmenes del libro entero: nombran cosas sin apoyarse en ellas. */
 const SUMMARIES = /^audit\.(closing|workspace|backup|integrity|signal)\./;
 /** Lo que tiene vida propia: si nació aquí, que algo lo nombre después ya cuenta. Personas y opciones no: al retirarlas se mira si se usan. */
@@ -650,6 +650,8 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
   const ids = new Set([...fresh, ...entries.flatMap((e) => e.changes.flatMap((l) => l.entityId ?? []))]);
 
   const reopened = new Set([...entries.flatMap((e) => (REOPENS.has(e.message) && e.entityId !== null ? [e.entityId] : [])), ...reopenedBy(entries)]);
+  /** Campos que el grupo volvió a activar: apagarlos escondería lo que se les anote después. Su propio nombre no cuenta. */
+  const shown = new Set(entries.flatMap((e) => (e.message === 'audit.field.reactivate' ? (e.entityId ?? []) : [])));
   // Anular un abono viejo cambia la deuda que se volvió a abrir.
   for (const r of await driver.all<{ id: Id }>('SELECT transaction_id AS id FROM debt_entries WHERE transaction_id IS NOT NULL AND debt_id IN (SELECT value FROM json_each(?))', [JSON.stringify([...reopened])])) reopened.add(r.id);
   /** Hacia dónde movió el grupo cada apartado. */
@@ -670,6 +672,8 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
     const named = [l.target, l.account, l.entity_id, ...(`${l.path} ${l.old_value} ${l.new_value}`.match(UUID) ?? [])];
     const open = named.find((x) => x !== null && reopened.has(x));
     if (open != null && !harmless(l.path)) throw changed(open, l.path, l.message);
+    const hidden = named.find((x) => x !== null && shown.has(x));
+    if (hidden != null && hidden !== l.entity_id) throw changed(hidden, l.path, l.message);
     const on = l.entity_id !== null && l.path?.startsWith('entry:') === true ? moves.get(l.entity_id) : undefined;
     if (on !== undefined && on.has(-goalSign(JSON.parse(l.new_value ?? 'null')))) throw changed(l.entity_id!, l.path, l.message);
     // Lo que se anota en lo propio se compara abajo; lo que nombra desde fuera algo que nació aquí ya es apoyarse en ello.

@@ -765,6 +765,26 @@ describe('lo que la persona hizo encima de lo del grupo', () => {
       async (c, field) => c.transactions.update((await spend(c)).value.id, { values: { [field]: { type: 'text', value: 'Casa 3' } } }),
     );
   });
+  it('un campo que volvió a activar, ya con datos; si solo cambió de nombre, sí', async () => {
+    const make = async (label: string) => {
+      const id = (await k.cuadra.fields.create({ workspaceId: k.ws, label, type: 'text' })).value.id;
+      await k.cuadra.fields.deactivate(id);
+      return id;
+    };
+    const used = await make('Obra');
+    await refused(
+      (c) => c.fields.reactivate(used),
+      (c) => c.transactions.create({ accountId: k.acc['caja']!, kind: 'expense', amountMinor: 100, date: '2026-06-20', description: 'x', values: { [used]: { type: 'text', value: 'Casa 3' } } }),
+    );
+    const renamed = await make('Ruta');
+    const done = await save((c) => c.fields.reactivate(renamed));
+    await k.cuadra.fields.update(renamed, { label: 'Recorrido' });
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+  it('un fijo que volvió a abrir y ya se registró no se termina', async () => {
+    await k.cuadra.schedules.end(k.rent);
+    await refused((c) => c.schedules.reopen(k.rent), (c) => c.schedules.post(k.rent, '2026-07-05', {}));
+  });
   it.each<[string, (c: Person, debt: Id) => Promise<unknown>]>([
     ['un fijo para pagarla', (c, debtId) => c.schedules.create(month('2026-07-05', { debtId }))],
     ['un abono', (c, debt) => c.debts.addPayment(debt, { accountId: k.acc['caja']!, amountMinor: 100, date: '2026-06-20' })],
