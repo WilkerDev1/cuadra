@@ -1,7 +1,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { forwardRef, useState, type ReactNode } from 'react';
 import { useT } from '../../../i18n';
-import { Field, IconButton, Input } from '../../../ui';
+import { Field, Input, InputTool } from '../../../ui';
 import { measurePassword } from '../logic/password';
 
 export interface PasswordFieldProps {
@@ -33,8 +33,8 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(fu
       id={id}
       label={label}
       error={error}
-      help={meter ? <PasswordMeter password={value} /> : help}
-      className="auth-pw"
+      // Con un error, el medidor diría lo mismo dos veces; vuelve en cuanto se escribe.
+      help={meter ? (error === undefined ? <PasswordMeter password={value} /> : undefined) : help}
     >
       <Input
         ref={ref}
@@ -51,14 +51,14 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(fu
         enterKeyHint={enterKeyHint}
         disabled={disabled}
         suffix={
-          <IconButton
-            className="auth-pw__toggle"
+          <InputTool
             icon={visible ? EyeOff : Eye}
             label={toggleLabel}
             aria-pressed={visible}
             aria-controls={id}
-            tooltip={false}
             disabled={disabled}
+            // Sin robar el foco: en el teléfono, el teclado se queda abierto.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => setVisible((v) => !v)}
           />
         }
@@ -84,9 +84,7 @@ export function PasswordMeter({ password }: { password: string }) {
           <span key={i} className="auth-meter__seg" data-on={i <= m.filled || undefined} />
         ))}
       </span>
-      <span className="auth-meter__text">
-        {text} <span className="auth-meter__note">{t('auth.meter.note')}</span>
-      </span>
+      <span className="auth-meter__text">{text}</span>
       {/* Solo cambia 4 veces (por tramo): anunciar cada tecla sería ruido. */}
       <span className="visually-hidden" aria-live="polite">
         {m.level === 'empty' ? '' : t(`auth.meter.level.${m.level}`)}

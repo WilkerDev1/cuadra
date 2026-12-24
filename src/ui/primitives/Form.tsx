@@ -176,6 +176,15 @@ export function useControlProps(id: string | undefined, describedBy: string | un
   };
 }
 
+/** Un botón de icono en el renglón del campo, al final: ver la contraseña. No lo hace crecer y conserva sus 48 px de toque. */
+export function InputTool({ icon: Icon, label, className, type = 'button', ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { icon: LucideIcon; label: string }) {
+  return (
+    <button type={type} className={cx('ui-input__tool', className)} aria-label={label} title={label} {...rest}>
+      <Icon aria-hidden="true" />
+    </button>
+  );
+}
+
 // ── Input ───────────────────────────────────────────────────────────────────────────────
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
