@@ -51,12 +51,15 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
   const [what, setWhat] = useState('');
   const [payer, setPayer] = useState<Payer>('me');
   const [people, setPeople] = useState<Person[]>([]);
+  /** Quién pagó, si no fui yo. Sin tocar se propone la primera de la lista. */
+  const [paidBy, setPaidBy] = useState<Person | null | undefined>(undefined);
+  const other = paidBy === undefined ? (people[0] ?? null) : paidBy;
   const [mine, setMine] = useState<Typed | null>(null);
   const [accountId, setAccountId] = useState<Id>(usual);
   const [tried, setTried] = useState(false);
 
-  // Si pagó otra persona, es una sola.
-  const list = payer === 'me' ? people : people.slice(0, 1);
+  // Si pagó otra persona, es una sola, y va aparte: cambiarla no quita a las demás.
+  const list = payer === 'me' ? people : other === null ? [] : [other];
   const totalMinor = amount !== null && amount > 0 ? amount : 0;
   // Lo que nadie escribió se reparte en partes iguales entre el resto y yo.
   const written = list.reduce((s, p) => s + (p.typed?.minor ?? 0), 0);
@@ -159,11 +162,11 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
         <FieldGroup>
           <Field label={t('share.payer')} {...noOne}>
             <Combobox
-              options={list[0]?.id.startsWith('+') === true ? [{ value: list[0].id, label: list[0].name }, ...known] : known}
-              value={list[0]?.id ?? null}
-              onChange={(id) => dirty(setPeople)([person(id, known.find((o) => o.value === id)?.label ?? list[0]?.name ?? '')])}
-              onCreate={(name) => dirty(setPeople)([typedName(name)])}
-              onClear={() => dirty(setPeople)([])}
+              options={other?.id.startsWith('+') === true ? [{ value: other.id, label: other.name }, ...known] : known}
+              value={other?.id ?? null}
+              onChange={(id) => dirty(setPaidBy)(person(id, known.find((o) => o.value === id)?.label ?? other?.name ?? ''))}
+              onCreate={(name) => dirty(setPaidBy)(typedName(name))}
+              onClear={() => dirty(setPaidBy)(null)}
             />
           </Field>
           <Field label={t('share.mine')} {...(tooMuch ? { error: t('share.sharesBad') } : tried && myMinor <= 0 && totalMinor > 0 ? { error: t('share.partBad') } : {})}>
