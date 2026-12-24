@@ -26,7 +26,7 @@ import {
   type TransactionTaxRecord,
   type VerificationCodeRecord,
 } from '../sql/rows';
-import type { Id, IntegrityProblem, IntegrityReport, InvoiceKind, IsoDate } from '../types';
+import type { Id, IntegrityProblem, IntegrityReport, InvoiceKind, IsoDate, Minor } from '../types';
 import { base32Of, canonicalJson, codeStands, ISSUE_MESSAGE } from './codes';
 import { periodFigures, sameFigures, type ClosingSnapshot } from './period';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from './statement';
@@ -383,6 +383,84 @@ async function checkInvoices(tx: SqlExecutor, workspaceId: Id, problems: Problem
   for (const [id, copy] of copies) report({ ...copy, id });
 }
 
+type Link = { invoiceId: Id; amountMinor: Minor };
+
+/** Lo que el historial dejó escrito de una línea de deuda. */
+interface EntryCopy {
+  debtId: Id;
+  kind: string;
+  amountMinor: Minor | null;
+  transactionId: Id | null;
+  links: readonly Link[];
+  voided: boolean;
+}
+
+const linkKey = (links: readonly Link[]): string => links.map((l) => `${l.invoiceId}:${l.amountMinor}`).sort().join();
+
+/**
+ * Lo cobrado de cada factura no se guarda en ninguna parte: sale de los cobros de su deuda y de a qué factura dijo cada
+ * uno que iba (`invoice_payments`). Nada de eso va encadenado, así que cada cobro se compara con lo que el historial dejó
+ * escrito de él: cuánto era, de qué movimiento, qué pagaba y si sigue en pie.
+ */
+async function checkCollections(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const invoices = await tx.all<{ id: Id; number: number | null; debt: Id }>(
+    'SELECT n.id, n.number, x.debt_id AS debt FROM invoices n JOIN debt_entries x ON x.id = n.debt_entry_id WHERE n.workspace_id = ? ORDER BY n.created_at, n.id',
+    [workspaceId],
+  );
+  if (invoices.length === 0) return;
+  const history = await tx.all<{ action: Id; debt: Id; path: string; value: string | null }>(
+    `SELECT a.id AS action, c.entity_id AS debt, c.path, c.new_value AS value
+     FROM audit_log a LEFT JOIN audit_chain k ON k.action_id = a.id JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.workspace_id = ? AND c.path >= 'entry:' AND c.path < 'entry;' ORDER BY k.pos, a.at, a.id, c.ord`,
+    [workspaceId],
+  );
+  const copies = new Map<Id, EntryCopy>();
+  // Al pasar un cobro a otro movimiento (movement-guard.ts) su alta no trae fecha ni reparto: son los del que anula justo antes.
+  let replaced: { action: Id; copy: EntryCopy } | undefined;
+  for (const h of history) {
+    const id = h.path.slice('entry:'.length);
+    const value = parse<string | { kind?: string; amountMinor: Minor | null; date?: IsoDate; transactionId: Id | null; invoices?: Link[] }>(h.value);
+    if (typeof value === 'string') {
+      const copy = copies.get(id);
+      if (copy === undefined) continue;
+      copy.voided = value === 'voided';
+      if (copy.voided) replaced = { action: h.action, copy };
+    } else if (value?.kind !== undefined) {
+      const from = value.date === undefined && replaced?.action === h.action ? replaced.copy : undefined;
+      copies.set(id, {
+        debtId: h.debt, kind: value.kind, transactionId: value.transactionId, voided: false,
+        amountMinor: from ? from.amountMinor : value.amountMinor,
+        links: from ? from.links : (value.invoices ?? []),
+      });
+    }
+  }
+  const debts = new Set(invoices.map((i) => i.debt));
+  const rows = await tx.all<{ id: Id; debt: Id; amount: number | null; movement: Id | null; voided: number; links: string }>(
+    `SELECT e.id, e.debt_id AS debt, e.amount_minor AS amount, e.transaction_id AS movement, e.voided_at IS NOT NULL AS voided,
+       (SELECT json_group_array(json_object('invoiceId', p.invoice_id, 'amountMinor', p.amount_minor)) FROM invoice_payments p WHERE p.debt_entry_id = e.id) AS links
+     FROM debt_entries e WHERE e.kind = 'payment' AND e.debt_id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify([...debts])],
+  );
+  const bad = new Set<Id>();
+  // Un cobro que no decía a qué factura iba cubre lo más viejo: se señalan las de su deuda.
+  const blame = (debtId: Id, links: readonly Link[]) => {
+    const named = links.map((l) => l.invoiceId);
+    for (const i of invoices) if (named.length > 0 ? named.includes(i.id) : i.debt === debtId) bad.add(i.id);
+  };
+  for (const row of rows) {
+    const copy = copies.get(row.id);
+    copies.delete(row.id);
+    const links = JSON.parse(row.links) as Link[];
+    const same =
+      copy !== undefined && copy.kind === 'payment' && copy.debtId === row.debt && copy.transactionId === row.movement &&
+      copy.amountMinor === (row.amount === null ? null : Number(row.amount)) && copy.voided === (Number(row.voided) === 1) && linkKey(copy.links) === linkKey(links);
+    if (!same) blame(row.debt, [...links, ...(copy?.links ?? [])]);
+  }
+  // Lo que el historial nombra y ya no está entre los cobros de esa deuda.
+  for (const copy of copies.values()) if (copy.kind === 'payment' && debts.has(copy.debtId)) blame(copy.debtId, copy.links);
+  for (const i of invoices) if (bad.has(i.id)) problems.add({ code: 'collection_changed', invoiceId: i.id, number: i.number === null ? null : Number(i.number) });
+}
+
 /** El desglose es JSON dentro de JSON: se compara por contenido. */
 const sameBreakdown = (a: SqlValue | undefined, b: string | null): boolean =>
   JSON.stringify(parse(a as string | null)) === JSON.stringify(parse(b));
@@ -573,6 +651,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkJournals(tx, workspaceId, problems);
       await checkFilings(tx, workspaceId, problems);
       await checkInvoices(tx, workspaceId, problems);
+      await checkCollections(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
       await checkContents(tx, workspaceId, checkedFiles, badFiles, () => undefined);
       attachments = await checkAttachments(tx, workspaceId, badFiles, problems);
