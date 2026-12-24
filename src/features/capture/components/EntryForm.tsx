@@ -124,6 +124,8 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
   });
   const [accountSaid, setAccountSaid] = useState(asked || said.accountId !== initial.accountId);
   const [kindSaid, setKindSaid] = useState(askedKind);
+  /** La persona tocó el tipo en esta hoja: la factura que llegue no lo devuelve. */
+  const kindTouched = useRef(false);
   const [declined, setDeclined] = useState<ReadonlySet<ProposedPart>>(NOTHING);
   const [lines, setLines] = useState<readonly PartLine[] | null>(parts ?? null);
   const [files, setFiles] = useState<readonly File[]>(() => (quick?.file == null ? [] : [quick.file]));
@@ -308,6 +310,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
     }
     if (kind === state.kind) return;
     setKindSaid(true);
+    kindTouched.current = true;
     if (editing) patch({ kind });
     else turnKind(kind);
     setLines(null);
@@ -348,7 +351,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
   const putPaper = (read: PaperReading | null, { force = false, anyway = false } = {}) => {
     const last = paperBy.current;
     const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
-    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { ...paperContext, force, again: read.known !== null, kindSaid });
+    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { ...paperContext, force, again: read.known !== null, kindSaid, kindTouched: kindTouched.current });
     paperBy.current = after === before ? null : { before, after };
     setSaid(after);
     setMinor(minorOf(after.expr));
@@ -523,6 +526,7 @@ export function EntryForm({ initial, accountSaid: asked = false, kindSaid: asked
         // Lo que puso una factura no sirve para la siguiente: su número, el que menos.
         const next = nextEntry(paperBy.current === null ? said : unfill(said, paperBy.current.before, paperBy.current.after));
         paperBy.current = null;
+        kindTouched.current = false;
         setTape((list) => [...list, { id: saved.id, minor: amount, kind: saved.kind, description: d.description }]);
         setSaid(next);
         setBaseline(next);

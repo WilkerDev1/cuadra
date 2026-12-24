@@ -245,6 +245,23 @@ test('anotado antes de que se lea el QR, la factura se le pone al acabar', async
   await expect(page.getByText('Factura E310000000666 puesta de comprobante')).toBeVisible({ timeout: 30_000 });
 });
 
+test('el tipo que se toca mientras se lee el QR manda, y la factura se dice de qué es', async ({ page, colmado, mobile }) => {
+  await withTaxes(page, colmado);
+  await slowWorker(page, 'qr.worker', 3_000);
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000468', total: '11,800.00', date: ago(2) });
+  await kindRadio(page, 'Entrada').click();
+  await expect(readFrom(page, 'E310000000468')).toBeVisible({ timeout: 30_000 });
+  await expect(kindRadio(page, 'Entrada')).toBeChecked();
+  await expect(page.getByText('El papel es una compra.')).toBeVisible();
+  await expectAmount(page, mobile, '11,800');
+  if (!mobile) await expect(page.getByRole('textbox', { name: /^Comprobante/ })).toHaveValue('');
+  // Y de un toque queda como la compra que es, con su número.
+  await page.getByRole('button', { name: 'Poner Salida', exact: true }).click();
+  await expect(kindRadio(page, 'Salida')).toBeChecked();
+  if (!mobile) await expect(page.getByRole('textbox', { name: /^Comprobante/ })).toHaveValue('E310000000468');
+});
+
 test('una foto se pega o se suelta sobre Nuevo, y al quitarla el foco no se pierde', async ({ page, colmado }) => {
   await openNew(page, colmado);
   const base64 = (await invoicePhoto(page.context(), { voucher: 'E310000000123', total: '590.00', date: ago(1) })).toString('base64');
