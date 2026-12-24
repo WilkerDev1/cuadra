@@ -1060,8 +1060,9 @@ async function applyChangeInTx(
   for (const [i, b] of befores.entries()) {
     if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
   }
-  if (verb === 'edit') await syncVouchers(ctx, ws, befores, afters);
-  const changes = [...moved, ...(await applyEffects(ctx, effects))];
+  const papers = verb === 'edit' ? await syncVouchers(ctx, ws, befores, afters) : [];
+  // Los del papel van antes que los de los efectos: es el orden en que se escribieron.
+  const changes = [...moved, ...papers, ...(await applyEffects(ctx, effects))];
   const target = auditTarget(loaded);
   // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
   const whole = divided && [...touched].some((x) => x !== id);
@@ -1195,6 +1196,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         if (loaded.tx.status === 'active') throw new DomainError('not_voided', { id });
         // Lo que se anuló a la vez (el otro lado, las demás partes de la compra) lleva el mismo motivo.
         const all = legsOf(loaded).filter((t) => t.id === id || !isJoined(loaded, t));
+        // Una parte que se juntó está anulada aunque la compra siga: a la que sigue no se le pone motivo.
+        if (all.some((t) => t.status === 'active')) throw new DomainError('split_mismatch', { reason: 'joined', id });
         const changed = all.filter((t) => t.voidReason !== why);
         if (changed.length === 0) return loaded.tx;
         assertOpenDates(await closedThrough(ctx.tx, workspaceId), all.map((t) => t.date), { id });

@@ -90,10 +90,14 @@ const RELATED_TABLES: TableName[] = tablesOf(
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
   INVOICE_TABLES, 'invoice_lines', TAX_TABLES, 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
 );
+/** De lo que sale un mes fiscal: casi todo lo que se anota. */
+export const FISCAL_TABLES: TableName[] = tablesOf(
+  TX_TABLES, 'fiscal_profiles', 'period_closings', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_lines', 'invoice_payments',
+);
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = tablesOf(
   'contacts', FIELD_TABLES, 'debts', 'debt_entries', 'debt_entry_taxes', 'transactions', TAX_TABLES, 'transaction_field_values', 'transaction_groups', 'accounts',
-  INVOICE_TABLES, 'invoice_lines', 'schedules', 'schedule_field_values', 'statements', 'statement_items', 'period_closings', 'fiscal_profiles', 'workspaces', 'settings',
+  INVOICE_TABLES, 'invoice_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'statements', 'statement_items', 'period_closings', 'fiscal_profiles', 'workspaces', 'settings',
 );
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'transactions', 'accounts'];
 /** De todo esto depende lo pendiente: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
@@ -254,8 +258,10 @@ export const queryDefs = {
     def(['views.list', ws, kind], tablesOf('saved_views', FIELD_TABLES, 'workspaces'), (c) => c.views.list(ws, kind)),
   audit: (
     ws: Id,
-    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
+    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; group?: Id; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** Qué pasará al deshacer un grupo, con lo que ya va en algo presentado. */
+  undoOutlook: (ws: Id, group: Id) => def(['undo.outlook', ws, group], tablesOf('audit_log', FISCAL_TABLES), (c) => c.undo.outlook(ws, group)),
   /** null si el libro es de este equipo; si no, la marca de copia para revisar. */
   bookCopy: (ws: Id) => def(['reviews.copyOf', ws], ['settings', 'workspaces', 'audit_log'], (c) => c.reviews.copyOf(ws)),
   /** Lo que se devolvería al dueño del libro. */
@@ -284,6 +290,9 @@ export const queryDefs = {
   scheduleIdeas: (ws: Id) => def(['schedules.suggest', ws], tablesOf(UPCOMING_TABLES, 'transaction_field_values'), (c) => c.schedules.suggest(ws)),
   /** Fechas pendientes que ya parecen anotadas a mano. */
   noted: (ws: Id) => def(['schedules.noted', ws], UPCOMING_TABLES, (c) => c.schedules.noted(ws)),
+  /** Lo ya pagado o cobrado entre dos fechas. */
+  settled: (ws: Id, range: { from: IsoDate; to: IsoDate }) =>
+    def(['schedules.settled', ws, range], ['transactions', 'transaction_groups', 'accounts', 'schedule_occurrences', 'debts', 'debt_entries'], (c) => c.schedules.settled(ws, range)),
   forecast: (ws: Id, opts: { days: 30 | 60 | 90; trying?: TryingChange }) => def(['forecast.get', ws, opts], UPCOMING_TABLES, (c) => c.forecast.get(ws, opts)),
   monthlyFixed: (ws: Id) => def(['forecast.monthly', ws], UPCOMING_TABLES, (c) => c.forecast.monthly(ws)),
   /** Deudas sin saldar de un lado: las que un fijo puede ir pagando. */
@@ -302,11 +311,15 @@ export const queryDefs = {
   contact: (ws: Id, id: Id) => def(['contacts.get', ws, id], PEOPLE_TABLES, (c) => c.contacts.get(id)),
   contactStatement: (ws: Id, id: Id, opts: NonNullable<Parameters<Cuadra['contacts']['statement']>[1]> = {}) =>
     def(['contacts.statement', ws, id, opts], PEOPLE_TABLES, (c) => c.contacts.statement(id, opts)),
+  /** Qué falta, cuándo y de quién: la cabecera de Personas y lo que toca hoy. */
+  peopleOutlook: (ws: Id) => def(['contacts.outlook', ws], PEOPLE_TABLES, (c) => c.contacts.outlook(ws)),
+  contactHabits: (ws: Id, id: Id) => def(['contacts.habits', ws, id], PEOPLE_TABLES, (c) => c.contacts.habits(id)),
   contactDuplicates: (ws: Id) => def(['contacts.duplicates', ws], PEOPLE_TABLES, (c) => c.contacts.duplicates(ws)),
   debts: (ws: Id, opts: NonNullable<Parameters<Cuadra['debts']['list']>[1]> = {}) => def(['debts.list', ws, opts], PEOPLE_TABLES, (c) => c.debts.list(ws, opts)),
   debt: (ws: Id, id: Id) => def(['debts.get', ws, id], PEOPLE_TABLES, (c) => c.debts.get(id)),
   debtTotals: (ws: Id) => def(['debts.totals', ws], PEOPLE_TABLES, (c) => c.debts.totals(ws)),
   invoices: (ws: Id, filter: NonNullable<Parameters<Cuadra['invoices']['list']>[1]> = {}) => def(['invoices.list', ws, filter], PEOPLE_TABLES, (c) => c.invoices.list(ws, filter)),
+  invoiceOutlook: (ws: Id, opts: { contactId?: Id } = {}) => def(['invoices.outlook', ws, opts], PEOPLE_TABLES, (c) => c.invoices.outlook(ws, opts)),
   invoice: (ws: Id, id: Id) => def(['invoices.get', ws, id], PEOPLE_TABLES, (c) => c.invoices.get(id)),
   /** El papel: con qué se pinta, se imprime y se hace el PDF. */
   invoiceDocument: (ws: Id, id: Id) => def(['invoices.document', ws, id], PEOPLE_TABLES, (c) => c.invoices.document(id)),

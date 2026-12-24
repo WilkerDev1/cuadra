@@ -97,6 +97,8 @@ export interface Standing {
   pendingMinor: Minor;
   /** Días de atraso; cero si no está vencida. */
   daysLate: number;
+  /** El día del cobro que la dejó en cero. null: aún falta, o la cerró una nota de crédito. */
+  paidDate: IsoDate | null;
 }
 
 type Standable = Pick<StoredInvoice, 'id' | 'kind' | 'status' | 'dueDate' | 'totalMinor' | 'debtEntryId' | 'debtId' | 'accepted'>;
@@ -112,7 +114,13 @@ export function standingOf(i: Standable, ledger: DebtLedger | undefined, today: 
     paidMinor = (ledger?.settlement.applications ?? []).filter((a) => a.paymentId === i.debtEntryId).reduce((s, a) => s + a.amountMinor, 0);
   }
   const state = invoiceState({ ...i, pendingMinor, forgiven: ledger?.settledAs === 'forgiven' }, today);
-  return { state, paidMinor, pendingMinor, daysLate: state === 'overdue' && i.dueDate !== null ? diffDays(i.dueDate, today) : 0 };
+  let paidDate: IsoDate | null = null;
+  if (state === 'paid' && i.kind === 'invoice') {
+    const onIt = new Set((ledger?.settlement.applications ?? []).filter((a) => a.chargeId === i.debtEntryId).map((a) => a.paymentId));
+    const last = (ledger?.payments ?? []).filter((p) => onIt.has(p.id)).reduce<DebtLedger['payments'][number] | null>((l, p) => (l === null || p.date >= l.date ? p : l), null);
+    if (last !== null && last.creditNote === null) paidDate = last.date;
+  }
+  return { state, paidMinor, pendingMinor, daysLate: state === 'overdue' && i.dueDate !== null ? diffDays(i.dueDate, today) : 0, paidDate };
 }
 
 /** En qué están unas facturas. Un viaje, y ninguno si no hay nada emitido entre ellas. */

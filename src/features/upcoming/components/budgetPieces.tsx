@@ -5,7 +5,6 @@ import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '.
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { categoryMark } from '../../../app/registry/categoryMarks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { Start, type StartItem } from '../../../app/registry/start';
@@ -17,6 +16,7 @@ import { AmountText, Button, Hole, LeafRows, Piece, TintMark } from '../../../ui
 import { spentFilter } from '../logic/budget';
 import { BudgetLine } from './budget';
 import type { Asked } from './CapSheet';
+import { tileLook } from './looks';
 import { useWords } from './words';
 
 /** Renglones de la hoja en blanco (más, si ya se gastó en más categorías) y piezas debajo. */
@@ -32,7 +32,7 @@ function useTiles(b: BudgetMonth, onAsk: (asked: Asked) => void) {
   return (rows: readonly UnbudgetedRow[], max: number): StartItem[] => {
     const tile = (r: UnbudgetedRow): StartItem => {
       const name = r.label ?? '';
-      return { id: r.optionId!, label: name, ...categoryMark(options?.find((o) => o.id === r.optionId)), onOpen: () => onAsk({ optionId: r.optionId!, name, minor: 0, direction: 'out' }) };
+      return { id: r.optionId!, label: name, ...tileLook(options?.find((o) => o.id === r.optionId) ?? { label: name }), onOpen: () => onAsk({ optionId: r.optionId!, name, minor: 0, direction: 'out' }) };
     };
     const next = rows[max - 1];
     if (all || rows.length <= max || next === undefined) return rows.map(tile);
@@ -114,7 +114,7 @@ export function BudgetPiece({ b, r, alone, onAsk }: { b: BudgetMonth; r: BudgetR
   const filter = spentFilter(b, r.optionId, rules);
   const top = useCuadraQuery(queryDefs.transactions(ws, filter, { limit: LINES, sort: { by: 'amount', dir: 'desc' } })).data?.items;
   const to = movementsHref(ws, filter);
-  const { icon, tint } = categoryMark(option);
+  const { icon, tint } = tileLook(option ?? { label: r.label ?? '' });
   const goal = r.direction === 'in';
   return (
     <Piece

@@ -3,6 +3,7 @@
 // el modo 'opfs' falla y se prueba la caída a ':memory:' + ByteStore (IndexedDB en el navegador).
 import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createCuadra, type ComposedCuadra } from '../../core';
 import { DomainError } from '../../core/errors';
 import { withOpfs } from '../../test/fakeOpfs';
 import { openDatabase, openImage, type OpenedDatabase } from '../index';
@@ -207,12 +208,43 @@ describe('wasmDriver ↔ workerHost (sqlite-wasm real)', () => {
       });
       await driver.run('SELECT 1');
     }
+    // Un ensayo escribe de verdad y se deshace: tampoco.
+    const trial = driver.transaction(async (tx) => {
+      await tx.run('SAVEPOINT paso');
+      await tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'ensayo', '1', 't')");
+      await tx.runMany("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, '1', 't')", [['a'], ['b']]);
+      await tx.run('ROLLBACK TO paso');
+      throw new Error('ensayo');
+    });
+    await expect(trial).rejects.toThrow('ensayo');
     await new Promise((r) => setTimeout(r, 40)); // persistDelayMs = 5
     await driver.flush();
     expect(puts).toBe(base);
     // Una escritura real sí programa el volcado.
     await driver.transaction((tx) => tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'k', '1', 't')"));
     await waitFor(async () => puts > base);
+  });
+
+  it('compose ensaya y guarda por el worker: SAVEPOINT dentro de la transacción', async () => {
+    const driver = await memoryDriver(null);
+    await migrate(driver);
+    const cuadra = createCuadra({ driver });
+    const ws = (await cuadra.workspaces.create({ name: 'Colmado' })).value.id;
+    const till = (await cuadra.accounts.create({ workspaceId: ws, name: 'Caja', type: 'cash' })).value.id;
+    const fn = async (c: ComposedCuadra) => {
+      await c.contacts.create({ workspaceId: ws, name: 'Persona de ejemplo' });
+      await c.contacts.create({ workspaceId: ws, name: 'Persona de ejemplo' }).catch(() => undefined);
+      await c.transactions.createMany({ workspaceId: ws, drafts: [1, 2, 3].map((n) => ({ accountId: till, kind: 'income' as const, amountMinor: n * 100, date: '2026-06-01', description: `Venta ${n}` })), batch: { source: 'capture', accountId: till, label: '' }, audit: { action: 'batch_create', message: 'audit.batch.capture' } });
+    };
+    const image = async () => JSON.stringify([await driver.all('SELECT * FROM transactions'), await driver.all('SELECT * FROM audit_log'), await driver.all('SELECT * FROM field_options'), await driver.all('SELECT * FROM audit_chain')]);
+    const before = await image();
+    const shown = await cuadra.compose(null, fn, { workspaceId: ws, mode: 'rehearse' });
+    if (shown.status !== 'rehearsed') throw new Error(shown.status);
+    expect(shown.balances).toMatchObject([{ name: 'Caja', beforeMinor: 0, afterMinor: 600 }]);
+    expect(await image()).toBe(before);
+    expect((await cuadra.compose(null, fn, { workspaceId: ws, mode: 'commit', expect: shown.print })).status).toBe('committed');
+    expect((await cuadra.queries.balances(ws)).totalMinor).toBe(600);
+    expect((await cuadra.integrity.verify(ws)).ok).toBe(true);
   });
 
   it('sin IndexedDB: :memory: puro con persistent=false', async () => {

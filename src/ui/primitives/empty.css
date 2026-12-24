@@ -3,6 +3,8 @@
 /* ---------- Distintivo de color ---------- */
 .ui-tint { --size: 2.5rem; position: relative; flex: none; display: inline-grid; place-items: center; inline-size: var(--size); block-size: var(--size); isolation: isolate; color: var(--c-on-primary); font: var(--type-title-md-em); }
 .ui-tint::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--tint); clip-path: var(--morph-square); transition: clip-path var(--motion-spatial-fast); }
+.ui-tint[data-soft] { color: color-mix(in srgb, var(--tint) 70%, var(--c-on-surface)); }
+.ui-tint[data-soft]::before { background: var(--tint-soft); clip-path: none; border-radius: 50%; }
 .ui-tint svg { inline-size: calc(var(--size) * 0.5); block-size: calc(var(--size) * 0.5); }
 
 /* ---------- Nada con esto: una línea y la salida ---------- */
@@ -163,6 +165,9 @@ button.ui-hole:active { border-radius: var(--shape-xl); }
 /* Su papel, sobre su color */
 .ui-piece__page { --room: calc(100cqi - 4 * var(--s-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0 var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: color-mix(in srgb, var(--card) 72%, transparent); }
 .ui-piece__draw { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+/* La hoja va rayada hasta abajo: con una sola línea escrita no queda un hueco */
+.ui-piece__draw > .ui-piece__page:has(> .ui-leaf:only-child) { grid-template-rows: auto minmax(0, 1fr); }
+.ui-piece__draw > .ui-piece__page:has(> .ui-leaf:only-child)::after { content: ""; background: repeating-linear-gradient(transparent 0 calc(3rem - 1px), color-mix(in srgb, currentColor 26%, transparent) 0 3rem); }
 @container piece (width < 18rem) {
   .ui-piece { padding: var(--s-3); }
   .ui-piece__head { flex-direction: column; align-items: stretch; }
@@ -183,6 +188,6 @@ button.ui-hole:active { border-radius: var(--shape-xl); }
   .ui-piece--drawn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-8); align-items: stretch; }
   .ui-piece--drawn .ui-piece__main { gap: var(--s-6); }
   /* Una sola mide lo que medía la pantalla en blanco: se escribe en el mismo sitio */
-  .ui-pieces__cell:only-child > .ui-piece--drawn { min-block-size: min(100dvh - 15rem, 22rem); }
+  .ui-pieces__cell:only-child > .ui-piece--drawn { min-block-size: min(100dvh - 11rem, 34rem); }
 }
 @container page (width >= 64rem) { .ui-pieces { gap: var(--s-3); } }

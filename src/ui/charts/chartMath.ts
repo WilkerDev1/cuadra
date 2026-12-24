@@ -85,3 +85,10 @@ export function balanceScale(values: readonly Minor[], height: number, pad = 8):
 export function turningPoints<T extends { date: IsoDate; balanceMinor: Minor }>(points: readonly T[], keep: readonly IsoDate[] = []): T[] {
   return points.filter((p, i) => i === 0 || i === points.length - 1 || p.balanceMinor !== points[i - 1]!.balanceMinor || keep.includes(p.date));
 }
+
+/** Las marcas que caben sin pisarse: manda la que más pesa. En el orden en que se leen. */
+export function spreadMarks<T extends { x: number; weight: number }>(marks: readonly T[], gap: number, max: number): T[] {
+  const kept: T[] = [];
+  for (const m of [...marks].sort((a, b) => b.weight - a.weight)) if (kept.length < max && kept.every((k) => Math.abs(k.x - m.x) >= gap)) kept.push(m);
+  return kept.sort((a, b) => a.x - b.x);
+}

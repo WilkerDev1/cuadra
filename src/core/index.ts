@@ -1,7 +1,10 @@
 // Fachada del núcleo (ARCHITECTURE.md 3.1): la única entrada que usa la UI. Une los servicios sobre un
 // SqlDriver inyectado; no sabe qué adaptador hay debajo.
+import { createCompose, type Bound, type Compose } from './compose';
+import { createUndo, type UndoService } from './undo';
 import { systemClock } from './dates';
 import { createEventBus, type ChangeEvent } from './events';
+import { gateDriver } from './gate';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
@@ -168,33 +171,23 @@ export interface Cuadra {
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
   readonly usage: UsageService;
+  /** Varias operaciones como una sola, y ensayarla antes de guardar (compose.ts). */
+  readonly compose: Compose<Services>;
+  /** Deshacer lo que dice el historial: un cambio a varias cosas, o entero lo que se aceptó junto (undo.ts). */
+  readonly undo: UndoService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
 }
 
-export function createCuadra(deps: CuadraDeps): Cuadra {
-  const clock = deps.clock ?? systemClock;
-  const ids = deps.ids ?? defaultIdGen;
-  const events = createEventBus();
-  const core: CoreDeps = {
-    driver: deps.driver,
-    clock,
-    ids,
-    events,
-    audit: createAuditWriter({ clock, ids }),
-    locale: deps.locale ?? 'es-DO',
-    ...(deps.demoBuilder === undefined ? {} : { demoBuilder: deps.demoBuilder }),
-  };
-  const iterations = deps.pbkdf2Iterations;
+/** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, respaldos) y lo que siembra o sustituye uno entero. */
+export type Services = Omit<Cuadra, 'auth' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
+export type ComposedCuadra = Bound<Services>;
+
+/** Los servicios sobre un driver: el de verdad, o el atado a la transacción de `compose`. */
+function createServices(core: CoreDeps): Services {
   const reports = createReportsService(core);
   const books = createBooksService(core, reports);
-  const backup = createBackupService(core, {
-    ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
-    ...(deps.copies === undefined ? {} : { copies: deps.copies }),
-    ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
-    ...(iterations === undefined ? {} : { encryption: { iterations } }),
-  });
   const templates = createTemplatesService(core);
   const signals = createSignalsService(core);
   const queries = createQueriesService(core);
@@ -213,14 +206,10 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
-    auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
     settings: createSettingsService(core),
     templates,
-    backup,
     questions: createQuestionsService(core),
-    reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     importCsv: createImportCsvService(core),
-    demo: createDemoService(core),
     schedules: createSchedulesService(core),
     subscriptions: createSubscriptionsService(core),
     profile: createProfileService(core, templates),
@@ -253,6 +242,39 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     notices: createNoticesService(core),
     books,
     usage: createUsageService(core),
+  };
+}
+
+export function createCuadra(deps: CuadraDeps): Cuadra {
+  const clock = deps.clock ?? systemClock;
+  const ids = deps.ids ?? defaultIdGen;
+  const events = createEventBus();
+  const driver = gateDriver(deps.driver);
+  const core: CoreDeps = {
+    driver,
+    onStuck: () => driver.dropWaiting(),
+    clock,
+    ids,
+    events,
+    audit: createAuditWriter({ clock, ids }),
+    locale: deps.locale ?? 'es-DO',
+    ...(deps.demoBuilder === undefined ? {} : { demoBuilder: deps.demoBuilder }),
+  };
+  const iterations = deps.pbkdf2Iterations;
+  const backup = createBackupService(core, {
+    ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
+    ...(deps.copies === undefined ? {} : { copies: deps.copies }),
+    ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
+    ...(iterations === undefined ? {} : { encryption: { iterations } }),
+  });
+  return {
+    ...createServices(core),
+    auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
+    backup,
+    reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
+    demo: createDemoService(core),
+    compose: createCompose(core, createServices),
+    undo: createUndo(core, createServices),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -263,6 +285,8 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
 export type * from './types';
 export type { Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
+export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
+export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
 export { err, ok, type Result } from './result';
 export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type MoneyParseOptions } from './money';
 export {
@@ -421,7 +445,9 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paidSince, type InvoiceOutlook, type WaitingInvoice } from './invoice-outlook';
 export { paperOf, type PaperInput } from './invoice-paper';
+export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';
 export {
   afterCharge,
   matchesContact,
@@ -584,7 +610,7 @@ export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';
 export type { VoucherTarget } from './services/voucher-store';
 export type { DemoBook, DemoBuilder, DemoBuildRequest, DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
-export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
+export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema, OptionUse } from './services/fields';
 export { OPTION_USE_TABLES } from './services/option-links';
@@ -782,6 +808,6 @@ export type { PaydayView } from './services/payday';
 export { afterSharing } from './payday';
 export type { AllocationInput, AllocationView, Arrival } from './services/allocation';
 export type { TryingChange } from './services/forecast';
-export type { NotedDate } from './services/schedules';
+export type { NotedDate, SettledItem } from './services/schedules';
 export type { GoalsOverview } from './services/goals';
 export { evenShares, sharesOf } from './share-bill';

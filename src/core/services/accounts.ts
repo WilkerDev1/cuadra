@@ -50,7 +50,8 @@ export interface AccountsService {
   }): Promise<Mutation<Account>>; // opening con 0 → no se crea
   update(id: Id, patch: Partial<Pick<Account, 'name' | 'type' | 'color' | 'icon'>>): Promise<Mutation<Account>>;
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
-  archive(id: Id): Promise<Mutation<Account>>; // conserva movimientos; rechaza nuevos
+  /** Conserva movimientos; rechaza nuevos. `restore`: es la vuelta atrás de `unarchive`, y no mira quién la usa. */
+  archive(id: Id, opts?: { restore?: boolean }): Promise<Mutation<Account>>;
   archiveCheck(id: Id): Promise<AccountArchiveCheck>;
   unarchive(id: Id): Promise<Mutation<Account>>;
 }
@@ -269,15 +270,18 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
     });
   }
 
-  async function setArchived(id: Id, archived: boolean): Promise<Mutation<Account>> {
+  /** `restore`: deshacer el haberla recuperado. Vuelve a como estaba, con lo que ya la usaba. */
+  async function setArchived(id: Id, archived: boolean, restore = false): Promise<Mutation<Account>> {
     const before = await readTx(deps, (tx) => requireAccount(tx, id));
     return mutate(deps, before.workspace_id, archived ? 'account.archive' : 'account.unarchive', async (ctx) => {
       const current = await requireAccount(ctx.tx, id);
       if ((current.archived_at !== null) === archived) return toAccount(current);
       // Recuperarla sí se puede: las hay archivadas de cuando se dejaba.
       if (archived) {
-        assertNotHeld(current);
-        await assertNoGoals(ctx.tx, id, 'archive');
+        if (!restore) {
+          assertNotHeld(current);
+          await assertNoGoals(ctx.tx, id, 'archive');
+        }
       } else await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
       const now = ctx.clock.now().toISOString();
       const archivedAt = archived ? now : null;
@@ -431,7 +435,7 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
       });
     },
 
-    archive: (id) => setArchived(id, true),
+    archive: (id, opts) => setArchived(id, true, opts?.restore === true),
     unarchive: (id) => setArchived(id, false),
   };
 }

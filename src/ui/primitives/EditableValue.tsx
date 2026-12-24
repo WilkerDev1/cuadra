@@ -33,6 +33,8 @@ export interface EditableValueProps {
   className?: string;
   /** Al tocarlo se elige de una lista: lleva flecha, siempre a la vista. */
   picks?: boolean;
+  /** Se acaba de pedir desde otro sitio («Añadir teléfono»): nace abierto y con el foco. */
+  startOpen?: boolean;
 }
 
 type Phase = { type: 'rest' } | { type: 'edit'; text: string; error: string | null } | { type: 'saving'; text: string };
@@ -46,7 +48,7 @@ function neighbour(from: HTMLElement | null, back: boolean): HTMLElement | null 
   return at < 0 ? null : (all[at + (back ? -1 : 1)] ?? null);
 }
 
-export function EditableValue({ label, value, display, placeholder, onSave, validate, errorText, type = 'text', today, editor: given, align = 'start', className, picks = false }: EditableValueProps) {
+export function EditableValue({ label, value, display, placeholder, onSave, validate, errorText, type = 'text', today, editor: given, align = 'start', className, picks = false, startOpen = false }: EditableValueProps) {
   const t = useT();
   const errorId = useId();
   // Una fecha se edita con la misma pieza que en un formulario: escribir o elegir el día ya la guarda.
@@ -54,12 +56,12 @@ export function EditableValue({ label, value, display, placeholder, onSave, vali
     given ?? (type === 'date' ? ({ save }) => <DateField aria-label={label} value={value} today={today ?? value} quick={false} future="ok" clearable={placeholder !== undefined} onChange={save} /> : undefined);
   const root = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  const [phase, setPhase] = useState<Phase>({ type: 'rest' });
+  const [phase, setPhase] = useState<Phase>(startOpen ? { type: 'edit', text: value, error: null } : { type: 'rest' });
   /** Al volver a leer, el foco va al botón, salvo que la persona ya se haya ido a otro sitio. */
   const refocus = useRef(false);
   const settling = useRef(false);
   /** Ya se cerró: el `blur` que llega al quitar el campo no guarda nada. */
-  const closed = useRef(true);
+  const closed = useRef(!startOpen);
 
   useLayoutEffect(() => {
     if (phase.type === 'edit') {

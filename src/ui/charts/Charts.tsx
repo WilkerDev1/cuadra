@@ -3,6 +3,7 @@ import type { Currency, IsoDate, Minor } from '../../core/types';
 import { useT } from '../../i18n';
 import { formatDayMonth, getLocale } from '../../i18n/format';
 import { cx } from '../lib';
+import { tintVars, type Tint } from '../primitives/Tint';
 import { AmountText } from '../domain/AmountText';
 import { useAmountString } from '../domain/hidden';
 import { ladderSeries, linePath, niceCeil, sparkPoints, stepPath, type DayFlow } from './chartMath';
@@ -138,6 +139,37 @@ export function Bars({ title, data, currency, sort = true, showShare = true }: B
           cells: [d.label, <AmountText key="a" minor={d.minor} size="table" currency={currency} neutral />, ...(showShare ? [pct(d.minor)] : [])],
         }))}
       />
+    </figure>
+  );
+}
+
+// ── Mes a mes ───────────────────────────────────────────────────────────────────────────
+
+export interface MonthBarsProps {
+  title: string;
+  /** Del más viejo al de hoy, que va marcado: todavía no ha terminado. */
+  months: ReadonlyArray<{ id: string; label: string; minor: Minor }>;
+  currency: Currency;
+  /** El color de quien es, si es de alguien. */
+  tint?: Tint;
+}
+
+/** Cuánto cada mes, en columnas pequeñas: el ritmo de un año de un vistazo. Los montos, en su tabla. */
+export function MonthBars({ title, months, currency, tint }: MonthBarsProps) {
+  const t = useT();
+  const max = Math.max(1, ...months.map((m) => m.minor));
+  return (
+    <figure className="ui-chart ui-monthbars" style={tint === undefined ? undefined : tintVars(tint)}>
+      <figcaption className="visually-hidden">{title}</figcaption>
+      <ol aria-hidden="true">
+        {months.map((m) => (
+          <li key={m.id}>
+            <span style={{ blockSize: `${(m.minor / max) * 100}%` }} data-none={m.minor <= 0 || undefined} />
+            <small>{m.label.slice(0, 1).toLocaleUpperCase()}</small>
+          </li>
+        ))}
+      </ol>
+      <TableFallback caption={title} head={[t('ui.chart.label'), t('ui.chart.amount')]} rows={months.map((m) => ({ key: m.id, cells: [m.label, <AmountText key="a" minor={m.minor} size="table" currency={currency} neutral />] }))} />
     </figure>
   );
 }

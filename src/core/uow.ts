@@ -23,6 +23,12 @@ export interface CoreDeps {
   /** Escritor del historial (services/audit.ts). `mutate` lo envuelve para imponer una acción por guardado. */
   audit: AuditWriter;
   locale: string;
+  /** Solo dentro de `compose`: los avisos de todo lo que se hizo, los mire o no quien compone. */
+  onWarn?: (w: Warning) => void;
+  /** Solo dentro de `compose` (deshacer no): lo que no se podría enseñar ni deshacer se rechaza. */
+  composing?: boolean;
+  /** `compose` se quedó colgado: lo pedido por fuera que aún espera turno no se hace (gate.ts). */
+  onStuck?: () => void;
   /** Quien arma un libro de ejemplo aparte, para meterlo de una vez (services/demo.ts). */
   demoBuilder?: DemoBuilder;
 }
@@ -116,6 +122,7 @@ export async function mutate<T>(
     return result;
   });
 
+  if (deps.onWarn !== undefined) warnings.forEach(deps.onWarn);
   if (touched.size > 0) {
     deps.events.emit({ workspaceId: resolvedWorkspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
   }

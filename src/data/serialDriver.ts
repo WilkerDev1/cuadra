@@ -1,9 +1,9 @@
 // SqlDriver común a todos los adaptadores: mutex, transacciones BEGIN IMMEDIATE/COMMIT/ROLLBACK,
 // normalización de errores y cierre. Cada adaptador solo aporta un SqlBackend que ejecuta SQL
 // sobre su única conexión (node:sqlite, worker WASM, invoke de Tauri).
+import { Mutex } from '../core/mutex';
 import type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from '../core/ports';
 import { DataError, type DataErrorCode, normalizeSqlError } from './errors';
-import { Mutex } from './mutex';
 
 /** Ejecución cruda sobre una conexión. No sabe de mutex ni de transacciones. */
 export interface SqlBackend {

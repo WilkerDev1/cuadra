@@ -24,7 +24,7 @@ import type { ParsedLine, ParsedStatement, StatementLayout, StatementNote, State
 import type { TaxInput } from '../tax-math';
 import { escapeLike, searchTerms } from '../text';
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
-import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { mutate, readTx, UowError, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { signedSql } from './balances';
 import { addEntry, debtMovementKind } from './debts';
@@ -697,6 +697,12 @@ async function release(ctx: UowCtx, lines: readonly LineCore[]): Promise<void> {
   ctx.touch('statement_items', 'statement_lines');
 }
 
+/** Dentro de compose no se suelta lo que la persona ya había resuelto: no saldría en el ensayo ni se podría deshacer. */
+function keepSettled(composing: boolean | undefined, lines: readonly LineCore[], states: ReadonlyArray<LineCore['state']>): void {
+  const settled = composing === true ? lines.find((l) => states.includes(l.state)) : undefined;
+  if (settled !== undefined) throw new DomainError('statement_line_settled', { lineId: settled.id });
+}
+
 /** Los movimientos que se quieren marcar: activos, de esta cuenta y libres (o marcados en esta misma). */
 async function requireMarkable(tx: SqlExecutor, core: Core, ids: readonly Id[]): Promise<Map<Id, StatementMovement>> {
   const out = new Map<Id, StatementMovement>();
@@ -1094,7 +1100,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         await ctx.audit.record(ctx.tx, auditOf(core, {
           action: 'create',
           message: 'audit.statement.start',
-          params: { source: row.source, fileName: row.file_name, lines: lines.length, closingMinor },
+          // Los saldos de partida: con ellos, deshacer ve si después se corrigieron (`update` no deja historial).
+          params: { source: row.source, fileName: row.file_name, lines: lines.length, closingMinor, openingMinor: row.opening_minor },
           changes,
         }));
         return loadView(ctx.tx, row.id, today, opts?.propose !== false);
@@ -1132,6 +1139,12 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (twice !== undefined) throw new DomainError('statement_unbalanced', { reason: 'repeated', id: twice });
         // Emparejar de nuevo suelta lo que hubiera, también la pareja que ese movimiento tuviera con otra línea.
         const taken = core.lines.filter((l) => l.movements.some((m) => found.has(m.id)));
+        keepSettled(deps.composing, [...taken, ...links.flatMap((l) => linesOf(core, l.lineIds))], ['matched', 'differs', 'ignored']);
+        // Su marca pasaría a ser pareja, y deshacer la quitaría.
+        // `core.marked` aquí solo trae pistas: lo marcado se pregunta.
+        const ticks = deps.composing === true ? await ctx.tx.all<{ id: Id }>('SELECT transaction_id AS id FROM statement_items WHERE statement_id = ? AND line_id IS NULL', [id]) : [];
+        const ticked = ticks.find((m) => found.has(m.id));
+        if (ticked !== undefined) throw new DomainError('statement_line_settled', { transactionId: ticked.id });
         await release(ctx, taken);
         const changes = await link(ctx, core, links);
         if (changes.length > 0) await ctx.audit.record(ctx.tx, auditOf(core, { action: 'edit', message: 'audit.statement.group', params: { count: changes.length + 1 }, changes }));
@@ -1181,6 +1194,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         assertMaxLength(why, MAX_REASON_LENGTH, 'notes');
         const lines = linesOf(core, lineIds);
         if (lines.length === 0) return summaryOf(core);
+        keepSettled(deps.composing, lines, ['matched', 'differs', 'ignored']);
         await release(ctx, lines.filter((l) => l.state !== 'ignored'));
         const changes = await setIgnored(ctx, lines, why);
         await ctx.audit.record(ctx.tx, auditOf(core, { action: 'edit', message: 'audit.statement.ignore', params: { count: lines.length, reason: why }, changes }));
@@ -1196,6 +1210,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
     record: (id, items) =>
       change(id, 'reconciliation.record', async (ctx, core) => {
         const result = await recordItems(ctx, core, items);
+        // Casar con lo que ya había no queda en el historial: no saldría en el ensayo ni se podría deshacer.
+        if (deps.composing === true && result.done.some((d) => d.as === 'match')) throw new UowError('casar con un movimiento que ya estaba no deja historial: no va dentro de compose');
         return { ...result, summary: await answer(ctx, core) };
       }),
 

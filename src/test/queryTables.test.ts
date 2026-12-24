@@ -7,6 +7,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { def, queryDefs } from '../app/data/queryDefs';
 import type { QueryDef } from '../app/data/useCuadraQuery';
+import { CLAUDE } from '../core/compose.testkit';
 import { businessProfile } from '../core/profile';
 import type { Id, IsoDate, TableName, TxFilter } from '../core';
 import { auditDefs } from '../features/audit/data';
@@ -65,6 +66,8 @@ interface Space {
 
 let k: TestCuadra;
 let spaces: Space[];
+/** Un grupo del asistente con un gasto con comprobante, y su mes marcado como presentado después. */
+let assisted: { ws: Id; group: Id };
 /** El libro de otro equipo abierto para revisar: solo en él hay algo que devolver. */
 let copy: Id;
 
@@ -270,6 +273,8 @@ function casesFor(): Cases {
       attachmentFile: each((w) => w.attachments.map((id) => queryDefs.attachmentFile(w.id, id))),
       views: each((w) => (['filter', 'summary', 'report'] as const).map((kind) => queryDefs.views(w.id, kind))),
       audit: each((w) => queryDefs.audit(w.id, { limit: 50 })),
+      // Un grupo con un gasto con comprobante y su mes presentado después: es lo que más lee.
+      undoOutlook: [queryDefs.undoOutlook(assisted.ws, assisted.group)],
       bookCopy: each((w) => queryDefs.bookCopy(w.id)),
       reviewDraft: [queryDefs.reviewDraft(copy)],
       questionCounts: each((w) => queryDefs.questionCounts(w.id)),
@@ -285,6 +290,7 @@ function casesFor(): Cases {
       agenda: each((w) => queryDefs.agenda(w.id, { from: '2026-06-01', to: '2026-07-31' })),
       scheduleIdeas: each((w) => queryDefs.scheduleIdeas(w.id)),
       noted: each((w) => queryDefs.noted(w.id)),
+      settled: each((w) => queryDefs.settled(w.id, { from: '2026-05-01', to: '2026-06-30' })),
       forecast: each((w) => [queryDefs.forecast(w.id, { days: 30 }), ...w.schedules.slice(0, 1).map((scheduleId) => queryDefs.forecast(w.id, { days: 90, trying: { scheduleId, amountMinor: 1_00 } }))]),
       monthlyFixed: each((w) => queryDefs.monthlyFixed(w.id)),
       openDebts: each((w) => [queryDefs.openDebts(w.id, 'owe'), queryDefs.openDebts(w.id, 'owed')]),
@@ -296,12 +302,15 @@ function casesFor(): Cases {
       san: each((w) => w.sans.map((id) => queryDefs.san(w.id, id))),
       contacts: each((w) => [queryDefs.contacts(w.id), queryDefs.contacts(w.id, { side: 'owed', text: 'a' })]),
       contact: each((w) => w.contacts.map((id) => queryDefs.contact(w.id, id))),
+      peopleOutlook: each((w) => [queryDefs.peopleOutlook(w.id)]),
+      contactHabits: each((w) => w.contacts.map((id) => queryDefs.contactHabits(w.id, id))),
       contactStatement: each((w) => w.contacts.map((id) => queryDefs.contactStatement(w.id, id))),
       contactDuplicates: each((w) => queryDefs.contactDuplicates(w.id)),
       debts: each((w) => [queryDefs.debts(w.id), queryDefs.debts(w.id, { side: 'owed', includeSettled: true })]),
       debt: each((w) => w.debts.map((id) => queryDefs.debt(w.id, id))),
       debtTotals: each((w) => queryDefs.debtTotals(w.id)),
       invoices: each((w) => [queryDefs.invoices(w.id), queryDefs.invoices(w.id, { text: 'a', limit: 5 })]),
+      invoiceOutlook: each((w) => [queryDefs.invoiceOutlook(w.id), queryDefs.invoiceOutlook(w.id, w.contacts[0] === undefined ? {} : { contactId: w.contacts[0] })]),
       invoice: each((w) => w.invoices.map((id) => queryDefs.invoice(w.id, id))),
       invoiceDocument: each((w) => w.invoices.map((id) => queryDefs.invoiceDocument(w.id, id))),
       invoiceDefaults: each((w) => (['invoice', 'quote', 'credit_note'] as const).map((kind) => queryDefs.invoiceDefaults(w.id, { kind, date: TODAY, contactId: w.contacts[0] ?? null }))),
@@ -397,12 +406,24 @@ function casesFor(): Cases {
   };
 }
 
+async function assistedExpense(): Promise<{ ws: Id; group: Id }> {
+  const w = spaces.find((x) => x.fields.some((f) => f.role === 'reference') && x.fields.some((f) => f.role === 'contact'))!;
+  const field = (role: string) => w.fields.find((f) => f.role === role)!;
+  const day = k.clock.today();
+  const r = await k.cuadra.compose(CLAUDE, (c) => c.transactions.create({ accountId: w.accounts[0]!.id, kind: 'expense', amountMinor: 118_000, date: day, description: 'Con comprobante', values: { [field('category').id]: { type: 'list', optionId: field('category').options[0]!.id }, [field('reference').id]: { type: 'text', value: 'B0100000991' } } }), { workspaceId: w.id, mode: 'commit', expect: null });
+  if (r.status !== 'committed') throw new Error(r.status);
+  k.clock.advance(60_000);
+  await k.cuadra.fiscal.file(w.id, { obligation: '606', period: day.slice(0, 7) });
+  return { ws: w.id, group: r.group };
+}
+
 beforeAll(async () => {
   k = await createTestCuadra();
   await k.cuadra.demo.seedAll();
   await complete();
   spaces = [];
   for (const w of await k.cuadra.workspaces.list()) if (w.id !== copy) spaces.push(await space(w.id));
+  assisted = await assistedExpense();
 }, 120_000);
 
 describe('las tablas de cada consulta', () => {

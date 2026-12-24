@@ -16,13 +16,13 @@ import { AmountText, Button, Piece, StartLead, TintMark } from '../../../ui';
 import { dueText } from '../logic/people';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
 import { usePlace, useScreenPaperWords } from '../use';
-import { invoicePath } from './InvoiceList';
+import { invoicePath, isWaiting } from './InvoiceRow';
 import { StateWord } from './StateWord';
 
 const { icon, tint } = thingMark('invoice');
 
 /** La parte de arriba de la hoja: quién, a quién y cuánto. El resto sigue por debajo. Mientras llega, la hoja en blanco. */
-const Sheet = ({ paper, label }: { paper: Paper | null; label: string }) => (
+export const PaperSheet = ({ paper, label }: { paper: Paper | null; label: string }) => (
   <div className="ppl-sheet">
     {paper === null ? <div className="paper__page" /> : <PaperView paper={{ ...paper, pages: paper.pages.slice(0, 1) }} label={label} />}
   </div>
@@ -58,7 +58,7 @@ export function StartInvoices() {
       ]}
       lead={
         <StartLead label={t('invoices.start.invoice')} icon={icon} tint={tint} {...open('facturas/nueva')}>
-          <Sheet paper={paper} label={t('invoices.start.invoice')} />
+          <PaperSheet paper={paper} label={t('invoices.start.invoice')} />
         </StartLead>
       }
     />
@@ -76,7 +76,7 @@ export function InvoicePiece({ i, alone }: { i: InvoiceSummary; alone: boolean }
   const doc = useCuadraQuery({ ...queryDefs.invoiceDocument(ws, i.id), enabled: alone }).data;
   const paper = useMemo(() => (doc === undefined ? null : invoicePaper(doc, words)), [doc, words]);
   const title = invoiceTitle(i, t);
-  const owed = i.kind === 'invoice' && (i.state === 'open' || i.state === 'partial' || i.state === 'overdue');
+  const owed = isWaiting(i);
   const who = i.contact?.name ?? t('invoices.noCustomer');
   return (
     <Piece
@@ -88,7 +88,7 @@ export function InvoicePiece({ i, alone }: { i: InvoiceSummary; alone: boolean }
       of={<StateWord state={i.state} kind={i.kind} />}
       meta={[title, owed ? (dueText(i.dueDate, today, t) ?? formatShortDate(i.issueDate, today)) : formatShortDate(i.issueDate, today)]}
       warn={i.state === 'overdue'}
-      {...(!alone ? {} : { drawing: <Sheet paper={paper} label={t('invoices.paper.says', { title, name: who, amount: money(i.totalMinor) })} /> })}
+      {...(!alone ? {} : { drawing: <PaperSheet paper={paper} label={t('invoices.paper.says', { title, name: who, amount: money(i.totalMinor) })} /> })}
       actions={owed ? <Button size="sm" variant="secondary" onClick={() => go(`personas/cobrar?factura=${i.id}`)} aria-label={t('contacts.collectFrom', { name: who })}>{t('contacts.collect')}</Button> : null}
     />
   );

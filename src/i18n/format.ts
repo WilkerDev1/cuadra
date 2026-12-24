@@ -125,6 +125,11 @@ export function formatLongDay(iso: IsoDate, options: { year?: boolean } = {}, lo
   return `${formatWeekday(iso, locale)} ${options.year === true ? formatDate(iso, locale) : formatDayMonth(iso, locale)}`;
 }
 
+/** `miércoles`. */
+export const formatWeekdayOf = (iso: IsoDate, locale: string = activeLocale): string => dateFormatter(locale, 'weekday', { weekday: 'long' }).format(utcNoon(iso));
+/** `mié`. */
+export const formatWeekdayShort = (iso: IsoDate, locale: string = activeLocale): string => cleanMonth(dateFormatter(locale, 'weekdayShort', { weekday: 'short' }).format(utcNoon(iso)));
+
 export function dayDiff(a: IsoDate, b: IsoDate): number {
   return Math.round((utcNoon(a).getTime() - utcNoon(b).getTime()) / 86_400_000);
 }

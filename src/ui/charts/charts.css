@@ -86,3 +86,39 @@
 .ui-proj__tag .ui-amount { color: inherit; }
 .ui-proj__name { position: absolute; inset-block-start: var(--y); inset-inline-end: 0; translate: 0 -100%; font: var(--type-label-sm); color: var(--c-tertiary); background: var(--card); padding-inline: var(--s-1); border-radius: var(--shape-xs); }
 .ui-proj__axis { display: flex; justify-content: space-between; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+
+.ui-proj__mark { position: absolute; inset-block-start: var(--y); inset-inline-start: var(--x); display: grid; translate: -50% calc(-100% - 0.25rem); pointer-events: none; transition: inset-block-start var(--motion-spatial-slow); }
+.ui-proj__mark > * { --size: 1.75rem; --mark-size: 1.75rem; }
+/* Dentro de la losa: el camino la cruza entera, y lo que queda debajo es el dinero que hay. */
+.ui-proj--forest { gap: 0; }
+/* Los días, escritos sobre el dinero que queda. */
+.ui-proj--forest .ui-proj__axis { position: relative; margin-block-start: -1.875rem; padding-block-end: var(--s-2); pointer-events: none; }
+/* La losa es oscura en los dos temas: las caras van siempre claras. */
+.ui-proj--forest .ui-proj__mark { color-scheme: light; }
+.ui-proj--forest .ui-proj__area { fill: var(--c-on-forest); opacity: 0.14; }
+.ui-proj--forest .ui-proj__line { stroke: var(--c-on-forest); stroke-width: 3; }
+.ui-proj--forest .ui-proj__zero { stroke: color-mix(in srgb, var(--c-on-forest) 32%, transparent); }
+.ui-proj--forest .ui-proj__before { stroke: var(--c-on-forest-variant); stroke-width: 2; }
+.ui-proj--forest .ui-proj__cursor { stroke: var(--c-on-forest-variant); }
+.ui-proj--forest .ui-proj__dot { fill: var(--c-on-forest); stroke: var(--c-forest); stroke-width: 4; r: 8px; }
+.ui-proj--forest .ui-proj__dot.is-under { color-scheme: dark; fill: var(--c-warn); }
+.ui-proj--forest .ui-proj__low { fill: var(--c-forest); stroke: var(--c-on-forest); }
+/* El ámbar que se lee sobre el bosque es el del modo oscuro, también en claro. */
+.ui-proj__short { color-scheme: dark; fill: var(--c-warn); opacity: 0.6; }
+.ui-proj--forest .ui-proj__floor { stroke: var(--c-on-forest-variant); }
+.ui-proj--forest .ui-proj__name { color: var(--c-on-forest-variant); background: none; }
+.ui-proj--forest .ui-proj__tag { background: var(--c-on-forest); color: var(--c-forest); }
+.ui-proj--forest .ui-proj__axis { color: var(--c-on-forest); }
+.ui-proj--forest .ui-proj__plot:focus-visible { outline-color: var(--c-on-forest); outline-offset: -3px; }
+
+/* Mes a mes: doce columnas bajas; la de este mes, llena de color. */
+.ui-monthbars { gap: 0; }
+.ui-monthbars ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.ui-monthbars li { display: grid; grid-template-rows: 4.5rem auto; align-items: end; gap: var(--s-1); min-inline-size: 0; }
+.ui-monthbars li > span { border-radius: var(--shape-xs); background: var(--tint-soft, var(--c-primary-container)); min-block-size: 0.25rem; transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; }
+.ui-monthbars li:last-child > span { background: var(--tint, var(--c-primary)); }
+.ui-monthbars li > span[data-none] { background: var(--c-outline-variant); min-block-size: 0.125rem; }
+.ui-monthbars small { text-align: center; font: var(--type-label-sm); color: var(--c-on-surface-variant); }
+@keyframes ui-month-grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-month-grow { from { opacity: 0; } } }
+@media (forced-colors: active) { .ui-monthbars li > span { background: CanvasText; } }

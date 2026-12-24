@@ -17,7 +17,7 @@ import { editDistance, normalizeSearch } from '../text';
 import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { warnContactBalance } from './contacts';
-import { assertRoleFree, countOptionUses, countRoleUses, mergeOptionLinks, optionLinksWarning, optionsUsedElsewhere } from './option-links';
+import { assertRoleFree, countOptionUses, countRoleUses, countStandingUses, mergeOptionLinks, optionLinksWarning, optionsUsedElsewhere } from './option-links';
 import { requireWorkspace } from './workspaces';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
 
@@ -70,6 +70,11 @@ export interface FieldsService {
   deactivateOption(optionId: Id): Promise<Mutation<FieldOption>>;
   reactivateOption(optionId: Id): Promise<Mutation<FieldOption>>;
   deleteOption(optionId: Id): Promise<void>; // solo nunca usada
+  /**
+   * La vuelta atrás de crear una opción o una persona: deja de ofrecerse y suelta su RNC, para poder crearla otra vez.
+   * `option_in_use` con `count` si algo en pie la usa. Es una fila más del historial: no se borra.
+   */
+  retireOption(optionId: Id): Promise<Mutation<FieldOption>>;
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
   /**
@@ -687,6 +692,35 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
 
     deactivateOption: (optionId) => setOptionActive(optionId, false),
     reactivateOption: (optionId) => setOptionActive(optionId, true),
+
+    async retireOption(optionId) {
+      const workspaceId = await workspaceOfOption(optionId);
+      return mutate(deps, workspaceId, 'option.retire', async (ctx) => {
+        const current = await requireOption(ctx.tx, optionId);
+        if (current.deactivated_at !== null) return toFieldOption(current);
+        const uses = await countStandingUses(ctx.tx, optionId);
+        if (uses > 0) throw new DomainError('option_in_use', { optionId, count: uses });
+        const now = ctx.clock.now().toISOString();
+        await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id = ?', [now, now, optionId]);
+        ctx.touch('field_options');
+        const changes: Change[] = [{ path: 'active', old: true, new: false }];
+        const { role } = await requireField(ctx.tx, current.field_id);
+        const card = await ctx.tx.get<{ tax_id: string; tax_id_kind: string }>('SELECT tax_id, tax_id_kind FROM contacts WHERE option_id = ? AND tax_id IS NOT NULL', [optionId]);
+        if (card !== undefined) {
+          await ctx.tx.run('UPDATE contacts SET tax_id = NULL, tax_id_kind = NULL, updated_at = ? WHERE option_id = ?', [now, optionId]);
+          ctx.touch('contacts');
+          changes.push({ path: 'contact:tax_id', old: card.tax_id, new: null }, { path: 'contact:tax_id_kind', old: card.tax_id_kind, new: null });
+        }
+        await audit(ctx, workspaceId, {
+          action: 'config',
+          entityType: 'option',
+          entityId: optionId,
+          ...(role === 'contact' ? { message: 'audit.contact.retire', params: { name: current.label } } : { message: 'audit.option.deactivate', params: { label: current.label, fieldId: current.field_id } }),
+          changes,
+        });
+        return toFieldOption({ ...current, deactivated_at: now, updated_at: now });
+      });
+    },
 
     async deleteOption(optionId) {
       const workspaceId = await workspaceOfOption(optionId);

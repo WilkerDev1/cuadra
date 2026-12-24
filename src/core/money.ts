@@ -107,16 +107,20 @@ interface Unsigned {
   negative: boolean;
 }
 
+/** Las formas de escribir esa moneda junto a un monto: su símbolo, los de Intl, el nombre y el código. Lo más largo primero. */
+export function currencyMarks(locale: string, currency: Currency): string[] {
+  return [currency.symbol, ...intlSymbols(locale, currency.code), currency.code]
+    .filter((t): t is string => t !== undefined && t !== '')
+    .sort((a, b) => b.length - a.length);
+}
+
 const parseRegexCache = new Map<string, { tokens: RegExp[]; allowed: RegExp }>();
 
 function parseRegexesFor(locale: string, currency: Currency, group: string, decimal: string): { tokens: RegExp[]; allowed: RegExp } {
   const key = `${locale}|${currency.code}|${currency.symbol ?? ''}`;
   let hit = parseRegexCache.get(key);
   if (hit === undefined) {
-    const tokens = [currency.symbol, ...intlSymbols(locale, currency.code), currency.code]
-      .filter((t): t is string => t !== undefined && t !== '')
-      .sort((a, b) => b.length - a.length)
-      .map((t) => new RegExp(escapeRegExp(t), 'gi'));
+    const tokens = currencyMarks(locale, currency).map((t) => new RegExp(escapeRegExp(t), 'gi'));
     hit = {
       tokens,
       allowed: new RegExp(`^[0-9${escapeRegExp(group)}${escapeRegExp(decimal)}]+$`),

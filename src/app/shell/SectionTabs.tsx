@@ -5,6 +5,7 @@ import { setNavDirection } from '../../ui';
 import type { Destination } from '../registry/select';
 import type { NavEntry } from '../registry/types';
 import { tabHref } from './navigation';
+import { tabScroll } from './tabScroll';
 
 export interface SectionTabsProps {
   destination: Destination;
@@ -32,10 +33,11 @@ export function SectionTabs({ destination, sections, current, wsId, actions }: S
       ul.toggleAttribute('data-before', ul.scrollLeft > 2);
       ul.toggleAttribute('data-after', ul.scrollLeft + ul.clientWidth < ul.scrollWidth - 2);
     };
-    // La pestaña actual siempre a la vista, sin mover la página. También cuando se abre el panel y queda menos sitio.
+    // La pestaña actual siempre entera, sin mover la página. También cuando se abre el panel y queda menos sitio.
     const resize = new ResizeObserver(() => {
-      const a = ul.querySelector<HTMLElement>('[aria-current]');
-      if (a) ul.scrollLeft = a.offsetLeft - (ul.clientWidth - a.offsetWidth) / 2;
+      const tabs = [...ul.querySelectorAll('li')];
+      const boxes = tabs.map((li) => ({ start: li.offsetLeft, end: li.offsetLeft + li.offsetWidth }));
+      ul.scrollLeft = tabScroll(boxes, tabs.findIndex((li) => li.querySelector('[aria-current]') !== null), ul.clientWidth, parseFloat(getComputedStyle(ul).paddingInlineStart));
       edges();
     });
     resize.observe(ul);
@@ -44,7 +46,7 @@ export function SectionTabs({ destination, sections, current, wsId, actions }: S
       resize.disconnect();
       ul.removeEventListener('scroll', edges);
     };
-  }, [current]);
+  }, [current, sections.length]);
   return (
     <nav className="sections" aria-label={t('common.nav.sections', { name: t(destination.labelKey) })} data-many={sections.length > 4 ? '' : undefined}>
       <ul ref={list}>

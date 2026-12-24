@@ -18,7 +18,7 @@ import { commonFor, newFixedPath } from '../logic/form';
 import { useAcceptIdea } from './answers';
 import { DaySheet } from './DaySheet';
 import { useRowParts } from './rowParts';
-import { FIXED_LOOK } from './looks';
+import { commonLook } from './looks';
 import { useWords } from './words';
 
 /** Dos a la vez: al contestar una, entra la siguiente. */
@@ -104,7 +104,7 @@ function useCommon(taken: readonly string[] = []): StartItem[] {
   const ws = useWorkspaceId();
   const { templateId } = useSpaceProfile();
   const has = new Set(taken.map(normalizeSearch));
-  return commonFor(templateId).map((c) => ({ ...FIXED_LOOK[c.key], id: c.key, label: t(`upcoming.start.${c.key}`), kind: c.kind }))
+  return commonFor(templateId).map((c) => ({ ...commonLook(c.key, t(`upcoming.start.${c.key}`)), id: c.key, label: t(`upcoming.start.${c.key}`), kind: c.kind }))
     .filter((c) => !has.has(normalizeSearch(c.label)))
     .map(({ kind, ...c }) => ({ ...c, to: newFixedPath(ws, { kind, name: c.label }) }));
 }

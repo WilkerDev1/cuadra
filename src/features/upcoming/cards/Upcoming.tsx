@@ -24,7 +24,7 @@ export function Component() {
       {items.length === 0 ? null : (
         <Card id="upcoming" titleKey="upcoming.card" to="por-venir">
           {items.slice(0, SHOWN).map((i) => (
-            <AgendaRow key={i.key} item={i} brief noted={i.scheduleId === null ? undefined : noted?.find((n) => refKey(n) === refKey({ scheduleId: i.scheduleId!, dueDate: i.dueDate }))} />
+            <AgendaRow key={i.key} item={i} dated noted={i.scheduleId === null ? undefined : noted?.find((n) => refKey(n) === refKey({ scheduleId: i.scheduleId!, dueDate: i.dueDate }))} />
           ))}
         </Card>
       )}

@@ -202,7 +202,7 @@
 .sections ul { display: flex; gap: clamp(var(--s-4), 4cqi, var(--s-8)); overflow-x: auto; scrollbar-width: none; min-inline-size: 0; padding-inline: var(--gutter); scroll-padding-inline: 3rem; }
 .sections ul::-webkit-scrollbar { display: none; }
 .sections ul:is([data-before], [data-after]) { --from: 0rem; --to: 0rem; mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
-.sections ul[data-before] { --from: 2.5rem; }
+.sections ul[data-before] { --from: var(--gutter); }
 .sections ul[data-after] { --to: 2.5rem; }
 .sections[data-many] ul { gap: clamp(var(--s-4), 2.4cqi, var(--s-6)); }
 .sections__actions { padding-inline: var(--gutter); }
@@ -330,6 +330,10 @@
   .shell[data-inspector][data-rail="open"]:not(.shell--root) { grid-template-columns: var(--rail-w-open) minmax(0, 1fr) var(--inspector-w); }
   .shell[data-inspector] > .inspector { grid-area: 1 / 3; display: block; position: sticky; inset-block-start: 0; block-size: 100dvh; padding: var(--s-2) var(--s-2) var(--s-2) 0; }
 }
+/* Con lista y ficha a la vez (`RestPanel`), la ficha tiene más sitio: es media pantalla, no un aviso al lado. */
+.shell:has(> .inspector > .inspector__rest) { --inspector-w: 26rem; }
+@container page (width >= 105rem) { .shell:has(> .inspector > .inspector__rest) { --inspector-w: 32rem; } }
+.inspector__rest[hidden] { display: none; }
 .inspector__panel {
   display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden;
   --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low));

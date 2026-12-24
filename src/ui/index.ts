@@ -27,8 +27,8 @@ export { LongList } from './primitives/LongList';
 export type { LongListHandle, LongListProps } from './primitives/LongList';
 export { RowMark } from './primitives/RowMark';
 export type { RowMarkProps, RowMarkState } from './primitives/RowMark';
-export { Table } from './primitives/Table';
-export type { TableProps, TableColumn } from './primitives/Table';
+export { Table, sortRows } from './primitives/Table';
+export type { TableProps, TableColumn, TableSort } from './primitives/Table';
 
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
@@ -83,6 +83,14 @@ export type { AmountTextProps, AmountSize } from './domain/AmountText';
 export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
+export { Agenda } from './domain/Agenda';
+export type { AgendaItem } from './domain/Agenda';
+export { DayStrip } from './domain/DayStrip';
+export type { DayStripProps, StripDay } from './domain/DayStrip';
+export { SumBand, SumBands } from './domain/SumBand';
+export type { SumBandProps, SumPart, SumPiece, SumTone } from './domain/SumBand';
+export { WideRow } from './domain/WideRow';
+export type { RowCell, WideRowProps } from './domain/WideRow';
 export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
 export { SelectionBar } from './domain/SelectionBar';
@@ -123,9 +131,9 @@ export type { AmountParts, AmountPartsOptions, AmountNotation, KeypadKey, EvalRe
 export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
-export { Bars, Ladder, Line, Sparkline } from './charts/Charts';
-export { Projection } from './charts/Projection';
-export type { ProjectionPoint, ProjectionProps } from './charts/Projection';
+export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
+export { Projection, ProjectionTable } from './charts/Projection';
+export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';
 export type { DayFlow, LadderDay } from './charts/chartMath';

@@ -4,18 +4,14 @@ import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useSpaceClock, useWorkspaceId } from '../../app/data/hooks';
 import { periodDates, useAnalysisPeriod } from '../../app/data/period';
-import { PEOPLE_TABLES, TX_TABLES } from '../../app/data/queryDefs';
+import { FISCAL_TABLES, PEOPLE_TABLES } from '../../app/data/queryDefs';
 import { formatPeriodParam, PARAM, parsePeriodParam } from '../../app/data/txFilterUrl';
 import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
 import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Minor, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
 import { isForm, monthIn } from './model';
 
 const PROFILE: TableName[] = ['fiscal_profiles', 'settings', 'workspaces'];
-const BOOK: TableName[] = [
-  ...new Set<TableName>([
-    ...TX_TABLES, ...PROFILE, 'period_closings', 'transaction_taxes', 'taxes', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_lines', 'invoice_payments',
-  ]),
-];
+const BOOK = FISCAL_TABLES;
 /** Un comprobante con su movimiento y su persona. */
 const PAPER: TableName[] = [...new Set<TableName>([...BOOK, ...PEOPLE_TABLES, 'schedule_field_values', 'verification_codes'])];
 const def = <T>(ws: Id, name: string, args: unknown, tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key: [`taxes.${name}`, ws, args], tables, fn });

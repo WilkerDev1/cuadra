@@ -20,8 +20,19 @@ import { receiptHeadSql, receiptMinorSql } from './receipts';
 
 // Una transferencia son dos filas y una sola cosa que mirar: el lado de salida. Una compra dividida, varias: se compara
 // entera, por su primer movimiento y con el total del recibo.
-const COUNTS = `t.status = 'active' AND t.kind <> 'opening' AND (t.kind <> 'transfer' OR t.direction = 'out') AND ${receiptHeadSql('t')}`;
+const ONE_SIDE = "t.status = 'active' AND t.kind <> 'opening' AND (t.kind <> 'transfer' OR t.direction = 'out')";
+const COUNTS = `${ONE_SIDE} AND ${receiptHeadSql('t')}`;
 const AMOUNT = receiptMinorSql('t');
+/** Cada cosa que comparar, con lo justo para saber si tiene otra igual cerca. */
+const oneSql = (from: string, where: string, whole: string): string => `SELECT t.rowid AS rid, t.account_id, t.direction, t.date, ${whole} AS whole FROM ${from} WHERE t.workspace_id = :ws AND ${where}`;
+/** Desde una fecha son pocos: se lee cada uno. */
+const RECENT = oneSql('transactions t', `${COUNTS} AND t.date >= :from`, AMOUNT);
+/**
+ * El libro entero: lo que no está dividido, casi todo, sale del índice sin abrir el movimiento, y solo lo dividido se suma.
+ * Con 50 000 movimientos es la diferencia entre 250 y 70 ms.
+ */
+const WHOLE_BOOK = `${oneSql('transactions t', `${ONE_SIDE} AND t.rowid NOT IN (SELECT s.rowid FROM transaction_groups g CROSS JOIN transactions s ON s.id = g.transaction_id)`, 't.amount_minor')}
+  UNION ALL ${oneSql('transaction_groups g CROSS JOIN transactions t ON t.id = g.transaction_id', COUNTS, AMOUNT)}`;
 /** Los números de factura o de referencia de `t`, por campo, como JSON. */
 export const referencesSql = `(SELECT json_group_object(v.field_id, COALESCE(v.value_text, v.value_number)) FROM transaction_field_values v JOIN fields f ON f.id = v.field_id
   WHERE v.transaction_id = t.id AND f.role = 'reference' AND COALESCE(v.value_text, v.value_number) IS NOT NULL)`;
@@ -118,12 +129,10 @@ export async function findDuplicates(tx: SqlExecutor, workspaceId: Id, opts: { s
   // Solo las filas con otra igual en cuenta, sentido y monto a pocos días: el resto no llega a salir de la base.
   const rows = (
     await tx.all<Row>(
-      `WITH one AS MATERIALIZED (
-         SELECT t.id, t.account_id, t.direction, t.date, ${AMOUNT} AS whole FROM transactions t
-         WHERE t.workspace_id = :ws AND ${COUNTS} ${opts.since === undefined ? '' : 'AND t.date >= :from'}),
-       near AS (SELECT id, date, LAG(date) OVER w AS prev, LEAD(date) OVER w AS next FROM one WHERE whole > 0
+      `WITH one AS MATERIALIZED (${opts.since === undefined ? WHOLE_BOOK : RECENT}),
+       near AS (SELECT rid, date, LAG(date) OVER w AS prev, LEAD(date) OVER w AS next FROM one WHERE whole > 0
                 WINDOW w AS (PARTITION BY account_id, direction, whole ORDER BY date))
-       SELECT ${COLUMNS} FROM near CROSS JOIN transactions t ON t.id = near.id
+       SELECT ${COLUMNS} FROM near CROSS JOIN transactions t ON t.rowid = near.rid
        WHERE julianday(near.date) - julianday(near.prev) <= ${DUPLICATE_DAYS} OR julianday(near.next) - julianday(near.date) <= ${DUPLICATE_DAYS}`,
       params,
     )

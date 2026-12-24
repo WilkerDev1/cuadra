@@ -1,5 +1,5 @@
 // Lo que un san dice en una línea, y el formulario convertido en sus condiciones.
-import { sanTurns, type Id, type IsoDate, type SanTerms, type SanView } from '../../core';
+import { sanPot, sanTurns, type Id, type IsoDate, type SanTerms, type SanView } from '../../core';
 
 export type SanLine =
   | { kind: 'done' }
@@ -27,6 +27,14 @@ export const currentRound = (san: SanView) => san.board?.rounds.find((r) => r.st
 /** En qué ronda va: la mía si juego; si solo lo organizo, la que toca. */
 export const roundOf = (san: SanView): number => san.state?.round ?? san.board?.rounds.find((r) => r.state === 'next')?.number ?? san.terms.numbers;
 
+/** Las rondas de hoy en adelante de todos los que siguen abiertos, por su día. */
+export function roundsAhead(sans: readonly SanView[], today: IsoDate): { san: SanView; turn: SanView['turns'][number]; potMinor: number }[] {
+  return sans
+    .filter((s) => s.closedAt === null)
+    .flatMap((san) => san.turns.filter((t) => t.date >= today).map((turn) => ({ san, turn, potMinor: sanPot(san.terms) })))
+    .sort((a, b) => (a.turn.date < b.turn.date ? -1 : a.turn.date > b.turn.date ? 1 : Number(b.turn.mine) - Number(a.turn.mine)));
+}
+
 /** Qué ofrece el botón principal: cobrar si ya tocaba; si no, poner. */
 export function nextMove(san: SanView, today: IsoDate): 'receive' | 'put' | 'close' | null {
   if (san.closedAt !== null || san.state === null) return null;
@@ -46,9 +54,6 @@ export function ruleOf(every: SanEvery): Pick<SanTerms, 'freq' | 'every' | 'days
 
 /** Cuántas rondas habían pasado ya. La de hoy no cuenta: aún se puede poner. */
 export const passedRounds = (terms: Omit<SanTerms, 'priorRounds'>, today: IsoDate): number => sanTurns({ ...terms, priorRounds: 0 }).filter((t) => t.date < today).length;
-
-/** Las columnas del cuadro: las que dejan las filas enteras, si las hay. */
-export const numberColumns = (numbers: number): number => [5, 6, 4, 7].find((n) => numbers % n === 0) ?? 5;
 
 /** Los números de un san nuevo mientras no se diga otra cosa: los que se enseñan para tocar el tuyo. */
 export const USUAL_NUMBERS = 10;

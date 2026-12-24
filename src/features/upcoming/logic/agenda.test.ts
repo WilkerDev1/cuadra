@@ -35,8 +35,11 @@ describe('qué se puede contestar', () => {
     expect(blockOf(closed)).toBe('period_closed');
     expect(blockOf(item({}))).toBeNull();
   });
-  it('un movimiento ya anotado, una deuda o el doble sueldo no se registran desde aquí', () => {
-    for (const source of ['transaction', 'debt', 'invoice', 'bonus'] as const) expect(answerOf(item({ source, scheduleId: null }))).toBeNull();
+  it('una deuda o una factura se cobra o se paga desde la fila', () => {
+    for (const source of ['debt', 'invoice'] as const) expect(answerOf(item({ source, scheduleId: null }))).toBe('collect');
+  });
+  it('un movimiento ya anotado o el doble sueldo no se registran desde aquí', () => {
+    for (const source of ['transaction', 'bonus'] as const) expect(answerOf(item({ source, scheduleId: null }))).toBeNull();
   });
 });
 
