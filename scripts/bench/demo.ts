@@ -144,18 +144,6 @@ export function wrapProfiler(driver: SqlDriver): ProfiledDriver {
           },
         }
       : {}),
-    ...(driver.replaceEmptyWithImage
-      ? {
-          async replaceEmptyWithImage(image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>): Promise<boolean> {
-            const t0 = performance.now();
-            const ok = await driver.replaceEmptyWithImage!(image, async (tx) => {
-              record('REPLACE', 'REPLACE_EMPTY_IMAGE', performance.now() - t0, 1);
-              await after(wrapExec(tx));
-            });
-            return ok;
-          },
-        }
-      : {}),
     exportBytes: () => driver.exportBytes(),
     close: () => driver.close(),
   };

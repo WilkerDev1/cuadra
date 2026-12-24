@@ -56,12 +56,5 @@ export function countTrips(driver: SqlDriver): Trips {
       return withAttachedImage(alias, image, (tx) => fn(wrap(tx))).finally(() => note(`DETACH ${alias}`));
     };
   }
-  if (driver.replaceEmptyWithImage) {
-    const replaceEmptyWithImage = driver.replaceEmptyWithImage.bind(driver);
-    driver.replaceEmptyWithImage = (image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>) => {
-      note('REPLACE_EMPTY_IMAGE');
-      return replaceEmptyWithImage(image, (tx) => after(wrap(tx)));
-    };
-  }
   return trips;
 }

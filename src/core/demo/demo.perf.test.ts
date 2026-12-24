@@ -80,7 +80,7 @@ describe('idas y vueltas a la base', () => {
   it('en WASM con imagen SQLite: pocas idas, pocas sentencias preparadas, ajustes e índices intactos', async () => {
     const target = await openScratchDatabase(loadSqlite);
     openedDrivers.push(target.driver);
-    // Ajuste previo de la instalación: sustituir la base vacía debe conservarlo.
+    // Ajuste previo de la instalación: meter los libros no puede tocarlo.
     await target.driver.run(
       "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'theme', '\"dark\"', ?)",
       ['2026-06-15T12:00:00.000Z'],

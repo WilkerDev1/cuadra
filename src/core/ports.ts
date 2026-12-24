@@ -86,11 +86,6 @@ export interface SqlDriver extends SqlExecutor {
    * sobre la base principal y desadjunta al terminar. Permite copiar tablas enteras dentro de SQLite sin pasar filas por JS.
    */
   withAttachedImage?<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T>;
-  /**
-   * Opcional (WASM): sustituye una base vacía por `image` (p. ej. el primer libro de ejemplo en una instalación
-   * nueva) y ejecuta `after` en una transacción sobre la base resultante. Devuelve false sin tocar nada si no estaba vacía.
-   */
-  replaceEmptyWithImage?(image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>): Promise<boolean>;
   close(): Promise<void>;
 }
 

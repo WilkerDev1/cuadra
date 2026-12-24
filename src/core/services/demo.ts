@@ -1238,29 +1238,12 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
   /** Mete un libro armado aparte, entero o nada. null: ya no se esperaba (otro lo trajo, o se restauró un respaldo). */
   async function install(book: DemoBook, turn: Turn): Promise<Mutation<DemoSeedResult> | null> {
     const workspaceId = book.result.value.workspace.id;
-    const canReplace =
-      book.image !== undefined &&
-      deps.driver.replaceEmptyWithImage !== undefined &&
-      !(turn !== null && 'claim' in turn);
-    if (canReplace) {
-      const busy = await deps.driver.get<{ busy: number }>('SELECT EXISTS(SELECT 1 FROM workspaces) OR EXISTS(SELECT 1 FROM audit_log) AS busy');
-      if (Number(busy?.busy ?? 1) === 0) {
-        const now = deps.clock.now().toISOString();
-        const after = turn !== null && 'queue' in turn ? turn.queue : null;
-        const replaced = await deps.driver.replaceEmptyWithImage!(book.image!, async (tx) => {
-          await runSeries(tx, SCRATCH_INDEX_DDL.map((idx) => ({ sql: idx.create })));
-          const fk = await tx.all('PRAGMA foreign_key_check');
-          if (fk.length > 0) throw new DomainError('backup_invalid', { reason: 'foreign_keys', violations: fk.slice(0, 5) });
-          if (after !== null) await writePending(tx, after, now);
-        });
-        if (replaced) {
-          deps.events.emit({ workspaceId, tables: [...TABLE_NAMES], reason: 'demo.seed' });
-          const { value } = book.result;
-          return { ...book.result, value: { ...value, workspace: { ...value.workspace, sortOrder: 0 } } };
-        }
-      }
+    // Sin poder adjuntar la imagen no hay filas que copiar: se daría por guardado un libro vacío.
+    if (book.image !== undefined && deps.driver.withAttachedImage === undefined) {
+      throw new Error('El libro de ejemplo llegó como imagen de SQLite y este motor no la sabe adjuntar');
     }
-    const useImage = book.image !== undefined && deps.driver.withAttachedImage !== undefined;
+    // Una sola transacción, también con la base vacía: entra entero o no entra, y pasa por las mismas comprobaciones.
+    const useImage = book.image !== undefined;
     const body = async (tx: SqlExecutor): Promise<number | null> => {
       let after = turn !== null && 'queue' in turn ? turn.queue : null;
       if (turn !== null && 'claim' in turn) {

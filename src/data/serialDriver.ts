@@ -20,7 +20,6 @@ export interface SqlBackend {
   exportBytes(): Promise<Uint8Array>;
   attachImage?(alias: string, image: Uint8Array): Promise<void>;
   detachImage?(alias: string): Promise<void>;
-  replaceEmpty?(image: Uint8Array): Promise<{ replaced: boolean; settings: Array<{ key: string; value: string; updated_at: string }> }>;
   close(): Promise<void>;
 }
 
@@ -144,29 +143,6 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
               } finally {
                 await backend.detachImage!(alias).catch(() => undefined);
               }
-            });
-          },
-        }
-      : {}),
-
-    ...(backend.replaceEmpty
-      ? {
-          replaceEmptyWithImage(image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>): Promise<boolean> {
-            return mutex.run(async () => {
-              guard();
-              const res = await call(() => backend.replaceEmpty!(image));
-              if (!res.replaced) return false;
-              await runInTransaction(async (tx) => {
-                for (const s of res.settings) {
-                  await tx.run(
-                    `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
-                     ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-                    [s.key, s.value, s.updated_at],
-                  );
-                }
-                await after(tx);
-              });
-              return true;
             });
           },
         }

@@ -154,11 +154,6 @@ export async function openWasmDriver(
       return client.request({ op: 'attachImage', alias, image: own }, [own.buffer]);
     },
     detachImage: (alias) => client.request({ op: 'detachImage', alias }),
-    replaceEmpty: (image) => {
-      // Copia antes de transferir: si la base ya no estaba vacía, el llamador cae al camino ATTACH con el mismo Uint8Array.
-      const copy = image.slice();
-      return client.request({ op: 'replaceEmpty', image: copy }, [copy.buffer]);
-    },
     close: async () => {
       try {
         await client.request({ op: 'close' });
