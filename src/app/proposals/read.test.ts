@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentProposalPreview, AuditEntry, BalanceChange } from '../../core';
 import type { ChangeContext } from '../data/changes';
+import { scoped } from '../../i18n';
 import { editPath } from './edit';
 import { OPERATIONS, prepare, type Operation, type Prepared } from './operations.testkit';
 import { openBench, type Bench, type Seen } from './proposals.testkit';
-import { moneyMoved, readProposal, sameDeed, unmark } from './read';
+import { moneyMoved, readProposal, sameDeed, unmark, type ProposedThing } from './read';
+import { actWord } from './words';
 import { clientName, programOf, whoIs } from './who';
 
 const id = (n: number) => `01a2a9b0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -143,5 +145,22 @@ describe('cada operación se lee en su tarjeta', () => {
     const [x] = (await of('facturar', 'crear')).view.things;
     expect(x).toMatchObject({ kind: null, what: 'Factura en borrador', items: [{ minor: 288_000 }, { minor: 60_000 }] });
     expect(x!.items.reduce((n, i) => n + i.minor, 0)).toBe(x!.minor);
+  });
+});
+
+// Los renglones de la pila, de la hoja y de la tinta no tienen botón: de lo que solo cambia de estado, lo dicen ellos.
+describe('en un renglón, lo que solo cambia de estado dice qué pasa', () => {
+  const thing = (message: string, did: string | null = null) => ({ message, did }) as ProposedThing;
+  const say = (x: ProposedThing, done: boolean) => actWord(x, done, scoped('assistant'));
+
+  it('antes de aceptar, el verbo; en tinta, lo que pasó', () => {
+    expect([say(thing('audit.schedule.pause'), false), say(thing('audit.schedule.pause', 'Se puso en pausa el fijo'), true)]).toEqual(['Pausar fijo', 'Se puso en pausa el fijo']);
+    expect([say(thing('audit.question.close'), false), say(thing('audit.question.close'), true)]).toEqual(['Cerrar pregunta', 'Pregunta cerrada']);
+    expect(say(thing('audit.schedule.create'), false)).toBeNull();
+  });
+
+  it('ninguna se queda sin palabras', () => {
+    const messages = ['schedule.skip', 'schedule.unskip', 'schedule.link', 'subscription.cancel', 'subscription.mark', 'subscription.unmark', 'question.close', 'question.reopen'];
+    for (const m of messages) for (const done of [false, true]) expect(say(thing(`audit.${m}`), done)).not.toMatch(/⟦|^(do|done)\./);
   });
 });

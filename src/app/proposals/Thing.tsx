@@ -11,6 +11,7 @@ import { useT } from '../../i18n';
 import { formatRelativeDay } from '../../i18n/format';
 import { ACCOUNT_ICON, AmountText, CategoryMark, KindBadge, PencilEntry, PencilRow, PersonMark, TintMark, type AmountSize, type PencilChange } from '../../ui';
 import type { ProposedThing } from './read';
+import { actWord } from './words';
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -47,8 +48,8 @@ function useLook(t: ProposedThing, brief = false) {
     meta: [
       t.what ?? (t.kind === null && t.lines.length === 0 ? t.did : null),
       contact === undefined || contact.label === t.title || t.debt !== null ? null : contact.label,
-      // En una categoría, el nombre ya es el título.
-      category === null || category.label === t.title ? null : category.label,
+      // En una categoría, el nombre ya es el título (o el que se tacha, si se está cambiando).
+      category === null || t.category || category.label === t.title ? null : category.label,
       // De una cuenta, y de lo que lleva su nombre, el título ya la dice.
       from !== undefined && to !== undefined ? `${from} → ${to}` : t.entityType === 'account' || from === t.title ? null : from,
       ...t.extra,
@@ -67,6 +68,7 @@ function Figure({ thing, minor, size, old = false, rule = false }: { thing: Prop
 /** El punto se queda con lo de delante: nunca empieza un renglón. */
 const DOT = '\u00a0· ';
 const TITLE = new Set(['description', 'name', 'contact:name', 'label']);
+const SWITCHES = new Set(['showInList']);
 
 /** Si lo que cambia es el nombre, el viejo va tachado en su mismo sitio y no se repite debajo. */
 const renameIn = (x: ProposedThing) => (x.deed === 'edit' ? x.lines.find((l) => TITLE.has(l.path) && l.new === x.title) : undefined);
@@ -79,8 +81,9 @@ export function ThingEntry({ thing: x, open }: { thing: ProposedThing; open?: Re
   const { mark, meta } = useLook(x);
   const renamed = renameIn(x);
   const lines = x.lines.filter((l) => l !== renamed);
-  // Sin dinero de por medio, manda el dato que cambia, si cabe donde iría la cifra.
-  const only = x.minor === null && x.deed === 'edit' && lines.length === 1 ? lines[0] : undefined;
+  // Sin dinero de por medio, manda el dato que cambia, si cabe donde iría la cifra. Si cambia el nombre, manda el nombre; y un
+  // «sí» o un «no» sueltos no dicen nada en grande.
+  const only = x.minor === null && x.deed === 'edit' && renamed === undefined && lines.length === 1 && !SWITCHES.has(lines[0]!.path) ? lines[0] : undefined;
   const lead = only !== undefined && Math.max(only.old?.length ?? 0, only.new?.length ?? 0) <= LONG_CHANGE ? only : undefined;
   const changes: PencilChange[] = [
     ...(x.debt === null || x.debt.beforeMinor === null ? [] : [{ key: 'debt', label: t(`debt.${x.debt.side}`), old: money(x.debt.beforeMinor), now: money(x.debt.afterMinor) }]),
@@ -112,8 +115,11 @@ export function ThingEntry({ thing: x, open }: { thing: ProposedThing; open?: Re
   );
 }
 
-export function ThingRow({ thing: x, to = null, undone = false }: { thing: ProposedThing; to?: string | null; undone?: boolean }) {
-  const { mark, meta } = useLook(x, true);
+/** `done`: ya está en tinta. */
+export function ThingRow({ thing: x, to = null, done = false, undone = false }: { thing: ProposedThing; to?: string | null; done?: boolean; undone?: boolean }) {
+  const t = useT('assistant');
+  const act = actWord(x, done, t);
+  const { mark, meta } = useLook(act === null ? x : { ...x, what: act }, true);
   const renamed = renameIn(x);
   // De lo que no es un movimiento, en un renglón caben sus dos datos de más peso; lo que cambia, entero.
   const lines = x.deed === 'edit' ? x.lines.filter((l) => l !== renamed) : x.what === null ? [] : x.lines.slice(0, 2);

@@ -65,6 +65,16 @@ export default {
   'do.closeQuestion': 'Cerrar pregunta',
   'do.reopenQuestion': 'Reabrir pregunta',
 
+  // Ya en tinta, lo que pasó (cuando el Historial no tiene su propia frase corta)
+  'done.skip': 'No se pagó',
+  'done.unskip': 'Se vuelve a pedir',
+  'done.link': 'Pago enlazado',
+  'done.cancelSub': 'Cancelada',
+  'done.markSub': 'Ahora es una suscripción',
+  'done.unmarkSub': 'Ya no es una suscripción',
+  'done.closeQuestion': 'Pregunta cerrada',
+  'done.reopenQuestion': 'Pregunta reabierta',
+
   // Qué es cada cosa, en su línea
   'what.newFixed.expense': 'Fijo nuevo · gasto',
   'what.newFixed.income': 'Fijo nuevo · ingreso',
@@ -133,6 +143,7 @@ export default {
   'fact.cancelled': 'Cancelada desde',
   'fact.yearly': 'Menos al año',
   'fact.noGoal': 'Sin meta',
+  'fact.target': 'Objetivo',
   'fact.putNow': 'Apartas ahora',
   'fact.saved': 'Apartado',
   'fact.left': 'Falta',

@@ -219,6 +219,8 @@ function count(e: AuditEntry, ctx: ChangeContext): Reading {
   const category = fix === undefined ? null : optionLabel(ctx, Object.values(obj(fix['values'])).map((v) => obj(v)['optionId']).find((id) => asCategory(ctx, id) !== null && Object.keys(asCategory(ctx, id)).length > 0));
   return {
     ...plainThing(w.t('assistant.what.count')),
+    // La categoría de la diferencia ya sale en su línea: el distintivo y el renglón son los del conteo.
+    values: {},
     // La venta del día y lo vendido por otra cuenta se preguntan al guardar.
     wontFit: sale !== 0,
     minor: counted,
@@ -302,7 +304,10 @@ const READINGS: Readonly<Record<string, Read>> = {
   'audit.goal.put': (e, ctx) => goalMove(e, ctx, 'put'),
   'audit.goal.take': (e, ctx) => goalMove(e, ctx, 'take'),
   'audit.goal.close': (e, ctx) => ({ ...plainThing(ctx.t('assistant.what.goal')), minor: num(e.params?.['amountMinor']) === 0 ? null : num(e.params?.['amountMinor']), extra: num(e.params?.['amountMinor']) === 0 ? [] : [ctx.t('assistant.extra.freed')] }),
-  'audit.goal.reopen': act('goal'),
+  'audit.goal.reopen': (e, ctx) => {
+    const target = num(e.params?.['targetMinor']);
+    return { ...plainThing(ctx.t('assistant.what.goal')), lines: target === 0 ? [] : writer(ctx).fact('target', writer(ctx).money(target)) };
+  },
   'audit.card.terms': (_e, ctx) => ({ what: ctx.t('assistant.what.card'), accountType: 'card', kind: null, date: null, accountId: null }),
   'audit.card.clear': (_e, ctx) => ({ what: ctx.t('assistant.what.card'), accountType: 'card', kind: null, date: null, accountId: null }),
 
@@ -403,7 +408,8 @@ const READINGS: Readonly<Record<string, Read>> = {
   },
   'audit.question.answer': (e, ctx, lines) => ({ ...question(e, ctx, []), lines }),
   'audit.question.close': (e, ctx) => ({ ...question(e, ctx, []), lines: str(e.params?.['answer']) === null ? [] : writer(ctx).fact('answer', String(e.params?.['answer'])) }),
-  'audit.question.reopen': (e, ctx) => ({ ...question(e, ctx, []), lines: str(e.params?.['answer']) === null ? [] : writer(ctx).fact('answer', String(e.params?.['answer'])) }),
+  // La respuesta no cambia al reabrirla: se enseña como lo que ya había, no como lo que se propone.
+  'audit.question.reopen': (e, ctx) => ({ ...question(e, ctx, []), deed: 'other', lines: str(e.params?.['answer']) === null ? [] : writer(ctx).fact('answer', String(e.params?.['answer'])) }),
 };
 
 /** Lo que esa entrada dice de sí además de lo general; nada, si es un movimiento corriente. */

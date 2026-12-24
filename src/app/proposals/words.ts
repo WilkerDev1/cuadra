@@ -94,6 +94,17 @@ const VERBS: Readonly<Record<string, string | ((x: ProposedThing) => string)>> =
   'audit.question.reopen': 'reopenQuestion',
 };
 
+/** Lo que solo cambia de estado no se ve en sus datos: en un renglón, donde no hay botón, hay que decirlo. */
+const ACTS: ReadonlySet<string> = new Set(['skip', 'unskip', 'link', 'pause', 'resume', 'end', 'reopen', 'cancelSub', 'markSub', 'unmarkSub', 'closePot', 'unarchive', 'removeView', 'closeSan', 'closeQuestion', 'reopenQuestion']);
+
+/** Lo que va a pasar o, ya en tinta, lo que pasó, con la frase del Historial si la hay. null si sus datos ya lo dicen. */
+export function actWord(x: ProposedThing, done: boolean, t: TFunction): string | null {
+  const verb = VERBS[x.message];
+  if (typeof verb !== 'string' || !ACTS.has(verb)) return null;
+  if (!done) return t(`do.${verb}`);
+  return x.did ?? t(`done.${verb}`);
+}
+
 /** El botón dice lo que hace, con su monto. */
 export function actionWord({ things }: Pick<ProposalView, 'things'>, t: TFunction, money: (minor: Minor) => string): string {
   const [x] = things;
