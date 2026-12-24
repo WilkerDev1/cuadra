@@ -1,6 +1,7 @@
-// Cuentas: cuánto hay, cuál pide que la mires y su orden a mano. En ancho, tabla; en estrecho, lista.
+// Cuentas: cuánto hay, cuál pide que la mires y su orden a mano. Hasta tres, cada una en su pieza; desde cuatro, tabla en
+// ancho y lista en estrecho. Sin ninguna, se pregunta dónde está el dinero.
 import { checkPath, reconciles } from '../components/checks';
-import { Archive, ArrowLeftRight, ChevronRight, ListOrdered, Pencil, Plus } from 'lucide-react';
+import { Archive, ArrowLeftRight, ChevronRight, ListOrdered, Pencil } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useAccounts, useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
@@ -9,11 +10,14 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { useCanStart } from '../../../app/registry/start';
+import { StartAccounts } from '../../../app/registry/startAccounts';
 import { SortGrip, useSortable } from '../../../app/settings';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import type { AccountStanding, AccountWithBalance, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { ACCOUNT_ICON, AmountText, Banner, Button, EmptyState, HeroAmount, List, ListItem, Menu, MoneyNotes, PageHeader, Skeleton, Table, type MenuItem, type TableColumn } from '../../../ui';
+import { ACCOUNT_ICON, AmountText, Banner, Button, FEW, HeroAmount, List, ListItem, Menu, MoneyNotes, PageHeader, Pieces, Skeleton, Table, type MenuItem, type TableColumn } from '../../../ui';
+import { AccountPiece } from '../components/AccountPiece';
 import { useArchive } from '../components/archive';
 import { Notes } from '../components/notes';
 import { checkOf, fullOrder, notesOf, splitArchived } from '../logic/accounts';
@@ -28,6 +32,7 @@ export function Component() {
   const accounts = useAccounts({ includeArchived: true });
   const overview = useCuadraQuery(queryDefs.accountsOverview(ws)).data;
   const wide = atLeast(useBreakpoint(), 'expanded');
+  const can = useCanStart() === true;
   const archive = useArchive();
   const [ordering, setOrdering] = useState(false);
 
@@ -52,12 +57,15 @@ export function Component() {
     ];
   };
 
+  const few = active.length <= FEW;
+  // Con pocas van en piezas: para ordenarlas hace falta la lista, también en ancho.
+  const listed = !few || ordering;
   const header = (
     <PageHeader
       title={t('accounts.title')}
-      {...(ordering && !wide ? {} : { create: { label: t('accounts.new'), onSelect: create } })}
+      {...(accounts.data === undefined || active.length === 0 || (ordering && !wide) ? {} : { create: { label: t('accounts.new'), onSelect: create } })}
       actions={
-        wide ? undefined : ordering ? (
+        wide && !few ? undefined : ordering ? (
           <Button variant="filled" onClick={() => setOrdering(false)}>
             {t('accounts.order.done')}
           </Button>
@@ -81,25 +89,12 @@ export function Component() {
         <Banner tone="error" title={t('accounts.error.load')} action={<Button onClick={() => void accounts.refetch()}>{t('accounts.retry')}</Button>} />
       </div>
     );
-  if (active.length === 0 && archived.length === 0)
-    return (
-      <div className="acc">
-        <PageHeader title={t('accounts.title')} />
-        <EmptyState
-          message={t('accounts.empty')}
-          action={
-            <Button variant="filled" icon={Plus} onClick={create}>
-              {t('accounts.new')}
-            </Button>
-          }
-        />
-      </div>
-    );
-
+  // Con una sola escrita todavía no hay total: es su cifra, y ya está en su pieza.
+  const total = overview !== undefined && !ordering && active.length > 0 && (!few || overview.archivedMinor !== 0 || active.filter((a) => a.lastMovementDate !== null).length > 1);
   return (
     <div className="acc">
       {header}
-      {overview === undefined || ordering ? null : (
+      {!total ? null : (
         <HeroAmount
           label={t('accounts.total')}
           minor={overview.totalMinor}
@@ -111,7 +106,18 @@ export function Component() {
           )}
         </HeroAmount>
       )}
-      {active.length === 0 ? null : wide ? (
+      {active.length === 0 ? (
+        <StartAccounts />
+      ) : !listed ? (
+        <>
+          <Pieces label={t('accounts.title')}>
+            {sort.items.map((a) => (
+              <AccountPiece key={a.id} account={a} standing={standings.get(a.id)} can={can} alone={active.length === 1} />
+            ))}
+          </Pieces>
+          <StartAccounts have={new Set(active.map((a) => a.type))} />
+        </>
+      ) : wide && !ordering ? (
         <AccountsTable sort={sort} standings={standings} actionsFor={actionsFor} />
       ) : (
         <AccountsList sort={sort} standings={standings} ordering={ordering} />

@@ -135,11 +135,23 @@
 .ui-piece__facts > div { flex: 1 1 8rem; }
 .ui-piece__facts dt { font: var(--type-body-sm); }
 .ui-piece__facts dd { margin: 0; font: var(--type-title-md); overflow-wrap: anywhere; }
+/* Una cifra que abre su lista queda por encima de la pieza, que abre la ficha */
+.ui-piece__facts a { position: relative; display: inline-block; max-inline-size: 100%; color: inherit; text-underline-offset: 0.2em; }
+.ui-piece__facts a::after { content: ""; position: absolute; inset: calc(-1 * var(--s-3)) 0; }
 .ui-piece__foot { margin-block-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .ui-piece__meta { display: flex; flex-wrap: wrap; flex: 1 1 10rem; gap: 0 var(--s-3); margin: 0; font: var(--type-body-sm); }
 .ui-piece__meta.is-warn { color: var(--c-warn); font-weight: var(--w-medium); }
 .ui-piece__do { position: relative; display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ui-piece__do .ui-btn:not(.ui-btn--filled) { background-color: color-mix(in srgb, var(--card) 72%, transparent); color: var(--c-on-surface); }
+/* La cifra por escribir. Quien la pone sobre otro fondo dice con qué color se ve */
+.ui-hole {
+  position: relative; display: inline-grid; align-items: center; justify-self: start; inline-size: 9rem; max-inline-size: 100%; min-block-size: var(--touch); padding-inline: var(--s-4);
+  border: 0; border-radius: var(--shape-md); background: var(--hole-bg, color-mix(in srgb, var(--card) 72%, transparent)); color: var(--hole-ink, var(--c-on-surface-variant));
+  font: var(--type-title-md); text-align: start; transition: border-radius var(--motion-spatial-fast);
+}
+button.ui-hole { cursor: pointer; }
+button.ui-hole:active { border-radius: var(--shape-xl); }
+
 /* La cifra larga encoge antes que salirse */
 :is(.ui-leaf, .ui-piece__facts, .ui-piece__page) .ui-amount__figure { font-size: min(1em, calc(var(--room) / ((var(--chars) + var(--sym, 3)) * 0.6))); }
 .ui-piece__do, .ui-piece__do > * { max-inline-size: 100%; }

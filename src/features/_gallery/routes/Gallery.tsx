@@ -10,7 +10,7 @@ import {
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
-  PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   StartLead, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
@@ -671,6 +671,7 @@ function States() {
       <EmptyState kind="clear" message="Todo al día" />
       <Pieces label="Lo poco que hay">
         <Piece tint={7} mark={<TintMark tint={7} icon={House} />} name="Alquiler" href="#/galeria" onOpen={noop} amount={<AmountText minor={1850000} currency={DEFAULT_CURRENCY} size="m" neutral />} of="Cada día 5" facts={[{ id: 'from', label: 'Sale de', value: 'Efectivo' }]} actions={<Button size="sm" variant="secondary">Pagar</Button>} />
+        <Piece tint={1} mark={<TintMark tint={1} icon={House} />} name="Efectivo" href="#/galeria" onOpen={noop} amount={<Hole symbol="RD$" label="Poner cuánto hay en Efectivo" onOpen={noop} />} />
       </Pieces>
       <Skeleton delay={0} />
       <Row>

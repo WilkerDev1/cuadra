@@ -12,7 +12,7 @@ import { askOpening } from '../../../app/state/setupStep';
 import type { AccountWithBalance, Currency, DashboardData } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDayHeader } from '../../../i18n/format';
-import { ACCOUNT_ICON, AmountText, cx, LeafRows, MoneyNotes } from '../../../ui';
+import { ACCOUNT_ICON, AmountText, cx, Hole, LeafRows, MoneyNotes } from '../../../ui';
 import { firstRows } from '../logic/young';
 import { useCategoryField, useHomeLinks } from '../useHomeModel';
 import { PaydayFigure, usePayday } from './Payday';
@@ -79,7 +79,7 @@ function Slot({ account: a, currency, blank }: { account: AccountWithBalance; cu
   return (
     <button type="button" className="home-open__row ui-state" aria-label={t(a.type === 'card' ? 'home.open.owe' : 'home.open.have', { name: a.name })} onClick={() => askOpening(a)}>
       {what}
-      <span className="home-open__hole" aria-hidden="true">{currency.symbol ?? currency.code}</span>
+      <Hole symbol={currency.symbol ?? currency.code} />
     </button>
   );
 }
