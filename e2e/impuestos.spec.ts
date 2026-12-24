@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { choose, concept, fillDate, sheet as entrySheet } from './helpers';
+import { choose, concept, sheet as entrySheet } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 /** La misma tarea es hoja en el teléfono y panel de detalle en escritorio. */
@@ -29,12 +29,13 @@ async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entra
   await go(page, `/e/${ws}/nuevo?tipo=${m.kind}&monto=${m.amount}`);
   const form = entrySheet(page, mobile, 'Nuevo movimiento');
   await concept(form).fill(m.concept);
-  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   if (m.category !== undefined) {
     // Las de siempre son botones; las demás salen de «Todas».
     await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
     await choose(form.getByRole('combobox', { name: 'Categoría' }), m.category);
   }
+  // En el teléfono «Más datos» ocupa el sitio de las categorías: se abre con la categoría ya puesta.
+  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   if (m.contact !== undefined) {
     const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
     await person.fill(m.contact);
@@ -478,10 +479,13 @@ test('en un periodo cerrado no se ofrece anular números, y el saldo inicial se 
   await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial primera', ncf: 'B1400000001' });
   await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial tercera', ncf: 'B1400000003' });
   await go(page, `/e/${ws}/cierres`);
-  await main(page).getByRole('button', { name: 'Otra fecha' }).click();
+  // La fecha es una ficha: al tocarla se abre el calendario, con su casilla para escribirla.
+  await main(page).getByRole('button', { name: /^Cerrar hasta el día/ }).click();
   const today = new Date();
-  await fillDate(main(page).getByRole('textbox', { name: 'Cerrar hasta el día' }), `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`);
-  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|.+)$/ }).click();
+  const typed = page.getByRole('dialog', { name: 'Cerrar hasta el día' }).getByRole('textbox', { name: 'Escribir la fecha' });
+  await typed.fill(`${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`);
+  await typed.press('Enter');
+  await main(page).getByRole('button', { name: /^Cerrar (?!hasta )/ }).click();
   await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
   await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
 
