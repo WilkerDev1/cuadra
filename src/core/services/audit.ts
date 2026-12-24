@@ -47,40 +47,44 @@ export interface AuditWriter {
 }
 
 /** Escribe audit_log + audit_log_changes con el tx recibido en una sola ida. `old`/`new` undefined → NULL. */
+/** La acción y sus líneas tal como se guardan. La comparten el escritor de siempre y la carga en bloque del ejemplo. */
+export function auditRecordsOf(id: Id, at: string, entry: AuditRecordInput): { record: AuditLogRecord; changes: AuditChangeRecord[] } {
+  return {
+    record: {
+      id,
+      workspace_id: entry.workspaceId,
+      at,
+      action: entry.action,
+      entity_type: entry.entityType,
+      entity_id: entry.entityId,
+      account_id: entry.accountId,
+      batch_id: entry.batchId,
+      message: entry.message,
+      params: entry.params === null ? null : toJson(entry.params),
+      meta: null,
+    },
+    changes: entry.changes.map((c, ord) => ({
+      action_id: id,
+      ord,
+      entity_id: c.entityId ?? null,
+      path: c.path,
+      old_value: toJson(c.old),
+      new_value: toJson(c.new),
+    })),
+  };
+}
+
 export function createAuditWriter(deps: { clock: Clock; ids: IdGen }): AuditWriter {
   return {
     async record(tx, entry) {
       const id = deps.ids.next();
-      const logStep: SqlStep = {
-        sql: insertSql('audit_log'),
-        params: recordValues('audit_log', {
-          id,
-          workspace_id: entry.workspaceId,
-          at: deps.clock.now().toISOString(),
-          action: entry.action,
-          entity_type: entry.entityType,
-          entity_id: entry.entityId,
-          account_id: entry.accountId,
-          batch_id: entry.batchId,
-          message: entry.message,
-          params: entry.params === null ? null : toJson(entry.params),
-          meta: null,
-        }),
-      };
-      if (entry.changes.length === 0) {
+      const { record, changes } = auditRecordsOf(id, deps.clock.now().toISOString(), entry);
+      const logStep: SqlStep = { sql: insertSql('audit_log'), params: recordValues('audit_log', record) };
+      if (changes.length === 0) {
         await tx.run(logStep.sql, logStep.params);
         return id;
       }
-      const changeRows = entry.changes.map((c, ord) =>
-        recordValues('audit_log_changes', {
-          action_id: id,
-          ord,
-          entity_id: c.entityId ?? null,
-          path: c.path,
-          old_value: toJson(c.old),
-          new_value: toJson(c.new),
-        }),
-      );
+      const changeRows = changes.map((c) => recordValues('audit_log_changes', c));
       if (changeRows.length <= 200) {
         await runSeries(tx, [logStep, ...multiInsertSteps('audit_log_changes', changeRows, 200)]);
       } else {

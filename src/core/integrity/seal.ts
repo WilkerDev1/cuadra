@@ -374,6 +374,48 @@ export async function sealAction(tx: SqlExecutor, actionId: Id, mayHaveMovements
   return unsealedTotal === unsealedScope;
 }
 
+/** Una acción ya escrita en audit_log que creó movimientos. */
+export interface CreationAction {
+  record: AuditLogRecord;
+  changes: readonly AuditChangeRecord[];
+  movementIds: readonly Id[];
+}
+
+/**
+ * `sealAction` para muchas acciones de una vez, cuando cada una solo CREÓ movimientos (ninguno sale en dos): los
+ * mismos sellos, calculados con lo que se lee de la base, y la misma cadena. La usa la carga en bloque del ejemplo
+ * (services/demo-bulk.ts). El ámbito ya tiene que tener cadena.
+ */
+export async function sealCreations(tx: SqlExecutor, scope: string, actions: readonly CreationAction[]): Promise<void> {
+  let head = await chainHead(tx, scope);
+  if (head === null) throw new Error('sealCreations: el ámbito aún no tiene cadena');
+  const ids = actions.flatMap((a) => a.movementIds);
+  const seals = new Map<Id, string>();
+  for (let at = 0; at < ids.length; at += CHUNK) {
+    const rows = await tx.all<TransactionRecord & WithTaxes>(
+      `SELECT ${selectColumns('transactions', 't')}, ${TAXES_OF_T} FROM transactions t
+       WHERE t.id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids.slice(at, at + CHUNK))],
+    );
+    for (const { row, seal } of await sealRows(tx, rows)) seals.set(row.id, seal);
+  }
+  const sealed: SqlValue[][] = [];
+  const chained: SqlValue[][] = [];
+  for (const { record, changes, movementIds } of actions) {
+    const pairs = movementIds.map((id): SealPair => {
+      const seal = seals.get(id);
+      if (seal === undefined) throw new Error('sealCreations: falta un movimiento de la acción');
+      return [id, seal];
+    });
+    const at: { scope: string; pos: number; prevHash: string } = { scope, pos: head.pos + 1, prevHash: head.hash };
+    const hash = chainHash(at, record, changes, pairs);
+    for (const [id, seal] of pairs) sealed.push([id, record.id, seal]);
+    chained.push([record.id, scope, at.pos, at.prevHash, hash]);
+    head = { pos: at.pos, hash };
+  }
+  await runSeries(tx, [...multiInsertSteps('audit_seals', sealed, CHUNK), ...multiInsertSteps('audit_chain', chained, CHUNK)]);
+}
+
 /**
  * Antes de cada mutación. En reposo no hay movimientos por sellar ni modo mantenimiento: si los hay, los dejó
  * alguien que escribió en la base por fuera. Se quitan para que la acción que empieza no selle ese cambio como

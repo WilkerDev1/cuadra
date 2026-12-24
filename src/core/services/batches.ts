@@ -15,7 +15,7 @@ import type { AuditRecordInput } from './audit';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
 import { countOptionUses } from './option-links';
-import { insertBatch, type TxDraft } from './transactions';
+import { insertBatch, type CreateManyInput, type TxDraft } from './transactions';
 import {
   assertAccount,
   assertAmount,
@@ -175,6 +175,25 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
   const ws = await loadWorkspaceContext(tx, input.workspaceId, { withVolume });
   await resolveForeignAccounts(tx, ws, [input.accountId]);
   return parseCaptureInContext(ws, deps.locale, input);
+}
+
+/** El lote que guarda una captura ya leída (un solo sitio para batches.capture y demo). */
+export function captureBatch(
+  input: CaptureInput,
+  parsed: Pick<ParsedCapture, 'valid' | 'control'>,
+  mismatch: boolean,
+): Omit<CreateManyInput, 'audit'> {
+  return {
+    workspaceId: input.workspaceId,
+    batch: {
+      source: 'capture',
+      accountId: input.accountId,
+      label: (input.label ?? '').trim(),
+      controlTotalMinor: parsed.control,
+      controlMismatchAccepted: mismatch,
+    },
+    drafts: parsed.valid.map((v) => v.draft),
+  };
 }
 
 /** Entrada de historial de una captura guardada (un solo sitio para batches.capture y demo). */
@@ -351,17 +370,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         );
         const result = await insertBatch(
           { ...ctx, warn: () => undefined }, // los avisos van por fila, no en la mutación
-          {
-            workspaceId: input.workspaceId,
-            batch: {
-              source: 'capture',
-              accountId: input.accountId,
-              label: (input.label ?? '').trim(),
-              controlTotalMinor: parsed.control,
-              controlMismatchAccepted: mismatch,
-            },
-            drafts: parsed.valid.map((v) => v.draft),
-          },
+          captureBatch(input, parsed, mismatch),
           undefined,
           { ws: parsed.ws, rowWarnings: true },
         );

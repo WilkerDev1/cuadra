@@ -25,44 +25,31 @@ import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type D
 import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
 import { TABLE_NAMES, type ChangeListener, type EventBus, type TableName } from '../events';
-import { chainHash, chainHead, groupBy, sealOf, type SealedMovement, type SealedTax, type SealedValue, type SealPair } from '../integrity/seal';
 import { Money } from '../money';
 import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import { COLUMNS, fieldValueToRecord, multiInsertColumnsSteps, multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
-import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Transaction, Warning, Workspace } from '../types';
+import { COLUMNS } from '../sql/rows';
+import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
-import { createAuditWriter, type AuditRecordInput } from './audit';
+import { createAuditWriter } from './audit';
 import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, LOCAL_ONLY_SQL, readTables, type BackupFile, type BackupTable } from './backup';
-import { captureAuditEntry, createBatchesService, parseCaptureInContext, type CaptureInput } from './batches';
+import { createBatchesService, type CaptureInput } from './batches';
 import { createDebtsService } from './debts';
+import { saveInBulk } from './demo-bulk';
 import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
 import { fieldValue, lookup, taxOn, toValues, type Keys } from './demo-keys';
-import { createFieldsService, insertOptionsTx } from './fields';
+import { createFieldsService } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
 import { createReconciliationService } from './reconciliation';
 import { createSansService } from './sans';
-import { insertSchedule } from './schedules';
+import { createSchedulesService } from './schedules';
 import { createSubscriptionsService } from './subscriptions';
 import { createCardsService } from './cards';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
-import {
-  applyChangeInTx,
-  batchAuditEntry,
-  buildRestoreChange,
-  buildUpdateChange,
-  buildVoidChange,
-  loadOne,
-  prepareBatchInContext,
-  type ChangeBuilder,
-  type CreateManyDraft,
-  type CreateManyInput,
-} from './transactions';
-import { loadWorkspaceContext } from './validation';
+import { createTransactionsService, type CreateManyDraft, type CreateManyInput } from './transactions';
 import { createViewsService } from './views';
-import { insertVouchers, type NewVoucher } from './voucher-store';
 import { createWorkspacesService } from './workspaces';
 
 export type { DemoProfileId } from '../demo/plan';
@@ -307,6 +294,13 @@ export function buildStatementSheet(
   return { rows, headers, fieldColumns: cols.map((field, i) => ({ field, column: base + 2 + i })), notesColumn: hasNotes ? 2 : null };
 }
 
+/** Se está armando en la base desechable (build): con qué índices de `transactions` se vuelve tras cargar en bloque. */
+interface Scratch {
+  txIndexes: readonly string[];
+}
+const SCRATCH_TX_INDEXES = ['tx_ws_date', 'tx_ws_status', 'tx_ws_book'];
+const SCRATCH_OTHER_INDEXES = ['tfv_field_option', 'tfv_option', 'audit_ws_at', 'audit_entity', 'audit_account', 'audit_action', 'audit_changes_entity'];
+
 export function createDemoService(deps: CoreDeps): DemoService {
   const workspaces = createWorkspacesService(deps);
 
@@ -321,11 +315,10 @@ export function createDemoService(deps: CoreDeps): DemoService {
 
   const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length + p.cards.length + p.reconciled.length + extraUnits(p);
 
-  let scratchTxDeferred = false;
-
   async function seedPlan(
     p: DemoPlan,
     report: (phase: DemoPhase, done: number, total: number) => void,
+    scratch: Scratch | null,
   ): Promise<Mutation<DemoSeedResult>> {
     const info = DEMO_PROFILES.find((x) => x.id === p.profile) as DemoProfile;
     const clock = new ScriptClock(deps.clock.now());
@@ -335,6 +328,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const accounts = createAccountsService(scripted);
     const fields = createFieldsService(scripted);
     const batches = createBatchesService(scripted);
+    const transactions = createTransactionsService(scripted);
+    const schedules = createSchedulesService(scripted);
     const importCsv = createImportCsvService(scripted);
     const views = createViewsService(scripted);
     const settings = createSettingsService(scripted);
@@ -387,74 +382,12 @@ export function createDemoService(deps: CoreDeps): DemoService {
           keys.options[`${f.key}.${o.key}`] = opt.id;
         }
       }
-      const extraOptionEntries = Object.entries(p.extraOptions).filter(([, opts]) => opts.length > 0);
-      if (extraOptionEntries.length > 0) {
-        await deps.driver.transaction(async (tx) => {
-          const allFields = await tx.all<{ id: Id; label: string; type: string; role: string | null }>(
-            'SELECT id, label, type, role FROM fields WHERE workspace_id = ?',
-            [workspaceId],
-          );
-          const fieldById = new Map(allFields.map((f) => [f.id, f]));
-          let head = await chainHead(tx, workspaceId);
-          const auditLogRows: SqlValue[][] = [];
-          const auditChangeRows: SqlValue[][] = [];
-          const auditChainRows: SqlValue[][] = [];
-          const now = clock.now().toISOString();
-          for (const [fieldKey, opts] of extraOptionEntries) {
-            const fieldId = lookup(keys.fields, fieldKey, 'field');
-            const field = fieldById.get(fieldId);
-            if (field === undefined) throw new DomainError('not_found', { entity: 'field', id: fieldId });
-            if (field.type !== 'list') throw new DomainError('options_require_list_field', { fieldId, type: field.type });
-            const inserted = await insertOptionsTx(
-              { tx, clock, ids: deps.ids },
-              fieldId,
-              opts.map((o) => ({ label: o.label, ...(o.appliesTo === undefined ? {} : { appliesTo: o.appliesTo }) })),
-            );
-            for (let i = 0; i < opts.length; i++) {
-              const record = inserted[i]!;
-              keys.options[`${fieldKey}.${opts[i]!.key}`] = record.id;
-              const actionId = deps.ids.next();
-              const auditRecord: AuditLogRecord = {
-                id: actionId,
-                workspace_id: workspaceId,
-                at: now,
-                action: 'create',
-                entity_type: 'option',
-                entity_id: record.id,
-                account_id: null,
-                batch_id: null,
-                message: field.role === 'contact' ? 'audit.contact.create' : 'audit.option.create',
-                params: toJson(
-                  field.role === 'contact'
-                    ? { name: record.label }
-                    : { label: record.label, fieldId, fieldLabel: field.label },
-                ),
-                meta: null,
-              };
-              const changeRecord: AuditChangeRecord = {
-                action_id: actionId,
-                ord: 0,
-                entity_id: record.id,
-                path: '*',
-                old_value: null,
-                new_value: toJson({ fieldId, label: record.label, color: record.color, appliesTo: record.applies_to }),
-              };
-              auditLogRows.push(recordValues('audit_log', auditRecord));
-              auditChangeRows.push(recordValues('audit_log_changes', changeRecord));
-              const pos = (head?.pos ?? 0) + 1;
-              const prevHash = head?.hash ?? '';
-              const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, [changeRecord], []);
-              auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
-              head = { pos, hash };
-            }
-          }
-          await runSeries(tx, [
-            ...multiInsertSteps('audit_log', auditLogRows, 200),
-            ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
-            ...multiInsertSteps('audit_chain', auditChainRows, 200),
-          ]);
-        });
-        bus.emit({ tables: ['field_options', 'audit_log'] });
+      for (const [fieldKey, opts] of Object.entries(p.extraOptions)) {
+        const fieldId = lookup(keys.fields, fieldKey, 'field');
+        for (const o of opts) {
+          const created = await fields.addOption(fieldId, { label: o.label, ...(o.appliesTo === undefined ? {} : { appliesTo: o.appliesTo }) });
+          keys.options[`${fieldKey}.${o.key}`] = created.value.id;
+        }
       }
       for (const f of await fields.list(workspaceId, { includeInactive: true })) keys.types[f.key] = f.type;
       const optionOf = (fieldKey: string, optionKey: string): Id => lookup(keys.options, `${fieldKey}.${optionKey}`, 'option');
@@ -490,142 +423,48 @@ export function createDemoService(deps: CoreDeps): DemoService {
         if (queued.length === 0) return;
         const run = queued;
         queued = [];
-        await deps.driver.transaction(async (tx) => {
-          const wsCtx = await loadWorkspaceContext(tx, workspaceId, { withVolume: true });
-          let head = await chainHead(tx, workspaceId);
-          const batchRows: SqlValue[][] = [];
-          const txRows: SqlValue[][] = [];
-          const fvOptRows: SqlValue[][] = [];
-          const fvOtherRows: SqlValue[][] = [];
-          const taxRows: SqlValue[][] = [];
-          const allVouchers: NewVoucher[] = [];
-          const auditLogRows: SqlValue[][] = [];
-          const auditSealRows: SqlValue[][] = [];
-          const auditChainRows: SqlValue[][] = [];
-          const touchedAccounts = new Set<Id>();
-
-          const recordSealedBatch = (
-            prepared: ReturnType<typeof prepareBatchInContext>,
-            auditEntry: AuditRecordInput,
-            at: string,
-          ) => {
-            batchRows.push(recordValues('batches', prepared.batchRecord));
-            for (const r of prepared.records) txRows.push(recordValues('transactions', r));
-            for (const v of prepared.fieldValues) {
-              if (
-                v.value_option_id !== null &&
-                v.value_text === null &&
-                v.value_number === null &&
-                v.value_date === null &&
-                v.value_bool === null
-              ) {
-                fvOptRows.push([v.transaction_id, v.field_id, v.value_option_id]);
-              } else {
-                fvOtherRows.push(recordValues('transaction_field_values', v));
-              }
-            }
-            for (const x of prepared.taxes) taxRows.push(recordValues('transaction_taxes', x));
-            for (const v of prepared.vouchers) allVouchers.push({ ...v, at });
-            for (const accId of prepared.touchedAccounts) touchedAccounts.add(accId);
-
-            const actionId = deps.ids.next();
-            const auditRecord: AuditLogRecord = {
-              id: actionId,
-              workspace_id: auditEntry.workspaceId,
-              at,
-              action: auditEntry.action,
-              entity_type: auditEntry.entityType,
-              entity_id: auditEntry.entityId,
-              account_id: auditEntry.accountId,
-              batch_id: auditEntry.batchId,
-              message: auditEntry.message,
-              params: auditEntry.params === null ? null : toJson(auditEntry.params),
-              meta: null,
-            };
-            auditLogRows.push(recordValues('audit_log', auditRecord));
-
-            const fvByTx = groupBy(prepared.fieldValues, (v) => v.transaction_id);
-            const taxByTx = groupBy(prepared.taxes, (x) => x.transaction_id);
-            const seals: SealPair[] = prepared.records.map((r) => {
-              const vals: SealedValue[] = fvByTx.get(r.id) ?? [];
-              const txs: SealedTax[] = (taxByTx.get(r.id) ?? []).map((x) => [x.tax_id, x.base_minor, x.amount_minor]);
-              const seal = sealOf(r, vals, txs);
-              auditSealRows.push([r.id, actionId, seal]);
-              return [r.id, seal];
-            });
-            const pos = (head?.pos ?? 0) + 1;
-            const prevHash = head?.hash ?? '';
-            const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, [], seals);
-            auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
-            head = { pos, hash };
-          };
-
+        const count = (item: QueuedBatch) => {
+          transactionCount += item.rows;
+          batchCount += 1;
+          done += item.rows;
+          if (batchCount % 16 === 0) report('movements', done, total);
+        };
+        const keep = (item: QueuedBatch, batchId: Id, ids: readonly Id[]) => {
+          if (item.kind === 'capture') {
+            if (item.ref !== undefined) refs.set(item.ref, batchId);
+          } else {
+            for (const { index, ref } of item.refIndexes) refs.set(ref, ids[index] as Id);
+          }
+        };
+        if (scratch !== null) {
+          const saved = await saveInBulk(
+            scripted,
+            workspaceId,
+            run.map((item) => {
+              const at = () => void clock.at(item.date, item.minutes);
+              return item.kind === 'capture' ? { at, kind: item.kind, input: item.input } : { at, kind: item.kind, input: item.input };
+            }),
+            (...tables) => bus.emit({ tables }),
+          );
+          run.forEach((item, i) => {
+            keep(item, saved[i]!.batchId, saved[i]!.ids);
+            count(item);
+          });
+          bus.emit({ tables: ['batches', 'accounts', 'transactions', 'transaction_field_values', 'transaction_taxes', 'audit_log'] });
+        } else {
           for (const item of run) {
             clock.at(item.date, item.minutes);
-            const at = clock.now().toISOString();
             if (item.kind === 'capture') {
-              const parsed = parseCaptureInContext(wsCtx, deps.locale, item.input);
-              if (parsed.valid.length === 0 || parsed.rowErrors.length > 0) {
-                throw new Error(`demo: la captura «${item.input.label ?? ''}» tiene errores (${parsed.rowErrors.length})`);
-              }
-              const mismatch = parsed.control !== null && parsed.control !== parsed.sumMinor;
-              if (mismatch && item.input.acceptControlMismatch !== true) {
-                throw new Error(`demo: la captura «${item.input.label ?? ''}» no se guardó (control_mismatch)`);
-              }
-              const prepared = prepareBatchInContext(wsCtx, deps.ids, clock, {
-                workspaceId,
-                batch: {
-                  source: 'capture',
-                  accountId: item.input.accountId,
-                  label: (item.input.label ?? '').trim(),
-                  controlTotalMinor: parsed.control,
-                  controlMismatchAccepted: mismatch,
-                },
-                drafts: parsed.valid.map((v) => v.draft),
-              });
-              if (item.ref !== undefined) refs.set(item.ref, prepared.batchId);
-              recordSealedBatch(prepared, captureAuditEntry(workspaceId, item.input.accountId, prepared.batchId, item.input, parsed, mismatch), at);
+              const r = await batches.capture(item.input);
+              if (r.status !== 'saved' || r.rowErrors.length > 0) throw new Error(`demo: la captura «${item.input.label ?? ''}» no se guardó (${r.status})`);
+              keep(item, r.batchId, []);
             } else {
-              const prepared = prepareBatchInContext(wsCtx, deps.ids, clock, item.input);
-              for (const { index, ref } of item.refIndexes) refs.set(ref, prepared.ids[index] as Id);
-              recordSealedBatch(prepared, batchAuditEntry(item.input, prepared), at);
+              const r = await transactions.createMany(item.input);
+              keep(item, r.value.batchId, r.value.ids);
             }
-            transactionCount += item.rows;
-            batchCount += 1;
-            done += item.rows;
-            if (batchCount % 16 === 0) report('movements', done, total);
+            count(item);
           }
-
-          const now = clock.now().toISOString();
-          await enterMaintenance(tx, now);
-          const steps: SqlStep[] = [
-            ...multiInsertSteps('batches', batchRows, 500),
-            ...[...touchedAccounts].map((id) => ({
-              sql: 'UPDATE accounts SET next_seq = ? WHERE id = ?',
-              params: [Number(wsCtx.accounts.get(id)!.next_seq), id] as SqlValue[],
-            })),
-            ...multiInsertSteps('transactions', txRows, 500),
-            ...multiInsertColumnsSteps('transaction_field_values', ['transaction_id', 'field_id', 'value_option_id'], fvOptRows, 1000),
-            ...multiInsertSteps('transaction_field_values', fvOtherRows, 500),
-            ...multiInsertSteps('transaction_taxes', taxRows, 500),
-          ];
-          for (let at = 0; at < steps.length; at += 20) await runSeries(tx, steps.slice(at, at + 20));
-
-          if (allVouchers.length > 0) {
-            await insertVouchers({ tx, clock, ids: deps.ids, touch: (...t) => bus.emit({ tables: t }) }, workspaceId, allVouchers, { shared: false });
-          }
-
-          const auditSteps: SqlStep[] = [
-            ...multiInsertSteps('audit_log', auditLogRows, 500),
-            ...multiInsertSteps('audit_seals', auditSealRows, 500),
-            ...multiInsertSteps('audit_chain', auditChainRows, 500),
-            { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
-          ];
-          for (let at = 0; at < auditSteps.length; at += 20) await runSeries(tx, auditSteps.slice(at, at + 20));
-        });
-        bus.emit({
-          tables: ['batches', 'accounts', 'transactions', 'transaction_field_values', 'transaction_taxes', 'audit_log'],
-        });
+        }
         report('movements', done, total);
       };
 
@@ -741,12 +580,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
       await flushRun();
       // Los índices de transactions se usan mucho en los pasos siguientes (ediciones, deudas, facturas, conciliación,
       // cierre y verificación de capacidad): crearlos ya en bloque evita escaneos completos en todo lo que sigue.
-      if (scratchTxDeferred) {
-        await runSeries(
-          deps.driver,
-          SCRATCH_TX_INDEX_DDL.map((idx) => ({ sql: idx.create })),
-        );
-      }
+      if (scratch !== null) for (const sql of scratch.txIndexes) await deps.driver.exec(sql);
 
       // ── Historia ──
       const ref = (r: string): Id => {
@@ -754,158 +588,34 @@ export function createDemoService(deps: CoreDeps): DemoService {
         if (id === undefined) throw new DomainError('not_found', { entity: 'demo_ref', ref: r, workspaceId });
         return id;
       };
-      const sealedOfTx = (t: Transaction): SealedMovement => ({
-        id: t.id,
-        workspace_id: t.workspaceId,
-        account_id: t.accountId,
-        seq: t.seq,
-        kind: t.kind,
-        direction: t.direction,
-        amount_minor: t.amountMinor,
-        date: t.date,
-        description: t.description,
-        notes: t.notes,
-        status: t.status,
-        void_reason: t.voidReason,
-        voided_at: t.voidedAt,
-        voided_with_batch: 0,
-        batch_id: t.batchId,
-        transfer_group_id: t.transferGroupId,
-        recorded_at: t.recordedAt,
-      });
-      type QueuedTxStep = {
-        at: IsoDate;
-        minutes: number;
-        id: Id;
-        verb: 'edit' | 'void' | 'restore';
-        build: ChangeBuilder;
-      };
-      let txStepQueue: QueuedTxStep[] = [];
-      const flushTxSteps = async () => {
-        if (txStepQueue.length === 0) return;
-        const batch = txStepQueue;
-        txStepQueue = [];
-        await deps.driver.transaction(async (tx) => {
-          const wsCtx = await loadWorkspaceContext(tx, workspaceId, { withVolume: true });
-          let head = await chainHead(tx, workspaceId);
-          clock.at(batch[0]!.at, batch[0]!.minutes);
-          await enterMaintenance(tx, clock.now().toISOString());
-          const auditLogRows: SqlValue[][] = [];
-          const auditChangeRows: SqlValue[][] = [];
-          const auditSealRows: SqlValue[][] = [];
-          const auditChainRows: SqlValue[][] = [];
-          const uowLike = {
-            tx,
-            clock,
-            ids: deps.ids,
-            audit: scripted.audit,
-            setWorkspaceId: () => undefined,
-            touch: (...t: TableName[]) => bus.emit({ tables: t }),
-            warn: () => undefined,
-            fact: () => undefined,
-          };
-          for (const st of batch) {
-            clock.at(st.at, st.minutes);
-            const loaded = await loadOne(tx, st.id);
-            const applied = await applyChangeInTx(uowLike, loaded, wsCtx, st.id, st.verb, st.build, { skipWarnings: true });
-            done += 1;
-            report('history', done, total);
-            if (applied.auditEntry === null) continue;
-            const entry = applied.auditEntry;
-            const actionId = deps.ids.next();
-            const auditRecord: AuditLogRecord = {
-              id: actionId,
-              workspace_id: entry.workspaceId,
-              at: clock.now().toISOString(),
-              action: entry.action,
-              entity_type: entry.entityType,
-              entity_id: entry.entityId,
-              account_id: entry.accountId,
-              batch_id: entry.batchId,
-              message: entry.message,
-              params: entry.params === null ? null : toJson(entry.params),
-              meta: null,
-            };
-            const changeRecords: AuditChangeRecord[] = entry.changes.map((c, ord) => ({
-              action_id: actionId,
-              ord,
-              entity_id: c.entityId ?? null,
-              path: c.path,
-              old_value: toJson(c.old),
-              new_value: toJson(c.new),
-            }));
-            const seals: SealPair[] = applied.touchedAfters.map((t) => {
-              const vals: SealedValue[] = Object.entries(t.values).map(([fid, v]) => fieldValueToRecord(t.id, fid, v));
-              const txs: SealedTax[] = t.taxes.map((x) => [x.taxId, x.baseMinor, x.amountMinor]);
-              const seal = sealOf(sealedOfTx(t), vals, txs);
-              auditSealRows.push([t.id, actionId, seal]);
-              return [t.id, seal];
-            });
-            auditLogRows.push(recordValues('audit_log', auditRecord));
-            for (const cr of changeRecords) auditChangeRows.push(recordValues('audit_log_changes', cr));
-            const pos = (head?.pos ?? 0) + 1;
-            const prevHash = head?.hash ?? '';
-            const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, changeRecords, seals);
-            auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
-            head = { pos, hash };
-          }
-          const finalSteps: SqlStep[] = [
-            ...multiInsertSteps('audit_log', auditLogRows, 200),
-            ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
-            ...multiInsertSteps('audit_seals', auditSealRows, 200),
-            ...multiInsertSteps('audit_chain', auditChainRows, 200),
-            { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
-          ];
-          await runSeries(tx, finalSteps);
-        });
-        bus.emit({ tables: ['transactions', 'transaction_field_values', 'transaction_taxes', 'audit_log'] });
-        report('history', done, total);
-      };
-
       let n = 0;
       for (const s of p.steps) {
-        const minutes = 3 * 60 + (n % 120); // por la tarde
-        if (s.t === 'edit') {
-          const patchValues: Record<Id, FieldValue | null> = {};
-          for (const [k, v] of Object.entries(s.patch.values ?? {})) {
-            if (v === null) patchValues[lookup(keys.fields, k, 'field')] = null;
-            else {
-              const fv = fieldValue(keys, k, v);
-              patchValues[fv.fieldId] = fv.value;
+        clock.at(s.at, 3 * 60 + (n % 120)); // por la tarde
+        switch (s.t) {
+          case 'edit': {
+            const patchValues: Record<Id, FieldValue | null> = {};
+            for (const [k, v] of Object.entries(s.patch.values ?? {})) {
+              if (v === null) patchValues[lookup(keys.fields, k, 'field')] = null;
+              else {
+                const fv = fieldValue(keys, k, v);
+                patchValues[fv.fieldId] = fv.value;
+              }
             }
-          }
-          const id = ref(s.ref);
-          txStepQueue.push({
-            at: s.at,
-            minutes,
-            id,
-            verb: 'edit',
-            build: buildUpdateChange(id, {
+            await transactions.update(ref(s.ref), {
               ...(s.patch.amountMinor === undefined ? {} : { amountMinor: s.patch.amountMinor }),
               ...(s.patch.description === undefined ? {} : { description: s.patch.description }),
               ...(s.patch.notes === undefined ? {} : { notes: s.patch.notes }),
               ...(s.patch.date === undefined ? {} : { date: s.patch.date }),
               ...(s.patch.values === undefined ? {} : { values: patchValues }),
-            }),
-          });
-          n += 1;
-          continue;
-        }
-        if (s.t === 'void') {
-          const id = ref(s.ref);
-          txStepQueue.push({ at: s.at, minutes, id, verb: 'void', build: buildVoidChange(id, s.reason) });
-          n += 1;
-          continue;
-        }
-        if (s.t === 'restore') {
-          const id = ref(s.ref);
-          txStepQueue.push({ at: s.at, minutes, id, verb: 'restore', build: buildRestoreChange(id) });
-          n += 1;
-          continue;
-        }
-        await flushTxSteps();
-        clock.at(s.at, minutes);
-        switch (s.t) {
+            });
+            break;
+          }
+          case 'void':
+            await transactions.void(ref(s.ref), s.reason);
+            break;
+          case 'restore':
+            await transactions.restore(ref(s.ref));
+            break;
           case 'void_batch':
             await batches.void(ref(s.ref), s.reason);
             break;
@@ -926,7 +636,6 @@ export function createDemoService(deps: CoreDeps): DemoService {
         done += 1;
         report('history', done, total);
       }
-      await flushTxSteps();
 
       // ── Vistas guardadas extra y respaldo vencido ──
       clock.at(p.anchor, -2 * 60);
@@ -982,103 +691,25 @@ export function createDemoService(deps: CoreDeps): DemoService {
         done += moved + 1;
       }
       recordAt(undefined);
-      if (p.schedules.length > 0) {
-        type QueuedSchedule = { input: Parameters<typeof insertSchedule>[2]; subscription?: (typeof p.schedules)[number]['subscription'] };
-        const batchInsertSchedules = async (items: readonly QueuedSchedule[]): Promise<Array<{ id: Id; subscription: QueuedSchedule['subscription'] }>> => {
-          const created: Array<{ id: Id; subscription: QueuedSchedule['subscription'] }> = [];
-          await deps.driver.transaction(async (tx) => {
-            const wsCtx = await loadWorkspaceContext(tx, workspaceId);
-            let head = await chainHead(tx, workspaceId);
-            const now = clock.now().toISOString();
-            const auditLogRows: SqlValue[][] = [];
-            const auditChangeRows: SqlValue[][] = [];
-            const auditChainRows: SqlValue[][] = [];
-            const uowLike = {
-              tx,
-              clock,
-              ids: deps.ids,
-              audit: scripted.audit,
-              setWorkspaceId: () => undefined,
-              touch: (...t: TableName[]) => bus.emit({ tables: t }),
-              warn: () => undefined,
-              fact: () => undefined,
-            };
-            for (const item of items) {
-              const { schedule, changes } = await insertSchedule(uowLike, wsCtx, item.input);
-              created.push({ id: schedule.id, subscription: item.subscription });
-              const actionId = deps.ids.next();
-              const auditRecord: AuditLogRecord = {
-                id: actionId,
-                workspace_id: workspaceId,
-                at: now,
-                action: 'create',
-                entity_type: 'schedule',
-                entity_id: schedule.id,
-                account_id: schedule.accountId,
-                batch_id: null,
-                message: 'audit.schedule.create',
-                params: toJson({ description: schedule.description, kind: schedule.kind, amountMinor: schedule.amountMinor }),
-                meta: null,
-              };
-              const changeRecords: AuditChangeRecord[] = changes.map((c, ord) => ({
-                action_id: actionId,
-                ord,
-                entity_id: c.entityId ?? null,
-                path: c.path,
-                old_value: toJson(c.old),
-                new_value: toJson(c.new),
-              }));
-              auditLogRows.push(recordValues('audit_log', auditRecord));
-              for (const cr of changeRecords) auditChangeRows.push(recordValues('audit_log_changes', cr));
-              const pos = (head?.pos ?? 0) + 1;
-              const prevHash = head?.hash ?? '';
-              const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, changeRecords, []);
-              auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
-              head = { pos, hash };
-            }
-            await runSeries(tx, [
-              ...multiInsertSteps('audit_log', auditLogRows, 200),
-              ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
-              ...multiInsertSteps('audit_chain', auditChainRows, 200),
-            ]);
-          });
-          bus.emit({ tables: ['schedules', 'schedule_field_values', 'audit_log'] });
-          return created;
-        };
-
-        let chunk: QueuedSchedule[] = [];
-        const flushSchedules = async () => {
-          if (chunk.length === 0) return;
-          const made = await batchInsertSchedules(chunk);
-          chunk = [];
-          for (const m of made) {
-            if (m.subscription !== undefined) {
-              await subscriptions.mark(m.id);
-              if (m.subscription.trialEndsOn !== undefined) await subscriptions.setTrial(m.id, m.subscription.trialEndsOn);
-            }
-          }
-        };
-        for (const s of p.schedules) {
-          chunk.push({
-            input: {
-              workspaceId,
-              kind: s.kind,
-              accountId: lookup(keys.accounts, s.account, 'account'),
-              ...(s.toAccount === undefined ? {} : { toAccountId: lookup(keys.accounts, s.toAccount, 'account') }),
-              amountMinor: s.amountMinor,
-              amountIsEstimate: s.estimate === true,
-              description: s.description,
-              values: toValues(keys, s.values),
-              ...(s.debt === undefined ? {} : { debtId: lookup(debtIds, s.debt, 'debt') }),
-              mode: s.mode,
-              rule: s.rule,
-            },
-            subscription: s.subscription,
-          });
-          done += 1;
-          if (s.subscription !== undefined) await flushSchedules();
+      for (const s of p.schedules) {
+        const made = await schedules.create({
+          workspaceId,
+          kind: s.kind,
+          accountId: lookup(keys.accounts, s.account, 'account'),
+          ...(s.toAccount === undefined ? {} : { toAccountId: lookup(keys.accounts, s.toAccount, 'account') }),
+          amountMinor: s.amountMinor,
+          amountIsEstimate: s.estimate === true,
+          description: s.description,
+          values: toValues(keys, s.values),
+          ...(s.debt === undefined ? {} : { debtId: lookup(debtIds, s.debt, 'debt') }),
+          mode: s.mode,
+          rule: s.rule,
+        });
+        if (s.subscription !== undefined) {
+          await subscriptions.mark(made.value.id);
+          if (s.subscription.trialEndsOn !== undefined) await subscriptions.setTrial(made.value.id, s.subscription.trialEndsOn);
         }
-        await flushSchedules();
+        done += 1;
       }
       for (const c of p.cards) {
         await cards.setTerms(lookup(keys.accounts, c.account, 'account'), { closingDay: c.closingDay, dueDay: c.dueDay });
@@ -1139,7 +770,12 @@ export function createDemoService(deps: CoreDeps): DemoService {
   }
 
   /** Anotándolos aquí, guardado a guardado. `from`: hasta dónde había llegado ya la barra. */
-  async function seedHere(profiles: readonly DemoProfileId[], opts: DemoSeedOptions, from = 0): Promise<Array<Mutation<DemoSeedResult>>> {
+  async function seedHere(
+    profiles: readonly DemoProfileId[],
+    opts: DemoSeedOptions,
+    from = 0,
+    scratch: Scratch | null = null,
+  ): Promise<Array<Mutation<DemoSeedResult>>> {
     const plans = await Promise.all(profiles.map((profile) => plan(profile, opts)));
     const grand = plans.reduce((s, p) => s + planUnits(p), 0);
     const out: Array<Mutation<DemoSeedResult>> = [];
@@ -1148,12 +784,11 @@ export function createDemoService(deps: CoreDeps): DemoService {
     try {
       for (const p of plans) {
         const base = before;
-        out.push(
-          await seedPlan(p, (phase, done, total) => {
-            last = Math.max(last, Math.min(1, (base + done) / grand));
-            opts.onProgress?.({ profile: p.profile, phase, done, total, fraction: last });
-          }),
-        );
+        const report = (phase: DemoPhase, done: number, total: number) => {
+          last = Math.max(last, Math.min(1, (base + done) / grand));
+          opts.onProgress?.({ profile: p.profile, phase, done, total, fraction: last });
+        };
+        out.push(await seedPlan(p, report, scratch));
         before += planUnits(p);
       }
     } catch (error) {
@@ -1215,25 +850,6 @@ export function createDemoService(deps: CoreDeps): DemoService {
     }
     await runSeries(tx, steps);
   }
-
-/** Índices de `transactions` que se quitan solo durante la carga masiva y se crean en bloque justo al terminarla. */
-const SCRATCH_TX_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
-  { name: 'tx_ws_date', create: 'CREATE INDEX IF NOT EXISTS tx_ws_date ON transactions (workspace_id, date, account_id, seq)' },
-  { name: 'tx_ws_status', create: 'CREATE INDEX IF NOT EXISTS tx_ws_status ON transactions (workspace_id, status, date, recorded_at, id)' },
-  { name: 'tx_ws_book', create: 'CREATE INDEX IF NOT EXISTS tx_ws_book ON transactions (workspace_id, account_id, date, status, kind, direction, amount_minor)' },
-];
-
-/** Índices secundarios no únicos que se quitan en la base scratch y se recrean si se adopta la imagen entera. */
-const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
-  ...SCRATCH_TX_INDEX_DDL,
-  { name: 'tfv_field_option', create: 'CREATE INDEX IF NOT EXISTS tfv_field_option ON transaction_field_values (field_id, value_option_id)' },
-  { name: 'tfv_option', create: 'CREATE INDEX IF NOT EXISTS tfv_option ON transaction_field_values (value_option_id) WHERE value_option_id IS NOT NULL' },
-  { name: 'audit_ws_at', create: 'CREATE INDEX IF NOT EXISTS audit_ws_at ON audit_log (workspace_id, at)' },
-  { name: 'audit_entity', create: 'CREATE INDEX IF NOT EXISTS audit_entity ON audit_log (entity_type, entity_id, at)' },
-  { name: 'audit_account', create: 'CREATE INDEX IF NOT EXISTS audit_account ON audit_log (account_id, at) WHERE account_id IS NOT NULL' },
-  { name: 'audit_action', create: 'CREATE INDEX IF NOT EXISTS audit_action ON audit_log (workspace_id, action, at)' },
-  { name: 'audit_changes_entity', create: 'CREATE INDEX IF NOT EXISTS audit_changes_entity ON audit_log_changes (entity_id) WHERE entity_id IS NOT NULL' },
-];
 
   /** Mete un libro armado aparte, entero o nada. null: ya no se esperaba (otro lo trajo, o se restauró un respaldo). */
   async function install(book: DemoBook, turn: Turn): Promise<Mutation<DemoSeedResult> | null> {
@@ -1363,16 +979,19 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
     },
     seedAll: (opts = {}) => seedMany(DEMO_PROFILES.map((p) => p.id), opts),
     async build(profile, opts = {}) {
-      // Base temporal en memoria que se descarta tras exportar: quitar índices secundarios que no se consultan aquí
-      // evita mantener 10 árboles extra fila a fila (todas las restricciones UNIQUE y PK siguen activas).
+      // En la base desechable (en memoria, sin guardar) los movimientos entran en bloque (demo-bulk.ts) y sin los
+      // índices secundarios que aquí no se consultan: mantenerlos fila a fila costaba más que anotar. Las UNIQUE y las
+      // claves siguen. Los de `transactions` vuelven tras las cargas, que lo que sigue los consulta mucho.
+      let scratch: Scratch | null = null;
       if (!deps.driver.info.persistent) {
-        await deps.driver.exec(
-          `PRAGMA foreign_keys = OFF;\n${SCRATCH_INDEX_DDL.map((idx) => `DROP INDEX IF EXISTS ${idx.name};`).join('\n')}`,
-        );
-        scratchTxDeferred = true;
+        const named = SCRATCH_TX_INDEXES.map((name) => `'${name}'`).join(', ');
+        const txIndexes = await deps.driver.all<{ sql: string }>(`SELECT sql FROM sqlite_schema WHERE type = 'index' AND name IN (${named})`);
+        scratch = { txIndexes: txIndexes.map((r) => r.sql) };
+        const drop = [...SCRATCH_TX_INDEXES, ...SCRATCH_OTHER_INDEXES].map((name) => `DROP INDEX IF EXISTS ${name};`);
+        await deps.driver.exec(`PRAGMA foreign_keys = OFF;\n${drop.join('\n')}`);
       }
       try {
-        const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];
+        const [result] = (await seedHere([profile], opts, 0, scratch)) as [Mutation<DemoSeedResult>];
         if (opts.image === true) {
           const verified = await deps.driver.get<{ value: string; updated_at: Timestamp }>(
             "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
@@ -1404,17 +1023,12 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
           );
           return {
             result,
-            tables: await readTables(
-              tx,
-              { scope: 'workspace', workspaceId: result.value.workspace.id },
-              { unordered: true, singleWorkspace: true },
-            ),
+            tables: await readTables(tx, { scope: 'workspace', workspaceId: result.value.workspace.id }),
             backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
           };
         });
       } finally {
-        scratchTxDeferred = false;
-        if (!deps.driver.info.persistent) {
+        if (scratch !== null) {
           await deps.driver.exec('PRAGMA foreign_keys = ON').catch(() => undefined);
         }
       }

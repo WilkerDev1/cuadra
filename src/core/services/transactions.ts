@@ -13,9 +13,9 @@ import { DomainError } from '../errors';
 import { looksLikeVoucher } from '../fiscal/voucher';
 import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
-import { MAX_MINOR, Money } from '../money';
+import { Money } from '../money';
 import type { Pace } from '../pace';
-import { ROWS_PER_TRIP, runSeries, type Clock, type IdGen, type SqlExecutor, type SqlStep } from '../ports';
+import { ROWS_PER_TRIP, runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
   fieldValueToRecord,
   groupFieldValues,
@@ -85,7 +85,7 @@ import {
   type WorkspaceContext,
   type WorkspaceContextRow,
 } from './validation';
-import { canonicalVouchers, insertVouchers, syncVouchers, vouchersOf, type NewVoucher } from './voucher-store';
+import { canonicalVouchers, insertVouchers, syncVouchers, vouchersOf } from './voucher-store';
 
 export interface TxDraft {
   accountId: Id;
@@ -363,7 +363,7 @@ export interface PendingRow extends Leg {
 }
 
 /** Elemento normalizado: 1 fila (entrada/salida/saldo inicial) o 2 (transferencia, out primero). */
-interface PendingItem {
+export interface PendingItem {
   type: 'tx' | 'transfer' | 'opening';
   rows: PendingRow[];
   rawValues: Record<Id, FieldValue | null>;
@@ -467,6 +467,62 @@ const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => (
 const STEPS_PER_TRIP = 2 * ROWS_PER_TRIP;
 
 /**
+ * Las filas tal como se guardan, con su número: sin SQL. `nextSeq` es el siguiente de cada cuenta y queda avanzado.
+ * La comparten `insertRows` y la carga en bloque del ejemplo (demo-bulk.ts).
+ */
+export function buildRows(
+  workspaceId: Id,
+  rows: readonly PendingRow[],
+  batchId: Id | null,
+  now: string,
+  nextSeq: Map<Id, number>,
+): { records: TransactionRecord[]; values: FieldValueRecord[]; taxes: TransactionTaxRecord[] } {
+  const records: TransactionRecord[] = [];
+  const values: FieldValueRecord[] = [];
+  const taxes: TransactionTaxRecord[] = [];
+  for (const row of rows) {
+    const seq = nextSeq.get(row.accountId);
+    if (seq === undefined) throw new DomainError('not_found', { entity: 'account', id: row.accountId });
+    nextSeq.set(row.accountId, seq + 1);
+    records.push({
+      id: row.id,
+      workspace_id: workspaceId,
+      account_id: row.accountId,
+      seq,
+      kind: row.kind,
+      direction: row.direction,
+      amount_minor: row.amountMinor,
+      date: row.date,
+      description: row.description,
+      notes: row.notes,
+      search_text: buildSearchText(row.description, row.notes),
+      status: row.status,
+      void_reason: row.status === 'voided' ? row.voidReason : null,
+      voided_at: row.status === 'voided' ? now : null,
+      voided_with_batch: 0,
+      batch_id: batchId,
+      transfer_group_id: row.transferGroupId,
+      recorded_at: now,
+      updated_at: now,
+    });
+    for (const [fieldId, v] of Object.entries(row.values)) values.push(fieldValueToRecord(row.id, fieldId, v));
+    for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
+  }
+  return { records, values, taxes };
+}
+
+/** Deja el contexto como quedará la base con esas filas dentro, por si se vuelve a anotar en la misma transacción. */
+export function advanceContext(ws: WorkspaceContext, rows: readonly PendingRow[], nextSeq: ReadonlyMap<Id, number>): void {
+  for (const [id, seq] of nextSeq) {
+    const known = ws.accounts.get(id);
+    if (known !== undefined) ws.accounts.set(id, { ...known, next_seq: seq });
+  }
+  if (ws.volume !== undefined) {
+    for (const r of rows) ws.volume += BigInt(r.amountMinor);
+  }
+}
+
+/**
  * Inserta las filas. El trigger tx_seq_reserved exige que cada INSERT lleve seq = next_seq − 1 de su cuenta,
  * así que cada fila sigue siendo «reservar (UPDATE next_seq + 1) y luego insertar», en ese orden. Pero los
  * seq se conocen de antemano (una lectura de next_seq por cuenta, dentro de la misma transacción de
@@ -502,41 +558,12 @@ export async function insertRows(
     );
     for (const a of current) nextSeq.set(a.id, Number(a.next_seq));
   }
-  const records: TransactionRecord[] = [];
-  const values: FieldValueRecord[] = [];
-  const taxes: TransactionTaxRecord[] = [];
-  const steps: SqlStep[] = [...before];
+  const { records, values, taxes } = buildRows(workspaceId, rows, batchId, now, nextSeq);
   const reserve = 'UPDATE accounts SET next_seq = next_seq + 1 WHERE id = ?';
   const insert = insertSql('transactions');
-  for (const row of rows) {
-    const seq = nextSeq.get(row.accountId);
-    if (seq === undefined) throw new DomainError('not_found', { entity: 'account', id: row.accountId });
-    nextSeq.set(row.accountId, seq + 1);
-    const record: TransactionRecord = {
-      id: row.id,
-      workspace_id: workspaceId,
-      account_id: row.accountId,
-      seq,
-      kind: row.kind,
-      direction: row.direction,
-      amount_minor: row.amountMinor,
-      date: row.date,
-      description: row.description,
-      notes: row.notes,
-      search_text: buildSearchText(row.description, row.notes),
-      status: row.status,
-      void_reason: row.status === 'voided' ? row.voidReason : null,
-      voided_at: row.status === 'voided' ? now : null,
-      voided_with_batch: 0,
-      batch_id: batchId,
-      transfer_group_id: row.transferGroupId,
-      recorded_at: now,
-      updated_at: now,
-    };
-    steps.push({ sql: reserve, params: [row.accountId] }, { sql: insert, params: recordValues('transactions', record) });
-    records.push(record);
-    for (const [fieldId, v] of Object.entries(row.values)) values.push(fieldValueToRecord(row.id, fieldId, v));
-    for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
+  const steps: SqlStep[] = [...before];
+  for (const [i, row] of rows.entries()) {
+    steps.push({ sql: reserve, params: [row.accountId] }, { sql: insert, params: recordValues('transactions', records[i]!) });
   }
   const valueSteps = values.length > 0 ? multiInsertSteps('transaction_field_values', values.map((v) => recordValues('transaction_field_values', v)), 100) : [];
   const taxSteps = taxes.length > 0 ? multiInsertSteps('transaction_taxes', taxes.map((x) => recordValues('transaction_taxes', x)), 100) : [];
@@ -554,15 +581,7 @@ export async function insertRows(
   for (let i = 0; i < rows.length; i++) {
     if (changes[before.length + i * 2] !== 1) throw new DomainError('not_found', { entity: 'account' });
   }
-  for (const [id, seq] of nextSeq) {
-    const known = workspace.accounts.get(id);
-    if (known !== undefined) workspace.accounts.set(id, { ...known, next_seq: seq });
-  }
-  if (workspace.volume !== undefined) {
-    let added = 0n;
-    for (const r of rows) added += BigInt(r.amountMinor);
-    workspace.volume += added;
-  }
+  advanceContext(workspace, rows, nextSeq);
   if (!canCombine) {
     const extraSteps = [...valueSteps, ...taxSteps];
     for (let at = 0; at < extraSteps.length; at += 10) {
@@ -647,24 +666,28 @@ export interface InsertBatchResult {
   sumMinor: Minor;
 }
 
+/** Un lote ya comprobado y calculado, sin escribir. */
+export interface PlannedBatch {
+  batchId: Id;
+  record: BatchRecord;
+  control: Minor | null;
+  sumMinor: Minor;
+  items: PendingItem[];
+  /** Todas las filas, en orden (transferencia: dos). */
+  rows: PendingRow[];
+}
+
 /**
- * createMany sin abrir transacción ni escribir historial: valida TODO antes de escribir, crea el lote y
- * las filas con ctx.tx y marca las tablas tocadas. Para servicios que componen un guardado mayor con UNA
- * sola acción propia (importCsv.commit crea opciones + lote; demo). Añade a ctx los avisos de saldo final
- * negativo por cuenta; los avisos por fila los calcula quien llama (computeWarnings).
+ * Las reglas de un lote: la cuenta, cada borrador, el volumen del espacio, el total de control y las anulaciones.
+ * Escribe nada; `ws` es el contexto leído en la misma transacción. Un solo sitio para `insertBatch` y la carga en
+ * bloque del ejemplo (demo-bulk.ts).
  */
-export async function insertBatch(
-  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
+export async function planBatch(
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids'>,
+  ws: WorkspaceContext,
   input: Omit<CreateManyInput, 'audit'>,
-  pace?: Pace,
-  /**
-   * Lo que quien llama ya tiene: el contexto del espacio leído en esta misma transacción y, si avisa fila por fila,
-   * que aquí no haga falta mirar los saldos finales. Cada cosa es una ida menos a la base.
-   */
-  has: { ws?: WorkspaceContext; rowWarnings?: boolean } = {},
-): Promise<InsertBatchResult> {
+): Promise<PlannedBatch> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
-  const ws = has.ws ?? (await loadWorkspaceContext(ctx.tx, input.workspaceId, { withVolume: true }));
   if (input.batch.accountId !== null) {
     await resolveForeignAccounts(ctx.tx, ws, [input.batch.accountId]);
     assertAccount(ws, input.batch.accountId, { isNew: true });
@@ -697,25 +720,43 @@ export async function insertBatch(
   }
 
   const batchId = ctx.ids.next();
-  const batchStep: SqlStep = {
-    sql: insertSql('batches'),
-    params: recordValues('batches', {
-      id: batchId,
-      workspace_id: input.workspaceId,
-      account_id: input.batch.accountId,
-      source: input.batch.source,
-      label: input.batch.label ?? '',
-      control_total_minor: control,
-      control_mismatch_accepted: mismatch && input.batch.controlMismatchAccepted === true ? 1 : 0,
-      meta: input.batch.meta === undefined ? null : toJson(input.batch.meta),
-      created_at: ctx.clock.now().toISOString(),
-    }),
+  const record: BatchRecord = {
+    id: batchId,
+    workspace_id: input.workspaceId,
+    account_id: input.batch.accountId,
+    source: input.batch.source,
+    label: input.batch.label ?? '',
+    control_total_minor: control,
+    control_mismatch_accepted: mismatch && input.batch.controlMismatchAccepted === true ? 1 : 0,
+    meta: input.batch.meta === undefined ? null : toJson(input.batch.meta),
+    created_at: ctx.clock.now().toISOString(),
   };
+  return { batchId, record, control, sumMinor, items, rows: items.flatMap((it) => it.rows) };
+}
+
+/**
+ * createMany sin abrir transacción ni escribir historial: valida TODO antes de escribir, crea el lote y
+ * las filas con ctx.tx y marca las tablas tocadas. Para servicios que componen un guardado mayor con UNA
+ * sola acción propia (importCsv.commit crea opciones + lote; demo). Añade a ctx los avisos de saldo final
+ * negativo por cuenta; los avisos por fila los calcula quien llama (computeWarnings).
+ */
+export async function insertBatch(
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
+  input: Omit<CreateManyInput, 'audit'>,
+  pace?: Pace,
+  /**
+   * Lo que quien llama ya tiene: el contexto del espacio leído en esta misma transacción y, si avisa fila por fila,
+   * que aquí no haga falta mirar los saldos finales. Cada cosa es una ida menos a la base.
+   */
+  has: { ws?: WorkspaceContext; rowWarnings?: boolean } = {},
+): Promise<InsertBatchResult> {
+  const ws = has.ws ?? (await loadWorkspaceContext(ctx.tx, input.workspaceId, { withVolume: true }));
+  const { batchId, record, control, sumMinor, items, rows } = await planBatch(ctx, ws, input);
   ctx.touch('batches');
   ctx.fact(batchBalanced(batchId, sumMinor, control));
 
-  const rows = items.flatMap((it) => it.rows);
   // El lote y sus filas en un solo viaje (el lote primero: las filas lo referencian).
+  const batchStep: SqlStep = { sql: insertSql('batches'), params: recordValues('batches', record) };
   const records = await insertRows(ctx, ws, rows, batchId, [batchStep], 'each', pace);
 
   // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
@@ -736,127 +777,6 @@ export async function insertBatch(
     ids: items.map((it) => it.rows[0]!.id),
     transactions: toTransactions(records, rows),
     sumMinor,
-  };
-}
-
-export interface PreparedBatch {
-  batchId: Id;
-  batchRecord: BatchRecord;
-  ids: Id[];
-  records: TransactionRecord[];
-  fieldValues: FieldValueRecord[];
-  taxes: TransactionTaxRecord[];
-  vouchers: NewVoucher[];
-  sumMinor: Minor;
-  touchedAccounts: Id[];
-}
-
-/**
- * Calcula y valida un lote en memoria sobre un `WorkspaceContext` con `volume` cargado (sin SQL).
- * Comparte las mismas reglas de validación, impuestos, comprobantes y numeración (`next_seq`) que `insertBatch`.
- * Actualiza `ws.accounts[*].next_seq` y `ws.volume` para poder encadenar varios lotes en una misma transacción.
- */
-export function prepareBatchInContext(
-  ws: WorkspaceContext,
-  ids: IdGen,
-  clock: Clock,
-  input: Omit<CreateManyInput, 'audit'>,
-): PreparedBatch {
-  if (input.drafts.length === 0) throw new DomainError('batch_empty');
-  if (input.batch.accountId !== null) assertAccount(ws, input.batch.accountId, { isNew: true });
-  const items = input.drafts.map((d) => normalizeItem(d, ids));
-  const openingAccounts = validateItemsInContext(ws, items);
-  if (openingAccounts.size > 0) throw new DomainError('opening_exists', { accountId: [...openingAccounts][0] });
-  const totalAdded = sumAmountsOrThrow(items.flatMap((it) => it.rows.map((r) => r.amountMinor)));
-  if (ws.volume !== undefined && ws.volume + BigInt(totalAdded) > BigInt(MAX_MINOR)) {
-    throw new DomainError('invalid_amount', { reason: 'workspace_total_too_large', max: MAX_MINOR });
-  }
-
-  const sumMinor = sumAmountsOrThrow(items.map((it) => it.rows[0]!.amountMinor));
-  const control = input.batch.controlTotalMinor ?? null;
-  let mismatch = false;
-  if (control !== null) {
-    assertAmount(control, { field: 'controlTotalMinor' });
-    mismatch = control !== sumMinor;
-    if (mismatch && input.batch.controlMismatchAccepted !== true) {
-      throw new DomainError('control_total_mismatch', {
-        sumMinor,
-        controlTotalMinor: control,
-        differenceMinor: Money.sub(sumMinor, control),
-      });
-    }
-  }
-  for (const v of input.voids ?? []) {
-    const item = items[v.index];
-    if (!Number.isInteger(v.index) || item === undefined) throw new DomainError('not_found', { entity: 'draft', index: v.index });
-    const reason = typeof v.reason === 'string' && v.reason.trim() !== '' ? v.reason.trim() : null;
-    for (const row of item.rows) {
-      row.status = 'voided';
-      row.voidReason = reason;
-    }
-  }
-
-  const now = clock.now().toISOString();
-  const batchId = ids.next();
-  const batchRecord: BatchRecord = {
-    id: batchId,
-    workspace_id: input.workspaceId,
-    account_id: input.batch.accountId,
-    source: input.batch.source,
-    label: input.batch.label ?? '',
-    control_total_minor: control,
-    control_mismatch_accepted: mismatch && input.batch.controlMismatchAccepted === true ? 1 : 0,
-    meta: input.batch.meta === undefined ? null : toJson(input.batch.meta),
-    created_at: now,
-  };
-
-  const rows = items.flatMap((it) => it.rows);
-  const touchedAccounts = new Set<Id>();
-  const records: TransactionRecord[] = [];
-  const fieldValues: FieldValueRecord[] = [];
-  const taxes: TransactionTaxRecord[] = [];
-  for (const row of rows) {
-    const acc = ws.accounts.get(row.accountId);
-    if (acc === undefined) throw new DomainError('not_found', { entity: 'account', id: row.accountId });
-    const seq = Number(acc.next_seq);
-    ws.accounts.set(row.accountId, { ...acc, next_seq: seq + 1 });
-    touchedAccounts.add(row.accountId);
-    records.push({
-      id: row.id,
-      workspace_id: input.workspaceId,
-      account_id: row.accountId,
-      seq,
-      kind: row.kind,
-      direction: row.direction,
-      amount_minor: row.amountMinor,
-      date: row.date,
-      description: row.description,
-      notes: row.notes,
-      search_text: buildSearchText(row.description, row.notes),
-      status: row.status,
-      void_reason: row.status === 'voided' ? row.voidReason : null,
-      voided_at: row.status === 'voided' ? now : null,
-      voided_with_batch: 0,
-      batch_id: batchId,
-      transfer_group_id: row.transferGroupId,
-      recorded_at: now,
-      updated_at: now,
-    });
-    for (const [fieldId, v] of Object.entries(row.values)) fieldValues.push(fieldValueToRecord(row.id, fieldId, v));
-    for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
-  }
-  if (ws.volume !== undefined) ws.volume += BigInt(totalAdded);
-
-  return {
-    batchId,
-    batchRecord,
-    ids: items.map((it) => it.rows[0]!.id),
-    records,
-    fieldValues,
-    taxes,
-    vouchers: vouchersOf(ws, rows),
-    sumMinor,
-    touchedAccounts: [...touchedAccounts],
   };
 }
 
@@ -1002,13 +922,13 @@ function taxesAt(t: Pick<Transaction, 'amountMinor' | 'taxes'>, ws: WorkspaceCon
 }
 
 /** Transformación pura de un cambio (`edit` / `void` / `restore`) sobre un movimiento cargado. */
-export type ChangeBuilder = (
+type ChangeBuilder = (
   l: Loaded,
   ws: WorkspaceContext,
   now: string,
 ) => { afters: Transaction[]; params?: Record<string, unknown> };
 
-export function buildUpdateChange(id: Id, patch: TxPatch): ChangeBuilder {
+function buildUpdateChange(id: Id, patch: TxPatch): ChangeBuilder {
   return (l, ws, now) => {
     const p = patch as TxPatch & { accountId?: unknown; fromAccountId?: unknown; toAccountId?: unknown };
     const accounts = new Set(legsOf(l).map((t) => t.accountId));
@@ -1070,7 +990,7 @@ export function buildUpdateChange(id: Id, patch: TxPatch): ChangeBuilder {
   };
 }
 
-export function buildVoidChange(id: Id, reason?: string): ChangeBuilder {
+function buildVoidChange(id: Id, reason?: string): ChangeBuilder {
   const why = cleanReason(reason);
   return (l, _ws, now) => {
     if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
@@ -1079,7 +999,7 @@ export function buildVoidChange(id: Id, reason?: string): ChangeBuilder {
   };
 }
 
-export function buildRestoreChange(id: Id): ChangeBuilder {
+function buildRestoreChange(id: Id): ChangeBuilder {
   return (l, _ws, now) => {
     if (l.tx.status === 'active') throw new DomainError('not_voided', { id });
     if (isJoined(l, l.tx)) throw new DomainError('split_mismatch', { reason: 'joined', id });
@@ -1090,32 +1010,26 @@ export function buildRestoreChange(id: Id): ChangeBuilder {
   };
 }
 
-export interface AppliedChange {
+interface AppliedChange {
   value: Transaction;
   auditEntry: AuditRecordInput | null;
-  touchedAfters: Transaction[];
 }
 
-/**
- * Aplica un cambio (`edit`, `void` o `restore`) dentro de la transacción del llamador con las mismas validaciones,
- * guardas de enlaces, comprobantes y efectos que el servicio público. Devuelve la entrada de historial y los lados
- * tocados para que quien llama escriba el historial (o lo encadene en bloque en el sembrado de ejemplo).
- */
-export async function applyChangeInTx(
+/** Aplica un cambio dentro de la transacción en curso y devuelve la entrada de historial que le toca. */
+async function applyChangeInTx(
   ctx: UowCtx,
   loaded: Loaded,
   ws: WorkspaceContext,
   id: Id,
   verb: 'edit' | 'void' | 'restore',
   build: ChangeBuilder,
-  opts: { skipWarnings?: boolean } = {},
 ): Promise<AppliedChange> {
   const workspaceId = ws.workspace.id;
   const now = ctx.clock.now().toISOString();
   const befores = legsOf(loaded);
   const { afters, params } = build(loaded, ws, now);
   const moved = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
-  if (moved.length === 0) return { value: loaded.tx, auditEntry: null, touchedAfters: [] };
+  if (moved.length === 0) return { value: loaded.tx, auditEntry: null };
   // Corregir el concepto o la categoría no mueve nada de lo enlazado: ahí no hace falta ni mirarlo.
   const links = befores.some((b, i) => movesLinks(b, afters[i]!)) ? await linksOf(ctx.tx, befores.map((b) => b.id)) : new Map<Id, MovementLinks>();
   // Lo retenido también salda la deuda: la guarda necesita cuánto era y cuánto es.
@@ -1127,28 +1041,23 @@ export async function applyChangeInTx(
   if (ws.volume !== undefined && grown !== 0) ws.volume += BigInt(grown);
 
   const divided = isDivided(loaded);
-  if (opts.skipWarnings !== true) {
-    const active = afters.filter((a) => a.status === 'active');
-    const item: WarnItem = {
-      legs: divided ? asOneLeg(active) : active.map(asLeg),
-      previous: befores.flatMap(contributionOf),
-      excludeIds: befores.map((b) => b.id),
-    };
-    const [warnings = []] = await computeWarnings(ctx.tx, [item], {
-      today: ctx.clock.today(),
-      basic: verb === 'edit',
-      duplicates: verb !== 'void', // al restaurar, puede que mientras tanto se anotara otra vez
-    });
-    for (const w of warnings) ctx.warn(w);
-    if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
-  }
+  const active = afters.filter((a) => a.status === 'active');
+  const item: WarnItem = {
+    legs: divided ? asOneLeg(active) : active.map(asLeg),
+    previous: befores.flatMap(contributionOf),
+    excludeIds: befores.map((b) => b.id),
+  };
+  const [warnings = []] = await computeWarnings(ctx.tx, [item], {
+    today: ctx.clock.today(),
+    basic: verb === 'edit',
+    duplicates: verb !== 'void', // al restaurar, puede que mientras tanto se anotara otra vez
+  });
+  for (const w of warnings) ctx.warn(w);
+  if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
 
   const touched = new Set(moved.map((c) => c.entityId));
-  const touchedAfters: Transaction[] = [];
   for (const [i, b] of befores.entries()) {
-    if (!touched.has(b.id)) continue;
-    await writeEdits(ctx, b, afters[i]!, now);
-    touchedAfters.push(afters[i]!);
+    if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
   }
   if (verb === 'edit') await syncVouchers(ctx, ws, befores, afters);
   const changes = [...moved, ...(await applyEffects(ctx, effects))];
@@ -1166,7 +1075,7 @@ export async function applyChangeInTx(
       : auditParams(afters[0]!, params),
     changes,
   };
-  return { value: { ...afters[0]!, counterpart: loaded.tx.counterpart }, auditEntry, touchedAfters };
+  return { value: { ...afters[0]!, counterpart: loaded.tx.counterpart }, auditEntry };
 }
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────

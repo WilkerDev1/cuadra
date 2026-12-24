@@ -319,7 +319,7 @@ export interface BackupServiceOptions {
 export const APP_VERSION = '0.1.0';
 /** Donde guardaba la copia previa la 0.1: dentro del propio libro. Se saca de ahí en cuanto se ve. */
 const OLD_COPY_KEY = 'sys.backup.autoCopy';
-const MAINTENANCE_KEY = 'sys.maintenance';
+export const MAINTENANCE_KEY = 'sys.maintenance';
 /** Libros de ejemplo que faltan por llegar (services/demo.ts). */
 export const DEMO_PENDING_KEY = 'sys.demo.pending';
 /**
@@ -620,28 +620,16 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
   }
 }
 
-export interface ReadTablesOptions {
-  /** Sin ORDER BY (p. ej. demo.build al transferir un libro para instalarlo): evita ordenar tablas grandes. */
-  unordered?: boolean;
-  /** La base de origen solo tiene ese espacio (scratch): salta las subconsultas WHERE por espacio en tablas hijas. */
-  singleWorkspace?: boolean;
-}
-
-export async function readTables(tx: SqlExecutor, scope: BackupScope, opts: ReadTablesOptions = {}): Promise<BackupFile['tables']> {
+export async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFile['tables']> {
   const tables = {} as BackupFile['tables'];
-  const useSingle = opts.singleWorkspace === true && scope.scope === 'workspace';
   for (const table of BACKUP_TABLES) {
     const columns = table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]]; // las fotos van en su propio archivo
     if (scope.scope === 'workspace' && scope.photos === false && (table === 'attachments' || table === 'attachment_blobs')) {
       tables[table] = { columns, rows: [] };
       continue;
     }
-    const { where, params } =
-      useSingle && table !== 'settings' && table !== 'audit_chain' && table !== 'audit_log' && table !== 'audit_log_changes' && table !== 'audit_seals'
-        ? { where: '', params: [] as SqlValue[] }
-        : scopeFilter(table, scope);
-    const order = opts.unordered === true ? '' : ` ORDER BY ${ORDER_BY[table]}`;
-    const sql = `SELECT ${columns.join(', ')} FROM ${table}${where ? ` ${where}` : ''}${order}`;
+    const { where, params } = scopeFilter(table, scope);
+    const sql = `SELECT ${columns.join(', ')} FROM ${table}${where ? ` ${where}` : ''} ORDER BY ${ORDER_BY[table]}`;
     const rows = tx.allArrays
       ? await tx.allArrays(sql, params)
       : (await tx.all(sql, params)).map((r) => columns.map((c) => r[c] ?? null));

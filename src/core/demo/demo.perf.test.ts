@@ -65,10 +65,18 @@ describe('idas y vueltas a la base', () => {
     await measure(trips, 'corregir un gasto', 12, () => h.cuadra.transactions.update(id, { amountMinor: 600 }));
   });
 
-  it('anotar el ejemplo guardado a guardado (lo que hace el constructor, en su base)', async () => {
+  it('armar el ejemplo en su base (lo que hace el constructor)', async () => {
     const h = await open();
     const trips = countTrips(h.driver);
-    await measure(trips, 'colmado, tres meses', 860, () => h.cuadra.demo.seed('colmado', { months: 3 }));
+    // Los cambios de la historia, los fijos, las fichas y los comprobantes son guardados normales, con sus disparadores
+    // y su sello leído de la base; en bloque solo entran las tablas de captura y los bloques (demo-bulk.ts).
+    await measure(trips, 'armar colmado, tres meses', 1_300, () => h.cuadra.demo.build('colmado', { months: 3 }));
+  });
+
+  it('sin constructor, en el libro de la persona cada tabla y cada bloque es un guardado normal', async () => {
+    const h = await open();
+    const trips = countTrips(h.driver);
+    await measure(trips, 'colmado, tres meses, aquí', 2_100, () => h.cuadra.demo.seed('colmado', { months: 3 }));
   });
 
   it('con constructor, el libro de la persona solo recibe cada libro ya armado', async () => {
