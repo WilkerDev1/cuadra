@@ -46,6 +46,7 @@ test('datos fiscales: con una pieza y dos respuestas ya se sabe qué toca', asyn
   await expect(sheet(page).getByText('Ese formulario no está en Cuadra')).toBeVisible();
   await expect(page.getByText('⟦')).toHaveCount(0);
   await go(page, `/e/${colmado}/impuestos`);
+  await expect(page.getByText('Ese formulario no está en Cuadra')).toHaveCount(0);
   await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
   // Y al anotar ya se puede marcar el ITBIS: sin eso el mes saldría siempre en cero.
   await page.keyboard.press('s');
