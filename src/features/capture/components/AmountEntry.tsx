@@ -138,6 +138,8 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
           <Input
             ref={inputRef}
             className="num"
+            // El panel tarda un fotograma en verse: así el marco sabe que el foco empieza aquí y no en su título.
+            {...(autoFocus === true ? { 'data-autofocus': '' } : {})}
             inputMode="decimal"
             autoComplete="off"
             enterKeyHint="done"
