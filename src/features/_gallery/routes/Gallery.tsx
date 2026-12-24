@@ -594,7 +594,7 @@ function Inside() {
         />
       </Row>
       <Row label="Pasos: una sola cosa, mes a mes" column>
-        <Steps label="Regalos, por mes" tint="var(--tint-3)" onColumn={setOn} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, value: PARTS[2]!.values[i]!, said: String(PARTS[2]!.values[i]!), on: m === on }))} />
+        <Steps label="Regalos, por mes" tint="var(--tint-3)" onColumn={setOn} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, value: PARTS[2]!.values[i]!, said: String(PARTS[2]!.values[i]!), full: PARTS[2]!.values[i]!.toLocaleString('en-US', { minimumFractionDigits: 2 }), on: m === on }))} />
       </Row>
       <Row label="Camino: cómo se fue juntando, contra el mes anterior" column>
         <Road label="Lo que salió, día a día" now={[20, 60, 60, 180, 240, 410, 420]} before={[10, 90, 140, 150, 200, 260, 300, 320, 410]} length={9} tick={(i) => (i % 2 === 0 ? String(i + 1) : null)} read={(i) => `Día ${i + 1}`} />
