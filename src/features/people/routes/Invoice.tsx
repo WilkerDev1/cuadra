@@ -20,7 +20,7 @@ import { StateWord } from '../components/StateWord';
 import { daysToPay } from '../logic/invoices';
 import { dueText } from '../logic/people';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
-import { usePaperWords, usePlace, useRemind } from '../use';
+import { usePaperWords, usePlace, useRemind, useScreenPaperWords } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -44,6 +44,8 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
   const remind = useRemind();
   const contact = useCuadraQuery({ ...queryDefs.contact(ws, i.contact?.id ?? ''), enabled: i.contact !== null }).data;
   const paper = useMemo(() => invoicePaper(doc, words), [doc, words]);
+  const seen = useScreenPaperWords();
+  const onScreen = useMemo(() => invoicePaper(doc, seen), [doc, seen]);
   const title = invoiceTitle(i, t);
   const live = i.status === 'issued';
   const owed = i.kind === 'invoice' && live && i.pendingMinor > 0;
@@ -93,7 +95,7 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
     >
       <div className="ppl-inpaper">
         <a href={paperAt.href} onClick={tap(paperAt.onOpen)} aria-label={t('invoices.see')}>
-          <PaperView paper={paper} label={t('invoices.paper.says', { title, name, amount: money(i.totalMinor) })} />
+          <PaperView paper={onScreen} label={t('invoices.paper.says', { title, name, amount: money(i.totalMinor) })} />
         </a>
         <PaperActions paper={paper} variant="secondary" />
       </div>

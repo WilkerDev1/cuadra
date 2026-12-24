@@ -9,10 +9,19 @@
 // Los sellos se calculan con lo que se lee de la base, no con lo que el servicio cree haber escrito. Y antes de
 // volver a sellar un movimiento se comprueba que lo que había era lo último sellado: si no, alguien lo cambió por
 // fuera, y sellarlo de nuevo borraría la prueba. Ese movimiento se queda con su sello viejo y verificar lo señala.
-import type { SqlExecutor, SqlValue } from '../ports';
+import type { SqlExecutor, SqlStep, SqlValue } from '../ports';
 import { runSeries } from '../ports';
 import { sha256Hex } from '../sha256';
-import { insertSql, selectColumns, type AuditChangeRecord, type AuditLogRecord, type FieldValueRecord, type TransactionRecord } from '../sql/rows';
+import {
+  insertSql,
+  jsonObjectSql,
+  multiInsertSteps,
+  selectColumns,
+  type AuditChangeRecord,
+  type AuditLogRecord,
+  type FieldValueRecord,
+  type TransactionRecord,
+} from '../sql/rows';
 import type { Id } from '../types';
 
 /** Versión del contenido que se resume. Cambiar qué entra en el hash exige subirla y seguir sabiendo leer la 1. */
@@ -98,8 +107,9 @@ export function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<str
 
 /** Impuestos del movimiento `t`, leídos con él para no gastar otro viaje. */
 type WithTaxes = { taxes: string };
-const TAXES_OF_T = `(SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor))
-  FROM transaction_taxes x WHERE x.transaction_id = t.id) AS taxes`;
+const TAXES_EXPR = `(SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor))
+  FROM transaction_taxes x WHERE x.transaction_id = t.id)`;
+const TAXES_OF_T = `${TAXES_EXPR} AS taxes`;
 
 /** Sellos del contenido actual de unas filas ya leídas con sus impuestos (una consulta para sus valores). */
 async function sealRows<T extends SealedMovement & WithTaxes>(tx: SqlExecutor, rows: readonly T[]): Promise<Array<{ row: T; seal: string }>> {
@@ -135,7 +145,7 @@ export async function currentSeals(tx: SqlExecutor, workspaceId: Id): Promise<Se
 /** Último sello de cada movimiento según la cadena de un ámbito. */
 async function lastSeals(tx: SqlExecutor, scope: string, ids: readonly Id[]): Promise<Map<Id, string>> {
   const rows = await tx.all<{ id: string; hash: string }>(
-    `SELECT s.transaction_id AS id, s.hash AS hash FROM audit_seals s JOIN audit_chain c ON c.action_id = s.action_id
+    `SELECT s.transaction_id AS id, s.hash AS hash FROM audit_seals s CROSS JOIN audit_chain c ON c.action_id = s.action_id
      WHERE s.transaction_id IN (SELECT value FROM json_each(?)) AND c.scope = ? ORDER BY c.pos`,
     [JSON.stringify(ids), scope],
   );
@@ -200,36 +210,180 @@ async function chainLegacy(tx: SqlExecutor, scope: string, before: Id): Promise<
   }
 }
 
+const SEALED_TX_JSON = jsonObjectSql('transactions', 't');
+const SEALED_VALUE_JSON = `json_object('field_id', v.field_id, 'value_text', v.value_text, 'value_number', CASE WHEN v.value_number IS NOT NULL THEN quote(v.value_number) END, 'value_date', v.value_date, 'value_option_id', v.value_option_id, 'value_bool', v.value_bool)`;
+
+type FastSealRow = {
+  action: string | null;
+  head: string | null;
+  changes: string;
+  unsealed_total: number;
+  unsealed_scope: number;
+  touched: string | null;
+};
+
+interface TouchedItem {
+  t: TransactionRecord;
+  v: Array<Omit<SealedValue, 'value_number'> & { value_number: string | null }>;
+  x: SealedTax[];
+  before: string | null;
+  last_seal: string | null;
+}
+
+type LightSealRow = {
+  action: string | null;
+  head_pos: number | null;
+  head_hash: string | null;
+  changes: string;
+  has_unsealed: number;
+};
+
 /**
  * Pone la acción recién escrita al final de la cadena de su ámbito y sella los movimientos que tocó. La primera
  * vez que un ámbito con historia previa entra en la cadena, encadena lo anterior y sella todos sus movimientos.
+ * Devuelve true si ya comprobó y limpió todo `sys_unsealed` (ahorra la consulta `hasUnsealed` en uow.ts).
  */
-export async function sealAction(tx: SqlExecutor, actionId: Id): Promise<void> {
-  const action = await tx.get<AuditLogRecord>(`SELECT ${selectColumns('audit_log')} FROM audit_log WHERE id = ?`, [actionId]);
-  if (action === undefined) throw new Error('sealAction: la acción no existe');
+export async function sealAction(tx: SqlExecutor, actionId: Id, mayHaveMovements = true): Promise<boolean> {
+  // Camino ligero cuando la acción no tocó movimientos (cuentas, campos, comprobantes, vistas, fijos…):
+  // evita construir CTEs y subconsultas JSON sobre transactions/sys_unsealed. Si por descuido hubiera algo en
+  // sys_unsealed o la cadena aún no existiera, cae al camino completo sin perder ninguna garantía.
+  if (!mayHaveMovements) {
+    const light = await tx.get<LightSealRow>(
+      `SELECT
+         (SELECT ${jsonObjectSql('audit_log', 'a')} FROM audit_log a WHERE a.id = :id) AS action,
+         (SELECT c.pos FROM audit_chain c WHERE c.scope = COALESCE((SELECT workspace_id FROM audit_log WHERE id = :id), '') ORDER BY c.pos DESC LIMIT 1) AS head_pos,
+         (SELECT c.hash FROM audit_chain c WHERE c.scope = COALESCE((SELECT workspace_id FROM audit_log WHERE id = :id), '') ORDER BY c.pos DESC LIMIT 1) AS head_hash,
+         (SELECT json_group_array(${jsonObjectSql('audit_log_changes', 'ch')})
+            FROM (SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id = :id ORDER BY ord) ch) AS changes,
+         EXISTS (SELECT 1 FROM sys_unsealed) AS has_unsealed`,
+      { id: actionId },
+    );
+    if (light === undefined || light.action === null) throw new Error('sealAction: la acción no existe');
+    if (light.head_pos !== null && Number(light.has_unsealed) === 0) {
+      const action = JSON.parse(light.action) as AuditLogRecord;
+      const scope = scopeOf(action.workspace_id);
+      const changes = light.changes === '[]' ? [] : (JSON.parse(light.changes) as AuditChangeRecord[]);
+      const at = { scope, pos: Number(light.head_pos) + 1, prevHash: light.head_hash! };
+      const hash = chainHash(at, action, changes, []);
+      await tx.run(insertSql('audit_chain'), [actionId, scope, at.pos, at.prevHash, hash]);
+      return true;
+    }
+  }
+
+  // En el caso habitual (cadena iniciada y ≤ CHUNK tocados), toda la lectura sale en UNA ida al driver.
+  // CROSS JOIN fija el orden: siempre se parte de sys_unsealed (pocas filas) y se busca en transactions por PK.
+  const bundle = await tx.get<FastSealRow>(
+    `WITH act AS MATERIALIZED (SELECT ${selectColumns('audit_log')} FROM audit_log WHERE id = :id),
+          sc AS (SELECT COALESCE(workspace_id, '') AS scope FROM act),
+          hd AS MATERIALIZED (SELECT c.pos, c.hash FROM audit_chain c WHERE c.scope = (SELECT scope FROM sc) ORDER BY c.pos DESC LIMIT 1),
+          us AS (SELECT COUNT(*) AS total FROM sys_unsealed),
+          uc AS (SELECT COUNT(*) AS in_scope FROM sys_unsealed u CROSS JOIN transactions t ON t.id = u.transaction_id WHERE t.workspace_id = (SELECT scope FROM sc))
+     SELECT
+       (SELECT ${jsonObjectSql('audit_log', 'a')} FROM act a) AS action,
+       (SELECT json_object('pos', pos, 'hash', hash) FROM hd) AS head,
+       (SELECT json_group_array(${jsonObjectSql('audit_log_changes', 'ch')})
+          FROM (SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id = :id ORDER BY ord) ch) AS changes,
+       (SELECT total FROM us) AS unsealed_total,
+       (SELECT in_scope FROM uc) AS unsealed_scope,
+       CASE WHEN EXISTS (SELECT 1 FROM hd) AND (SELECT scope FROM sc) <> '' AND (SELECT in_scope FROM uc) BETWEEN 1 AND ${CHUNK} THEN (
+         SELECT json_group_array(json_object(
+           't', ${SEALED_TX_JSON},
+           'v', json((SELECT json_group_array(${SEALED_VALUE_JSON}) FROM transaction_field_values v WHERE v.transaction_id = t.id)),
+           'x', json(${TAXES_EXPR}),
+           'before', u.before,
+           'last_seal', CASE WHEN u.before IS NOT NULL THEN (
+             SELECT s.hash FROM audit_seals s CROSS JOIN audit_chain c ON c.action_id = s.action_id
+             WHERE s.transaction_id = t.id AND c.scope = t.workspace_id ORDER BY c.pos DESC LIMIT 1
+           ) END
+         ))
+         FROM sys_unsealed u CROSS JOIN transactions t ON t.id = u.transaction_id WHERE t.workspace_id = (SELECT scope FROM sc)
+       ) END AS touched`,
+    { id: actionId },
+  );
+  if (bundle === undefined || bundle.action === null) throw new Error('sealAction: la acción no existe');
+  const action = JSON.parse(bundle.action) as AuditLogRecord;
   const scope = scopeOf(action.workspace_id);
-  let head = await chainHead(tx, scope);
+  let head: { pos: number; hash: string } | null = bundle.head === null ? null : (JSON.parse(bundle.head) as { pos: number; hash: string });
+  const changes = JSON.parse(bundle.changes) as AuditChangeRecord[];
+  const unsealedTotal = Number(bundle.unsealed_total);
+  const unsealedScope = Number(bundle.unsealed_scope);
+
   let seals: SealPair[] = [];
   if (head === null) {
     head = await chainLegacy(tx, scope, actionId);
     if (scope !== '') seals = await currentSeals(tx, scope);
-  } else if (scope !== '') {
+  } else if (bundle.touched !== null) {
+    const items = JSON.parse(bundle.touched) as TouchedItem[];
+    for (const item of items) {
+      if (item.before !== null && sealOfImage(item.before) !== (item.last_seal ?? undefined)) continue;
+      const values: SealedValue[] = item.v.map((f) => ({
+        ...f,
+        value_number: f.value_number === null ? null : Number(f.value_number),
+      }));
+      seals.push([item.t.id, sealOf(item.t, values, item.x)]);
+    }
+  } else if (scope !== '' && unsealedScope > 0) {
     seals = await touchedSeals(tx, scope);
   }
-  const changes = await tx.all<AuditChangeRecord>(
-    `SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id = ? ORDER BY ord`,
-    [actionId],
-  );
+
   const at = { scope, pos: (head?.pos ?? 0) + 1, prevHash: head?.hash ?? '' };
   const hash = chainHash(at, action, changes, seals);
-  for (let i = 0; i < seals.length; i += CHUNK) {
-    await tx.runMany(insertSql('audit_seals'), seals.slice(i, i + CHUNK).map(([id, seal]) => [id, actionId, seal]));
+  const steps: SqlStep[] = [];
+  if (seals.length > 0) {
+    steps.push(...multiInsertSteps('audit_seals', seals.map(([id, seal]) => [id, actionId, seal]), CHUNK));
   }
-  await runSeries(tx, [
-    { sql: insertSql('audit_chain'), params: [actionId, scope, at.pos, at.prevHash, hash] },
+  steps.push({ sql: insertSql('audit_chain'), params: [actionId, scope, at.pos, at.prevHash, hash] });
+  if (unsealedScope > 0) {
     // Todo lo del espacio queda atendido, sellado o señalado. Si queda algo de otro, `mutate` deshace.
-    { sql: 'DELETE FROM sys_unsealed WHERE transaction_id IN (SELECT id FROM transactions t WHERE t.workspace_id = ? AND t.id = sys_unsealed.transaction_id)', params: [scope] },
-  ]);
+    steps.push({
+      sql: 'DELETE FROM sys_unsealed WHERE transaction_id IN (SELECT id FROM transactions t WHERE t.workspace_id = ? AND t.id = sys_unsealed.transaction_id)',
+      params: [scope],
+    });
+  }
+  await runSeries(tx, steps);
+  return unsealedTotal === unsealedScope;
+}
+
+/** Una acción ya escrita en audit_log que creó movimientos. */
+export interface CreationAction {
+  record: AuditLogRecord;
+  changes: readonly AuditChangeRecord[];
+  movementIds: readonly Id[];
+}
+
+/**
+ * `sealAction` para muchas acciones de una vez, cuando cada una solo CREÓ movimientos (ninguno sale en dos): los
+ * mismos sellos, calculados con lo que se lee de la base, y la misma cadena. La usa la carga en bloque del ejemplo
+ * (services/demo-bulk.ts). El ámbito ya tiene que tener cadena.
+ */
+export async function sealCreations(tx: SqlExecutor, scope: string, actions: readonly CreationAction[]): Promise<void> {
+  let head = await chainHead(tx, scope);
+  if (head === null) throw new Error('sealCreations: el ámbito aún no tiene cadena');
+  const ids = actions.flatMap((a) => a.movementIds);
+  const seals = new Map<Id, string>();
+  for (let at = 0; at < ids.length; at += CHUNK) {
+    const rows = await tx.all<TransactionRecord & WithTaxes>(
+      `SELECT ${selectColumns('transactions', 't')}, ${TAXES_OF_T} FROM transactions t
+       WHERE t.id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids.slice(at, at + CHUNK))],
+    );
+    for (const { row, seal } of await sealRows(tx, rows)) seals.set(row.id, seal);
+  }
+  const sealed: SqlValue[][] = [];
+  const chained: SqlValue[][] = [];
+  for (const { record, changes, movementIds } of actions) {
+    const pairs = movementIds.map((id): SealPair => {
+      const seal = seals.get(id);
+      if (seal === undefined) throw new Error('sealCreations: falta un movimiento de la acción');
+      return [id, seal];
+    });
+    const at: { scope: string; pos: number; prevHash: string } = { scope, pos: head.pos + 1, prevHash: head.hash };
+    const hash = chainHash(at, record, changes, pairs);
+    for (const [id, seal] of pairs) sealed.push([id, record.id, seal]);
+    chained.push([record.id, scope, at.pos, at.prevHash, hash]);
+    head = { pos: at.pos, hash };
+  }
+  await runSeries(tx, [...multiInsertSteps('audit_seals', sealed, CHUNK), ...multiInsertSteps('audit_chain', chained, CHUNK)]);
 }
 
 /**

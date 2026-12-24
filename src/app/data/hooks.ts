@@ -70,6 +70,10 @@ export function useWorkspaces(opts?: { includeArchived?: boolean }) {
   return useCuadraQuery(d);
 }
 
+export function useDemoPending() {
+  return useCuadraQuery(queryDefs.demoPending());
+}
+
 /** El espacio de la ruta, o el `id` indicado. */
 export function useWorkspace(id?: Id): Q<Workspace> {
   const routeId = useOptionalWorkspaceId();

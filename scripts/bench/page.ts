@@ -16,11 +16,28 @@ async function seed(url: string): Promise<void> {
   worker.terminate();
 }
 
-async function run(book: BenchBook, opts: Omit<OpsOptions, 'onProgress'>): Promise<{ kind: string; ops: OpResult[] }> {
+/** Un latido corto en el hilo de la pantalla: lo que tarde de más en llegar es lo que la pantalla estuvo parada. */
+function watchStalls(): () => number {
+  const BEAT = 5;
+  let last = performance.now();
+  let worst = 0;
+  setInterval(() => {
+    const now = performance.now();
+    worst = Math.max(worst, now - last - BEAT);
+    last = now;
+  }, BEAT);
+  return () => {
+    const seen = Math.max(worst, performance.now() - last - BEAT);
+    worst = 0;
+    return Math.max(0, seen);
+  };
+}
+
+async function run(book: BenchBook, opts: Omit<OpsOptions, 'onProgress' | 'stall'>): Promise<{ kind: string; ops: OpResult[] }> {
   const db = await openDatabase();
   const counted = countTrips(db);
   const cuadra = createCuadra({ driver: counted.driver, schemaVersion: db.schema.to });
-  const ops = await runOps(cuadra, counted.read, book, { ...opts, onProgress: (name) => console.log(`[bench] ${name}`) });
+  const ops = await runOps(cuadra, counted.read, book, { ...opts, stall: watchStalls(), onProgress: (name) => console.log(`[bench] ${name}`) });
   await db.close();
   return { kind: db.storage.kind, ops };
 }

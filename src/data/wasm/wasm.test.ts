@@ -3,7 +3,9 @@
 // el modo 'opfs' falla y se prueba la caída a ':memory:' + ByteStore (IndexedDB en el navegador).
 import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createCuadra, type ComposedCuadra } from '../../core';
 import { DomainError } from '../../core/errors';
+import { withOpfs } from '../../test/fakeOpfs';
 import { openDatabase, openImage, type OpenedDatabase } from '../index';
 import { SqlError } from '../errors';
 import { migrate, readSchemaVersion } from '../migrate';
@@ -18,50 +20,6 @@ const loadSqlite = () => (sqlitePromise ??= sqlite3InitModule());
 
 interface FakeWorker extends WorkerPortLike {
   readonly terminated: boolean;
-}
-
-/**
- * El SQLite de Node con un OPFS de mentira: los archivos viven en `files` y sobreviven al «worker». `fail` hace fallar
- * la instalación, como cuando el worker de la página anterior aún no soltó los archivos.
- */
-function withOpfs(files: Map<string, Uint8Array>, fail: () => boolean = () => false): () => Promise<Sqlite3Static> {
-  return async () => {
-    const real = await loadSqlite();
-    class PoolDb extends real.oo1.DB {
-      constructor(private readonly file: string) {
-        super(':memory:', 'c');
-        const bytes = files.get(file);
-        if (bytes === undefined) {
-          files.set(file, new Uint8Array());
-        } else if (bytes.byteLength > 0) {
-          const p = real.wasm.allocFromTypedArray(bytes);
-          const flags = real.capi.SQLITE_DESERIALIZE_FREEONCLOSE | real.capi.SQLITE_DESERIALIZE_RESIZEABLE;
-          this.checkRc(real.capi.sqlite3_deserialize(this.pointer!, 'main', p, bytes.byteLength, bytes.byteLength, flags));
-        }
-      }
-      override close(): void {
-        if (this.pointer !== undefined) files.set(this.file, real.capi.sqlite3_js_db_export(this.pointer));
-        super.close();
-      }
-    }
-    const pool = {
-      isPaused: () => false,
-      pauseVfs: () => undefined,
-      getFileNames: () => [...files.keys()],
-      importDb: async (name: string, bytes: Uint8Array) => {
-        files.set(name, bytes.slice());
-        return bytes.byteLength;
-      },
-      unlink: (name: string) => files.delete(name),
-      OpfsSAHPoolDb: PoolDb,
-    };
-    return Object.assign(Object.create(real) as Sqlite3Static, {
-      installOpfsSAHPoolVfs: async () => {
-        if (fail()) throw new Error('NoModificationAllowedError: Access Handles cannot be created');
-        return pool as never;
-      },
-    });
-  };
 }
 
 function fakeWorker(store: ByteStore | null, persistDelayMs = 5, load: () => Promise<Sqlite3Static> = loadSqlite): FakeWorker {
@@ -250,12 +208,43 @@ describe('wasmDriver ↔ workerHost (sqlite-wasm real)', () => {
       });
       await driver.run('SELECT 1');
     }
+    // Un ensayo escribe de verdad y se deshace: tampoco.
+    const trial = driver.transaction(async (tx) => {
+      await tx.run('SAVEPOINT paso');
+      await tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'ensayo', '1', 't')");
+      await tx.runMany("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, '1', 't')", [['a'], ['b']]);
+      await tx.run('ROLLBACK TO paso');
+      throw new Error('ensayo');
+    });
+    await expect(trial).rejects.toThrow('ensayo');
     await new Promise((r) => setTimeout(r, 40)); // persistDelayMs = 5
     await driver.flush();
     expect(puts).toBe(base);
     // Una escritura real sí programa el volcado.
     await driver.transaction((tx) => tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'k', '1', 't')"));
     await waitFor(async () => puts > base);
+  });
+
+  it('compose ensaya y guarda por el worker: SAVEPOINT dentro de la transacción', async () => {
+    const driver = await memoryDriver(null);
+    await migrate(driver);
+    const cuadra = createCuadra({ driver });
+    const ws = (await cuadra.workspaces.create({ name: 'Colmado' })).value.id;
+    const till = (await cuadra.accounts.create({ workspaceId: ws, name: 'Caja', type: 'cash' })).value.id;
+    const fn = async (c: ComposedCuadra) => {
+      await c.contacts.create({ workspaceId: ws, name: 'Persona de ejemplo' });
+      await c.contacts.create({ workspaceId: ws, name: 'Persona de ejemplo' }).catch(() => undefined);
+      await c.transactions.createMany({ workspaceId: ws, drafts: [1, 2, 3].map((n) => ({ accountId: till, kind: 'income' as const, amountMinor: n * 100, date: '2026-06-01', description: `Venta ${n}` })), batch: { source: 'capture', accountId: till, label: '' }, audit: { action: 'batch_create', message: 'audit.batch.capture' } });
+    };
+    const image = async () => JSON.stringify([await driver.all('SELECT * FROM transactions'), await driver.all('SELECT * FROM audit_log'), await driver.all('SELECT * FROM field_options'), await driver.all('SELECT * FROM audit_chain')]);
+    const before = await image();
+    const shown = await cuadra.compose(null, fn, { workspaceId: ws, mode: 'rehearse' });
+    if (shown.status !== 'rehearsed') throw new Error(shown.status);
+    expect(shown.balances).toMatchObject([{ name: 'Caja', beforeMinor: 0, afterMinor: 600 }]);
+    expect(await image()).toBe(before);
+    expect((await cuadra.compose(null, fn, { workspaceId: ws, mode: 'commit', expect: shown.print })).status).toBe('committed');
+    expect((await cuadra.queries.balances(ws)).totalMinor).toBe(600);
+    expect((await cuadra.integrity.verify(ws)).ok).toBe(true);
   });
 
   it('sin IndexedDB: :memory: puro con persistent=false', async () => {
@@ -365,7 +354,7 @@ describe('openDatabase', () => {
       opfsMarker,
       retryDelaysMs: [1, 1, 1],
       spawnWorker: () => {
-        const w = fakeWorker(store, 5, withOpfs(files, () => failures-- > 0));
+        const w = fakeWorker(store, 5, withOpfs(loadSqlite, files, () => failures-- > 0));
         spawned.push(w);
         return w;
       },
@@ -391,7 +380,7 @@ describe('openDatabase', () => {
       ...deps(store),
       opfsMarker: marker(true),
       retryDelaysMs: [1, 1],
-      spawnWorker: () => fakeWorker(store, 5, withOpfs(new Map(), () => true)),
+      spawnWorker: () => fakeWorker(store, 5, withOpfs(loadSqlite, new Map(), () => true)),
     };
     await expect(openDatabase({}, options)).rejects.toMatchObject({ name: 'DataError', code: 'storage_unavailable' });
     expect(await store.keys()).toEqual([]);
@@ -405,7 +394,7 @@ describe('openDatabase', () => {
     await before.close();
 
     const files = new Map<string, Uint8Array>();
-    const options = { ...deps(store), opfsMarker: marker(), spawnWorker: () => fakeWorker(store, 5, withOpfs(files)) };
+    const options = { ...deps(store), opfsMarker: marker(), spawnWorker: () => fakeWorker(store, 5, withOpfs(loadSqlite, files)) };
     const after = await openDatabase({}, options);
     expect(after.info.kind).toBe('wasm-opfs');
     expect(await after.get(READ_NOTE)).toEqual({ value: '"yo"' });
@@ -437,7 +426,7 @@ describe('dos libros, o ninguno donde había uno', () => {
   };
   const make = (store: ByteStore | null, files: Map<string, Uint8Array> | null, over: Parameters<typeof openDatabase>[1] = {}) => ({
     isTauri: () => false,
-    spawnWorker: () => fakeWorker(store, 5, files === null ? loadSqlite : withOpfs(files)),
+    spawnWorker: () => fakeWorker(store, 5, files === null ? loadSqlite : withOpfs(loadSqlite, files)),
     openByteStore: async () => store ?? Promise.reject(new Error('sin IndexedDB')),
     locks: null,
     storage: null,

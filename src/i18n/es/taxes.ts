@@ -561,6 +561,7 @@ export default {
   'taxes.card.go': 'Anotar lo que retuvo la tarjeta',
   'taxes.card.bad': 'Escribe un monto. Si no te retuvo nada, pon 0.',
   'taxes.card.noted': 'Anotado a mano',
+  'taxes.card.closed': 'El mes está cerrado: ya no cambia.',
 
   'taxes.toast.box': 'Casilla anotada',
   'taxes.toast.foreign': 'Datos del pago al exterior guardados',

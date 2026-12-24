@@ -1,10 +1,10 @@
 import { Link } from 'react-router';
 import type { CSSProperties } from 'react';
 import { useToday } from '../../../app/state/day';
-import type { WorkspaceSummary } from '../../../core';
+import type { DemoProfile, WorkspaceSummary } from '../../../core';
 import { formatRelativeDay } from '../../../i18n/format';
 import { useT } from '../../../i18n';
-import { AmountText, Button, Chip, Menu, type MenuItem } from '../../../ui';
+import { AmountText, Button, Chip, LoadingIndicator, Menu, type MenuItem } from '../../../ui';
 import { workspaceInitial, workspaceTint } from '../tint';
 
 function Spine({ ws }: { ws: Pick<WorkspaceSummary, 'id' | 'name' | 'color'> }) {
@@ -64,6 +64,33 @@ export function ActiveRow({ ws, items }: { ws: WorkspaceSummary; items: readonly
         </span>
       </Link>
       <Menu label={t('workspaces.menu', { name: ws.name })} items={items} />
+    </li>
+  );
+}
+
+/** Un libro de ejemplo que viene en camino: su sitio en la lista, sin enlace hasta que esté entero. */
+export function PendingRow({ profile }: { profile: Pick<DemoProfile, 'id' | 'name'> }) {
+  const t = useT();
+  return (
+    <li className="wsp-row wsp-row--pending" data-testid="demo-pending">
+      <div className="wsp-lomo">
+        {/* Sin tinta todavía: la suya sale de su id, que aún no está aquí. */}
+        <Spine ws={{ id: profile.id, name: profile.name, color: 'var(--ink-3)' }} />
+        <span className="wsp-text">
+          <span className="wsp-name">
+            <span className="wsp-name__text">{profile.name}</span>
+          </span>
+          <span className="wsp-meta">{'\u00a0'}</span>
+        </span>
+        <span className="wsp-figure">
+          <Chip variant="info" className="wsp-demo">
+            {t('workspaces.demo')}
+          </Chip>
+        </span>
+      </div>
+      <span className="wsp-coming">
+        <LoadingIndicator label={t('ui.loading')} size="1.5rem" />
+      </span>
     </li>
   );
 }

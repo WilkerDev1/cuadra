@@ -14,7 +14,7 @@ import { Banner, Button, ButtonGroup, LeafRows, personTint, SheetSave, Skeleton,
 import { PaperActions } from '../components/PaperActions';
 import { whatsAppUrl } from '../logic/people';
 import { statementPaper } from '../paper/statementPaper';
-import { pushToast, sideWord, usePaperWords, usePlace } from '../use';
+import { pushToast, sideWord, usePaperWords, usePlace, useScreenPaperWords } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -76,6 +76,8 @@ function Share({ c, s, sides, onWhole }: { c: ContactDetail; s: ContactStatement
   const written = useMemo(() => statementText(s, { contact: c.name, issuer: s.issuer.name, footer: s.issuer.footer }, words), [s, c.name, words]);
   const [text, setText] = useState<string | null>(null);
   const paper = useMemo(() => statementPaper(s, words), [s, words]);
+  const seen = useScreenPaperWords();
+  const onScreen = useMemo(() => statementPaper(s, seen), [s, seen]);
   const message = text ?? written;
   const copy = async () => {
     try {
@@ -92,7 +94,7 @@ function Share({ c, s, sides, onWhole }: { c: ContactDetail; s: ContactStatement
       {as === 'text' ? (
         <Textarea className="ppl-share__text" aria-label={t('contacts.message')} value={message} rows={12} onChange={(e) => setText(e.currentTarget.value)} />
       ) : (
-        <PaperView paper={paper} label={t('contacts.paper.says', { name: c.name, amount: shown(Math.abs(s.closingMinor)) })} />
+        <PaperView paper={onScreen} label={t('contacts.paper.says', { name: c.name, amount: shown(Math.abs(s.closingMinor)) })} />
       )}
       {onWhole === undefined ? null : <Button variant="ghost" onClick={onWhole}>{t('contacts.account.whole')}</Button>}
       <SheetSave>

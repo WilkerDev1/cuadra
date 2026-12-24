@@ -1,4 +1,5 @@
 // Conciliar: con el archivo del banco, de la línea que falta a terminar y reabrir; y a mano, marcando lo que ya pasó.
+// Pasa por: cuentas/x/conciliar, conciliaciones/x, conciliaciones/x/emparejar/x
 import type { Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { expect, go, minorOf, test } from './fixtures';

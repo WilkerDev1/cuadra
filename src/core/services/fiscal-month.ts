@@ -9,7 +9,7 @@ import { DomainError } from '../errors';
 import { isFiled, obligationsOfMonth, pendingFilter, readFilers } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
-import { consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
+import { COLLECTION_METHODS, consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
 import { export608 } from '../fiscal/do/exports/f608';
 import { export609, type ForeignPaymentTotals } from '../fiscal/do/exports/f609';
 import { shiftMonth } from '../fiscal/do/holidays';
@@ -253,6 +253,46 @@ export const toFiling = (r: FilingRecord): Filing => ({
   figures: r.figures === null ? null : (JSON.parse(r.figures) as Record<string, Minor>), contentHash: r.content_hash, voidedAt: r.voided_at, voidReason: r.void_reason, createdAt: r.created_at,
 });
 
+/** Las filas del libro que entran en cada cosa que se presenta. */
+function rowsOf(key: Deliverable, { month, rows }: MonthBook): ReadonlyArray<{ id: Id }> {
+  switch (key) {
+    case '606': return purchasesFor(month, rows.purchases);
+    // Con el 607 va también el consumo que solo sale en su resumen.
+    case '607': return [...salesFor(month, rows.sales), ...rows.sales.filter((s) => s.reportMonth === month)];
+    case '608': return rows.voided;
+    case '609': return rows.foreign;
+    case 'ir17': return rows.isr;
+    case 'it1': return [...rows.sales, ...rows.purchases.filter((p) => p.reportMonth >= month), ...rows.withheld, ...rows.otherPositive, ...rows.otherNegative];
+  }
+}
+
+/**
+ * De lo que se marcó como presentado después de `since` (posición en el historial), lo que lleva alguna de estas cosas:
+ * movimientos, cargos, facturas o comprobantes. De cada obligación y mes manda la última marca.
+ */
+export async function filedWith(tx: SqlExecutor, workspaceId: Id, things: ReadonlySet<Id>, since: number, today: IsoDate): Promise<Array<{ obligation: ObligationKey; period: string }>> {
+  const after = await tx.all<{ id: Id }>(
+    "SELECT a.entity_id AS id FROM audit_chain k JOIN audit_log a ON a.id = k.action_id WHERE k.scope = ? AND k.pos > ? AND a.message IN ('audit.filing.file', 'audit.filing.restore')",
+    [workspaceId, since],
+  );
+  if (after.length === 0) return [];
+  const later = new Set(after.map((r) => r.id));
+  const latest = new Map<string, Filing>();
+  for (const f of await loadFilings(tx, workspaceId)) if (!latest.has(`${f.period} ${f.obligation}`)) latest.set(`${f.period} ${f.obligation}`, f);
+  const books = new Map<string, MonthBook>();
+  const out: Array<{ obligation: ObligationKey; period: string }> = [];
+  for (const [, f] of [...latest].sort(([a], [b]) => a.localeCompare(b))) {
+    if (f.status !== 'filed' || !later.has(f.id) || !isDeliverable(f.obligation)) continue;
+    const book = books.get(f.period) ?? (await loadMonthBook(tx, workspaceId, f.period, today));
+    books.set(f.period, book);
+    const listed = new Set(rowsOf(f.obligation, book).map((r) => r.id));
+    // Una fila es un comprobante con todo lo que respalda.
+    for (const g of book.rows.all) if (listed.has(g.id)) for (const d of g.docs) listed.add(d.id);
+    if ([...things].some((id) => listed.has(id))) out.push({ obligation: f.obligation, period: f.period });
+  }
+  return out;
+}
+
 /** De la más nueva a la más vieja. */
 export async function loadFilings(tx: SqlExecutor, workspaceId: Id, opts: { period?: string; obligation?: string; includeVoided?: boolean } = {}): Promise<Filing[]> {
   const rows = await tx.all<FilingRecord>(
@@ -331,8 +371,9 @@ export function contentHash(key: Deliverable, b: MonthBook): string {
   const { content } = fileOfMonth(key, b).file;
   if (key !== '607') return sha256Hex(content);
   // El 607 se declara con el resumen de consumo, que no va en el archivo.
-  const { count, baseMinor, vatMinor, totalMinor } = consumerSummary(b.month, b.rows.sales);
-  return sha256Hex(count === 0 ? content : JSON.stringify([content, count, baseMinor, vatMinor, totalMinor]));
+  // Entra todo lo que se escribe de él, también por forma de cobro: corregir una venta de efectivo a tarjeta es otra declaración.
+  const { count, baseMinor, vatMinor, selectiveMinor, otherTaxesMinor, tipMinor, totalMinor, collected } = consumerSummary(b.month, b.rows.sales);
+  return sha256Hex(count === 0 ? content : JSON.stringify([content, count, baseMinor, vatMinor, selectiveMinor, otherTaxesMinor, tipMinor, totalMinor, COLLECTION_METHODS.map((m) => collected[m])]));
 }
 
 /** Lo que dice la hoja en pocas cifras: se guarda al presentarla y con ellas se cuenta qué cambió después. */

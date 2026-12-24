@@ -1,7 +1,7 @@
 import { Archive, ArchiveRestore, BookOpen, FolderOpen, Settings, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { useWorkspaces } from '../../../app/data/hooks';
+import { useDemoPending, useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useToday } from '../../../app/state/day';
@@ -12,7 +12,7 @@ import { useUiStore } from '../../../app/state/uiStore';
 import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, BootScreen, Button, EmptyState, Input, LeafRows, Segmented, Skeleton, StartLead, Wordmark, type MenuItem, type Tint } from '../../../ui';
-import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
+import { ActiveRow, ArchivedRow, PendingRow } from '../components/WorkspaceRow';
 import { Portfolio } from '../components/Portfolio';
 import { filterAndSort, resolveRoot, showsTools, splitWorkspaces, type WorkspaceSort } from '../logic';
 import { workspacesDefs } from '../data';
@@ -88,6 +88,9 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   const active = useMemo(() => (hasPortfolio ? all.filter((w) => !clients.some((c) => c.workspaceId === w.id)) : all), [all, clients, hasPortfolio]);
   const shown = useMemo(() => filterAndSort(active, query, sort), [active, query, sort]);
   const tools = showsTools(all.length);
+  // Los ejemplos que aún vienen de camino: al final de la lista, y fuera mientras se busca.
+  const coming = useDemoPending().data ?? [];
+  const arriving = query === '' ? coming : [];
 
   const archive = useCuadraMutation((c, ws: WorkspaceSummary) => c.workspaces.archive(ws.id), {
     successToast: (w) => ({ key: 'workspaces.toast.archived', params: { name: w.name } }),
@@ -111,7 +114,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   };
   const create = () => go('/bienvenida');
   // Sin ningún espacio a la vista, las piezas son las que crean: la cabecera no las repite.
-  const blank = !hasPortfolio && active.length === 0;
+  const blank = !hasPortfolio && active.length === 0 && coming.length === 0;
   const tile = (id: string, label: string, icon: typeof Plus, tint: Tint, to: string) => ({ id, label, icon, tint, href: hrefOf(to), onOpen: () => go(to) });
   // Ordena la lista de espacios: con cartera, los que no son de clientes, que ya vienen por urgencia.
   const sorter = showsTools(active.length).sort ? (
@@ -170,7 +173,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </div>
       ) : null}
 
-      {hasPortfolio && active.length === 0 ? null : blank ? (
+      {hasPortfolio && active.length === 0 && arriving.length === 0 ? null : blank ? (
         <EmptyState
           kind="start"
           ask={t('workspaces.start')}
@@ -185,12 +188,15 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
             ...(list.some((w) => w.isDemo) ? [] : [tile('demo', t('workspaces.start.demo'), BookOpen, 7, '/bienvenida?demo=1')]),
           ]}
         />
-      ) : shown.length === 0 ? (
+      ) : shown.length === 0 && arriving.length === 0 ? (
         <EmptyState message={t('workspaces.noMatch')} action={<Button onClick={() => setQuery('')}>{t('workspaces.search.clear')}</Button>} />
       ) : (
         <ul className="wsp-list" role="list">
           {shown.map((ws) => (
             <ActiveRow key={ws.id} ws={ws} items={menuFor(ws, false)} />
+          ))}
+          {arriving.map((profile) => (
+            <PendingRow key={profile.id} profile={profile} />
           ))}
         </ul>
       )}

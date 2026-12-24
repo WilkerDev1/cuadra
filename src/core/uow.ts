@@ -11,6 +11,7 @@ import type { DomainFact } from './facts';
 import { clearForeignMarks, hasUnsealed, sealAction } from './integrity/seal';
 import type { Clock, IdGen, SqlDriver, SqlExecutor } from './ports';
 import type { AuditWriter } from './services/audit';
+import type { DemoBuilder } from './services/demo';
 import type { Id, Mutation, Warning } from './types';
 
 /** Lo que reciben todos los servicios del núcleo. */
@@ -22,6 +23,14 @@ export interface CoreDeps {
   /** Escritor del historial (services/audit.ts). `mutate` lo envuelve para imponer una acción por guardado. */
   audit: AuditWriter;
   locale: string;
+  /** Solo dentro de `compose`: los avisos de todo lo que se hizo, los mire o no quien compone. */
+  onWarn?: (w: Warning) => void;
+  /** Solo dentro de `compose` (deshacer no): lo que no se podría enseñar ni deshacer se rechaza. */
+  composing?: boolean;
+  /** `compose` se quedó colgado: lo pedido por fuera que aún espera turno no se hace (gate.ts). */
+  onStuck?: () => void;
+  /** Quien arma un libro de ejemplo aparte, para meterlo de una vez (services/demo.ts). */
+  demoBuilder?: DemoBuilder;
 }
 
 export interface UowCtx {
@@ -33,6 +42,8 @@ export interface UowCtx {
   warn(w: Warning): void;
   /** Un umbral que se acaba de cruzar (facts.ts). Sale en el evento, tras el COMMIT. null: no se cruzó nada. */
   fact(f: DomainFact | null): void;
+  /** Fija el espacio del evento cuando se resuelve dentro de la propia transacción (evita una ida previa). */
+  setWorkspaceId(id: Id | null): void;
 }
 
 export class UowError extends Error {
@@ -46,6 +57,7 @@ export async function mutate<T>(
   reason: string,
   fn: (ctx: UowCtx) => Promise<T>,
 ): Promise<Mutation<T>> {
+  let resolvedWorkspaceId: Id | null = workspaceId;
   const touched = new Set<TableName>();
   const warnings: Warning[] = [];
   const warningKeys = new Set<string>();
@@ -86,6 +98,9 @@ export async function mutate<T>(
       fact(f) {
         if (f !== null) facts.set(JSON.stringify(f), f);
       },
+      setWorkspaceId(id) {
+        resolvedWorkspaceId = id;
+      },
     };
     await clearForeignMarks(tx);
     let result: T;
@@ -95,17 +110,21 @@ export async function mutate<T>(
       open = false;
     }
     // El historial se encadena aquí, con todo ya escrito: ningún servicio puede olvidarse de hacerlo.
-    if (auditActionId !== null) await sealAction(tx, auditActionId);
+    const mayHaveMovements =
+      touched.has('transactions') || touched.has('transaction_field_values') || touched.has('transaction_taxes') || touched.has('batches');
+    let allCleared = false;
+    if (auditActionId !== null) allCleared = await sealAction(tx, auditActionId, mayHaveMovements);
     else if (touched.has('transactions') || touched.has('transaction_field_values')) {
       throw new DomainError('write_without_history', { reason });
     }
     // Lo que marcaron los triggers manda sobre lo que dijo el servicio con touch().
-    if (await hasUnsealed(tx)) throw new DomainError('write_without_history', { reason });
+    if (!allCleared && (await hasUnsealed(tx))) throw new DomainError('write_without_history', { reason });
     return result;
   });
 
+  if (deps.onWarn !== undefined) warnings.forEach(deps.onWarn);
   if (touched.size > 0) {
-    deps.events.emit({ workspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
+    deps.events.emit({ workspaceId: resolvedWorkspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
   }
   return { value, warnings, auditActionId, ...(facts.size === 0 ? {} : { facts: [...facts.values()] }) };
 }
