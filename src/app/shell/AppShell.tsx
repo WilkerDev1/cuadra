@@ -60,7 +60,8 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const layout = useUiStore((s) => s.prefs.phoneBar);
   // Lo que se crea en la página: en la esquina o, en el teléfono, al final de la fila del título.
   const [corner, setCorner] = useState<HTMLElement | null>(null);
-  const actionsSlot = useMemo(() => ({ at: slot, bar, create: corner }), [slot, bar, corner]);
+  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const actionsSlot = useMemo(() => ({ at: slot, bar, create: corner, title: heading }), [slot, bar, corner, heading]);
   const [claims, setClaims] = useState(0);
   const claim = useCallback(() => {
     setClaims((n) => n + 1);
@@ -103,7 +104,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
       <InspectorContext.Provider value={inspector}>
         <div ref={shell} className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-bar={layout} data-rows={spot === null ? 1 : 2}>
           <SkipLink target={main} />
-          {bar ? <PhoneTop wsId={wsId} layout={layout} active={active} spot={missing ? null : spot} actions={setSlot} own={setCorner} /> : null}
+          {bar ? <PhoneTop wsId={wsId} layout={layout} active={active} spot={missing ? null : spot} actions={setSlot} own={setCorner} heading={setHeading} /> : null}
           <Rail wsId={wsId} active={active} open={railOpen} />
           <main id="main" ref={main} className="shell-main" data-sections={titled ? '' : undefined}>
             <ShellBanners />

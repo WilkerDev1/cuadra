@@ -164,6 +164,8 @@
 .topbar__own { flex: none; }
 .topbar__own > * { animation: ui-fade-in var(--motion-effects) both; }
 .topbar__title { margin: 0; padding-inline-start: var(--gutter); font: var(--type-title-lg-em); letter-spacing: var(--track-headline); }
+/* La pantalla trae su nombre como menú: el del marco sobra */
+.topbar__title > [aria-hidden]:not(:only-child) { display: none; }
 .topbar__here .sections { display: block; margin: 0; }
 .topbar__here .sections ul { gap: 0; padding-inline: var(--gutter) 0; scroll-padding-inline: 3rem; }
 .topbar__here .sections ul[data-after] { --to: 1.5rem; }

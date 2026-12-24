@@ -179,10 +179,11 @@ test('tocar «Salió» deja solo las salidas, y tocarlo otra vez lo quita', asyn
   await expect(amounts(/^entrada de /).first()).toBeAttached();
 });
 
-test('una vista guardada se abre desde el título', async ({ page, colmado }) => {
+test('una vista guardada se abre desde el título', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const main = page.getByRole('main');
-  const title = main.getByRole('heading', { level: 1 });
+  // En el teléfono el título lo pinta el marco.
+  const title = mobile ? page.getByRole('banner') : main.getByRole('heading', { level: 1 });
   // El ejemplo trae esta: las salidas del mes.
   await title.getByRole('button', { name: 'Movimientos', exact: true }).click();
   await chooseItem(page, 'Gastos de este mes');

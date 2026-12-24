@@ -31,6 +31,8 @@ export interface PhoneTopProps {
   /** Los huecos de la pantalla: sus iconos (vista en tabla y ⋯) y lo que se crea en ella. */
   actions?: (slot: HTMLElement | null) => void;
   own?: (slot: HTMLElement | null) => void;
+  /** El nombre de la pantalla, si ella lo trae como menú. */
+  heading?: (slot: HTMLElement | null) => void;
 }
 
 /**
@@ -39,7 +41,7 @@ export interface PhoneTopProps {
  * falta ninguna fila más y no cambia de sitio de una pantalla a otra. Con «Al centro» el título son las pestañas; con
  * «Pastilla», el nombre en grande, que abre las hermanas.
  */
-export function PhoneTop({ wsId, layout, active, spot = null, actions, own }: PhoneTopProps) {
+export function PhoneTop({ wsId, layout, active, spot = null, actions, own, heading }: PhoneTopProps) {
   const t = useT();
   const openOverlay = useUiStore((s) => s.openOverlay);
   return (
@@ -53,7 +55,9 @@ export function PhoneTop({ wsId, layout, active, spot = null, actions, own }: Ph
       {spot === null || wsId === undefined ? null : (
         <div className="topbar__here">
           {spot.tabs.length === 0 ? (
-            <p className="topbar__title" aria-hidden>{t(spot.current.labelKey)}</p>
+            <div ref={heading} className="topbar__title">
+              <span aria-hidden>{t(spot.current.labelKey)}</span>
+            </div>
           ) : layout === 'pill' ? (
             <Siblings {...spot} wsId={wsId} />
           ) : (

@@ -37,10 +37,12 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, se
   const currency = useCurrency();
   const today = useToday();
   const { accounts, fields } = useLookups();
+  const { views, active } = useSavedViews(filter);
   return (
     <>
       <PageHeader
-        title={<ViewTitle title={title} filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} />}
+        title={active?.name ?? title}
+        {...(views.length === 0 ? {} : { titleMenu: <ViewTitle title={title} views={views} active={active} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} /> })}
         actions={actions}
         className="lg-head"
         tools={
@@ -104,9 +106,8 @@ function useSavedViews(filter: TxFilter) {
 }
 
 /** El nombre de la pantalla. Con vistas guardadas se abre: están ahí, y la que se está viendo le da el nombre. */
-function ViewTitle({ title, filter, onPick }: { title: string; filter: TxFilter; onPick: (filter: TxFilter | null) => void }) {
+function ViewTitle({ title, views, active, onPick }: { title: string; views: readonly SavedView<'filter'>[]; active: SavedView<'filter'> | null; onPick: (filter: TxFilter | null) => void }) {
   const t = useT();
-  const { views, active } = useSavedViews(filter);
   const [dialog, setDialog] = useState<{ mode: 'rename' | 'remove'; view: SavedView<'filter'> } | null>(null);
   const rename = useCuadraMutation((c, input: { id: string; name: string }) => c.views.update(input.id, { name: input.name }), {
     successToast: 'ledger.views.renamed',
@@ -120,7 +121,6 @@ function ViewTitle({ title, filter, onPick }: { title: string; filter: TxFilter;
     { successToast: 'ledger.views.removed' },
   );
 
-  if (views.length === 0) return title;
   return (
     <>
       <Menu
