@@ -46,6 +46,8 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
   const options: ComboOption[] = (q.data?.items ?? []).map((c) => {
     const p = positionOf(c, side);
     const line = (hint === undefined ? null : hint(c.id)) ?? lastText(c.lastDate, today);
+    // Lo que ya hay con cada quien se ve aunque sea del otro lado; para el orden solo cuenta el de este formulario.
+    const has = p ?? (onlyPending ? null : positionOf(c));
     return {
       value: c.id,
       label: c.name,
@@ -53,12 +55,12 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
       inactive: !c.active,
       uses: c.movementCount + weight(c, p, side),
       ...(line === null ? {} : { hint: line }),
-      ...(p === null
+      ...(has === null
         ? {}
         : {
             detail: (
               <span className="ppl-owes">
-                {onlyPending ? null : t(side === 'owed' ? 'contacts.pick.owed' : 'contacts.pick.owe')} <AmountText minor={p.minor} currency={currency} neutral />
+                {onlyPending ? null : t(has.side === 'owed' ? 'contacts.pick.owed' : 'contacts.pick.owe')} <AmountText minor={has.minor} currency={currency} neutral />
               </span>
             ),
           }),

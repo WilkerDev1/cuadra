@@ -161,3 +161,14 @@ test('lo escrito en una factura y en los datos del negocio no se corta', async (
   await expect(address).not.toHaveValue(/\n/);
 });
 
+test('deuda nueva: quien se elige dice lo que ya te debe, también si se apunta lo que le debes', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owe`);
+  const form = sheet(page, mobile, 'Nueva deuda');
+  const who = form.getByRole('combobox', { name: 'Persona', exact: true });
+  await who.fill('Julio');
+  const julio = page.getByRole('option', { name: /Julio, el del taller/ });
+  await expect(julio).toContainText(/debe\s*RD\$3,400\.00/);
+  await julio.click();
+  await expect(form.getByText('Te debe RD$3,400.00')).toBeVisible();
+});
+
