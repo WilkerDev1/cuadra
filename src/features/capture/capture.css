@@ -260,6 +260,9 @@
 .ui-sheet__body:has(.cap-entry--keypad .ui-keypad__keys:not([hidden])) { scroll-padding-block-end: min(50dvh, 21rem); }
 .ui-sheet__body:has(.cap-entry--keypad .ui-keypad__keys[hidden]) { scroll-padding-block-end: 6rem; }
 
+/* El aviso («Anotado · Deshacer») no cae sobre el monto, que es lo que se está escribiendo: sale debajo. */
+dialog.ui-sheet[open][data-toast-below] > .ui-toasts.ui-toasts { inset-block: calc(var(--below-top) + var(--s-1)) auto; }
+
 /* ───────────────────────── Transferencia ───────────────────────── */
 .cap-xfer__head { display: flex; align-items: center; gap: var(--s-2); font: var(--type-title-md); color: var(--c-transfer); }
 .cap-entry[data-kind="opening"] .cap-xfer__head { color: var(--c-on-surface-variant); }
