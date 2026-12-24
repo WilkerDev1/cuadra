@@ -26,7 +26,8 @@
 .rep-front__due { font: var(--type-body-lg); color: var(--c-on-surface-variant); }
 .rep-front__do { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--s-2); margin-block-start: var(--s-3); }
 /* La hoja se corta por abajo, como sacada a medias de un sobre; al pasar por encima se asoma un poco más. */
-.rep-first { block-size: 16rem; min-inline-size: 0; transition: translate var(--motion-spatial); }
+/* Asoma lo bastante, al tamaño que toque, para llegar al total de la primera tabla. */
+.rep-first { block-size: calc(var(--rep-zoom, 0.45) * 36rem); min-inline-size: 0; transition: translate var(--motion-spatial); }
 .rep-first > .rep-paper { min-block-size: 40rem; padding: var(--s-10); border-end-start-radius: 0; border-end-end-radius: 0; }
 @media (hover: hover) { .rep-front:hover .rep-first { translate: 0 calc(var(--s-2) * -1); } .rep-front:hover h2 > a { text-decoration: underline; text-underline-offset: 0.2em; } }
 .rep-first { margin-block-end: calc(var(--s-2) * -1); }
@@ -36,7 +37,6 @@
   .rep-front__when { font: var(--type-display-lg-em); }
   .rep-front h2 { font: var(--type-headline-sm); }
   .rep-front__do { align-self: end; }
-  .rep-first { block-size: 25rem; }
 }
 .rep-given { display: inline-flex; align-items: center; gap: var(--s-1); font: var(--type-label-lg); }
 .rep-given svg { inline-size: 1.125rem; block-size: 1.125rem; stroke-width: 3; }
