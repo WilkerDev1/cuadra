@@ -104,6 +104,8 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.entity': 'Elemento',
   'export.col.message': 'Detalle',
   'export.col.changes': 'Cambios',
+  'export.col.author': 'Hecho con',
+  'export.author.unnamed': 'Asistente',
   'export.col.periodOpening': 'Saldo inicial del periodo',
   'export.col.openingsInPeriod': 'Saldos iniciales en el periodo',
   'export.col.transfersIn': 'Transferencias entrantes',
@@ -487,6 +489,8 @@ export function auditToSheet(
   t?: Translate,
 ): Sheet {
   const names = new Map((ctx.accounts ?? []).map((a) => [a.id, a.name]));
+  // Sin asistente, la hoja de siempre.
+  const assisted = entries.some((e) => e.author !== undefined);
   const columns: SheetColumn[] = [
     { key: 'at', header: label(t, 'export.col.at'), type: 'text' },
     { key: 'action', header: label(t, 'export.col.action'), type: 'text' },
@@ -494,6 +498,7 @@ export function auditToSheet(
     { key: 'account', header: label(t, 'export.col.account'), type: 'text' },
     { key: 'message', header: label(t, 'export.col.message'), type: 'text' },
     { key: 'changes', header: label(t, 'export.col.changes'), type: 'text' },
+    ...(assisted ? [{ key: 'author', header: label(t, 'export.col.author'), type: 'text' as const }] : []),
   ];
   const rows: Cell[][] = entries.map((e) => {
     const params = Object.fromEntries(
@@ -506,6 +511,7 @@ export function auditToSheet(
       e.accountId === null ? null : (names.get(e.accountId) ?? e.accountId),
       label(t, e.message, params),
       e.changes.length === 0 ? null : e.changes.map(changeText).join('; '),
+      ...(!assisted ? [] : [e.author === undefined ? null : e.author.client || label(t, 'export.author.unnamed')]),
     ];
   });
   return { name: ctx.name ?? label(t, 'export.sheet.audit'), columns, rows };

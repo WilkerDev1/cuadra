@@ -6,7 +6,7 @@ import { createTestCuadra } from '../../test/harness';
 import { fromChange } from '../../app/data/changes';
 import { entryParts, newsLines, says } from './model';
 import { mergeChanges } from '../../app/data/fold';
-import { flatten, tell } from './story';
+import { entriesOf, flatten, tell } from './story';
 
 let n = 0;
 /** `at`: segundos antes de las 12. */
@@ -88,6 +88,20 @@ describe('lo hecho de una vez es una entrada que se despliega', () => {
 
   it('hecho a mano, con segundos de por medio, cada cosa es la suya', () => {
     expect(tell([schedule(0, 'Luz'), schedule(5, 'Agua')])).toHaveLength(2);
+  });
+
+  it('lo que un asistente hizo de una vez va junto aunque sean cosas distintas, y sin mezclarse con lo de la persona', () => {
+    const own = { group: 'g1', author: { via: 'assistant', client: 'Claude', model: null } } as const;
+    const stories = tell([
+      entry(0, { changes: amount(200, 300) }),
+      entry(1, { ...own, changes: amount(100, 200) }),
+      entry(1, { ...own, action: 'create', entityType: 'debt', entityId: 'd1', message: 'audit.debt.create' }),
+      // Aunque tardara: es el mismo grupo.
+      entry(9, { ...own, action: 'create', entityType: 'schedule', entityId: 's1', message: 'audit.schedule.create' }),
+      entry(10, { changes: amount(50, 100) }),
+    ]);
+    expect(stories.map((s) => entriesOf(s).map((e) => e.entityId))).toEqual([['tx1'], ['tx1', 'd1', 's1'], ['tx1']]);
+    expect(stories[1]!.head.author?.client).toBe('Claude');
   });
 
   it('desplegada, sus partes van debajo y dentro de su día', () => {

@@ -254,6 +254,10 @@ export function entryText(e: AuditEntry, ctx: ChangeContext): string {
   return message === e.message || message.startsWith('⟦') ? label : message;
 }
 
+/** «Con Claude», si lo hizo un asistente. Lo de la persona no lleva firma: es su libro. */
+export const withWhom = (e: Pick<AuditEntry, 'author'>, t: ChangeContext['t']): string | null =>
+  e.author === undefined ? null : e.author.client === '' ? t('auditlog.with.unnamed') : t('auditlog.with', { name: e.author.client });
+
 /** De la primera a la última. Dos del mismo instante salen como se escribieron: el alta delante. */
 export function oldestFirst(entries: readonly AuditEntry[]): AuditEntry[] {
   const born = (e: AuditEntry) => (e.changes.some((c) => c.path === '*') || e.action === 'create' || e.action === 'batch_create' ? 0 : 1);

@@ -9,8 +9,8 @@ import { useGo } from '../../../app/registry/navigation';
 import type { AuditEntry } from '../../../core';
 import { hasKey, useT } from '../../../i18n';
 import { AmountText, Button, ListItem } from '../../../ui';
-import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, undoOf, type ChangeContext } from '../model';
-import type { Story } from '../story';
+import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, undoOf, withWhom, type ChangeContext } from '../model';
+import { entriesOf, type Story } from '../story';
 import { EntryMark } from './EntryMark';
 
 const MAX_LINES = 3;
@@ -19,8 +19,9 @@ export interface RowContext {
   ws: string;
   ctx: ChangeContext;
   accountName: (id: string | null) => string | null;
+  /** La que se está deshaciendo. */
   undoing: string | null;
-  onUndo: (entry: AuditEntry) => void;
+  onUndo: (story: Story) => void;
 }
 type Place = 'first' | 'middle' | 'last' | 'only';
 
@@ -33,16 +34,14 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
   const lines = head.message.startsWith('audit.bulk.') ? [] : newsLines(head, row.ctx);
   const target = entryTarget(head, row.ws);
   const account = row.accountName(head.accountId);
-  // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
-  const undo = undoOf(head);
-  const canUndo = !part && undo !== null && (head.reverted === undefined || (head.reverted === 'part' && undo === 'bulk'));
   const meta = [
     // Desplegada, la frase es la misma que la de arriba: solo se dice si trae su número.
     part && did !== null && !/\d/.test(did) ? null : did,
     story.times > 1 && /\.(edit|change)$/.test(head.message) ? t('times', { n: story.times }) : null,
     // La cuenta sobra si la frase ya la nombra.
     account === null || `${title} ${did ?? ''}`.includes(account) ? null : account,
-    head.reverted === undefined ? null : t(head.reverted === 'all' ? 'undone' : 'undone.part'),
+    // De sus partes ya lo dice la de arriba.
+    ...(part ? [] : [withWhom(head, row.ctx.t), undoneText(head, t)]),
   ].filter((x) => x !== null);
   return (
     <ListItem
@@ -56,25 +55,32 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
       {...(lines.some((l) => l.path === 'amount_minor') ? {} : { trailing: <Amount entry={head} /> })}
       {...(part ? {} : { trailingMeta: <time dateTime={head.at}>{clockTime(head.at)}</time> })}
       {...(target === null ? {} : { href: hrefOf(target), onOpen: () => go(target) })}
-      {...(!canUndo
-        ? {}
-        : {
-            stacked: true,
-            control: (
-              <Button size="sm" variant="secondary" icon={Undo2} loading={row.undoing === head.id} onClick={() => row.onUndo(head)}>
-                {t('undo')}
-              </Button>
-            ),
-          })}
+      {...(part ? {} : undoControl(story, row, t))}
     />
   );
+}
+
+const undoneText = (e: AuditEntry, t: ReturnType<typeof useT>): string | null => (e.reverted === undefined ? null : t(e.reverted === 'all' ? 'undone' : 'undone.part'));
+
+function undoControl(story: Story, row: RowContext, t: ReturnType<typeof useT>) {
+  if (undoOf(entriesOf(story)) === null) return {};
+  return {
+    stacked: true,
+    control: (
+      <Button size="sm" variant="secondary" icon={Undo2} loading={row.undoing === story.key} onClick={() => row.onUndo(story)}>
+        {t('undo')}
+      </Button>
+    ),
+  };
 }
 
 /** «Se crearon 6 fijos», y debajo cuáles. */
 export function BundleRow({ story, place, open, onToggle, row }: { story: Story; place: Place; open: boolean; onToggle: (key: string) => void; row: RowContext }) {
   const t = useT('auditlog');
   const { head, parts } = story;
-  const key = `many.${head.message.slice('audit.'.length)}`;
+  // Un asistente hace cosas distintas de una vez: entonces no hay una frase para todas.
+  const alike = parts.every((p) => p.head.message === head.message);
+  const key = head.undoes !== undefined ? 'many.undone' : alike ? `many.${head.message.slice('audit.'.length)}` : 'many';
   // Seis abonos a la misma deuda la nombran una vez.
   const names = [...new Set(parts.map((p) => entryName(p.head) ?? entryParts(p.head, row.ctx).title))];
   const [a = '', b = ''] = names;
@@ -85,10 +91,15 @@ export function BundleRow({ story, place, open, onToggle, row }: { story: Story;
       lead={<EntryMark entry={head} name={a} />}
       title={t(hasKey(`auditlog.${key}`) ? key : 'many', { n: parts.length })}
       wrap
-      meta={names.length === 1 ? a : names.length === 2 ? t('both', { a, b }) : t('andMore', { names: `${a}, ${b}`, n: names.length - 2 })}
+      meta={[
+        names.length === 1 ? a : names.length === 2 ? t('both', { a, b }) : t('andMore', { names: `${a}, ${b}`, n: names.length - 2 }),
+        withWhom(head, row.ctx.t),
+        undoneText(head, t),
+      ].filter((x) => x !== null).join(' · ')}
       trailingMeta={<time dateTime={head.at}>{clockTime(head.at)}</time>}
       expanded={open}
       onOpen={() => onToggle(story.key)}
+      {...undoControl(story, row, t)}
     />
   );
 }

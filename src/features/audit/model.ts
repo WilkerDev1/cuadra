@@ -1,5 +1,5 @@
 // Historial general: lógica pura (filtros ⇄ URL, atajos, texto de cada entrada, enlaces). Cómo se juntan, en `story.ts`.
-import { isIsoDate, presetRange, toIsoDate } from '../../core';
+import { isIsoDate, presetRange, toIsoDate, undoOutlook } from '../../core';
 import type { Account, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
 import { movementsHref } from '../../app/data/txFilterUrl';
@@ -60,15 +60,17 @@ export interface AuditFilters {
   accountId: Id | null;
   group: ActionGroup | null;
   thing: Thing | null;
+  /** Solo lo que hizo un asistente. */
+  assisted: boolean;
 }
 
-export const NO_FILTERS: AuditFilters = { period: { preset: 'all' }, accountId: null, group: null, thing: null };
+export const NO_FILTERS: AuditFilters = { period: { preset: 'all' }, accountId: null, group: null, thing: null, assisted: false };
 
 /** Periodos del selector del historial. */
 export const AUDIT_PERIODS: readonly PeriodPreset[] = ['today', 'last_30_days', 'this_month', 'last_month', 'this_year', 'all'];
 
 export function isFiltered(f: AuditFilters): boolean {
-  return !('preset' in f.period && f.period.preset === 'all') || f.accountId !== null || f.group !== null || f.thing !== null;
+  return !('preset' in f.period && f.period.preset === 'all') || f.accountId !== null || f.group !== null || f.thing !== null || f.assisted;
 }
 
 export function filtersFromParams(p: URLSearchParams): AuditFilters {
@@ -89,6 +91,7 @@ export function filtersFromParams(p: URLSearchParams): AuditFilters {
   if (group !== null && (ACTION_GROUP_KEYS as string[]).includes(group)) f.group = group as ActionGroup;
   const thing = p.get('elemento');
   if (thing !== null) f.thing = THING_KEYS.find((k) => k === thing) ?? null;
+  f.assisted = p.get('con') === 'asistente';
   return f;
 }
 
@@ -103,6 +106,7 @@ export function filtersToParams(f: AuditFilters): URLSearchParams {
   if (f.accountId !== null) p.set('cuenta', f.accountId);
   if (f.group !== null) p.set('accion', f.group);
   if (f.thing !== null) p.set('elemento', f.thing);
+  if (f.assisted) p.set('con', 'asistente');
   return p;
 }
 
@@ -112,6 +116,7 @@ export interface AuditQuery {
   accountId?: Id;
   actions?: AuditAction[];
   entityTypes?: string[];
+  assisted?: boolean;
 }
 
 /** Filtros → entrada de `audit.list` (el periodo preestablecido se resuelve contra `today`). */
@@ -123,6 +128,7 @@ export function toQuery(f: AuditFilters, today: IsoDate, rules?: PeriodRules): A
     ...(f.accountId === null ? {} : { accountId: f.accountId }),
     ...(f.group === null ? {} : { actions: [...ACTION_GROUPS[f.group]] }),
     ...(f.thing === null ? {} : { entityTypes: [...THINGS[f.thing].types] }),
+    ...(f.assisted ? { assisted: true } : {}),
   };
 }
 
@@ -255,11 +261,25 @@ export const isContact = (e: Pick<AuditEntry, 'message'>): boolean => e.message.
 
 // ── Deshacer ────────────────────────────────────────────────────────────────────────────
 
-/** Con qué se deshace desde aquí. Solo lo que se hizo a varias cosas de una vez: una sola se deshace en su ficha. */
-export function undoOf(e: AuditEntry): 'bulk' | 'schedules' | 'allocation' | null {
-  if (e.message.startsWith('audit.bulk.') && e.message !== 'audit.bulk.revert') return 'bulk';
-  if (e.message === 'audit.schedule.post_many' || e.message === 'audit.schedule.skip_many') return 'schedules';
-  return e.message === 'audit.allocation.apply' ? 'allocation' : null;
+const AT_ONCE = /^audit\.(bulk\.(?!revert$)|schedule\.(post|skip)_many$|allocation\.apply$)/;
+
+/**
+ * Con qué se deshace desde aquí: lo que se hizo a varias cosas de una vez, o el grupo entero de un asistente. Lo demás se
+ * deshace en su ficha. Entran las entradas de una historia.
+ */
+export function undoOf(entries: readonly AuditEntry[]): 'action' | 'group' | null {
+  const [head] = entries;
+  if (head === undefined || head.reverted === 'all') return null;
+  if (head.group !== undefined) return undoOutlook(entries).can ? 'group' : null;
+  // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
+  if (!AT_ONCE.test(head.message) || (head.reverted === 'part' && !head.message.startsWith('audit.bulk.'))) return null;
+  return 'action';
+}
+
+/** Lo que se dice al deshacer un grupo. Lo que no se borra se nombra: la cuenta que se creó sigue ahí, archivada. */
+export function groupUndone(entries: readonly AuditEntry[], t: (key: string) => string): { key: string; params?: Record<string, string> } {
+  const { leaves } = undoOutlook(entries);
+  return leaves.length === 0 ? { key: 'auditlog.undo.done' } : { key: 'auditlog.undo.left', params: { what: leaves.map((l) => t(`auditlog.undo.left.${l}`)).join(' ') } };
 }
 
 /** Lo que se dice al deshacer. Si algo se quedó como está, cuánto y por qué, con las palabras del cambio en bloque. */
@@ -271,4 +291,4 @@ export function undoReport(done: number, kept: ReadonlyArray<{ reason: string; c
 }
 
 // Qué cambió, en palabras: es la misma traducción que usa el pie de cada ficha.
-export { actionLabelKey, changeLines, describeChange, entryName, entryParts, newsLines, says, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';
+export { actionLabelKey, changeLines, describeChange, entryName, entryParts, newsLines, says, textParams, withWhom, type ChangeContext, type ChangeLine } from '../../app/data/changes';

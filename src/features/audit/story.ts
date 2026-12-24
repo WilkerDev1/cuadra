@@ -14,14 +14,24 @@ export interface Story extends Fix {
 
 const ms = (e: AuditEntry): number => new Date(e.at).getTime();
 
-/** Lo mismo hecho a varias cosas en el mismo gesto, junto donde estaba la primera. Lo distinto se queda como está. */
+/** Lo de un asistente se aceptó junto, tardara lo que tardara. Lo de la persona, por lo seguido que va. */
+const sameGesture = (newer: AuditEntry, older: AuditEntry): boolean =>
+  newer.group === older.group && (newer.group !== undefined || ms(newer) - ms(older) <= SAME_GESTURE_MS);
+
+/**
+ * Lo mismo hecho a varias cosas en el mismo gesto, junto donde estaba la primera. Lo distinto se queda como está, salvo lo
+ * de un asistente: se aceptó junto y se deshace junto.
+ */
 function foldGestures(stories: readonly Story[]): Story[] {
   const out: Story[] = [];
   for (let i = 0; i < stories.length; ) {
     let end = i + 1;
-    while (end < stories.length && ms(stories[end - 1]!.head) - ms(stories[end]!.head) <= SAME_GESTURE_MS) end += 1;
+    while (end < stories.length && sameGesture(stories[end - 1]!.head, stories[end]!.head)) end += 1;
     const alike = new Map<string, Story[]>();
-    for (const s of stories.slice(i, end)) alike.set(s.head.message, [...(alike.get(s.head.message) ?? []), s]);
+    for (const s of stories.slice(i, end)) {
+      const by = s.head.group ?? s.head.message;
+      alike.set(by, [...(alike.get(by) ?? []), s]);
+    }
     for (const same of alike.values()) {
       const [top] = same;
       out.push(same.length === 1 ? top! : { key: `g:${top!.key}`, head: top!.head, times: same.reduce((n, s) => n + s.times, 0), parts: same });
@@ -32,6 +42,9 @@ function foldGestures(stories: readonly Story[]): Story[] {
 }
 
 export const tell = (entries: readonly AuditEntry[]): Story[] => foldGestures(foldFixes(entries).map((fix) => ({ ...fix, parts: [] })));
+
+/** Lo que cuenta una historia, entrada por entrada. */
+export const entriesOf = (s: Story): AuditEntry[] => (s.parts.length === 0 ? [s.head] : s.parts.map((p) => p.head));
 
 export type StoryItem =
   | { type: 'day'; key: string; day: IsoDate }

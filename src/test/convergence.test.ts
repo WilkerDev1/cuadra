@@ -82,6 +82,7 @@ describe('funciones', () => {
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
     auth: ['decrypt', 'encrypt'],
+    fields: ['retireOption'],
     settings: ['all'],
   };
 

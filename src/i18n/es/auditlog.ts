@@ -21,6 +21,8 @@ export default {
   'auditlog.filter.action': 'Qué se hizo',
   'auditlog.filter.thing': 'A qué',
   'auditlog.filter.account': 'Cuenta',
+  'auditlog.filter.who': 'Quién lo hizo',
+  'auditlog.who.assistant': 'Un asistente',
   'auditlog.filter.archived': '{name} (archivada)',
 
   // Qué se hizo (filtro)
@@ -49,6 +51,7 @@ export default {
 
   // Lo hecho de una vez, en una entrada que se despliega
   'auditlog.many': '{n} cambios a la vez',
+  'auditlog.many.undone': 'Se deshicieron {n} cambios',
   'auditlog.many.tx.create': 'Se anotaron {n} movimientos',
   'auditlog.many.tx.edit': 'Se editaron {n} movimientos',
   'auditlog.many.tx.void': 'Se anularon {n} movimientos',
@@ -159,7 +162,14 @@ export default {
   'auditlog.undo': 'Deshacer',
   'auditlog.undone': 'Deshecho',
   'auditlog.undone.part': 'Deshecho en parte',
+  'auditlog.with': 'Con {name}',
+  'auditlog.with.unnamed': 'Con un asistente',
   'auditlog.undo.done': 'Deshecho',
+  'auditlog.undo.left': 'Deshecho. {what}',
+  'auditlog.undo.left.archived': 'La cuenta que se creó queda archivada.',
+  'auditlog.undo.left.closed': 'Lo que se abrió queda cerrado.',
+  'auditlog.undo.left.ended': 'El fijo que se creó queda terminado.',
+  'auditlog.undo.left.count': 'El arqueo queda anotado.',
   'auditlog.undo.nothing': 'Ya no queda nada que deshacer.',
   'auditlog.undo.some': '{n, plural, one {Se deshizo #} other {Se deshicieron #}}{rest} · {why}',
   'auditlog.undo.kept': '{n, plural, one {# se queda como está} other {# se quedan como están}} · {why}',
