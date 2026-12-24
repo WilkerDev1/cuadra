@@ -229,3 +229,56 @@ describe('con contacto', () => {
     expect((await debts().addPayment(d.id, { accountId: cash, amountMinor: 100 })).value.debt.balanceMinor).toBe(0);
   });
 });
+
+describe('cuánto falta para llegar a cero', () => {
+  const outlook = () => debts().outlook(ws);
+  const quota = (debtId: Id, over: object = {}) =>
+    h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: bank, amountMinor: 100_000, description: 'Cuota', mode: 'confirm', debtId, rule: { freq: 'month', startDate: '2026-04-10' }, ...over });
+  const loan = async (over: object = {}) => (await debts().create({ workspaceId: ws, side: 'owe', name: 'Cooperativa', initial: { accountId: bank, amountMinor: 1_000_000, date: '2026-04-01' }, ...over })).value.id;
+
+  it('con la cuota apartada en su interés, la fecha sale de lo que de verdad baja', async () => {
+    const id = await loan();
+    const s = (await quota(id)).value.id;
+    expect((await outlook()).plans[0]).toMatchObject({ done: 0, end: null, why: 'unpaid', next: '2026-04-10' });
+    await h.cuadra.schedules.post(s, '2026-04-10', { principalMinor: 80_000 });
+    await h.cuadra.schedules.post(s, '2026-05-10', { principalMinor: 80_000 });
+    const [p] = (await outlook()).plans;
+    // Quedan 8,400 a 800 cada una: 11 desde la de junio, que ya pasó.
+    expect(p).toMatchObject({ debtId: id, scheduleId: s, startDate: '2026-04-01', done: 2, total: 13, quotaMinor: 100_000, interestMinor: 20_000, balanceMinor: 840_000, next: '2026-06-10', late: 1, end: '2027-04-10' });
+    expect((await outlook()).owe).toMatchObject({ pendingMinor: 840_000, plannedMinor: 840_000, looseMinor: 0, until: '2027-04-10' });
+  });
+
+  it('un abono suelto baja lo que falta sin contar como cuota, y la cuota anotada a mano sí cuenta', async () => {
+    const id = await loan();
+    await quota(id, { rule: { freq: 'month', startDate: '2026-07-10' } });
+    await debts().addPayment(id, { accountId: bank, amountMinor: 100_000, principalMinor: 90_000 });
+    await debts().addPayment(id, { accountId: bank, amountMinor: 250_000 });
+    expect((await outlook()).plans[0]).toMatchObject({ done: 1, interestMinor: 10_000, balanceMinor: 660_000, total: 9, end: '2027-02-10' });
+  });
+
+  it('una fecha saltada corre las demás y con las acordadas justas ya no alcanza', async () => {
+    const id = await loan();
+    const s = (await quota(id, { rule: { freq: 'month', startDate: '2026-07-10', maxTimes: 10 } })).value.id;
+    expect((await outlook()).plans[0]).toMatchObject({ total: 10, end: '2027-04-10', interestMinor: 0 });
+    await h.cuadra.schedules.skip(s, '2026-07-10');
+    expect((await outlook()).plans[0]).toMatchObject({ end: null, why: 'short', shortMinor: 100_000, next: '2026-08-10' });
+  });
+
+  it('en pausa no hay fecha; terminado el fijo, vuelve a ser una suelta', async () => {
+    const id = await loan();
+    const s = (await quota(id, { rule: { freq: 'month', startDate: '2026-07-10', maxTimes: 10 } })).value.id;
+    await h.cuadra.schedules.pause(s);
+    expect((await outlook()).plans[0]).toMatchObject({ end: null, why: 'paused', next: null });
+    await h.cuadra.schedules.end(s);
+    expect(await outlook()).toMatchObject({ plans: [], owe: { looseMinor: 1_000_000, plannedMinor: 0, until: null } });
+  });
+
+  it('las cerradas y las que quedaron en cero solo cuentan en lo que eran', async () => {
+    const id = await loan();
+    await quota(id);
+    await debts().addPayment(id, { accountId: bank, amountMinor: 1_000_000 });
+    expect(await outlook()).toMatchObject({ plans: [], owe: { pendingMinor: 0, chargedMinor: 1_000_000, paidMinor: 1_000_000 } });
+    await debts().create({ workspaceId: ws, side: 'owed', name: 'Ana', dueDate: '2026-06-01', initial: { amountMinor: 5_000 } });
+    expect((await outlook()).owed).toEqual({ pendingMinor: 5_000, plannedMinor: 0, looseMinor: 5_000, overdueMinor: 5_000, until: null, chargedMinor: 5_000, paidMinor: 0 });
+  });
+});

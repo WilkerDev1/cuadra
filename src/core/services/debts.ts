@@ -5,6 +5,7 @@
 //     15.40 salda 118), o la parte indicada si el resto son intereses, y nunca más que eso si después se rebaja;
 //   - no cuenta si se anuló, si su movimiento está anulado o si le cambiaron el sentido.
 // Así, anular un pago devuelve la deuda sola y restaurarlo la vuelve a bajar.
+import { debtOutlook, debtPlan, MAX_STEPS, type DebtOutlook } from '../debt-path';
 import { DomainError } from '../errors';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -31,7 +32,7 @@ import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { sameContactSql } from './contact-store';
 import { AMOUNT, COUNTS, debtTotals, insertDebtEntries, loadDebtStatus, noteDebtCleared, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
-import { localDay } from './schedule-store';
+import { localDay, loadOccurrences, loadSchedules, marks, openDates, rowsOf } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
   assertDate,
@@ -135,6 +136,8 @@ export interface DebtTotals {
 }
 
 export interface DebtsService {
+  /** Cuánto falta para llegar a cero: las que van en cuotas, con su última fecha si se puede saber, y lo de cada lado. */
+  outlook(workspaceId: Id): Promise<DebtOutlook>;
   /** Abiertas primero (por lo que vence antes, contando sus facturas) y luego las cerradas si se piden. */
   list(workspaceId: Id, opts?: { side?: DebtSide; includeSettled?: boolean }): Promise<DebtStatus[]>;
   get(id: Id): Promise<DebtDetail>;
@@ -487,6 +490,17 @@ export const currentOption = (ws: WorkspaceContext, optionId: Id): Id => ws.opti
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
+/** Las líneas que cuentan de unas deudas, con lo que se movió entero: lo que falta hasta el monto fueron intereses. */
+async function loadPlanLines(tx: SqlExecutor, debtIds: readonly Id[]) {
+  return tx.all<{ debt_id: Id; kind: string; date: IsoDate; amount: number; total: number | null; schedule_id: Id | null }>(
+    `SELECT e.debt_id, e.kind, COALESCE(t.date, e.date) AS date, ${AMOUNT} AS amount, t.amount_minor + ${WITHHELD} AS total,
+       (SELECT o.schedule_id FROM schedule_occurrences o WHERE o.transaction_id = t.id) AS schedule_id
+     FROM debt_entries e JOIN debts d ON d.id = e.debt_id LEFT JOIN transactions t ON t.id = e.transaction_id
+     WHERE e.debt_id IN (${marks(debtIds.length)}) AND ${COUNTS} ORDER BY COALESCE(t.date, e.date), e.id`,
+    [...debtIds],
+  );
+}
+
 export function createDebtsService(deps: CoreDeps): DebtsService {
   const workspaceOf = async (id: Id): Promise<Id> => {
     const r = await deps.driver.get<{ workspace_id: string }>('SELECT workspace_id FROM debts WHERE id = ?', [id]);
@@ -540,6 +554,42 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
   }
 
   return {
+    async outlook(workspaceId) {
+      return readTx(deps, async (tx) => {
+        await requireWorkspace(tx, workspaceId);
+        const today = deps.clock.today();
+        const debts = await loadDebtStatus(tx, { workspaceId, includeSettled: true }, today);
+        const alive = new Set(debts.filter((d) => d.settledAt === null && d.balanceMinor > 0 && d.scheduleIds.length > 0).map((d) => d.id));
+        const schedules = alive.size === 0 ? [] : (await loadSchedules(tx, workspaceId, { includeEnded: false })).filter((s) => s.debtId !== null && alive.has(s.debtId));
+        const rows = schedules.length === 0 ? new Map() : await loadOccurrences(tx, { workspaceId });
+        const lines = schedules.length === 0 ? [] : await loadPlanLines(tx, [...alive]);
+        const plans = debts.flatMap((d) => {
+          const own = schedules.filter((s) => s.debtId === d.id);
+          const [s] = own;
+          if (s === undefined) return [];
+          const mine = lines.filter((l) => l.debt_id === d.id);
+          const ids = new Set(own.map((x) => x.id));
+          return [
+            debtPlan(
+              {
+                debtId: d.id, name: d.name, side: d.side, contactId: d.contactId, chargedMinor: d.chargedMinor, paidMinor: d.paidMinor, balanceMinor: d.balanceMinor,
+                schedules: own.map((x) => ({ id: x.id, amountMinor: x.amountMinor, paused: x.pausedAt !== null })),
+                startDate: mine.find((l) => l.kind === 'charge')?.date ?? s.rule.startDate,
+                // La cuota es la que apuntó su fijo o, si se anotó a mano, la del mismo monto. Un abono suelto no es una cuota.
+                installments: mine
+                  .filter((l) => l.kind === 'payment' && l.total !== null && ((l.schedule_id !== null && ids.has(l.schedule_id)) || Number(l.total) === s.amountMinor))
+                  .map((l) => ({ date: l.date, totalMinor: Number(l.total), principalMinor: Number(l.amount) })),
+                dates: s.pausedAt === null ? openDates(s, rowsOf(rows, s.id), MAX_STEPS + 1) : [],
+                finite: s.rule.maxTimes !== null || s.rule.endDate !== null,
+              },
+              today,
+            ),
+          ];
+        });
+        return debtOutlook(debts.map((d) => ({ ...d, open: d.settledAt === null })), plans, today);
+      });
+    },
+
     async list(workspaceId, opts = {}) {
       return readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);

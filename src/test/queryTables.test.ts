@@ -300,6 +300,7 @@ function casesFor(): Cases {
       contactStatement: each((w) => w.contacts.map((id) => queryDefs.contactStatement(w.id, id))),
       contactDuplicates: each((w) => queryDefs.contactDuplicates(w.id)),
       debts: each((w) => [queryDefs.debts(w.id), queryDefs.debts(w.id, { side: 'owed', includeSettled: true })]),
+      debtOutlook: each((w) => queryDefs.debtOutlook(w.id)),
       debt: each((w) => w.debts.map((id) => queryDefs.debt(w.id, id))),
       debtTotals: each((w) => queryDefs.debtTotals(w.id)),
       invoices: each((w) => [queryDefs.invoices(w.id), queryDefs.invoices(w.id, { text: 'a', limit: 5 })]),
