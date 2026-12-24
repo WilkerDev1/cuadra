@@ -376,13 +376,6 @@
 }
 .home-bd__row.is-inactive .home-bd__label { color: var(--ink-3); }
 .home-bd__label { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; font-size: var(--t-small); }
-.home-bd__dot {
-  flex-shrink: 0;
-  inline-size: var(--s-2);
-  block-size: var(--s-2);
-  border-radius: 2px;
-  background: var(--tint-8);
-}
 .home-bd__track { position: relative; block-size: var(--s-3); min-inline-size: 0; }
 .home-bd__bar {
   display: block;

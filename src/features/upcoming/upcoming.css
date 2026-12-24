@@ -81,6 +81,7 @@
 }
 .up-cell { display: grid; grid-template-columns: minmax(0, 1fr); }
 .up-cell > * { justify-self: start; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
+.up-cat { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .up-cap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); font: var(--type-body-md); color: var(--c-on-surface-variant); white-space: nowrap; }
 .up-cap .ui-edit:not(.ui-edit--open) { min-inline-size: max-content; }
 .up-cap .ui-edit__value { max-inline-size: none; }

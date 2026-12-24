@@ -182,7 +182,6 @@
 .ui-opt + .ui-opt--create { position: relative; margin-block-start: calc(var(--s-1) * 2 + var(--bw)); }
 .ui-opt + .ui-opt--create::before { content: ""; position: absolute; inset-inline: var(--s-3); inset-block-start: calc((var(--s-1) + var(--bw)) * -1); border-block-start: var(--bw) solid var(--c-outline-variant); }
 /* El color de una categoría. */
-.ui-opt__dot { inline-size: 0.875rem; block-size: 0.875rem; margin: 0.1875rem; border-radius: 50%; background: var(--dot, var(--c-outline-variant)); }
 /* En el campo, la marca de lo elegido va a su medida. */
 [data-bare] .ui-opt__mark { --mark-size: 1.625rem; }
 

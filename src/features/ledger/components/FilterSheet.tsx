@@ -2,6 +2,7 @@
 // dice cuántos quedan.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isOpenAccount, Money, type Account, type Field, type FieldCondition, type Id, type TxFilter, type TxKind } from '../../../core';
+import { optionMark } from '../../../app/data/categories';
 import { useMoneyParse, useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -9,7 +10,7 @@ import { useModule } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { amountExample } from '../../../i18n/format';
-import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
+import { Button, Chip, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
 import { setFieldCondition, toggle } from '../logic/filterChips';
 
 const KINDS: TxKind[] = ['income', 'expense', 'transfer', 'opening'];
@@ -219,7 +220,7 @@ function FieldFilter({ field, cond, onChange, today }: { field: Field; cond: Fie
               <Chip
                 key={o.id}
                 selected={selected.includes(o.id)}
-                {...(o.color === null ? {} : { tint: cssColor(o.color) })}
+                mark={optionMark(field, o, 'sm')}
                 onClick={() => {
                   const next = toggle(selected, o.id);
                   onChange(next.length === 0 ? null : { fieldId: field.id, op: 'any_of', optionIds: next });
