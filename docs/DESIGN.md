@@ -105,6 +105,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
 | Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
+| Una lista que puede traer miles dentro de una página | `LongList` | Hasta 60 filas es una `List`; con más, solo pinta lo que se ve. No sirve dentro de una hoja |
 | Una lista larga por días | `useVirtualDays` (`app/state`) | Pinta solo lo que se ve y deja pegado el día que toca. La usan Movimientos e Historial |
 | Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla |
 | Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
@@ -133,7 +134,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Espera corta / con avance | `Skeleton`, `LoadingIndicator` / `Progress` | |
 | Marcar filas | `useSelection`, y `mark={selection.mark(id)}` en la fila | Ver §4 «Marcar» |
 | Acciones sobre lo marcado | `SelectionBar` | Con la suma. Dos o tres a la vista, el resto en `more` |
-| Teclado de una lista | `useListKeys` | `data-row` en cada fila (`rowId` lo pone) |
+| Teclado de una lista | `useListKeys` | `data-row` en cada fila (`rowId` lo pone). Con `accept`, las flechas recorren y `Enter` pulsa el botón de cada fila |
 | Cambiar un dato sin abrir el formulario | `EditableField` (`app/data`), que es `EditableValue` con aviso y «Deshacer» | Esc deshace; Enter, Tab o salir guardan |
 | La ficha de algo | `Detail` + `DetailData` + `Related` + `DetailHistory` | Ver §4 «Detalle» |
 | Tarea larga con pasos | Ruta con `presentation: 'task'`, `useTask` y `TaskFrame` | Ver §4 «Tarea» |
@@ -219,7 +220,9 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 {selection.active ? <SelectionBar count={selection.count} netMinor={net} … onClose={selection.clear} /> : null}
 ```
 
-**Tarea.** Traer, conciliar, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
+**Tarea.** Traer, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
+
+**Mesa.** Lo que se cuadra poco a poco y se deja para luego (conciliar) es una página, no una tarea: no hay pasos, se entra y se sale. Un protagonista, lo que falta, que al desplazarse se encoge arriba y no se pierde. Debajo, primero lo que pide algo, con lo propuesto y **un** botón por fila; lo resuelto, plegado en una línea con su cuenta. Lo dudoso (se parece a otro, el periodo está cerrado) se dice en la fila antes de poder tocar. «De una vez» solo entra lo que no pide mirarlo, y se deshace junto. Al resolver una fila el foco pasa a la siguiente. «Terminar» sale cuando se puede; antes no hay un botón apagado. Terminada, la misma dirección en lectura.
 
 **Formulario.** Ruta `sheet`. Se compone, no se apila:
 
@@ -340,7 +343,7 @@ nav: [
 
 **Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`).
 
-**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
+**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. En una lista que se despacha (`accept`), además: las flechas recorren, `Enter` acepta, `E` empareja, `X` marca o deja fuera y `Z` deshace lo último. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
 
 ## 6. Movimiento
 
@@ -392,7 +395,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 - El monto se lee en palabras («menos cuatro mil pesos»): lo hace `AmountText`.
 - Un gesto siempre tiene su botón. Un color, su palabra o su signo. Un icono, su `label`.
 - Al abrir una hoja o un panel el foco entra: al campo con `autoFocus` o, si no hay, al título. A quien ya está escribiendo dentro no se le quita. Al cerrar vuelve. Lo hace el marco (`enterFocus`).
-- A 320 px y con el texto al 200 % no hay desplazamiento lateral ni texto cortado que importe.
+- A 320 px no hay desplazamiento lateral ni texto cortado que importe. La letra al 200 % no se prueba ni se arregla mientras las pantallas sigan cambiando de forma; se repasa entera cuando estén fijas.
 
 ## 9. Prohibido
 

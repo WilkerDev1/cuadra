@@ -1,7 +1,7 @@
 // Editar en el sitio: tocar el valor lo convierte en campo, en la misma letra y el mismo lugar. Enter o salir guarda,
 // Esc deshace. En fichas y en celdas de tabla.
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { CircleAlert, Pencil } from 'lucide-react';
+import { ChevronDown, CircleAlert, Pencil } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
 import { DateField } from './DateField';
@@ -31,6 +31,8 @@ export interface EditableValueProps {
   editor?: (api: { save: (value: string) => void; cancel: () => void }) => ReactNode;
   align?: 'start' | 'end';
   className?: string;
+  /** Al tocarlo se elige de una lista: lleva flecha, siempre a la vista. */
+  picks?: boolean;
 }
 
 type Phase = { type: 'rest' } | { type: 'edit'; text: string; error: string | null } | { type: 'saving'; text: string };
@@ -44,7 +46,7 @@ function neighbour(from: HTMLElement | null, back: boolean): HTMLElement | null 
   return at < 0 ? null : (all[at + (back ? -1 : 1)] ?? null);
 }
 
-export function EditableValue({ label, value, display, placeholder, onSave, validate, errorText, type = 'text', today, editor: given, align = 'start', className }: EditableValueProps) {
+export function EditableValue({ label, value, display, placeholder, onSave, validate, errorText, type = 'text', today, editor: given, align = 'start', className, picks = false }: EditableValueProps) {
   const t = useT();
   const errorId = useId();
   // Una fecha se edita con la misma pieza que en un formulario: escribir o elegir el día ya la guarda.
@@ -184,7 +186,7 @@ export function EditableValue({ label, value, display, placeholder, onSave, vali
     <span ref={root} className={cx('ui-edit', align === 'end' && 'ui-edit--end', className)}>
       <button type="button" className="ui-edit__value" data-editable="" data-empty={empty || undefined} aria-label={t(empty ? 'ui.edit.add' : 'ui.edit.change', { label, value: text })} aria-busy={saving || undefined} onClick={saving ? undefined : open}>
         <span className="ui-edit__text">{empty ? (placeholder ?? label) : saving && type !== 'date' ? text : (display ?? text)}</span>
-        <Pencil aria-hidden="true" className="ui-edit__pencil" />
+        {picks ? <ChevronDown aria-hidden="true" className="ui-edit__picks" /> : <Pencil aria-hidden="true" className="ui-edit__pencil" />}
       </button>
     </span>
   );

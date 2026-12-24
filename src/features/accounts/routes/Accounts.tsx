@@ -1,6 +1,6 @@
 // Cuentas: cuánto hay, cuál pide que la mires y su orden a mano. Hasta tres, cada una en su pieza; desde cuatro, tabla en
 // ancho y lista en estrecho. Sin ninguna, se pregunta dónde está el dinero.
-import { checkPath, reconciles } from '../components/checks';
+import { checkPath } from '../components/checks';
 import { Archive, ArrowLeftRight, ChevronRight, ListOrdered, Pencil } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -50,7 +50,7 @@ export function Component() {
     const check = checkOf(a.type);
     const to = checkPath(ws, a);
     return [
-      ...(to === null ? [] : [{ id: check, label: t(`accounts.action.${check}`), icon: ACCOUNT_ICON[a.type], onSelect: () => go(to) }]),
+      { id: check, label: t(`accounts.action.${check}`), icon: ACCOUNT_ICON[a.type], onSelect: () => go(to) },
       { id: 'transfer', label: t('accounts.action.transfer'), icon: ArrowLeftRight, onSelect: () => go(`/e/${ws}/transferencia?cuenta=${a.id}`) },
       { id: 'edit', label: t('accounts.action.edit'), icon: Pencil, onSelect: () => go(`/e/${ws}/cuentas/${a.id}/editar`) },
       { id: 'archive', label: t('accounts.action.archive'), icon: Archive, onSelect: () => archive.start(a) },
@@ -165,7 +165,7 @@ function AccountsList({ sort, standings, ordering }: ViewProps & { ordering: boo
               <ListItem
                 title={a.name}
                 icon={ACCOUNT_ICON[a.type]}
-                meta={<Notes notes={notesOf(a, standings.get(a.id), reconciles(a.workspaceId))} />}
+                meta={<Notes notes={notesOf(a, standings.get(a.id))} />}
                 trailing={<AmountText minor={a.balanceMinor} currency={currency} />}
                 href={hrefOf(to)}
                 onOpen={() => go(to)}
@@ -202,7 +202,7 @@ function AccountsTable({ sort, standings, actionsFor }: ViewProps & { actionsFor
         );
       },
     },
-    { key: 'state', header: t('accounts.col.state'), width: '24rem', render: (a) => <span className="acc-state"><Notes notes={notesOf(a, standings.get(a.id), reconciles(a.workspaceId))} /></span> },
+    { key: 'state', header: t('accounts.col.state'), width: '24rem', render: (a) => <span className="acc-state"><Notes notes={notesOf(a, standings.get(a.id))} /></span> },
     ...(goals
       ? [{ key: 'available', header: t('accounts.col.available'), align: 'end' as const, numeric: true, width: '12rem', render: (a: AccountWithBalance) => (a.reservedMinor === 0 || a.availableMinor === null ? null : <AmountText minor={a.availableMinor} currency={currency} size="table" />) }]
       : []),

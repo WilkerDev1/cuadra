@@ -156,6 +156,7 @@ export default {
   'errors.statement_unbalanced.many_to_many': 'Une una línea con varios movimientos, o un movimiento con varias líneas.',
   'errors.statement_unbalanced.repeated': 'Eso ya está en otra pareja.',
   'errors.statement_unbalanced.line_resolved': 'Esa línea ya tiene pareja.',
+  'errors.statement_unbalanced.changed': 'Esa pareja ya no está. Míralo otra vez.',
   'errors.statement_unbalanced.wrong_side': 'La línea y el fijo no van en el mismo sentido.',
   'errors.statement_file_invalid': 'No se reconoce ese archivo. Prueba con el CSV, el Excel o el OFX del banco, o pega el texto.',
   'errors.statement_file_invalid.empty': 'No hay nada que leer.',

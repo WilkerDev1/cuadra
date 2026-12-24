@@ -14,7 +14,7 @@ import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { ACCOUNT_ICON, AmountText, Button, Hole, LeafRows, Piece, TintMark } from '../../../ui';
 import { notesOf } from '../logic/accounts';
-import { checkPath, reconciles } from './checks';
+import { checkPath } from './checks';
 import { useWords } from './Movements';
 import { Notes } from './notes';
 
@@ -35,7 +35,7 @@ export function AccountPiece({ account: a, standing, can, alone }: { account: Ac
   const owes = a.type === 'card' && a.balanceMinor < 0;
   const to = `/e/${ws}/cuentas/${a.id}`;
   const count = a.type === 'cash' && !untouched ? checkPath(ws, a) : null;
-  const notes = untouched ? [] : notesOf(a, standing, reconciles(ws));
+  const notes = untouched ? [] : notesOf(a, standing);
   const meta = [
     ...(a.reservedMinor === 0 ? [] : [t('accounts.reserved', { amount: money(a.reservedMinor) })]),
     ...(notes.length === 0 ? [] : [<Notes notes={notes} />]),

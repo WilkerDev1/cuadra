@@ -18,8 +18,8 @@ export function Component() {
   const checks = useChecks(accountId);
   const accounts = useAccounts({ includeArchived: true }).data;
   if (checks === undefined || accounts === undefined) return <Skeleton rows={6} />;
-  if (checks.length > 0) return <CheckList checks={checks} label={t('accounts.checks.title')} />;
   const account = accounts.find((a) => a.id === accountId);
+  if (checks.length > 0) return <CheckList checks={checks} card={account?.type === 'card'} label={t('accounts.checks.title')} />;
   return account === undefined ? <EmptyState message={t('accounts.checks.empty')} /> : <First account={account} />;
 }
 
@@ -31,7 +31,7 @@ function First({ account }: { account: AccountWithBalance }) {
   const currency = useCurrency();
   const to = checkPath(ws, account);
   const cash = checkOf(account.type) === 'count';
-  if (to === null || account.archivedAt !== null || account.heldFor !== undefined) return <EmptyState message={t('accounts.checks.empty')} />;
+  if (account.archivedAt !== null || account.heldFor !== undefined) return <EmptyState message={t('accounts.checks.empty')} />;
   return (
     <Start
       ask={t(cash ? 'accounts.checks.askCash' : 'accounts.checks.askBank')}

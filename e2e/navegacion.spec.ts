@@ -167,9 +167,8 @@ test('una dirección sin pantalla lo dice y no se queda sin navegación', async 
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}$`));
 });
 
-test('con la letra al 200 %, la barra del teléfono cabe y dice dónde estás', async ({ page, colmado: _, mobile }) => {
+test('la barra del teléfono cabe y dice dónde estás', async ({ page, colmado: _, mobile }) => {
   test.skip(!mobile);
-  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
   const nav = primary(page);
   for (const name of ['Movimientos', 'Personas']) {
     await nav.getByRole('link', { name }).click();

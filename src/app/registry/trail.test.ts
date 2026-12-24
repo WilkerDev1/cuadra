@@ -22,6 +22,8 @@ const routes: RouteObject[] = [
           { path: 'nuevo', ...sheet },
           { path: 'facturas', ...page },
           { path: 'recibo/:id', handle: { presentation: 'sheet', behind: 'facturas' } },
+          { path: 'cuentas/:id/pagos/:pago', ...sheet },
+          { path: '*', handle: { presentation: 'page', lost: true } },
         ],
       },
     ],
@@ -98,6 +100,10 @@ describe('enlace directo', () => {
     expect(naturalBehind(routes, '/e/a/cuentas/c/contar')).toBe('/e/a/cuentas/c');
     expect(naturalBehind(routes, '/e/a/recibo/9')).toBe('/e/a/facturas');
     expect(naturalBehind(routes, '/e/a/nuevo')).toBe('/e/a');
+  });
+
+  it('un tramo intermedio sin página propia no deja «no encontrada» detrás', () => {
+    expect(naturalBehind(routes, '/e/a/cuentas/c/pagos/3')).toBe('/e/a/cuentas/c');
   });
 
   it('un rastro roto o de otro espacio no se usa', () => {

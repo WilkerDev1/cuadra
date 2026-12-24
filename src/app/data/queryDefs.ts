@@ -112,6 +112,9 @@ export const queryDefs = {
   cashCount: (ws: Id, id: Id) => def(['cash.get', ws, id], CASH_TABLES, (c) => c.cash.get(id)),
   cashCounts: (ws: Id, accountId: Id) => def(['cash.list', ws, accountId], CASH_TABLES, (c) => c.cash.list(ws, { accountId })),
   statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
+  /** Con qué se puede emparejar a mano una línea del banco. */
+  statementCandidates: (ws: Id, id: Id, lineId: Id, opts: { text: string; limit: number }) =>
+    def(['reconciliation.candidates', ws, id, lineId, opts], ['statements', 'statement_lines', 'statement_items', 'transactions', 'accounts', 'workspaces'], (c) => c.reconciliation.candidates(id, lineId, opts)),
   openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
   statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
   /** Lo que tiene alrededor una cosa y lo que no se le puede hacer. */
