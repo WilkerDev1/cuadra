@@ -24,7 +24,7 @@ import { Review } from '../components/Review';
 import { StatementList, StatementTable } from '../components/Statement';
 import { AccountList, TrialSides, TrialTable } from '../components/Trial';
 import { asOfText, booksDefs, rangeText, useBook, useJournal, wholeJournal, type Range } from '../data';
-import { balanceBlocks, cashBlocks, halvesOf, hasFigures, heroLabel, incomeBlocks, lineTitle, moverOf, showsBefore, TINT, type Half, type StatementBlock } from '../model';
+import { balanceBlocks, cashBlocks, halvesOf, hasFigures, heroLabel, incomeBlocks, lineTitle, moverOf, showsBefore, sideTint, type Half, type StatementBlock } from '../model';
 import { openHref, parseBook, parseCompare, type BookId, type Compare } from '../open';
 
 export function Component() {
@@ -161,7 +161,7 @@ function Statement({ book, range, chosen, query, doc }: StatementOf & { book: 'i
   const shown = blocks.filter((b) => b.key !== 'net');
   const part = (h: Half): SidePart => {
     const href = openHref(ws, h.open);
-    return { id: h.key, name: h.key === 'net' ? t(doc.label) : t(h.title), value: h.minor, tint: TINT[h.key] ?? '', strong: h.strong, amount: <AmountText minor={h.minor} currency={currency} size="table" symbol={false} neutral />, ...(href === null ? {} : { href: hrefOf(href) }) };
+    return { id: h.key, name: h.key === 'net' ? t(doc.label) : t(h.title), value: h.minor, tint: sideTint(h), strong: h.strong, amount: <AmountText minor={h.minor} currency={currency} size="table" symbol={false} neutral />, ...(href === null ? {} : { href: hrefOf(href) }) };
   };
   const [left, right] = halvesOf(blocks);
   return (

@@ -107,6 +107,9 @@ export const TINT: Record<string, string> = {
   opening: 'var(--tint-2)', operating: 'var(--c-in)', investing: 'var(--tint-3)', financing: 'var(--tint-4)', openingBalances: 'var(--tint-8)',
 };
 
+/** El color de un trozo de las dos mitades. El patrimonio en contra es lo que falta, como en el resultado: el lima es para lo que hay. */
+export const sideTint = (h: { key: string; strong: boolean }): string => (h.key === 'equity' && !h.strong ? 'var(--c-warn)' : (TINT[h.key] ?? ''));
+
 export interface Half {
   key: string;
   title: string;
