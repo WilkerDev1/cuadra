@@ -17,12 +17,13 @@ import type { Obligation } from '../fiscal/do/obligations';
 import { LEAD_DAYS, type RingSource } from '../notices/rings';
 import type { SqlExecutor } from '../ports';
 import { addCapped } from '../projection';
-import type { AccountType, AttentionItem, AttentionKind, DebtSummary, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
+import type { AccountType, Actor, AttentionItem, AttentionKind, DebtSummary, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
 import { cardsWithTerms } from './cards';
 import { firstShortDay } from './forecast';
+import { waitingProposals } from './proposals';
 import { agendaItems, debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
 import { MAX_SNOOZED, readSetting, readWsSetting, writeSetting } from './settings';
 import type { SignalsService } from './signals';
@@ -68,6 +69,7 @@ const KINDS: Record<AttentionKind, readonly [destination: DestinationKey, urgenc
   account_negative: ['accounts', 'now'],
   integrity_failed: ['control', 'now'],
   question_open: ['control', 'now'],
+  proposal_waiting: ['control', 'now'],
   filing_due: ['analysis', 'soon'], // now desde el día en que vence
   forecast_short: ['upcoming', 'soon'],
   goal_over_balance: ['upcoming', 'soon'],
@@ -296,6 +298,18 @@ function filingAttention(filer: Filer | null, day: IsoDate): AttentionItem[] {
 
 const questionLine = (n: number): AttentionItem[] => (n === 0 ? [] : [item('question_open', 'all', { count: n })]);
 
+/** Lo que espera en tarjetas, junto por quien lo propuso: así una conexión ve lo suyo y no lo de otra. */
+function proposalLines(rows: Awaited<ReturnType<typeof waitingProposals>>): AttentionItem[] {
+  const by = new Map<Id, typeof rows>();
+  for (const r of rows) by.set(r.connectionId ?? '', [...(by.get(r.connectionId ?? '') ?? []), r]);
+  return [...by].map(([connectionId, mine]) =>
+    item('proposal_waiting', connectionId === '' ? 'app' : connectionId, {
+      count: mine.length,
+      facts: { name: (JSON.parse(mine[0]!.actor) as Actor).client, ...(connectionId === '' ? {} : { connectionId }) },
+    }),
+  );
+}
+
 // ── Lo que depende del día ───────────────────────────────────────────────────────────
 
 /** De un espacio, lo que hace falta para saber qué pediría cualquier día si nada cambia. */
@@ -445,6 +459,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           out.push(item('integrity_failed', workspaceId, { count: rest.integrity.problemCount, date: toIsoDate(new Date(rest.integrity.checkedAt)) }));
         }
         out.push(...questionLine(rest.questions));
+        out.push(...proposalLines(await waitingProposals(tx, workspaceId, clock.now())));
         out.push(...rest.statements.map((s) => statementLine(st.ws.accounts.get(s.accountId)?.name ?? '', s)));
         for (const b of rest.batches) out.push(item('batch_unbalanced', b.id, { amountMinor: b.difference, ref: { type: 'batch', id: b.id }, facts: { label: b.label } }));
         for (const { key, later, earlier, count, totalMinor } of duplicates) {

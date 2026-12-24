@@ -58,7 +58,7 @@ const WITH_SOMEONE: ReadonlySet<AttentionKind> = new Set(['debt_due', 'invoice_o
 /** Tareas del libro que no apuran: desde la segunda, una sola línea que las abre todas. */
 const CHORES: ReadonlySet<AttentionKind> = new Set(['batch_unbalanced', 'duplicate']);
 /** Estos dicen cuántos son, nunca cuáles. */
-const COUNTED: ReadonlySet<AttentionKind> = new Set(['signal']);
+const COUNTED: ReadonlySet<AttentionKind> = new Set(['signal', 'proposal_waiting']);
 
 /** Adonde lleva cada destino en este espacio (`undefined`: aún no tiene pantallas aquí, y su asunto no se enseña). */
 export type Landing = (destination: DestinationId) => string | undefined;
@@ -127,7 +127,7 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
 /** La palabra de cada asunto: la misma que dice el botón o el título de la pantalla que abre. */
 const WORD: Record<AttentionKind, string> = {
   schedule_due: 'review', schedule_held: 'review', debt_due: 'collect', card_due: 'pay', invoice_overdue: 'collect', account_negative: 'review', integrity_failed: 'see',
-  question_open: 'answer', filing_due: 'see', forecast_short: 'see', goal_over_balance: 'review', statement_open: 'resume', batch_unbalanced: 'review', duplicate: 'compare',
+  question_open: 'answer', proposal_waiting: 'review', filing_due: 'see', forecast_short: 'see', goal_over_balance: 'review', statement_open: 'resume', batch_unbalanced: 'review', duplicate: 'compare',
   period_open: 'close', backup_overdue: 'backup', account_unreconciled: 'see', cash_uncounted: 'see', receipt_missing: 'see', book_missing: 'see', movement_unclassified: 'see', signal: 'see',
 };
 
@@ -184,6 +184,9 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
       return '/respaldo';
     case 'question_open':
       return `/e/${ws}/preguntas`;
+    // Las tarjetas de lo propuesto están en Pendientes.
+    case 'proposal_waiting':
+      return `/e/${ws}/pendientes`;
     // Impuestos enseña en cada mes lo que vence el siguiente, sea del mes o del año.
     case 'filing_due':
       return it.date === null ? `/e/${ws}/impuestos` : hrefFor({ type: 'tax_month', id: shiftMonth(monthKey(it.date), -1) }, ws);
