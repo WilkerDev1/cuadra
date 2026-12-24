@@ -45,8 +45,11 @@ export function DayStrip({ label, days, today, first = today, selected, onSelect
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    const at = el?.querySelector<HTMLElement>(`[data-day="${first}"]`);
-    if (el == null || at == null) return;
+    const day = el?.querySelector<HTMLElement>(`[data-day="${first}"]`);
+    if (el == null || day == null) return;
+    // El último de un mes abre con el de antes: en un solo día no cabe el nombre del mes, y el siguiente lo empujaría.
+    const before = day.nextElementSibling === null ? day.previousElementSibling : null;
+    const at = before?.matches('[data-day]') === true ? before : day;
     const edge = () => {
       el.toggleAttribute('data-before', el.scrollLeft > 2);
       el.toggleAttribute('data-after', el.scrollLeft + el.clientWidth < el.scrollWidth - 2);

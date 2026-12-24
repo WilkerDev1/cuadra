@@ -93,6 +93,8 @@
 .ui-proj--forest { gap: 0; }
 /* Los días, escritos sobre el dinero que queda. */
 .ui-proj--forest .ui-proj__axis { position: relative; margin-block-start: -1.875rem; padding-block-end: var(--s-2); pointer-events: none; }
+/* La losa es oscura en los dos temas: las caras van siempre claras. */
+.ui-proj--forest .ui-proj__mark { color-scheme: light; }
 .ui-proj--forest .ui-proj__area { fill: var(--c-on-forest); opacity: 0.14; }
 .ui-proj--forest .ui-proj__line { stroke: var(--c-on-forest); stroke-width: 3; }
 .ui-proj--forest .ui-proj__zero { stroke: color-mix(in srgb, var(--c-on-forest) 32%, transparent); }
