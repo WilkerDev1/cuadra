@@ -10,6 +10,8 @@ export type Row = Record<string, SqlValue>;
 /** Lo mínimo para ejecutar SQL. Dentro de una transacción se recibe uno de estos. */
 export interface SqlExecutor {
   all<T extends Row = Row>(sql: string, params?: SqlParams): Promise<T[]>;
+  /** Opcional: devuelve las filas como arrays posicionales sin construir objetos por fila (para readTables). */
+  allArrays?(sql: string, params?: SqlParams): Promise<SqlValue[][]>;
   get<T extends Row = Row>(sql: string, params?: SqlParams): Promise<T | undefined>;
   run(sql: string, params?: SqlParams): Promise<{ changes: number }>;
   /** Mismo SQL con muchas filas de parámetros, en una sola ida al worker. */
@@ -79,6 +81,11 @@ export interface SqlDriver extends SqlExecutor {
   transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T>;
   /** Archivo SQLite completo (copias automáticas antes de migrar/restaurar). */
   exportBytes(): Promise<Uint8Array>;
+  /**
+   * Opcional (WASM): adjunta una imagen SQLite en memoria bajo `alias`, ejecuta `fn` en una transacción atómica
+   * sobre la base principal y desadjunta al terminar. Permite copiar tablas enteras dentro de SQLite sin pasar filas por JS.
+   */
+  withAttachedImage?<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 

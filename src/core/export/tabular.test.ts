@@ -250,6 +250,16 @@ describe('export/tabular', () => {
     expect(auditToSheet([entry]).rows[0]?.[4]).toBe('audit.tx.edit');
   });
 
+  it('auditToSheet dice con quién se hizo, y sin asistente es la hoja de siempre', () => {
+    const entry: AuditEntry = { id: 'a1', workspaceId: 'w', at: '2026-06-15T12:00:00.000Z', action: 'edit', entityType: 'transaction', entityId: 't1', accountId: null, batchId: null, message: 'audit.tx.edit', params: {}, changes: [] };
+    const own = (client: string): AuditEntry => ({ ...entry, author: { via: 'assistant', client, model: null } });
+    expect(auditToSheet([entry]).columns.map((c) => c.key)).not.toContain('author');
+    const sheet = auditToSheet([entry, own('Claude'), own('')]);
+    const at = sheet.columns.findIndex((c) => c.key === 'author');
+    expect(sheet.columns[at]!.header).toBe('Hecho con');
+    expect(sheet.rows.map((r) => r[at])).toEqual([null, 'Claude', 'Asistente']);
+  });
+
   it('label usa t, cae al español y sheetName cumple las reglas de Excel', () => {
     expect(label(undefined, 'export.meta.period', { label: 'junio 2026' })).toBe('Periodo: junio 2026');
     expect(label((k) => k, 'export.total')).toBe('Total');

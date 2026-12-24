@@ -1,6 +1,6 @@
 // Operaciones que se miden, iguales en el SQLite de Node y en el worker WASM del navegador.
 // El tiempo es el que espera la pantalla: servicio del núcleo + viajes al motor + mapeo de filas.
-import type { Cuadra, SqlDriver, SqlExecutor } from '../../src/core';
+import type { ComposedCuadra, Cuadra, SqlDriver, SqlExecutor } from '../../src/core';
 import { addDays, CALENDAR, systemClock } from '../../src/core/dates';
 import { mobileOptions } from '../../src/features/home/logic/period';
 import type { BenchBook } from './dataset';
@@ -13,6 +13,8 @@ export interface OpResult {
   trips: number;
   /** Mediana de CPU del proceso, en milisegundos (solo en Node): apenas depende de la carga de la máquina. */
   cpu?: number;
+  /** Lo más que estuvo parado el hilo de la pantalla en una ejecución (solo en el navegador). */
+  parado?: number;
 }
 
 /** Cuenta los viajes: cada llamada al driver o a su transacción, más el BEGIN y el COMMIT. */
@@ -46,9 +48,13 @@ export interface OpsOptions {
   importRows: number;
   /** Solo respaldo y restauración (lo más largo): va aparte, con un libro menor. */
   backupOnly?: boolean;
+  /** Solo lo del asistente: ensayar, guardar lo ensayado y deshacerlo. */
+  assistantOnly?: boolean;
   onProgress?: (name: string) => void;
   /** Milisegundos de CPU consumidos por el proceso hasta ahora. */
   cpu?: () => number;
+  /** El mayor parón del hilo desde la última vez que se preguntó. */
+  stall?: () => number;
 }
 
 export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBook, opts: OpsOptions): Promise<OpResult[]> {
@@ -62,16 +68,19 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
     const cpu: number[] = [];
     let last!: T;
     let used = 0;
+    let stalled = 0;
     for (let i = 0; i < reps; i++) {
       const before = trips();
+      opts.stall?.();
       const c0 = opts.cpu?.() ?? 0;
       const t0 = performance.now();
       last = await fn(i);
       times.push(performance.now() - t0);
       cpu.push((opts.cpu?.() ?? 0) - c0);
       used = trips() - before;
+      stalled = Math.max(stalled, opts.stall?.() ?? 0);
     }
-    out.push({ name, ms: Math.round(median(times) * 10) / 10, trips: used, ...(opts.cpu === undefined ? {} : { cpu: Math.round(median(cpu) * 10) / 10 }) });
+    out.push({ name, ms: Math.round(median(times) * 10) / 10, trips: used, ...(opts.cpu === undefined ? {} : { cpu: Math.round(median(cpu) * 10) / 10 }), ...(opts.stall === undefined ? {} : { parado: Math.round(stalled) }) });
     return last;
   };
 
@@ -81,6 +90,29 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
     await measure('Restaurar el respaldo', 1, () => cuadra.backup.restoreAll(copy.blob, { confirm: true }), false);
     const after = await q.totals(ws, { status: 'all' });
     if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('los totales cambiaron al restaurar');
+    return out;
+  }
+
+  if (opts.assistantOnly === true) {
+    const actor = { via: 'assistant', client: 'Medidor', model: null } as const;
+    const write = (n: number) => async (c: ComposedCuadra) => {
+      for (let i = 0; i < n; i += 1) {
+        await c.transactions.create({ accountId: accounts[1]!, kind: 'expense', amountMinor: 12_300 + i, date: today, description: `Pedido ${i}`, values: { [book.category]: { type: 'list', optionId: book.categoryOptions[0]! } } });
+      }
+    };
+    await measure('Anotar 1 movimiento a mano, para comparar', 5, () => cuadra.transactions.create({ accountId: accounts[1]!, kind: 'expense', amountMinor: 100, date: today, description: 'A mano' }).then((m) => cuadra.transactions.void(m.value.id)));
+    // Lo deshecho queda anulado, y eso sí se cuenta.
+    const money = async () => JSON.stringify({ ...(await q.totals(ws, { status: 'active' })), voidedCount: 0 });
+    const before = await money();
+    await measure('Ensayar 1 movimiento', 5, () => cuadra.compose(actor, write(1), { workspaceId: ws, mode: 'rehearse' }));
+    const shown = await measure('Ensayar 50 movimientos', 3, () => cuadra.compose(actor, write(50), { workspaceId: ws, mode: 'rehearse' }));
+    if ((await money()) !== before) throw new Error('el ensayo dejó algo');
+    const saved = await measure('Guardar los 50 ensayados', 1, () => cuadra.compose(actor, write(50), { workspaceId: ws, mode: 'commit', expect: shown.status === 'rehearsed' ? shown.print : null }), false);
+    if (saved.status !== 'committed') throw new Error(saved.status);
+    await measure('Historial: primera página', 5, () => cuadra.audit.list(ws, { limit: 100 }));
+    await measure('Historial: lo hecho con un asistente', 5, () => cuadra.audit.list(ws, { assisted: true, limit: 100 }));
+    await measure('Deshacer esos 50', 1, () => cuadra.undo.group(null, ws, saved.group), false);
+    if ((await money()) !== before) throw new Error('al deshacer no volvieron los totales');
     return out;
   }
 

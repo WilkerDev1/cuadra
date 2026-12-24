@@ -29,7 +29,7 @@ import {
   textParams,
   toQuery,
   undoOf,
-  type ChangeContext, undoReport, movedMoney } from './model';
+  type ChangeContext, undoReport, movedMoney, groupUndone, withWhom } from './model';
 
 const entry = (over: Partial<AuditEntry>): AuditEntry => ({
   id: 'e1',
@@ -62,7 +62,7 @@ describe('filtros ⇄ URL', () => {
   });
 
   it('ida y vuelta con todo', () => {
-    const f = { period: { from: '2026-01-01', to: '2026-02-01' }, accountId: 'a1', group: 'void' as const, thing: 'movements' as const };
+    const f = { period: { from: '2026-01-01', to: '2026-02-01' }, accountId: 'a1', group: 'void' as const, thing: 'movements' as const, assisted: true };
     expect(filtersFromParams(filtersToParams(f))).toEqual(f);
     expect(isFiltered(f)).toBe(true);
   });
@@ -76,6 +76,7 @@ describe('filtros ⇄ URL', () => {
     const q = toQuery({ ...NO_FILTERS, period: { preset: 'this_month' }, group: 'record', thing: 'accounts', accountId: 'a1' }, '2026-11-27');
     expect(q).toEqual({ from: '2026-11-01', to: '2026-11-30', accountId: 'a1', actions: [...ACTION_GROUPS.record], entityTypes: ['account', 'cash_count', 'statement'] });
     expect(toQuery(NO_FILTERS, '2026-11-27')).toEqual({});
+    expect(toQuery({ ...NO_FILTERS, assisted: true }, '2026-11-27')).toEqual({ assisted: true });
   });
 });
 
@@ -180,9 +181,33 @@ describe('texto de cada entrada', () => {
     const bulk = entry({ entityId: null, message: 'audit.bulk.date', params: { count: 2 }, changes: [{ entityId: 'a', path: 'date', old: '2026-01-01', new: '2026-01-02' }, { entityId: 'b', path: 'date', old: '2026-01-01', new: '2026-01-02' }] });
     const { filter } = readLedgerSearch(new URLSearchParams(entryTarget(bulk, 'ws')!.split('?')[1]), { period: { preset: 'this_month' } });
     expect(filter).toMatchObject({ ids: ['a', 'b'], status: 'all' });
-    expect(undoOf(bulk)).toBe('bulk');
-    expect(undoOf(entry({ message: 'audit.bulk.revert' }))).toBeNull();
-    expect(undoOf(entry({}))).toBeNull();
+    expect(undoOf([bulk])).toBe('action');
+    expect(undoOf([{ ...bulk, reverted: 'part' }])).toBe('action');
+    expect(undoOf([{ ...bulk, reverted: 'all' }])).toBeNull();
+    expect(undoOf([entry({ message: 'audit.schedule.post_many', reverted: 'part' })])).toBeNull();
+    expect(undoOf([entry({ message: 'audit.bulk.revert' })])).toBeNull();
+    expect(undoOf([entry({})])).toBeNull();
+  });
+
+  it('lo de un asistente se deshace entero, si todo tiene vuelta, y se dice lo que queda a la vista', () => {
+    const own = (over: Partial<AuditEntry>) => entry({ group: 'g1', author: { via: 'assistant', client: 'Claude', model: null }, ...over });
+    const count = own({ action: 'create', entityType: 'account', message: 'audit.account.create' });
+    expect(undoOf([own({})])).toBe('group');
+    expect(undoOf([own({}), count])).toBe('group');
+    expect(undoOf([own({ reverted: 'all' })])).toBeNull();
+    expect(undoOf([own({}), own({ message: 'audit.closing.close' })])).toBeNull();
+    expect(undoOf([own({ undoes: 'g0' })])).toBeNull();
+    expect(groupUndone([own({})], translate)).toEqual({ key: 'auditlog.undo.done' });
+    const said = groupUndone([own({}), count], translate);
+    expect(translate(said.key, said.params)).toBe('Deshecho. La cuenta que se creó queda archivada.');
+  });
+
+  it('dice con quién se hizo; lo de la persona no lleva firma', () => {
+    expect(withWhom(entry({}), translate)).toBeNull();
+    expect(withWhom(entry({ author: { via: 'mcp', client: 'Claude', model: null } }), translate)).toBe('Con Claude');
+    expect(withWhom(entry({ author: { via: 'mcp', client: '', model: null } }), translate)).toBe('Con un asistente');
+    const from = (via: 'cli' | 'android', client: string) => withWhom(entry({ author: { via, client, model: null } }), translate);
+    expect([from('cli', ''), from('cli', 'Claude Code'), from('android', ''), from('android', 'Gemini')]).toEqual(['Desde la terminal', 'Desde la terminal con Claude Code', 'Desde el teléfono', 'Desde el teléfono con Gemini']);
   });
 
   it('rótulos de lo que no se dice igual en todas partes', () => {

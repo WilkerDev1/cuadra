@@ -39,9 +39,11 @@ export function createSmallSpendService(deps: CoreDeps): SmallSpendService {
         await requireWorkspace(tx, workspaceId);
         const today = deps.clock.today();
         const { rules } = await spaceClock(tx, deps.clock, workspaceId);
+        // Cuenta por cuenta sale entero del índice (tx_ws_book), como los saldos: sin él abre cada movimiento del libro.
         const months = await tx.all<{ month: string; total: number; first: string }>(
-          `SELECT ${periodKeySql('date', 'month', rules)} AS month, SUM(amount_minor) AS total, MIN(date) AS first FROM transactions
-           WHERE workspace_id = ? AND status = 'active' AND kind = 'expense' AND date <= ? GROUP BY 1 ORDER BY 1`,
+          `SELECT ${periodKeySql('t.date', 'month', rules)} AS month, SUM(t.amount_minor) AS total, MIN(t.date) AS first
+           FROM accounts a CROSS JOIN transactions t ON t.workspace_id = a.workspace_id AND t.account_id = a.id
+           WHERE a.workspace_id = ? AND t.status = 'active' AND t.kind = 'expense' AND t.date <= ? GROUP BY 1 ORDER BY 1`,
           [workspaceId, today],
         );
         const stats = { first: months[0]?.first ?? null, months: months.map((m) => ({ month: m.month, totalMinor: Number(m.total) })) };
@@ -52,7 +54,7 @@ export function createSmallSpendService(deps: CoreDeps): SmallSpendService {
             ? []
             : await tx.all<{ id: string; date: string; description: string; amount: number; account_id: string; category: string | null }>(
                 `SELECT t.id, t.date, t.description, t.amount_minor AS amount, t.account_id,
-                   (SELECT v.value_option_id FROM transaction_field_values v JOIN fields f ON f.id = v.field_id AND f.role = 'category' WHERE v.transaction_id = t.id LIMIT 1) AS category
+                   (SELECT v.value_option_id FROM fields f CROSS JOIN transaction_field_values v ON v.transaction_id = t.id AND v.field_id = f.id WHERE f.workspace_id = t.workspace_id AND f.role = 'category' LIMIT 1) AS category
                  FROM transactions t LEFT JOIN transaction_groups g ON g.transaction_id = t.id
                  WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind = 'expense' AND t.date BETWEEN ? AND ? AND t.amount_minor BETWEEN 1 AND ?
                    AND (g.group_id IS NULL OR (${receiptHeadSql('t')} AND ${receiptMinorSql('t')} <= ?))

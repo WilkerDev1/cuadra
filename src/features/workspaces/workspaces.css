@@ -153,6 +153,17 @@ a.wsp-lomo:active {
   padding-inline: var(--s-2);
   font-size: var(--t-meta);
 }
+/* Un libro que viene en camino: apagado, y la espera donde irá su menú. */
+.wsp-row--pending .wsp-name {
+  color: var(--ink-3);
+}
+.wsp-coming {
+  display: grid;
+  place-items: center;
+  inline-size: var(--touch);
+  margin-inline-end: var(--s-1);
+}
+
 .wsp-row--archived .wsp-lomo .ui-btn {
   grid-column: 2;
   justify-self: start;

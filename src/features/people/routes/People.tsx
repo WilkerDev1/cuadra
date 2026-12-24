@@ -130,7 +130,8 @@ export function Component() {
   const clear = view.clear.length === 0 ? null : <Group title={t('contacts.group.clear')} tiles items={view.clear} render={quiet} />;
 
   if (crowd === 'blank') return <div className="ppl"><PageHeader title={t('contacts.title')} /><StartPeople /></div>;
-  if (crowd === 'few' && !table) {
+  // Quien llega por un lado (desde Inicio: «Debes») ve ese lado, aunque sean pocos: las piezas enseñan los dos.
+  if (crowd === 'few' && side === null && !table) {
     const inPiece = all.items.filter((c) => positionOf(c) !== null);
     return (
       <div className="ppl">

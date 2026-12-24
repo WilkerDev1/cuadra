@@ -129,20 +129,23 @@ export function StartFixed({ extra = [] }: { /** Lo que además se espera ver en
   const t = useT();
   const ws = useWorkspaceId();
   const ideas = useIdeas();
-  const common = useCommon();
+  const common = useCommon(ideas.data?.map((i) => i.draft.description));
   const subscriptions = useSubscriptionsTile();
+  const other: StartItem = { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws) };
   if (ideas.isPending) return <Skeleton rows={4} />;
-  if ((ideas.data ?? []).length > 0) return <Ideas max={6} />;
+  // Lo visto en el libro no es todo lo que se paga: debajo, lo que falta y «Otra cosa», que es la única forma de crear aquí.
+  if ((ideas.data ?? []).length > 0)
+    return (
+      <>
+        <Ideas max={6} />
+        <Start more ask={t('upcoming.start.more')} items={[...common.slice(0, MORE - 1), ...extra, other]} />
+      </>
+    );
   return (
     <Start
       ask={t('upcoming.start')}
       said={t('upcoming.start.none')}
-      items={[
-        ...common,
-        subscriptions,
-        ...extra,
-        { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws) },
-      ]}
+      items={[...common, subscriptions, ...extra, other]}
       leadLast
       lead={<DaySheet pick={(day) => newFixedPath(ws, { day })} />}
     />

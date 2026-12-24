@@ -1,0 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { renderCatalog } from './catalog';
+import { READ_TOOLS } from './coverage';
+
+describe('catalogo.json', () => {
+  it('está al día, byte a byte (si falla: pnpm build)', () => {
+    expect(readFileSync(new URL('./catalogo.json', import.meta.url), 'utf8')).toBe(renderCatalog());
+  });
+
+  it('trae cada herramienta con su esquema, y sale igual cada vez', () => {
+    const catalog = JSON.parse(renderCatalog()) as { espacio: object; tools: { name: string; inputSchema: { type: string } }[] };
+    expect(catalog.tools.map((t) => t.name)).toEqual(READ_TOOLS);
+    expect(catalog.tools.every((t) => t.inputSchema.type === 'object')).toBe(true);
+    expect(renderCatalog()).toBe(renderCatalog());
+  });
+});

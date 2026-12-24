@@ -48,7 +48,7 @@ function Suggested({ fields, onPick }: { fields: readonly Field[]; onPick: (star
   const t = useT('settings');
   const items = SUGGESTED.filter((s) => !findDuplicateLabel(t(`fields.sug.${s.id}`), fields) && !(s.role !== undefined && fields.some((f) => f.active && f.role === s.role))).map((s) => {
     const label = t(`fields.sug.${s.id}`);
-    return { id: s.id, label, icon: s.icon, tint: s.tint, onOpen: () => onPick({ label, type: s.type }) };
+    return { id: s.id, label, icon: s.icon, tint: s.tint, onOpen: () => onPick({ label, type: s.type, role: s.role }) };
   });
   const some = fields.length > 0;
   if (some && (items.length === 0 || splitActive(fields).active.length > MANY)) return null;

@@ -125,17 +125,23 @@ export function Component() {
   const seedDemo = async () => {
     setDemo({ percent: 0, phase: 'structure', profileName: '', failed: null });
     const names = new Map(cuadra.demo.profiles().map((p) => [p.id, p.name]));
+    let entered = false;
     try {
-      const made = await cuadra.demo.seedAll({
+      await cuadra.demo.seedAll({
         onProgress: (p) => {
           if (alive.current) setDemo((d) => ({ percent: Math.max(d?.percent ?? 0, Math.min(100, Math.round(p.fraction * 100))), phase: p.phase, profileName: names.get(p.profile) ?? '', failed: null }));
         },
+        // Se entra con el primero que esté; los demás siguen llegando.
+        onBook: (made) => {
+          if (entered) return;
+          entered = true;
+          void cuadra.settings.set('demo.offered', true).catch(() => undefined);
+          if (alive.current) void navigate(`/e/${made.value.workspace.id}`, { replace: true, viewTransition: true });
+        },
       });
-      void cuadra.settings.set('demo.offered', true).catch(() => undefined);
-      const id = made[0]?.value.workspace.id;
-      if (alive.current) void navigate(id === undefined ? '/' : `/e/${id}`, { replace: true, viewTransition: true });
     } catch (e) {
-      if (alive.current) setDemo((d) => ({ percent: d?.percent ?? 0, phase: d?.phase ?? 'structure', profileName: '', failed: errorMessage(e, t) }));
+      // Ya dentro, lo que falte deja de anunciarse en la lista: no hay pantalla a la que volver.
+      if (!entered && alive.current) setDemo((d) => ({ percent: d?.percent ?? 0, phase: d?.phase ?? 'structure', profileName: '', failed: errorMessage(e, t) }));
     }
   };
 

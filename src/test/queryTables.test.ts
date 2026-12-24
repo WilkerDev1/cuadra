@@ -7,6 +7,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { def, queryDefs } from '../app/data/queryDefs';
 import type { QueryDef } from '../app/data/useCuadraQuery';
+import { CLAUDE } from '../core/compose.testkit';
 import { businessProfile } from '../core/profile';
 import type { Id, IsoDate, TableName, TxFilter } from '../core';
 import { auditDefs } from '../features/audit/data';
@@ -65,6 +66,8 @@ interface Space {
 
 let k: TestCuadra;
 let spaces: Space[];
+/** Un grupo del asistente con un gasto con comprobante, y su mes marcado como presentado después. */
+let assisted: { ws: Id; group: Id };
 /** El libro de otro equipo abierto para revisar: solo en él hay algo que devolver. */
 let copy: Id;
 
@@ -222,6 +225,7 @@ function casesFor(): Cases {
   return {
     queryDefs: {
       workspaces: [queryDefs.workspaces(), queryDefs.workspaces({ includeArchived: true })],
+      demoPending: [queryDefs.demoPending()],
       workspace: each((w) => queryDefs.workspace(w.id)),
       spaceProfile: each((w) => queryDefs.spaceProfile(w.id)),
       accounts: each((w) => [queryDefs.accounts(w.id), queryDefs.accounts(w.id, { includeArchived: true, asOf: RANGE.to })]),
@@ -269,6 +273,8 @@ function casesFor(): Cases {
       attachmentFile: each((w) => w.attachments.map((id) => queryDefs.attachmentFile(w.id, id))),
       views: each((w) => (['filter', 'summary', 'report'] as const).map((kind) => queryDefs.views(w.id, kind))),
       audit: each((w) => queryDefs.audit(w.id, { limit: 50 })),
+      // Un grupo con un gasto con comprobante y su mes presentado después: es lo que más lee.
+      undoOutlook: [queryDefs.undoOutlook(assisted.ws, assisted.group)],
       bookCopy: each((w) => queryDefs.bookCopy(w.id)),
       reviewDraft: [queryDefs.reviewDraft(copy)],
       questionCounts: each((w) => queryDefs.questionCounts(w.id)),
@@ -401,12 +407,24 @@ function casesFor(): Cases {
   };
 }
 
+async function assistedExpense(): Promise<{ ws: Id; group: Id }> {
+  const w = spaces.find((x) => x.fields.some((f) => f.role === 'reference') && x.fields.some((f) => f.role === 'contact'))!;
+  const field = (role: string) => w.fields.find((f) => f.role === role)!;
+  const day = k.clock.today();
+  const r = await k.cuadra.compose(CLAUDE, (c) => c.transactions.create({ accountId: w.accounts[0]!.id, kind: 'expense', amountMinor: 118_000, date: day, description: 'Con comprobante', values: { [field('category').id]: { type: 'list', optionId: field('category').options[0]!.id }, [field('reference').id]: { type: 'text', value: 'B0100000991' } } }), { workspaceId: w.id, mode: 'commit', expect: null });
+  if (r.status !== 'committed') throw new Error(r.status);
+  k.clock.advance(60_000);
+  await k.cuadra.fiscal.file(w.id, { obligation: '606', period: day.slice(0, 7) });
+  return { ws: w.id, group: r.group };
+}
+
 beforeAll(async () => {
   k = await createTestCuadra();
   await k.cuadra.demo.seedAll();
   await complete();
   spaces = [];
   for (const w of await k.cuadra.workspaces.list()) if (w.id !== copy) spaces.push(await space(w.id));
+  assisted = await assistedExpense();
 }, 120_000);
 
 describe('las tablas de cada consulta', () => {

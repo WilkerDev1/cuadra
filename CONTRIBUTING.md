@@ -22,13 +22,21 @@ docs: aclara cómo restaurar un respaldo
 
 Tipos habituales: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `ci`, `chore`.
 
+## Mientras trabajas
+
+```bash
+pnpm prueba
+```
+
+Mira qué cambió desde la última vez que pasó y corre los tipos, las pruebas que usan esos archivos y los recorridos que pasan por esas pantallas. Con `--ver` dice qué correría.
+
 ## Antes de subir
 
 ```bash
 pnpm antes-de-subir
 ```
 
-Corre tipos, pruebas y compilación. Si tocaste pantallas o flujos, corre también `pnpm e2e`. El CI hace todo eso en cada PR; si falla, abre el registro: las trazas de las E2E quedan adjuntas a la corrida. Se abren con `pnpm exec playwright show-trace ruta/al/trace.zip`.
+Corre tipos, pruebas y compilación. La batería entera, con todos los recorridos, la corre el CI en cada PR; si falla, abre el registro: las trazas de las E2E quedan adjuntas a la corrida. Se abren con `pnpm exec playwright show-trace ruta/al/trace.zip`.
 
 ## Reglas del código
 
