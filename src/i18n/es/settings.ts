@@ -144,6 +144,7 @@ export default {
   'settings.tableDensity.words': 'densidad, compacto, más filas, alto de fila, espaciado',
   'settings.lessMotion': 'Menos movimiento',
   'settings.lessMotion.words': 'animaciones, mareo, efectos, transiciones, accesibilidad',
+  'settings.formats.sample': 'Así se ven',
   'settings.haptics': 'Vibrar al guardar',
   'settings.haptics.words': 'vibración, háptica, tacto, que no vibre, vibrar',
 

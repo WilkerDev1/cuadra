@@ -292,3 +292,16 @@ test('inicio, barra y anotar se ordenan sobre su miniatura con el teclado, y «C
     await expect.poll(order).toEqual(was);
   }
 });
+
+test('formatos: lo elegido se ve al momento en los últimos movimientos', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ajustes' })).toBeVisible();
+  await go(page, '/ajustes/formatos');
+  const sample = main(page).getByRole('list', { name: 'Así se ven' });
+  await expect(sample.getByRole('listitem')).toHaveCount(3);
+  await expect(sample).toContainText(/RD\$[\d,]+\.\d\d/);
+  await main(page).getByRole('button', { name: '1.234,50' }).or(main(page).getByRole('radio', { name: '1.234,50' })).click();
+  await expect(sample).toContainText(/RD\$[\d.]+,\d\d/);
+  await main(page).getByRole('button', { name: '2026-11-24' }).or(main(page).getByRole('radio', { name: '2026-11-24' })).click();
+  await expect(sample).toContainText(/\d{4}-\d\d-\d\d/);
+});
