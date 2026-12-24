@@ -109,7 +109,7 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
     <form className="share" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
       <FieldGroup>
         <Field id="share-amount" lead label={t('share.amount')} {...(tried && totalMinor === 0 ? { error: t('share.amountBad') } : {})}>
-          <MoneyInput value={amount} onChange={dirty(setAmount)} autoFocus data-autofocus="" enterKeyHint="next" />
+          <MoneyInput value={amount} onChange={dirty(setAmount)} autoFocus enterKeyHint="next" />
         </Field>
         <Field id="share-what" label={t('share.what')} {...(tried && what.trim() === '' ? { error: t('share.whatBad') } : {})}>
           <Input value={what} maxLength={120} autoComplete="off" placeholder={t('share.whatExample')} onChange={(e) => dirty(setWhat)(e.currentTarget.value)} />
