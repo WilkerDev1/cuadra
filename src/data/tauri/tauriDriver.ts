@@ -42,9 +42,10 @@ function toSqlError(err: unknown): Error {
  */
 const BLOB_KEY = '$blob';
 
+/** En pedazos cortos: expandir de golpe argumentos por decenas de miles es unas seis veces más lento en el WebView de Android. */
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 512) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 512) as unknown as number[]);
   return btoa(binary);
 }
 
