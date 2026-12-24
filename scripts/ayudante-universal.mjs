@@ -7,5 +7,8 @@ if (process.env.TAURI_ENV_TARGET_TRIPLE === 'universal-apple-darwin') {
   const target = join(import.meta.dirname, '../src-tauri/target');
   const profile = process.env.TAURI_ENV_DEBUG === 'true' ? 'debug' : 'release';
   const built = (arch) => join(target, arch, profile, 'cuadra');
-  execFileSync('lipo', ['-create', built('aarch64-apple-darwin'), built('x86_64-apple-darwin'), '-output', built('universal-apple-darwin')], { stdio: 'inherit' });
+  const both = built('universal-apple-darwin');
+  execFileSync('lipo', ['-create', built('aarch64-apple-darwin'), built('x86_64-apple-darwin'), '-output', both], { stdio: 'inherit' });
+  // La ventana se firma antes que él, y `codesign` no la acepta si lo de al lado no lleva firma. Vale la que no es de nadie.
+  execFileSync('codesign', ['--force', '--sign', '-', both], { stdio: 'inherit' });
 }
