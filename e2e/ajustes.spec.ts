@@ -244,3 +244,24 @@ test('reglas y protección: dice lo obligatorio y el cierre, y guarda desde qué
   await main(page).getByRole('link', { name: /Nada cerrado todavía/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/e/${colmado}/cierres`));
 });
+
+test('módulos: un perfil de partida enseña qué cambia, lo aplica de una vez y se deshace', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/modulos`);
+  const chip = (name: string) => main(page).getByRole('button', { name, exact: true });
+  const apply = main(page).getByRole('button', { name: 'Aplicar' });
+  await expect(chip('Vendo solo')).toBeVisible();
+
+  // Elegir uno no toca nada: dice qué se enciende y qué se apaga.
+  await chip('Cliente de un contador').click();
+  await expect(main(page).getByText('Impuestos, Libros')).toBeVisible();
+  await expect(main(page).getByRole('switch', { name: 'Facturas' })).toBeChecked();
+
+  await apply.click();
+  await expect(page.getByText('Puesto lo de «Cliente de un contador»')).toBeVisible();
+  await expect(main(page).getByRole('switch', { name: 'Facturas' })).not.toBeChecked();
+  await expect(chip('Cliente de un contador')).toHaveAttribute('aria-pressed', 'true');
+  await expect(apply).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(main(page).getByRole('switch', { name: 'Facturas' })).toBeChecked();
+});

@@ -155,3 +155,14 @@
 .set-rules__amount { inline-size: 10rem; max-inline-size: 100%; }
 .set-rules__amount .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
 .set-rules__bad .ajrow__hint { color: var(--c-warn); }
+
+/* Los perfiles de partida: fichas y, al elegir una, lo que cambiaría. */
+.ajpreset { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ajpreset__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ajpreset .ui-chip--choice[aria-pressed="false"] { background-color: var(--c-surface-container-high); color: var(--c-on-surface-variant); }
+.ajpreset__preview { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); padding-block-start: var(--s-4); }
+.ajpreset__diff { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); margin: 0; font: var(--type-body-md); }
+.ajpreset__diff > div { display: contents; }
+.ajpreset__diff dt { color: var(--c-on-surface-variant); }
+.ajpreset__diff dd { margin: 0; }
+.ajpreset__custom { font: var(--type-label-md); color: var(--c-on-surface-variant); }

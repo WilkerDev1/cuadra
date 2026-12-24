@@ -45,6 +45,32 @@ export function moduleDef(id: ModuleId): ModuleDef & { id: ModuleId } {
   return MODULES.find((m) => m.id === id) as ModuleDef & { id: ModuleId };
 }
 
+/** Los perfiles de partida (AJUSTES §3): de un toque, lo que lleva una forma de usar Cuadra. Los mismos que ponen las preguntas del principio. */
+export const PRESETS = [
+  { id: 'mine', labelKey: 'common.preset.mine', modules: ['budget', 'goals', 'subscriptions', 'small_spend'] },
+  { id: 'solo', labelKey: 'common.preset.solo', modules: ['invoices'] },
+  { id: 'team', labelKey: 'common.preset.team', modules: ['invoices', 'taxes'] },
+  { id: 'client', labelKey: 'common.preset.client', modules: ['taxes', 'books'] },
+  { id: 'all', labelKey: 'common.preset.all', modules: MODULES.map((m): ModuleId => m.id) },
+] as const satisfies readonly { id: string; labelKey: string; modules: readonly ModuleId[] }[];
+
+export type PresetId = (typeof PRESETS)[number]['id'];
+
+/** Lo que cambiaría al aplicar un perfil. Lo que esta versión no ofrece ni se enciende ni se apaga. */
+export function presetChanges(id: PresetId, on: readonly ModuleId[], offered: readonly ModuleId[]): { on: ModuleId[]; off: ModuleId[] } {
+  const wanted: readonly ModuleId[] = PRESETS.find((p) => p.id === id)?.modules ?? [];
+  return { on: offered.filter((m) => wanted.includes(m) && !on.includes(m)), off: offered.filter((m) => !wanted.includes(m) && on.includes(m)) };
+}
+
+/** El perfil que es justo lo puesto, o `null`: a tu medida. */
+export function matchingPreset(on: readonly ModuleId[], offered: readonly ModuleId[]): PresetId | null {
+  const same = (p: (typeof PRESETS)[number]) => {
+    const changes = presetChanges(p.id, on, offered);
+    return changes.on.length === 0 && changes.off.length === 0;
+  };
+  return PRESETS.find(same)?.id ?? null;
+}
+
 /** Los módulos puestos, en el orden del registro: lo que el espacio decidió y, donde no dijo nada, lo de su plantilla. */
 export function resolveModules(templateId: string | null, fromTemplate: readonly string[] | undefined, own: Readonly<Record<string, boolean>>): ModuleId[] {
   const born = (m: ModuleDef) => fromTemplate?.includes(m.id) ?? (m.in as readonly string[]).includes(templateId ?? '');
