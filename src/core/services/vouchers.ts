@@ -59,7 +59,7 @@ export interface VouchersService {
    * Anularlo: el número queda gastado y va al 608. `release`: se deshace el haberlo puesto, así que el número queda libre y
    * aquello no queda con comprobante. Es de la vuelta atrás, no de una pantalla.
    */
-  void(id: Id, input: { reason: string; code?: number; release?: boolean }): Promise<Mutation<Voucher>>;
+  void(id: Id, input: { reason?: string; code?: number; release?: boolean }): Promise<Mutation<Voucher>>;
 }
 
 /** Lo que se puede corregir de un comprobante y su columna, que es como lo dice el historial. */
@@ -421,21 +421,44 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
     },
 
     void(id, input) {
-      const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
-      if (reason === '') return Promise.reject(new DomainError('reason_required'));
-      assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
-      return change(id, 'vouchers.void', async (ctx, v, now) => {
-        if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
-        // Lo que ya entró en un mes cerrado está declarado: anularlo movería su IT-1.
-        const day = paperDate(v.docDate, v.reportMonth);
-        assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [day], { voucherId: id, reason: 'paper', month: day.slice(0, 7) });
-        const release = input.release === true;
-        await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, release ? null : (input.code ?? null), release ? null : reason, now, id]);
-        if (release) await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ?', [id]);
-        ctx.touch('vouchers', 'voucher_links');
-        await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });
-      });
+      if (input.code !== undefined && input.release !== true) return voidWith(id, input.code, input.reason);
+      return annul(id, input);
     },
   };
+
+  /** A uno que quedó anulado sin el motivo del 608, anularlo con `code` se lo pone, y nada más. */
+  async function voidWith(id: Id, code: number, reason: string | undefined): Promise<Mutation<Voucher>> {
+    const { workspaceId, voidedAt, voidReason, voidCode } = await requireVoucher(deps.driver, id);
+    // Sin motivo ni código solo se soltó: su número sigue libre y no hay nada que completar.
+    if (voidedAt === null || voidReason === null || voidCode !== null) return annul(id, { code, ...(reason === undefined ? {} : { reason }) });
+    if (!Number.isInteger(code) || code < 1 || code > 10) throw new DomainError('invalid_amount', { field: 'code', amount: code });
+    return mutate(deps, workspaceId, 'vouchers.void', async (ctx) => {
+      const v = await requireVoucher(ctx.tx, id);
+      const day = paperDate(v.docDate, v.reportMonth);
+      assertOpenDates(await closedThrough(ctx.tx, workspaceId), [day], { voucherId: id, reason: 'paper', month: day.slice(0, 7) });
+      await ctx.tx.run('UPDATE vouchers SET void_code = ?, updated_at = ? WHERE id = ?', [code, ctx.clock.now().toISOString(), id]);
+      ctx.touch('vouchers');
+      await record(ctx, v, { action: 'edit', message: 'audit.voucher.void_code', params: labelOf(v), changes: [{ entityId: id, path: 'void_code', old: null, new: code }] });
+      return requireVoucher(ctx.tx, id);
+    });
+  }
+
+  function annul(id: Id, input: { reason?: string; code?: number; release?: boolean }): Promise<Mutation<Voucher>> {
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (reason === '') return Promise.reject(new DomainError('reason_required'));
+    assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
+    return change(id, 'vouchers.void', async (ctx, v, now) => {
+      if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
+      // Lo que ya entró en un mes cerrado está declarado: anularlo movería su IT-1.
+      const day = paperDate(v.docDate, v.reportMonth);
+      assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [day], { voucherId: id, reason: 'paper', month: day.slice(0, 7) });
+      const release = input.release === true;
+      await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, release ? null : (input.code ?? null), release ? null : reason, now, id]);
+      if (release) await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ?', [id]);
+      ctx.touch('vouchers', 'voucher_links');
+      await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });
+    });
+  }
+
   return service;
 }

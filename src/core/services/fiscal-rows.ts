@@ -285,10 +285,11 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
   const card = (await readWsSetting(tx, workspaceId, 'taxes.cardWithheld'))[month] ?? null;
   // Solo si algo del mes lleva ITBIS retenido: en los demás libros no hay nada que preguntar.
   const boxes = near.some((d) => d.breakdown.lines.some((l) => vatWithheld(l.taxId))) ? await boxesByContact(tx, workspaceId) : new Map<Id, number>();
+  const voided = await voidedIn(tx, workspaceId, month);
   const out: FiscalRows = {
-    month, taxes, documents, groups, all, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [],
+    month, taxes, documents, groups, all, purchases: [], sales: [], foreign: [], voided, isr: [],
     cardWithheldMinor: card, withheld: card === null || card === 0 ? [] : [{ id: `card:${month}`, by: 'cards', amountMinor: card }], otherPositive: [], otherNegative: [], outside: [],
-    refs: new Map(all.map((g) => [g.id, g.ref])),
+    refs: new Map([...all.map((g): [Id, EntityRef] => [g.id, g.ref]), ...voided.flatMap((v): Array<[Id, EntityRef]> => (v.ref === null ? [] : [[v.id, v.ref]]))]),
   };
 
   // ── ISR retenido: cada pago, con o sin comprobante ──
@@ -423,10 +424,14 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
 }
 
 /** Los propios de papel que se anularon en el mes. Los que solo se soltaron al corregir un movimiento no se anularon: su número sigue libre. */
-async function voidedIn(tx: SqlExecutor, workspaceId: Id, month: string): Promise<VoidedRow[]> {
+async function voidedIn(tx: SqlExecutor, workspaceId: Id, month: string): Promise<Array<VoidedRow & { ref: EntityRef | null }>> {
   const { from, to } = monthRange(month);
-  const rows = await tx.all<{ id: Id; number: string; side: string; doc_date: IsoDate; voided_at: string; code: number | null; source: string }>(
-    `SELECT id, number, side, doc_date, voided_at, void_code AS code, source FROM vouchers
+  const rows = await tx.all<{ id: Id; number: string; side: string; doc_date: IsoDate; voided_at: string; code: number | null; source: string; invoice: Id | null; movement: Id | null; debt: Id | null }>(
+    `SELECT id, number, side, doc_date, voided_at, void_code AS code, source,
+       (SELECT l.invoice_id FROM voucher_links l WHERE l.voucher_id = vouchers.id AND l.invoice_id IS NOT NULL LIMIT 1) AS invoice,
+       (SELECT l.transaction_id FROM voucher_links l WHERE l.voucher_id = vouchers.id AND l.transaction_id IS NOT NULL LIMIT 1) AS movement,
+       (SELECT e.debt_id FROM voucher_links l JOIN debt_entries e ON e.id = l.debt_entry_id WHERE l.voucher_id = vouchers.id LIMIT 1) AS debt
+     FROM vouchers
      WHERE workspace_id = :ws AND voided_at > '' AND number LIKE 'B%' AND (void_code IS NOT NULL OR void_reason IS NOT NULL)
        AND ((voided_at >= date(:from, '-1 day') AND voided_at < date(:to, '+2 day')) OR (source = 'unused' AND report_month = :month)) ORDER BY +number, id`,
     { ws: workspaceId, from, to, month },
@@ -435,6 +440,7 @@ async function voidedIn(tx: SqlExecutor, workspaceId: Id, month: string): Promis
     const read = parseVoucher(r.number);
     const date = r.source === 'unused' ? r.doc_date : localDay(r.voided_at);
     if (!read.ok || (r.side === 'issued') !== (read.value.type.issuer === 'seller') || !date.startsWith(month)) return [];
-    return [{ id: r.id, voucher: r.number, date, reason: r.code }];
+    const ref: EntityRef | null = r.invoice !== null ? { type: 'invoice', id: r.invoice } : r.movement !== null ? { type: 'movement', id: r.movement } : r.debt !== null ? { type: 'debt', id: r.debt } : null;
+    return [{ id: r.id, voucher: r.number, date, reason: r.code, ref }];
   });
 }
