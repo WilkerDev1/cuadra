@@ -6,7 +6,7 @@
 // hasta el centavo.
 import { isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
-import { isFiled, obligationsOfMonth, pendingFilter, readFiled } from '../clients/pending';
+import { isFiled, obligationsOfMonth, pendingFilter, readFilers } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
 import { consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
@@ -722,18 +722,16 @@ function fixOf(i: { code: VoucherIssueCode; data: FiscalIssue['data'] }, k: Know
 export async function monthToFile(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promise<string> {
   const now = today.slice(0, 7);
   const before = shiftMonth(now, -1);
-  const profile = await profileOn(tx, workspaceId, monthRange(before).to);
-  if (profile === null) return before;
-  const done = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
-  return obligationsOfMonth(profile, before).some((o) => !isFiled(done, o)) ? before : now;
+  const filer = (await readFilers(tx, [workspaceId], monthRange(before).to, before)).get(workspaceId);
+  if (filer === undefined) return before;
+  return obligationsOfMonth(filer.profile, before).some((o) => !isFiled(filer.filed, o)) ? before : now;
 }
 
 export async function nextDue(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promise<Obligation | null> {
-  const profile = await profileOn(tx, workspaceId, today);
-  if (profile === null) return null;
-  const done = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
   const month = today.slice(0, 7);
-  const ahead = obligationsBetween(profile, month, shiftMonth(month, 12)).filter((o) => o.dueDate >= today && !isFiled(done, o));
+  const filer = (await readFilers(tx, [workspaceId], today, shiftMonth(month, -1))).get(workspaceId);
+  if (filer === undefined) return null;
+  const ahead = obligationsBetween(filer.profile, month, shiftMonth(month, 12)).filter((o) => o.dueDate >= today && !isFiled(filer.filed, o));
   // Lo que quizá ni toca, por un «no sé» del perfil, no se anuncia delante de lo que toca seguro.
   return ahead.find((o) => o.note !== 'profile_unknown') ?? ahead[0] ?? null;
 }
@@ -745,18 +743,15 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
   const today = clock.today();
   const b = await loadMonthBook(tx, workspaceId, month, today);
   const { profile } = b;
-  // Con pagos al exterior en el libro toca el 609, se haya contestado o no en los datos fiscales.
-  const due = profile === null ? [] : obligationsOfMonth(b.rows.foreign.length === 0 ? profile : { ...profile, paysAbroad: true }, month);
+  const abroad = b.rows.foreign.length > 0;
+  const due = profile === null ? [] : obligationsOfMonth({ ...profile, abroadMonths: new Set(abroad ? [month] : []) }, month);
   const filings = await loadFilings(tx, workspaceId);
   const latest = (key: string, period: string) => filings.find((f) => f.obligation === key && f.period === period) ?? null;
   const differs = (f: Filing | null): boolean => f !== null && f.contentHash !== null && f.period === month && isDeliverable(f.obligation) && contentHash(f.obligation, b) !== f.contentHash;
-  const altered = DELIVERABLES.flatMap((key) => {
-    const f = latest(key, month);
-    return f !== null && differs(f) ? [f] : [];
-  });
-  // Se dijo que no tocaba y ahora la hoja lleva algo: no hay nada que rectificar, hay que presentarla.
-  const reopened = altered.filter((f) => f.status === 'not_applicable');
-  const changed = altered.filter((f) => f.status !== 'not_applicable');
+  const marked = DELIVERABLES.flatMap((key) => latest(key, month) ?? []);
+  // Se dijo que no tocaba y la hoja lleva algo: no hay nada que rectificar, hay que presentarla.
+  const reopened = marked.filter((f) => f.status === 'not_applicable' && (f.obligation === '609' ? abroad : differs(f)));
+  const changed = marked.filter((f) => f.status !== 'not_applicable' && differs(f));
   const carried = await carriedInto(tx, workspaceId, month, profile, today);
   const obligations = due.map((o): MonthObligation => {
     const filing = latest(o.key, o.period);

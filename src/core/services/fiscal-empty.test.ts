@@ -43,9 +43,34 @@ describe('el 609 de un mes sin pagos al exterior', () => {
     await k.buy(1_000_000, { who: await k.contact('Foreign Cloud Inc'), voucher: ncf('B17', 1), date: '2026-08-12', category: 'contador', taxes: ['ret_isr_27'] });
     expect(await formOf(k, '609')).toMatchObject({ state: 'pending', figures: { count: 1 }, changes: [] });
     expect(await open(k)).toContain('609');
+    // Decir que no toca con uno en el libro no lo da por hecho en ningún sitio.
+    await k.cuadra.fiscal.file(k.ws, { obligation: '609', period: AUGUST, status: 'not_applicable' });
+    expect(await formOf(k, '609')).toMatchObject({ state: 'pending' });
+    expect(await open(k)).toContain('609');
     // Al presentarlo queda hecho, aunque la marca de antes siga en el historial.
     await k.cuadra.fiscal.file(k.ws, { obligation: '609', period: AUGUST });
     expect(await formOf(k, '609')).toMatchObject({ state: 'filed', filing: { status: 'filed' } });
     expect(await open(k)).not.toContain('609');
+  });
+
+  it('toca si el libro trae uno, aunque se haya dicho que no se paga fuera, y en todas partes a la vez', async () => {
+    const k = await fiscalKit({ today: '2026-09-10', profile: { paysAbroad: false } });
+    const everywhere = async () => ({
+      month: (await k.cuadra.fiscal.month(k.ws, AUGUST)).obligations.some((o) => o.key === '609' && o.state !== 'filed'),
+      alerts: (await open(k)).includes('609'),
+      closing: (await k.cuadra.attention.closing(k.ws, { from: null, to: '2026-08-31' })).items.some((i) => i.facts['obligation'] === '609'),
+      outlook: (await k.cuadra.fiscal.outlook(k.ws, { paysAbroad: false }, AUGUST)).obligations.some((o) => o.key === '609'),
+    });
+    expect(await everywhere()).toEqual({ month: false, alerts: false, closing: false, outlook: false });
+    await k.buy(1_000_000, { who: await k.contact('Foreign Cloud Inc'), voucher: ncf('B17', 1), date: '2026-08-12', category: 'contador', taxes: ['ret_isr_27'] });
+    expect(await everywhere()).toEqual({ month: true, alerts: true, closing: true, outlook: true });
+
+    // Con todo lo demás presentado sigue abierto agosto, y el 609 es lo próximo que vence.
+    for (const { key, period } of (await k.cuadra.fiscal.month(k.ws, AUGUST)).obligations) if (key !== '609') await k.cuadra.fiscal.file(k.ws, { obligation: key, period });
+    expect(await k.cuadra.fiscal.monthToFile(k.ws)).toBe(AUGUST);
+    expect(await k.cuadra.fiscal.nextDue(k.ws)).toMatchObject({ key: '609', period: AUGUST });
+    await k.cuadra.fiscal.file(k.ws, { obligation: '609', period: AUGUST });
+    expect(await k.cuadra.fiscal.monthToFile(k.ws)).toBe('2026-09');
+    expect(await everywhere()).toMatchObject({ month: false, alerts: false, closing: false });
   });
 });

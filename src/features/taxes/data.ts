@@ -27,9 +27,9 @@ export interface PaperData {
 
 export const taxDefs = {
   profile: (ws: Id) => def(ws, 'profile', null, PROFILE, (c) => c.fiscal.profile(ws)),
-  start: (ws: Id) => def(ws, 'start', null, [...PROFILE, 'filings'], (c) => c.fiscal.monthToFile(ws)),
-  next: (ws: Id) => def(ws, 'next', null, [...PROFILE, 'filings'], (c) => c.fiscal.nextDue(ws)),
-  outlook: (ws: Id, input: FiscalProfileInput, month: string) => def(ws, 'outlook', { input, month }, PROFILE, (c) => c.fiscal.outlook(ws, input, month)),
+  start: (ws: Id) => def(ws, 'start', null, BOOK, (c) => c.fiscal.monthToFile(ws)),
+  next: (ws: Id) => def(ws, 'next', null, BOOK, (c) => c.fiscal.nextDue(ws)),
+  outlook: (ws: Id, input: FiscalProfileInput, month: string) => def(ws, 'outlook', { input, month }, BOOK, (c) => c.fiscal.outlook(ws, input, month)),
   month: (ws: Id, month: string) => def(ws, 'month', month, BOOK, (c) => c.fiscal.month(ws, month)),
   documents: (ws: Id, month: string) => def(ws, 'documents', month, BOOK, (c) => c.fiscal.documents(ws, month)),
   filings: (ws: Id, obligation: ObligationKey, period: string) => def(ws, 'filings', { obligation, period }, ['filings'], (c) => c.fiscal.filings(ws, { obligation, period })),

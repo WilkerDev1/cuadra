@@ -420,7 +420,8 @@ export function printedTaxes(amountMinor: Minor, lines: readonly TaxAmount[], va
     const rule = rules.get(id);
     return rule !== undefined && isVatWithholding(rule);
   };
-  const vatHeld = held.filter((l) => isVatHeld(l.taxId)).map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: total, amountMinor: applyRate(total, rate(l.taxId)) }));
+  // Sin ITBIS no hay de qué retenerlo: con la factura en cero, esa retención se va con él.
+  const vatHeld = held.filter((l) => total > 0 && isVatHeld(l.taxId)).map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: total, amountMinor: applyRate(total, rate(l.taxId)) }));
   const isr = held.filter((l) => !isVatHeld(l.taxId));
   const isrBp = isr.reduce((s, l) => s + rate(l.taxId), 0);
   // pagado = neto + ITBIS − ITBIS retenido − tasa × neto

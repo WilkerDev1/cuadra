@@ -115,6 +115,11 @@ describe('el ITBIS como lo trae la factura', () => {
     expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 18_000]]), rules)).toEqual([{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }]);
     expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 0]]), rules)).toEqual([]);
   });
+  it('con el ITBIS en 0 se va también lo que se retenía de él, y lo de la renta se queda', () => {
+    const lines = [{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }, { taxId: 'w', baseMinor: 18_000, amountMinor: 18_000 }, { taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 }];
+    expect(printedTaxes(90_000, lines, new Map([['v', 0]]), rules)).toEqual([{ taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 }]);
+    expect(printedTaxes(90_000, lines.slice(0, 2), new Map([['v', 0]]), rules)).toEqual([]);
+  });
   it('un ITBIS que redondeó hacia arriba se puede guardar: su base cabe en lo pagado', () => {
     const vat18 = new Map([['v', { ...RULES.get('itbis_18')!, id: 'v' }]]);
     const saved = (amount: number, vat: number) => computeTaxes('total', amount, printedTaxes(amount, [], new Map([['v', vat]]), vat18), vat18).lines;

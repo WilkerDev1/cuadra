@@ -7,7 +7,7 @@ import { addDays, isIsoDate, monthKey } from '../dates';
 import { DomainError } from '../errors';
 import { closedThrough } from '../integrity/period';
 import { checkTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
-import { obligationsOfMonth } from '../clients/pending';
+import { obligationsOfMonth, readAbroad } from '../clients/pending';
 import { shiftMonth } from '../fiscal/do/holidays';
 import { closingOf, exemptionsFor, type Exemption, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile, FiscalYearEnd, ProfileQuestion } from '../fiscal/do/types';
@@ -171,7 +171,8 @@ const NEW = (fiscalYearEnd: FiscalYearEnd): FiscalProfile => ({ legalName: '', t
 export async function wouldFile(tx: SqlExecutor, workspaceId: Id, input: FiscalProfileInput, month: string, today: IsoDate): Promise<FiscalOutlook> {
   if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
   const profile = apply((await profileOn(tx, workspaceId, today)) ?? NEW(await yearEndFromBooks(tx, workspaceId)), input);
-  return { obligations: obligationsOfMonth(profile, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
+  const abroadMonths = (await readAbroad(tx, [workspaceId], month)).get(workspaceId)!;
+  return { obligations: obligationsOfMonth({ ...profile, abroadMonths }, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
 }
 
 /** Lo que se corrige aunque haya meses cerrados: no cambia lo que se declaró en ellos. */

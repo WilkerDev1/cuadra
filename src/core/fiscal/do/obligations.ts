@@ -135,7 +135,7 @@ function monthly(p: FiscalProfile, month: string): Draft[] {
     out.push(on('607', 15, 'file_zero', 'Normas Generales 07-18, arts. 4 y 8, y 10-18'));
     out.push(on('608', 15, 'file_zero', 'Norma General 07-18, arts. 5 y 8'));
   }
-  if (p.paysAbroad === true) out.push(on('609', 15, 'skip', 'Norma General 07-18, arts. 6 y 8'));
+  if (p.paysAbroad === true || p.abroadMonths?.has(period) === true) out.push(on('609', 15, 'skip', 'Norma General 07-18, arts. 6 y 8'));
   if (p.vatPayer !== false) out.push(on('it1', 20, 'file_zero', 'Código Tributario, art. 353'));
   return out;
 }
