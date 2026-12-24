@@ -7,7 +7,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { PaperView } from '../../../app/paper/PaperView';
 import type { Paper } from '../../../app/paper/paper';
 import { thingMark } from '../../../app/registry/marks';
-import { Start } from '../../../app/start/Start';
+import { Start } from '../../../app/registry/start';
 import { useToday } from '../../../app/state/day';
 import { paperOf, type InvoiceSummary } from '../../../core';
 import { useT } from '../../../i18n';

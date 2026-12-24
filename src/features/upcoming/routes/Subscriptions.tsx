@@ -9,7 +9,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { COMMON_SERVICES, matchService, type ScheduleRule, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Start, type StartItem } from '../../../app/start/Start';
+import { Start, type StartItem } from '../../../app/registry/start';
 import { AmountText, Banner, Button, FEW, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton, spaceInitial } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
 import { useRowParts } from '../components/rowParts';

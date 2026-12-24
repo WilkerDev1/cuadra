@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStart, inSpace } from './rules';
+import { canStart, inSpace } from './startRules';
 
 const FREE = { hidden: false, lent: false, archived: false };
 

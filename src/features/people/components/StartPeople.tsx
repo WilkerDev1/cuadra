@@ -2,7 +2,7 @@
 import { ArrowDownLeft, ArrowUpRight, UserPlus } from 'lucide-react';
 import { useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { thingMark } from '../../../app/registry/marks';
-import { Start, type StartItem } from '../../../app/start/Start';
+import { Start, type StartItem } from '../../../app/registry/start';
 import type { DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
 import { cx, LeafRows, tap } from '../../../ui';

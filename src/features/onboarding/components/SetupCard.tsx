@@ -8,7 +8,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import type { HomeCardProps } from '../../../app/registry/types';
-import { Start, type StartItem } from '../../../app/start/Start';
+import { Start, type StartItem } from '../../../app/registry/start';
 import { askNext, taskAfter, useSetupStep, type AmountTask } from '../../../app/state/setupStep';
 import { useUiStore } from '../../../app/state/uiStore';
 import { systemClock, type Id, type SetupTask } from '../../../core';

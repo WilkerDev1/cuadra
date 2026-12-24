@@ -5,10 +5,10 @@ import { useAmountsHidden } from '../../ui/domain/hidden';
 import { EmptyState, type StartTile } from '../../ui';
 import { useAuth } from '../data/auth';
 import { useSpaceProfile, useWorkspace } from '../data/hooks';
-import { hrefOf } from '../registry/links';
-import type { ModuleId } from '../registry/modules';
-import { useGo } from '../registry/navigation';
-import { canStart, inSpace } from './rules';
+import { hrefOf } from './links';
+import type { ModuleId } from './modules';
+import { useGo } from './navigation';
+import { canStart, inSpace } from './startRules';
 
 export type StartItem = Omit<StartTile, 'href' | 'onOpen'> & {
   /** Solo si este espacio lo lleva encendido. */

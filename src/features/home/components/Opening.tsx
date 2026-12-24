@@ -5,7 +5,7 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import type { HomeLayout } from '../../../app/registry/types';
 import { useGo } from '../../../app/registry/navigation';
 import { hrefOf } from '../../../app/registry/links';
-import { useCanStart } from '../../../app/start/Start';
+import { useCanStart } from '../../../app/registry/start';
 import { useToday } from '../../../app/state/day';
 import { askOpening } from '../../../app/state/setupStep';
 import type { AccountWithBalance, Currency, DashboardData } from '../../../core';

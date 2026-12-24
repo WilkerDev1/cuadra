@@ -8,7 +8,7 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { normalizeFilter } from '../../../app/data/txFilterUrl';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
-import { useCanStart } from '../../../app/start/Start';
+import { useCanStart } from '../../../app/registry/start';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
 import { Banner, FEW, Menu, PageHeader } from '../../../ui';

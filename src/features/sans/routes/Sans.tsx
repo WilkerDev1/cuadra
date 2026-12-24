@@ -6,7 +6,7 @@ import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import type { SanView } from '../../../core';
-import { Start } from '../../../app/start/Start';
+import { Start } from '../../../app/registry/start';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, FEW, List, ListItem, PageHeader, Pieces, Skeleton } from '../../../ui';
 import { NumberMark, useSanLine } from '../components/parts';

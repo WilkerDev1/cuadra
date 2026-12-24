@@ -116,7 +116,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
-| Primera vez de una pantalla | `Start` (`src/app/start`) | La pantalla en blanco, que se toca, y piezas que abren el formulario ya empezado. Receta en §4, «Vacío» |
+| Primera vez de una pantalla | `Start` (`src/app/registry/start.tsx`) | La pantalla en blanco, que se toca, y piezas que abren el formulario ya empezado. Receta en §4, «Vacío» |
 | Hasta tres cosas | `Pieces`, `Piece` | Cada una en grande, con su dibujo y sus acciones; desde la cuarta, `List` o `Table` |
 | Renglones de libreta, escritos o en blanco | `LeafRows` | Con su columna para el dinero |
 | De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado. Si es una cosa del libro (un fijo, una deuda, una factura), su icono y su tinta salen de `thingMark` (`app/registry/marks`) |
@@ -277,7 +277,7 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 **Vacío, y casi vacío.** Hay tres vacíos y no se parecen. Ninguno explica la pantalla.
 
 1. *Primera vez.* **La pantalla en blanco es la misma de siempre, sin escribir, y se toca.** Movimientos es la hoja donde se escribe; Fijos, el mes donde se señala el día; un san, sus diez números; Facturas, el papel del negocio; Personas, sus dos mitades; Inicio, la pizarra con un hueco por cuenta. Al lado o debajo, de tres a seis piezas para lo demás.
-   - Se monta con `Start` (`src/app/start`): `ask` es una pregunta corta cuyas respuestas son las piezas («¿Qué pagas todos los meses?»); cada `item` lleva icono, `tint`, una o dos palabras y `to`, la ruta del formulario **ya empezado** (`?cual=luz`, `?lado=owed`). El dibujo va en `lead`: algo que se toca por partes, o `StartLead` si entero abre una sola cosa. `leadLast` si nombrar es más rápido que señalar.
+   - Se monta con `Start` (`src/app/registry/start.tsx`): `ask` es una pregunta corta cuyas respuestas son las piezas («¿Qué pagas todos los meses?»); cada `item` lleva icono, `tint`, una o dos palabras y `to`, la ruta del formulario **ya empezado** (`?cual=luz`, `?lado=owed`). El dibujo va en `lead`: algo que se toca por partes, o `StartLead` si entero abre una sola cosa. `leadLast` si nombrar es más rápido que señalar.
    - Una pieza lleva a algo que existe en ese espacio: `module` la quita con el módulo apagado, y el orden y las palabras salen de `templateId` (en un negocio se fía y se vende; en una casa se presta y entra).
    - `said` es lo mismo sin invitar («Ningún fijo»). `Start` lo pone solo con los montos escondidos, el aparato prestado o el espacio archivado.
    - El dibujo es del mundo de Cuadra y se hace con lo mismo que lleva la pantalla llena (`LeafRows`, `PaperView`, el calendario). Nada de ilustraciones, consejos ni frases de ánimo.

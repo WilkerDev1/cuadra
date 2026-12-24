@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, FileDown } from 'lucide-re
 import { useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { Start, type StartItem } from '../../../app/start/Start';
+import { Start, type StartItem } from '../../../app/registry/start';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, QUICK_TEXT_MAX_LENGTH, type TransactionRow } from '../../../core';
 import { useT } from '../../../i18n';

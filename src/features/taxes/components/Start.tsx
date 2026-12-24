@@ -2,7 +2,7 @@
 import { useId } from 'react';
 import { Building2, CircleHelp, Store, UserRound } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { Start as EmptyStart } from '../../../app/start/Start';
+import { Start as EmptyStart } from '../../../app/registry/start';
 import { useT } from '../../../i18n';
 import type { StartTile } from '../../../ui';
 import { taxDefs, taxHref, useTax } from '../data';

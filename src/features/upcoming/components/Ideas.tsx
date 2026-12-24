@@ -12,7 +12,7 @@ import { useModule } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { normalizeSearch, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
-import { Start, type StartItem } from '../../../app/start/Start';
+import { Start, type StartItem } from '../../../app/registry/start';
 import { Button, FEW, IconButton, List, ListItem, Skeleton } from '../../../ui';
 import { commonFor, newFixedPath } from '../logic/form';
 import { useAcceptIdea } from './answers';

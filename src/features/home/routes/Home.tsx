@@ -2,7 +2,7 @@
 // Se elige en JS porque cambia la estructura y la consulta, no solo el estilo. Lo que hay dentro lo ponen las tarjetas.
 import { Suspense } from 'react';
 import { useAttention, useSpaceProfile, useWorkspace } from '../../../app/data/hooks';
-import { useCanStart } from '../../../app/start/Start';
+import { useCanStart } from '../../../app/registry/start';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { periodLabel } from '../../../core';
 import { useT } from '../../../i18n';

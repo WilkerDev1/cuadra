@@ -7,7 +7,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { Start } from '../../../app/start/Start';
+import { Start } from '../../../app/registry/start';
 import { AmountText, Banner, Button, FEW, HeroAmount, List, ListItem, PageHeader, Pieces, Skeleton } from '../../../ui';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { GoalCard } from '../components/goals';

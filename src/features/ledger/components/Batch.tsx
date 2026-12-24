@@ -8,7 +8,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
 import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
-import { Start, type StartItem } from '../../../app/start/Start';
+import { Start, type StartItem } from '../../../app/registry/start';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
