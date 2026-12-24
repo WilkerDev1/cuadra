@@ -245,3 +245,46 @@ describe('lo que se marcó no desaparece', () => {
     expect(await states()).toMatchObject({ '606': 'changed', '607': 'filed', it1: 'filed', ir17: 'changed' });
   });
 });
+
+describe('unir y separar', () => {
+  const pair = async () => {
+    const k = await fiscalKit();
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const [a, b] = [await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-10' }), await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-11' })];
+    const own = { tipMinor: 50_000, selectiveMinor: 1_000, otherTaxesMinor: 200, vatToCostMinor: 9_000, goodsMinor: 100_000, servicesMinor: 398_800, extra: { proportionalMinor: 700 } };
+    const [va, vb] = [await voucherOf(k, { transactionId: a }), await voucherOf(k, { transactionId: b })];
+    for (const v of [va, vb]) await k.cuadra.vouchers.update(v.id, own);
+    return { k, a, b, va, vb, own };
+  };
+  const money = (v: Record<string, unknown>) => ['tipMinor', 'selectiveMinor', 'otherTaxesMinor', 'vatToCostMinor', 'goodsMinor', 'servicesMinor'].map((x) => v[x]);
+
+  it('unir suma los importes propios de los dos, y queda en el historial', async () => {
+    const { k, b, va } = await pair();
+    const joined = (await k.cuadra.vouchers.link(va.id, { transactionId: b })).value;
+    expect([money(joined as never), joined.extra.proportionalMinor]).toEqual([[100_000, 2_000, 400, 18_000, 200_000, 797_600], 1_400]);
+    const { purchases } = await k.cuadra.fiscal.pack(k.ws, '2026-06');
+    expect(purchases).toMatchObject([{ tipMinor: 100_000, vatToCostMinor: 18_000 }]);
+    const [last] = (await k.cuadra.audit.list(k.ws, { entityType: 'voucher', limit: 1 })).items;
+    expect(last!.changes).toContainEqual(expect.objectContaining({ entityId: va.id, path: 'tip_minor', old: 50_000, new: 100_000 }));
+  });
+
+  it('separar deja los dos como estaban, sea cual sea el que se separa', async () => {
+    for (const who of ['a', 'b'] as const) {
+      const { k, a, b, va } = await pair();
+      const read = async () => [await voucherOf(k, { transactionId: a }), await voucherOf(k, { transactionId: b })].map((v) => [money(v as never), v.extra, v.links.map((l) => l.transactionId)]);
+      const before = await read();
+      await k.cuadra.vouchers.link(va.id, { transactionId: b });
+      await k.cuadra.vouchers.unlink(va.id, { transactionId: who === 'a' ? a : b });
+      expect(await read()).toEqual(before);
+      expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+    }
+  });
+
+  it('lo que se bajó estando unidos no deja importes en negativo al separar', async () => {
+    const { k, b, va } = await pair();
+    await k.cuadra.vouchers.link(va.id, { transactionId: b });
+    await k.cuadra.vouchers.update(va.id, { tipMinor: 10_000, extra: { proportionalMinor: 100 } });
+    const left = (await k.cuadra.vouchers.unlink(va.id, { transactionId: b })).value;
+    expect([left.tipMinor, left.extra.proportionalMinor]).toEqual([0, undefined]);
+  });
+});
