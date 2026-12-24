@@ -248,7 +248,8 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 .ui-keypad__display { display: grid; gap: var(--s-1); min-block-size: 9rem; align-content: end; padding-block: var(--s-2); }
 .ui-keypad__expr { justify-self: end; color: var(--c-on-surface-variant); font: var(--type-body-md); min-block-size: 1.25rem; }
 .ui-keypad__row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); min-inline-size: 0; container-type: inline-size; }
-.ui-keypad__kind { font: var(--type-headline-sm-em); color: var(--kind-tone); padding-block-end: 0.35em; flex-shrink: 0; }
+.ui-keypad__side { display: grid; justify-items: start; flex-shrink: 0; padding-block-end: 0.5rem; font: var(--type-label-md); }
+.ui-keypad__kind { font: var(--type-headline-sm-em); color: var(--kind-tone); }
 .ui-keypad__value { min-inline-size: 0; flex: 1 1 auto; display: flex; justify-content: flex-end; container-type: inline-size; }
 .ui-keypad__value.is-shaking { animation: ui-shake 240ms ease-in-out; }
 @keyframes ui-shake { 0%, 100% { translate: 0; } 16%, 50%, 83% { translate: -4px; } 33%, 66% { translate: 4px; } }

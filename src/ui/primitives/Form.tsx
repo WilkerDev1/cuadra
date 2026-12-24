@@ -79,7 +79,9 @@ export function Field({ label, help, error, aside, id, icon: Icon, lead = false,
   const helpId = given(help) ? `${controlId}-help` : undefined;
   const errorId = given(error) ? `${controlId}-err` : undefined;
   const lockId = given(lock) ? `${controlId}-lock` : undefined;
-  const describedBy = [errorId, lockId, helpId].filter(Boolean).join(' ') || undefined;
+  // Lo que va junto al rótulo («opcional», de dónde salió) también se oye al llegar al control.
+  const asideId = given(aside) ? `${controlId}-aside` : undefined;
+  const describedBy = [errorId, lockId, helpId, asideId].filter(Boolean).join(' ') || undefined;
   const ctx = useMemo(
     () => ({ id: controlId, label, describedBy, invalid: errorId !== undefined, locked: lockId !== undefined, anchor, slot }),
     [controlId, label, describedBy, errorId, lockId, anchor, slot],
@@ -95,7 +97,7 @@ export function Field({ label, help, error, aside, id, icon: Icon, lead = false,
         <label className="ui-field__label" htmlFor={controlId}>
           {label}
         </label>
-        <span className="ui-field__aside" ref={setSlot}>
+        <span id={asideId} className="ui-field__aside" ref={setSlot}>
           {aside}
         </span>
       </div>

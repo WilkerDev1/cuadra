@@ -38,6 +38,8 @@ export interface AmountKeypadProps {
   showDisplay?: boolean;
   /** Palabra del tipo a la izquierda del visor. */
   showKindWord?: boolean;
+  /** Bajo la palabra del tipo: de dónde salió el monto. */
+  aside?: ReactNode;
   /** Contenido entre el visor y las teclas (concepto, chips de contexto…). */
   children?: ReactNode;
   /** Usar el teclado del sistema (`inputmode="decimal"`) en lugar del propio (Ajustes, accesibilidad). */
@@ -70,6 +72,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     submitLabel,
     showDisplay = true,
     showKindWord = true,
+    aside,
     children,
     systemKeyboard = false,
     hideKeys,
@@ -209,7 +212,12 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
             {hasOps ? formatExpression(expr, loc) : ' '}
           </span>
           <span className="ui-keypad__row">
-            {showKindWord ? <span className="ui-keypad__kind">{t(`ui.kind.${kind}`)}</span> : null}
+            {showKindWord ? (
+              <span className="ui-keypad__side">
+                <span className="ui-keypad__kind">{t(`ui.kind.${kind}`)}</span>
+                {aside}
+              </span>
+            ) : null}
             <span key={shake} className={cx('ui-keypad__value', shake > 0 && 'is-shaking')}>
               <AmountText minor={minor} size="hero" reveal highlight={minor > 0} currency={currency} locale={loc} neutral />
             </span>
@@ -235,8 +243,11 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
         }}
         onKeyDown={onPhysicalKey}
         onPaste={(e) => {
+          const text = e.clipboardData.getData('text');
+          // Un archivo copiado no es un monto: que lo coja quien sepa, sin vaciar lo escrito.
+          if (text === '' && e.clipboardData.files.length > 0) return;
           e.preventDefault();
-          update(pastedAmountExpr(e.clipboardData.getData('text'), loc, digits));
+          update(pastedAmountExpr(text, loc, digits));
         }}
       />
       <span id={hintId} className="visually-hidden">
