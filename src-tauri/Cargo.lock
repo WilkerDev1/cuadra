@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "cuadra"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "cuadra-puente",
  "percent-encoding",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "cuadra-puente"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "rmcp",
  "serde",

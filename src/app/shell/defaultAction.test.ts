@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QuickAction } from '../registry/types';
-import { pickDefaultAction } from './anotar';
+import { pickDefaultAction } from './defaultAction';
 
 const icon = (() => null) as unknown as QuickAction['icon'];
 const action = (id: string, tone: QuickAction['tone'], order: number): QuickAction => ({ id, labelKey: id, icon, tone, to: id, order });

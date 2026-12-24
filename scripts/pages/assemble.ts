@@ -31,7 +31,7 @@ cpSync(app, join(out, 'app'), { recursive: true });
 
 // La misma lista que la app guarda para funcionar sin conexión, leída del service worker que genera Workbox.
 const appSw = readFileSync(join(app, 'sw.js'), 'utf8');
-const files = [...new Set([...appSw.matchAll(/\burl:\s*"([^"]+)"/g)].map((m) => m[1] as string))].sort();
+const files = [...new Set([...appSw.matchAll(/\burl"?:\s*"([^"]+)"/g)].map((m) => m[1] as string))].sort();
 for (const needed of [/^index\.html$/, /^manifest\.webmanifest$/, /sqlite3-[\w-]+\.wasm$/, /db\.worker-[\w-]+\.js$/]) {
   if (!files.some((file) => needed.test(file))) throw new Error(`El service worker de la app no lista ${needed}`);
 }

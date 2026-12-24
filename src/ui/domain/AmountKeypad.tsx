@@ -7,7 +7,7 @@ import { haptic } from '../haptics';
 import { cx } from '../lib';
 import { AmountText } from './AmountText';
 import { appendKey, evaluateExpression, formatExpression, localeSeparators, sanitizePastedAmount, type KeypadKey } from './amountLogic';
-import { pastedAmountExpr } from './amountText';
+import { pastedAmountExpr } from './typedAmount';
 import { KIND_TONE } from './Marks';
 
 export interface AmountKeypadHandle {

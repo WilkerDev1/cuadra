@@ -65,13 +65,14 @@ async fn connect(link: &str) -> Option<tokio::net::UnixStream> {
     crate::server::same_user(&stream).then_some(stream)
 }
 
+/// Lo mismo: otro usuario pudo crear antes una tubería con ese nombre, y no se le da la clave.
 #[cfg(windows)]
 async fn connect(link: &str) -> Option<tokio::net::windows::named_pipe::NamedPipeClient> {
     use tokio::net::windows::named_pipe::ClientOptions;
     const BUSY: i32 = windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32;
     for _ in 0..40 {
         match ClientOptions::new().open(link) {
-            Ok(pipe) => return Some(pipe),
+            Ok(pipe) => return crate::server::same_user(&pipe).then_some(pipe),
             Err(error) if error.raw_os_error() == Some(BUSY) => {
                 tokio::time::sleep(Duration::from_millis(50)).await
             }

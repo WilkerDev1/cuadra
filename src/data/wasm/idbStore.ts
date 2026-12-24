@@ -13,7 +13,7 @@ export interface ByteStore {
   size(key: string): Promise<number>;
 }
 
-export const IDB_NAME = 'cuadra';
+export const IDB_NAME = 'cuadra-2';
 export const IDB_STORE = 'bytes';
 /** Clave de la base en modo memory-idb. */
 export const MEMORY_DB_KEY = 'db:main';

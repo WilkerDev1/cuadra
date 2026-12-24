@@ -153,7 +153,7 @@ cuadra/
     │   │   ├── 007_adjuntos.sql       # índice de los archivos de un movimiento, quitados incluidos
     │   │   ├── 008_fiscal.sql         # detalle del perfil fiscal y de los comprobantes, cifras de lo presentado
     │   │   └── 009_fijos.sql          # deshacer un «Pagado» vuelve a pedir la fecha; se restaura lo que fue suscripción (dos disparadores)
-    │   ├── copies.ts            # las copias automáticas en IndexedDB (`cuadra-copias`), aparte del libro
+    │   ├── copies.ts            # las copias automáticas en IndexedDB (`cuadra-2-copias`), aparte del libro
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
     │   ├── sha256.ts            # checksum de migraciones en JS puro (crypto.subtle no existe en http://ip-lan)
@@ -3305,7 +3305,7 @@ src-tauri/
     ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
     ├── bridge.rs            # el lado de la app del puente con otras IA (3.21); solo escritorio
     ├── bin/cuadra.rs        # el ayudante: llama a cuadra_puente
-    ├── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
+    ├── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra-2.sqlite3
     ├── image.rs             # la imagen de un libro armado aparte: temporal, comprobación y ATTACH
     └── save.rs              # el archivo que se está guardando
 ```
@@ -3400,14 +3400,14 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 
 ### ADR-9 · OPFS sahpool en worker con candado entre pestañas; nunca un segundo libro
 
-**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia. Si hay libro en los dos y no son el mismo, se abre el que contiene al otro; si ninguno lo contiene, el de más historial. El otro queda entre las copias como «otro libro» y la app lo dice. Si no cabe la copia, no se toca ninguno. Una pestaña con cambios que no pudo guardar no cede el candado. `localStorage` recuerda que hubo un libro: si al volver no está, se avisa en vez de enseñar una libreta nueva como si nada.
+**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-2-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra-2.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia. Si hay libro en los dos y no son el mismo, se abre el que contiene al otro; si ninguno lo contiene, el de más historial. El otro queda entre las copias como «otro libro» y la app lo dice. Si no cabe la copia, no se toca ninguno. Una pestaña con cambios que no pudo guardar no cede el candado. `localStorage` recuerda que hubo un libro: si al volver no está, se avisa en vez de enseñar una libreta nueva como si nada.
 **Por qué.** Probado en la verificación técnica: una segunda pestaña rompe el access handle y caer a otro almacenamiento crea datos divergentes.
 **Consecuencias.** `navigator.storage.persist()` al arrancar y estado visible en Ajustes.
 
 ### ADR-10 · El sitio en la raíz, la app en `/app/`, y un service worker de relevo
 
 **Contexto.** Hasta la 0.1 la app se publicaba en la raíz de Pages, con un service worker que atendía toda la raíz. Había enlaces `…/cuadra/#/…` repartidos, instalaciones y libros guardados.
-**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia, así que OPFS, IndexedDB y `localStorage` son los mismos: no se copia ni se convierte ningún dato. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
+**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia y el navegador guarda por origen, no por carpeta. **La 0.2 es otro programa que la 0.1** (24 de diciembre): sus datos llevan nombres propios (`.cuadra-2`, `cuadra-2-db`, `cuadra-2`, `cuadra-2.ui`; en el escritorio, `cuadra-2.sqlite3`), así que ninguna de las dos ve ni toca el libro de la otra, y no se pasa nada de una a otra. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
 
 | Quién llega | Qué pasa |
 |---|---|
@@ -3416,4 +3416,4 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 | Navegador con el service worker viejo | Recibe en su misma dirección `sw.js` el de relevo (`scripts/pages/root-sw.js`) |
 
 El relevo guarda la app nueva entera **antes** de activarse. Si la app vieja está abierta espera a que se pulse «Actualizar» o se cierre, para no cortar una anotación. Si solo hay abiertas otras páginas (`docs/`, `app/`), que el viejo contesta mal, se activa enseguida y las reabre. Cuando la app nueva tiene su propio service worker lo avisa (`src/app/pwa.ts`) y el relevo suelta su copia.
-**Consecuencias.** El relevo se queda instalado, casi vacío, en quien venía de la 0.1: sin él, una instalación que aún apunte a la raíz no abriría sin conexión. No se puede borrar `sw.js` de la raíz ni cambiar el `id` del manifest. Con la app vieja abierta en una pestaña, otra pestaña en `/app/` sale en blanco hasta que la primera se actualice o se cierre. `e2e/mudanza.spec.ts` compila la última versión de la raíz y comprueba todo el recorrido.
+**Consecuencias.** El relevo se queda instalado, casi vacío, en quien venía de la 0.1: sin él, una instalación que aún apunte a la raíz no abriría sin conexión. No se puede borrar `sw.js` de la raíz ni cambiar el `id` del manifest. Con la app vieja abierta en una pestaña, otra pestaña en `/app/` sale en blanco hasta que la primera se actualice o se cierre. `e2e/publicado.spec.ts` comprueba la portada, los enlaces viejos y la instalación que abre la raíz; el paso desde el service worker de la 0.1 ya no tiene prueba.

@@ -125,7 +125,7 @@ export const useUiStore = create<UiState>()(
       closeOverlay: (overlay) => set((s) => (overlay === undefined || s.overlay === overlay ? { overlay: null } : s)),
     }),
     {
-      name: 'cuadra.ui',
+      name: 'cuadra-2.ui',
       version: 1,
       partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, exportAs: s.exportAs, movementsAs: s.movementsAs, prefs: s.prefs, accentTint: s.accentTint }),
       merge: (saved, current) => {

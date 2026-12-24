@@ -50,7 +50,7 @@ fn db_open(app: AppHandle, state: State<'_, DbState>) -> Result<DbInfo, DbError>
         }
         None => {
             image::sweep(&tmp_dir(&app)?);
-            let path = app.path().app_data_dir().map_err(|e| DbError::msg(e.to_string()))?.join("cuadra.sqlite3");
+            let path = app.path().app_data_dir().map_err(|e| DbError::msg(e.to_string()))?.join("cuadra-2.sqlite3");
             OpenDb::new(db::open_connection(&path)?, path)
         }
     };

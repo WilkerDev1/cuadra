@@ -27,11 +27,17 @@ describe('las preguntas', () => {
 
 describe('lo que no se pregunta', () => {
   it('la moneda sale del idioma del equipo', () => {
-    expect(currencyFor(['es-DO', 'en-US']).code).toBe('DOP');
-    expect(currencyFor(['es-MX']).code).toBe('MXN');
-    expect(currencyFor(['es', 'es-ES']).code).toBe('EUR');
-    expect(currencyFor(['es-419']).code).toBe('DOP');
-    expect(currencyFor([]).symbol).toBe('RD$');
+    const abroad = 'Europe/London';
+    expect(currencyFor(['es-DO', 'en-US'], abroad).code).toBe('DOP');
+    expect(currencyFor(['es-MX'], abroad).code).toBe('MXN');
+    expect(currencyFor(['es', 'es-ES'], abroad).code).toBe('EUR');
+    expect(currencyFor(['es-419'], abroad).code).toBe('DOP');
+    expect(currencyFor([], abroad).symbol).toBe('RD$');
+  });
+  it('en Santo Domingo son pesos aunque el teléfono esté en inglés', () => {
+    expect(currencyFor(['es-US', 'en-US'], 'America/Santo_Domingo').code).toBe('DOP');
+    expect(currencyFor(['en-US'], 'America/Bogota').code).toBe('COP');
+    expect(currencyFor(['en-US'], 'America/New_York').code).toBe('USD');
   });
   it('dos negocios no se llaman igual', () => {
     expect(freeName('Negocio', ['Casa'])).toBe('Negocio');

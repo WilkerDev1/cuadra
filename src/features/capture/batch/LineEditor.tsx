@@ -5,7 +5,7 @@ import type { QuickKind } from '../../../core';
 import { formatExpression } from '../../../ui';
 import { t as tGlobal, useT } from '../../../i18n';
 import { ACCOUNT_ICON, Button, ButtonGroup, CategoryMark, Chip, FIELD_TYPE_ICON, IconButton, Input, KIND_ICON, Menu } from '../../../ui';
-import { withThousands } from '../../../ui/domain/amountText';
+import { withThousands } from '../../../ui/domain/typedAmount';
 import { formatSlotDay } from '../components/Paper';
 import { categoryField } from '../logic/entry';
 import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';

@@ -13,9 +13,9 @@ const bar = (page: Page) => page.getByRole('navigation', { name: 'Navegación pr
 /** La preferencia del aparato, puesta como la deja Ajustes. */
 async function useLayout(page: Page, layout: Layout): Promise<void> {
   await page.evaluate((phoneBar) => {
-    const saved = JSON.parse(localStorage.getItem('cuadra.ui') ?? '{"state":{},"version":1}') as { state: { prefs?: object } };
+    const saved = JSON.parse(localStorage.getItem('cuadra-2.ui') ?? '{"state":{},"version":1}') as { state: { prefs?: object } };
     saved.state.prefs = { ...saved.state.prefs, phoneBar };
-    localStorage.setItem('cuadra.ui', JSON.stringify(saved));
+    localStorage.setItem('cuadra-2.ui', JSON.stringify(saved));
   }, layout);
   await page.reload();
   await expect(page.locator('.shell')).toHaveAttribute('data-bar', layout);

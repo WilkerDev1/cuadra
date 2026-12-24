@@ -9,7 +9,7 @@ import { useQuickActions } from '../registry/hooks';
 import { resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
-import { pickDefaultAction } from './anotar';
+import { pickDefaultAction } from './defaultAction';
 
 /**
  * «Anotar»: tocar abre Nuevo con el último tipo usado o el que elija el espacio; mantener pulsado, clic derecho, flecha arriba o la tecla `n`
