@@ -99,7 +99,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 |---|---|---|
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
 | El título es también un menú: lo que se está viendo y lo que se puede ver en su lugar | `PageHeader titleMenu` | Las vistas guardadas de Movimientos. En el teléfono va en la fila del título, que la pinta el marco |
-| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more`. Con `at: 'title'`, en ancho va en la línea del título: donde la esquina taparía lo que se mira (Deudas, Facturas, Sanes). Si se hace a diario (fiar), no flota: `SplitButton` junto a buscar, y solo ahí |
+| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono al final de la fila del título. Sus hermanas, en `more`. Con `at: 'title'`, en ancho va en la línea del título: donde la esquina taparía lo que se mira (Deudas, Facturas, Sanes). Si se hace a diario (fiar), no flota: `SplitButton` junto a buscar, y solo ahí |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
 | Entró y salió | `InOut` | `pressed` si filtra la lista de abajo |
@@ -112,7 +112,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto entró y salió cada día de un periodo, para filtrar con él | `RhythmBars` | Ver §4 «El pulso» |
 | De qué cuenta a qué cuenta o persona fue el dinero | `MoneyPath` | En la ficha. Con un nombre largo, uno debajo del otro: no se corta |
 | Una lista de personas, cuentas o deudas, con su cifra | `WideRow` | Ver §4 «Fila ancha» |
-| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
+| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. Con cifra al lado, el nombre no se parte ni se queda en «…»: si no cabe, toma el renglón entero y la cifra baja. Lo hace la fila sola. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
 | Una lista que puede traer miles dentro de una página | `LongList` | Hasta 60 filas es una `List`; con más, solo pinta lo que se ve. No sirve dentro de una hoja |
 | Una lista larga por días | `useVirtualDays` (`app/state`) | Pinta solo lo que se ve y deja pegado el día que toca. La usan Movimientos e Historial |
 | Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla. Con `sortBy` en la columna, tocar su cabecera ordena: la pantalla guarda el `sort` y pasa las filas por `sortRows` |
@@ -211,7 +211,7 @@ El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHe
 
 | Para qué | En el teléfono | En ancho | Cómo |
 |---|---|---|---|
-| Crea algo: un fijo, una cuenta, una factura | Su icono, en la barra de arriba | Flota en la esquina de abajo a la derecha, o en la línea del título si ahí taparía algo (`at: 'title'`) | `PageHeader create` |
+| Crea algo: un fijo, una cuenta, una factura | Su icono, al final de la fila del título | Flota en la esquina de abajo a la derecha, o en la línea del título si ahí taparía algo (`at: 'title'`) | `PageHeader create` |
 | Hace algo con la pantalla entera: exportar, ordenar | En la barra de arriba, solo con su icono. Dos como mucho | A la derecha del título o de las pestañas | `PageHeader actions` |
 | Lo mismo, pero se usa poco: guardar vista, configurar, duplicar | Dentro de ⋯ | Dentro de ⋯ | `Menu` en `actions` |
 | Cambia lo que se ve: mes, filtros, alcance | En la página, una sola fila que se desliza y no se parte | Igual | `PageHeader tools` o la fila de filtros |
@@ -381,9 +381,10 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 | Control (`control`) | Señales, Cierres, Verificación, Historial | |
 | Ajustes (`settings`) | Ajustes | |
 
-- Móvil (< 600): barra inferior con cinco sitios como mucho: **Inicio · Movimientos · Por venir · Análisis · Más**. En un negocio el cuarto sitio es **Personas**: lo dice la plantilla (`navBar`), no un ajuste. «Más» enseña el resto con todas sus pantallas. «Anotar» flota encima. Con la letra grande no caben cinco nombres: se escribe el del sitio donde estás y los demás quedan en su icono, con su nombre para el lector.
+- Móvil (< 600), arriba (`shell/PhoneTop`): la puerta del espacio (su marca, su nombre y ☰) y, siempre en el mismo orden, la vista en tabla, ⋯ y buscar. Debajo, el título de la pantalla y, al final de esa fila, lo que se crea en ella. Inicio no lleva título: es el espacio. La puerta abre los demás espacios, lo que no cabe en la barra con todas sus pantallas y, al pie, traer y guardar.
+- Móvil, abajo (`shell/PhoneBar`): cuatro sitios y «Anotar». Los cuatro los elige el espacio (la plantilla pone los primeros, `navBar`, y «Barra y menú» los cambia); Inicio está siempre. Si se entra en uno que no está, toma prestado el último mientras dure la visita. Hay dos disposiciones, que se eligen en Apariencia: «Al centro», con «Anotar» entre los cuatro y las pantallas hermanas como pestañas bajo el título, y «Pastilla», con «Anotar» al lado y el título en grande, que abre las hermanas. Al bajar, la cabecera se recoge; con el teclado abierto, la barra se aparta. En un espacio archivado no hay «Anotar».
 - Desde 600: riel con icono y nombre, Ajustes al pie. Desde 1024 se abre y se cierra, y se recuerda.
-- **Insignia:** un número sobre el destino cuando algo espera ahí hoy (un fijo sin registrar, una cuenta en negativo). Lo que puede esperar sale en Inicio, sin número: uno que nunca baja a cero se deja de mirar. «Más» suma los suyos.
+- **Insignia:** un número sobre el destino cuando algo espera ahí hoy (un fijo sin registrar, una cuenta en negativo). Lo que puede esperar sale en Inicio, sin número: uno que nunca baja a cero se deja de mirar. En el teléfono, la puerta suma los de lo que no está en la barra.
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
 - Buscar (`Ctrl K`, `/` o su botón) llega a todo. En el riel va bajo «Anotar», con forma de campo; en el teléfono es la lupa de arriba.
 
@@ -397,9 +398,8 @@ nav: [
 ```
 
 - `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
-- `within`: id de la pantalla que la contiene. Sale en Buscar y en «Más», sin pestaña propia: deja marcada la de la otra. Suscripciones vive así dentro de Fijos.
+- `within`: id de la pantalla que la contiene. Sale en Buscar y detrás de la puerta del teléfono, sin pestaña propia: deja marcada la de la otra. Suscripciones vive así dentro de Fijos.
 - `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir.
-- `fab: false` en la ruta si la pantalla ya tiene su botón principal. En Ajustes y «Más» el botón no sale.
 - Lo que se configura va en `settingsSections`, no en `nav`.
 - Ids, atajos y órdenes repetidos rompen `realRegistry.test.ts`.
 

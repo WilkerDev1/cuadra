@@ -41,3 +41,22 @@ describe('rankOptions', () => {
     expect(exactOption(opts('Peña'), 'PENA')?.label).toBe('Peña');
   });
 });
+
+describe('los otros nombres de una opción', () => {
+  const list = [
+    { value: 'a', label: 'Juan Pérez', aliases: [{ text: 'Juancito del colmado', hint: 'Antes «Juancito del colmado»' }] },
+    { value: 'b', label: 'Juana', hint: 'Ayer' },
+  ];
+  it('se encuentra por un nombre de antes, se dice cuál fue y no se ofrece crearla otra vez', () => {
+    const found = rankOptions(list, 'juancito del colmado', { create: true, value: null });
+    expect(found.rows).toMatchObject([{ value: 'a', label: 'Juan Pérez', hint: 'Antes «Juancito del colmado»' }]);
+    expect(found).toMatchObject({ canCreate: false, initial: 0 });
+    expect(exactOption(list, 'juancito del colmado')?.value).toBe('a');
+  });
+  it('a igual coincidencia, el nombre de ahora va primero y la fila queda como estaba', () => {
+    const found = rankOptions([{ value: 'x', label: 'Maca', aliases: [{ text: 'Juan', hint: 'Antes «Juan»' }] }, list[1]!, { value: 'c', label: 'Juan' }], 'juan', { create: true, value: null });
+    expect(found.rows.map((o) => o.value)).toEqual(['c', 'x', 'b']);
+    expect(found.rows[2]).toBe(list[1]);
+    expect(exactOption([{ value: 'x', label: 'Maca', aliases: [{ text: 'Juan' }] }, { value: 'c', label: 'Juan' }], 'juan')?.value).toBe('c');
+  });
+});

@@ -2,9 +2,9 @@
 export default {
   'backup.nav': 'Respaldo',
   'backup.title': 'Respaldo',
-  'backup.words': 'copia de seguridad, backup, guardar todo, exportar todo, descargar mis datos, no perder nada',
+  'backup.words': 'copia de seguridad, backup, guardar todo, exportar todo, descargar mis datos, no perder nada, llevar a otro aparato, pasar al teléfono nuevo, cambiar de teléfono o de computadora, guardar una copia',
   'backup.reminder': 'Recordar cada',
-  'backup.reminder.words': 'recordar el respaldo, recordatorio, aviso, cada cuánto',
+  'backup.reminder.words': 'recordar el respaldo, recordatorio, aviso, cada cuánto, que me recuerde guardar',
   'backup.reminder.7': 'Semana',
   'backup.reminder.15': 'Quincena',
   'backup.reminder.30': 'Mes',

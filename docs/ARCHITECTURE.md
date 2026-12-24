@@ -2874,7 +2874,6 @@ export interface FeatureRoute {
   presentation?: 'page' | 'sheet' | 'task';        // sheet: hoja inferior en móvil, panel lateral en escritorio; task: a pantalla completa
   behind?: string;                                 // lista natural detrás de una hoja abierta con un enlace directo
   titleKey?: string;
-  fab?: false;                                     // sin el botón flotante «Anotar»
   keepsDraft?: true;                               // hoja con borrador: con algo escrito, pedirle otra cosa (?editar=) pregunta antes
 }
 export interface NavEntry {
@@ -2884,7 +2883,7 @@ export interface NavEntry {
   goKey?: string;                                  // atajo `g` + letra
   within?: string;                                 // id de la pantalla que la contiene: sin pestaña propia
 }
-export interface QuickAction {                      // lo que ofrece el botón "+" (FAB)
+export interface QuickAction {                      // lo que ofrece «Anotar»
   id: string; labelKey: string; icon: LucideIcon; tone: 'in' | 'out' | 'neutral';
   to: string; order: number; shortcut?: string;     // 'e' entrada, 's' salida, 't' transferencia
 }
@@ -2983,7 +2982,6 @@ Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /seguridad                           → auth          contraseña, bloqueo automático, clave de recuperación
 /_ui                                 → _gallery      galería del sistema de diseño (solo dev)
 /e/:wsId                             → home          P-03 Inicio (panel en escritorio, inicio móvil)  ?p=&d=&m=
-/e/:wsId/mas                         → shell         página «Más» (destino de la barra inferior móvil)
 /e/:wsId/cuentas                     → accounts      P-04 Cuentas
 /e/:wsId/cuentas/:accountId          → ledger        P-05 Libro de una cuenta (saldo corrido)
 /e/:wsId/movimientos                 → ledger        Todos los movimientos (filtros, vistas, exportar)  ?periodo=&cuenta=&f=&vista=
@@ -3016,7 +3014,7 @@ Un `:wsId` que no existe muestra «Este espacio no existe» (lo resuelve `AppShe
 Navegación (derivada del registro, sin listas fijas en el shell):
 
 - **Destinos:** ocho y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Cuentas, Personas, Análisis, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
-- **Móvil:** barra inferior de hasta cinco sitios (`useBottomBar`): caben todos o van cuatro y «Más» (`/e/:wsId/mas`). Los cuatro los dice la plantilla del espacio (`navBar` del archivo; por defecto `DEFAULT_NAV_BAR`), y el hueco de un destino sin pantallas lo toma el siguiente. «Más» lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
+- **Móvil:** el marco son dos piezas. `shell/PhoneTop`: la puerta del espacio (`SpaceDoor`), los huecos para las acciones de la página (tabla y ⋯), buscar y, debajo, el título o las pantallas hermanas con el hueco de lo que se crea. `shell/PhoneBar`: cuatro sitios (`useBottomBar`, `BAR_PLACES`) y «Anotar», en una de dos disposiciones (`prefs.phoneBar`: `center` o `pill`). Los cuatro salen del ajuste `nav.bar` del espacio o, si está vacío, de la plantilla (`navBar`; por defecto `DEFAULT_NAV_BAR`); Inicio va siempre y el hueco de un destino sin pantallas lo toma el siguiente. Lo que no cabe está detrás de la puerta (`restGroups`), que es una hoja y no una ruta. `shell/phone.ts` decide, sin pintar, qué sitios se ven, la separación de las pestañas y si hay teclado; `usePhoneFrame` recoge la cabecera al bajar. «Anotar» sale en todas las pantallas de un espacio en el que se puede escribir.
 - **Desde 600 px:** riel con espacio, Anotar, Buscar y los destinos; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Buscar (`shell/CommandPalette`):** el `<dialog>` está siempre montado; lo de dentro, solo abierto. Lo del libro lo trae `useSearch`; lo de la app (acciones, pantallas, ajustes, espacios, tema, bloquear) sale del registro en `palette.ts`. `searchView.ts` junta los dos y decide qué se ve y en qué orden, `searchActions.ts`, qué botones lleva cada cosa (con lo que su ficha deja: `record/verbs.ts`, `dueNow`, el corte de la tarjeta), `searchPlace.ts`, dónde se abre (del botón con `data-search` que esté a la vista), y `searchSeries.ts`, qué se dibuja en la ficha. Los cinco son puros. El `<dialog>` guarda el sitio de la hoja más alta y es transparente; la hoja mide lo que lleva. `SearchDrawing` pregunta por lo marcado con las consultas de siempre (`queryDefs`) y solo cuando el cursor se detiene: nunca retrasa la lista. En el teléfono abrirlo deja en el historial una entrada idéntica (`searchBack.ts`) para que Atrás cierre sin que el router navegue.

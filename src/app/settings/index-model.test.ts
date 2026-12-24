@@ -38,6 +38,29 @@ describe('el buscador de Ajustes', () => {
     expect(first(query)?.key).toBe(key);
   });
 
+  // Como lo diría la gente (AJUSTES §5), no como se llama la pantalla.
+  it.each([
+    ['pasar al teléfono nuevo', 'section:root:backup'],
+    ['guardar una copia', 'section:root:backup'],
+    ['que me recuerde guardar', 'setting:backup.reminder'],
+    ['que no me vean el dinero', 'setting:security.hideAmounts'],
+    ['prestarle el celular al empleado', 'setting:security.lend'],
+    ['letras más grandes', 'setting:appearance.text'],
+    ['pantalla negra', 'setting:appearance.theme'],
+    ['fecha al revés', 'setting:formats.date'],
+    ['subir mi excel', 'section:workspace:import'],
+    ['que empiece la quincena el 15', 'setting:periods.start'],
+    ['que el concepto no sea obligatorio', 'setting:capture.fields'],
+    ['agregar una categoría', 'section:workspace:fields'],
+    ['cuánto es el itbis', 'section:workspace:taxes'],
+    ['borrar el negocio', 'section:workspace:space'],
+    ['qué versión tengo', 'section:root:about'],
+    ['actualizar', 'section:root:about'],
+    ['reportar', 'setting:about.report'],
+  ])('«%s», dicho a su manera, también', (query, key) => {
+    expect(first(query, ['taxes'])?.key).toBe(key);
+  });
+
   it('«quitar facturas» lleva al módulo, esté puesto o no', () => {
     expect(first('quitar facturas', ['invoices'], [invoices])?.key).toBe('module:invoices');
     expect(first('quitar facturas', [], [invoices])?.key).toBe('module:invoices');

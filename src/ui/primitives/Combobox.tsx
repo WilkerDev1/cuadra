@@ -1,6 +1,6 @@
 // Buscar o crear al vuelo: la misma pieza para persona, categoría, cuenta y cualquier lista. Escribir filtra; Enter
 // elige; si no existe, la última fila la crea. Nunca abre un diálogo.
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown, Plus, Search, X } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx, htmlAttrs, supports } from '../lib';
@@ -11,6 +11,8 @@ import { OptionBody, OptionMark, type SelectOption } from './options';
 export interface ComboOption extends SelectOption {
   /** Cuántas veces se ha usado: lo más usado sale primero. */
   uses?: number;
+  /** Otros nombres por los que se la busca; `hint` ocupa la segunda línea cuando es por él que sale. */
+  aliases?: readonly { text: string; hint?: ReactNode }[];
 }
 
 export interface ComboboxProps {
