@@ -3,6 +3,7 @@
 import { attentionAmount, attentionSide, monthKey, shiftMonth, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
+import { clientName } from '../proposals/who';
 import { hasScreen } from '../registry/entities';
 import { hrefFor, payCardPath } from '../registry/links';
 import type { DestinationId } from '../registry/types';
@@ -119,6 +120,8 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
       return plain(it.facts['daysSince'] === undefined ? t(`${key}.never`) : t(`${key}.last`, { age: ageText(Number(it.facts['daysSince'])).toLocaleLowerCase(getLocale()) }));
     case 'filing_due':
       return plain(it.facts['confirmed'] === 1 ? dueText(it.date, today, t) : t(`${key}.confirm`), t(key, { name: items.length === 1 ? t(`fiscal.obligation.${it.facts['obligation']}`) : names(items.map(obligationName)), period: monthLabel(String(it.facts['period']), today) }));
+    case 'proposal_waiting':
+      return plain(null, t(key, { ...facts(it), name: clientName(String(it.facts['name']), t) || t('assistant.someone') }));
     default:
       return plain();
   }

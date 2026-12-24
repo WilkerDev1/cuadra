@@ -1,18 +1,5 @@
 /* Conexiones con otras IA. El marco y las filas son los de Ajustes; aquí, el icono de cada programa y la hoja. Solo tokens. */
 
-/* ---------- El icono: su ficha se ablanda mientras espera y florece al conectarse ---------- */
-.cx-mark { --size: 2.5rem; position: relative; isolation: isolate; flex: none; display: inline-grid; place-items: center; inline-size: var(--size); block-size: var(--size); color: var(--c-on-surface); transition: color var(--motion-effects); }
-.cx-mark::before {
-  content: ""; position: absolute; z-index: -1; inset: 0;
-  background: var(--c-surface-container-highest); clip-path: var(--morph-square);
-  transition: clip-path var(--motion-spatial), background-color var(--motion-effects);
-}
-.cx-mark svg { inline-size: 50%; block-size: 50%; }
-.cx-mark[data-state] { color: var(--c-on-primary-container); }
-.cx-mark[data-state]::before { background: var(--c-primary-container); }
-.cx-mark[data-state="on"]::before { clip-path: var(--morph-clover); }
-.cx-mark[data-state="waiting"]::before { animation: ui-morph 6.4s var(--ease-spatial) infinite; }
-
 /* ---------- Espacios ---------- */
 .cx-space { display: inline-flex; align-items: center; gap: var(--s-3); min-inline-size: 0; vertical-align: middle; }
 .cx-space__name { min-inline-size: 0; overflow-wrap: anywhere; }
@@ -59,7 +46,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   @keyframes cx-arrive {}
-  .cx-mark[data-state="waiting"]::before { animation: none; }
   .cx-hero[data-on] .cx-mark { animation: none; }
 }
-@media (forced-colors: active) { .cx-mark { border: 1px solid CanvasText; } }

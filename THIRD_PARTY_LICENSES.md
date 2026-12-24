@@ -125,7 +125,7 @@ Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1
 - Parte de los iconos de Lucide derivan de Feather (MIT).
 - El `LICENSE` del paquete lleva el aviso "Copyright (c) 2026 Lucide Icons and Contributors" y, para los iconos derivados de Feather, el aviso MIT de ese proyecto.
 
-### Iconos de otros programas (`src/features/connections/glyphs.ts`)
+### Iconos de otros programas (`src/app/proposals/glyphs.ts`)
 
 - Claude, Claude Code, ChatGPT (OpenAI) y Antigravity: trazos de Lobe Icons (`@lobehub/icons-static-svg` 1.107.0), licencia MIT, Copyright (c) 2023 LobeHub (https://github.com/lobehub/lobe-icons).
 - T3 Code: trazo de su repositorio, licencia MIT, Copyright (c) 2026 T3 Tools Inc. (https://github.com/pingdotgg/t3code).

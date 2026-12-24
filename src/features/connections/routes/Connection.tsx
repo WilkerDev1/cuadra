@@ -15,7 +15,7 @@ import { formatDayHeader, getLocale } from '../../../i18n/format';
 import { Button, Dialog, EmptyState, List, ListGroup, ListItem, setNavDirection, Skeleton, SpaceMark } from '../../../ui';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { ConnectSheet, type Made } from '../components/ConnectSheet';
-import { ProgramMark } from '../components/ProgramMark';
+import { ProgramMark } from '../../../app/proposals/ProgramMark';
 import { SpaceName } from '../components/SpaceName';
 import { useAgo } from '../components/useAgo';
 import { useConnections, useOutgoing } from '../data';

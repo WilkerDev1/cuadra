@@ -57,7 +57,6 @@ describe('funciones', () => {
   /** Del núcleo y sin pantalla todavía. Al usarla, se quita. */
   const PENDING: Partial<Record<keyof Cuadra, readonly string[]>> = {
     accounts: ['get'],
-    agentProposals: ['accept', 'discard', 'get', 'list', 'review'], // las tarjetas de lo propuesto
     attachments: ['counts'],
     attention: ['closing'],
     backup: ['copyBefore', 'read'],
@@ -87,7 +86,7 @@ describe('funciones', () => {
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
-    agentProposals: ['recent', 'recording', 'save', 'setReply', 'spent', 'usualLimit'], // lo que anota un asistente (core/agent/write.ts)
+    agentProposals: ['recent', 'recording', 'save', 'setReply', 'spent'], // lo que anota un asistente (core/agent/write.ts)
     audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
     // La forma corta de `save` (una clase, una cuenta): la hoja manda filas de cualquier clase.

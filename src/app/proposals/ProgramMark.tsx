@@ -1,7 +1,9 @@
 import { Bot, Plus, SquareTerminal } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { GLYPHS } from '../glyphs';
-import { TERMINAL } from '../logic';
+import { GLYPHS } from './glyphs';
+import { TERMINAL } from './who';
+import './proposals.css';
+
 
 /** La ficha de la fila que añade otro. */
 export const ADD = 'add';

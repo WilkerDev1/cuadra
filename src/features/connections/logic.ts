@@ -1,4 +1,5 @@
 import type { AgentProgram, AgentTerminal, Connection, Outgoing } from '../../core';
+import { TERMINAL } from '../../app/proposals/who';
 import { toIsoDate } from '../../core/dates';
 import { getLocale } from '../../i18n/format';
 
@@ -33,7 +34,7 @@ export function byDay(out: readonly Outgoing[]): { day: string; rows: Outgoing[]
   return days;
 }
 
-export const TERMINAL = 'terminal';
+export { TERMINAL };
 export const OTHER = 'other';
 
 /** Una fila de la lista: algo que ya está conectado, o algo que se puede conectar. */

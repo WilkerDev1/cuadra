@@ -435,7 +435,7 @@ function casesFor(): Cases {
       build: each((w) => (['summary', 'detailed'] as const).map((form) => reportsDefs.build(w.id, k.cuadra.reports.preset(form, YEAR)))),
     },
     auditDefs: { history: each((w) => auditDefs.history(w.id, {}, 50)) },
-    connectionDefs: { list: [connectionDefs.list()], outgoing: [connectionDefs.outgoing(connected)] },
+    connectionDefs: { outgoing: [connectionDefs.outgoing(connected)] },
   };
 }
 
