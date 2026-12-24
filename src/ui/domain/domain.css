@@ -376,6 +376,11 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 .ui-sum__name { font: var(--type-label-md); color: var(--c-on-surface-variant); }
 [aria-pressed="true"] > .ui-sum__name { color: inherit; }
 .ui-sum__part-row > .ui-amount { grid-column: 2; justify-self: start; align-items: flex-start; font: var(--type-label-lg-em); font-stretch: var(--wd-table); font-variant-numeric: var(--num); }
+/* Un dibujo propio, a todo lo ancho entre las cifras y sus partes. */
+.ui-sums__drawing { grid-row: 2; grid-column: 1 / -1; min-inline-size: 0; }
+[data-drawn] > .ui-sum > .ui-sum__parts { display: flex; }
+[data-drawn] > .ui-sum:nth-child(1) { grid-column: 1; }
+[data-drawn] > .ui-sum:nth-child(2) { grid-column: 2; }
 /* Con sitio, cada cifra entera en su mitad y sus partes siempre a la vista. */
 @container sums (width >= 38rem) {
   .ui-sums__grid { column-gap: var(--s-10); }
