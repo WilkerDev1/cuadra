@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import type { FillContext } from '../../../core';
+import { countSheet, gapOf, partsOf } from './count';
+import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from './grid';
+import { COL_ACCOUNT, COL_KIND, readLine, readRow, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
+
+const TODAY = '2026-12-24';
+const list = (id: string, label: string, role: string, options: Array<[string, string, ('in' | 'out')?]>): ListField =>
+  ({
+    id, workspaceId: 'w', key: null, label, role, type: 'list', active: true, appliesTo: 'both', sortOrder: 0,
+    options: options.map(([oid, l, side], i) => ({ id: oid, fieldId: id, key: null, label: l, color: null, active: true, mergedIntoId: null, appliesTo: side ?? 'both', sortOrder: i })),
+  }) as unknown as ListField;
+const category = list('cat', 'Categoría', 'category', [['ventas', 'Ventas', 'in'], ['fiados', 'Cobros de crédito', 'in'], ['otros-in', 'Otros', 'in'], ['mercancia', 'Mercancía', 'out'], ['suministros', 'Suministros', 'out'], ['otros-out', 'Otros', 'out']]);
+const person = list('per', 'Persona', 'contact', [['alm', 'Almacenes del Norte']]);
+const fields = [category, person];
+const accounts = [
+  { id: 'caja', name: 'Caja', type: 'cash' as const, archivedAt: null },
+  { id: 'banco', name: 'Banco', type: 'bank' as const, archivedAt: null },
+];
+const shared = { accountId: 'caja', date: '2026-12-23', values: {} };
+const ctx: SheetContext = {
+  today: TODAY, locale: 'es-DO', minorDigits: 2, required: [], accounts, fields, shared,
+  kindWord: (k) => (k === 'income' ? 'Entrada' : 'Salida'), transferWord: (a, b) => `De ${a} a ${b}`,
+};
+const habits = [
+  { description: 'Hielo para la nevera', uses: 9, kind: 'expense', accountId: 'banco', lastValues: { cat: { type: 'list', optionId: 'suministros' } }, last: '2026-12-20' },
+  { description: 'Ventas de la tarde', uses: 9, kind: 'income', accountId: 'caja', lastValues: { cat: { type: 'list', optionId: 'ventas' } }, last: '2026-12-20' },
+] satisfies FillContext['habits'];
+const money = (minor: number) => (minor / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+const line: LineContext = { today: TODAY, currency: { code: 'DOP', minorDigits: 2 }, accounts, fields, fill: { habits, fields, accounts }, accountId: 'caja', kind: 'expense', money, yes: 'sí', no: 'no' };
+
+let seq = 0;
+const row = (cells: Record<string, string>, more: Partial<SheetRow> = {}): SheetRow => ({ id: `r${(seq += 1)}`, cells, ...more });
+const written = (text: string, more: Partial<LineContext> = {}): SheetRow[] => readLine(text, { ...line, ...more }).map((c) => row({}, c));
+const closing = (rice: string): SheetRow[] =>
+  ['+ventas de la mañana 8450', 'ventas de la tarde 11200', '+cobro de fiados 1300', `arroz y habichuelas almacenes del norte ${rice}`, 'hielo 350', 'depósito 12000 a banco'].flatMap((t) => written(t));
+
+describe('un renglón escrito a mano', () => {
+  it('pone cada cosa en su celda y toma de la costumbre la categoría, no la cuenta', () => {
+    const [r] = written('hielo 350');
+    expect(r?.cells).toEqual({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Hielo', [COL_AMOUNT]: '350.00', cat: 'Suministros' });
+    expect(r?.usual).toEqual(['cat']);
+    // «Hielo para la nevera» se pagó con Banco: aquí manda la cuenta de todas, que está a la vista.
+    expect(readRow(written('hielo para la nevera 350')[0]!, ctx).accountId).toBe('caja');
+  });
+  it('lo que ya se sabe que entra, entra; salvo que la persona acabe de decir lo contrario', () => {
+    expect(written('ventas de la tarde 11200')[0]?.cells[COL_KIND]).toBe('income');
+    expect(written('hielo 350', { kind: 'income', kindSaid: true })[0]?.cells[COL_KIND]).toBe('income');
+  });
+  it('+ y − delante dicen si entra o sale', () => {
+    expect(written('+propina 200')[0]?.cells).toMatchObject({ [COL_KIND]: 'income', [COL_DESCRIPTION]: 'Propina' });
+    expect(written('- propina 200', { kind: 'income' })[0]?.cells[COL_KIND]).toBe('expense');
+  });
+  it('un depósito a otra cuenta es una transferencia desde la de todas', () => {
+    const [r] = written('depósito 12000 a banco');
+    expect(r?.cells).toMatchObject({ [COL_KIND]: 'transfer', [COL_ACCOUNT]: '→ Banco', [COL_AMOUNT]: '12,000.00' });
+    expect(readRow(r!, ctx).draft).toEqual({ kind: 'transfer', fromAccountId: 'caja', toAccountId: 'banco', amountMinor: 1_200_000, date: '2026-12-23', description: 'Depósito' });
+  });
+  it('varias cosas en un renglón son varias filas; un número suelto entre comas, no', () => {
+    expect(written('pan 100, leche 200').map((r) => r.cells[COL_AMOUNT])).toEqual(['100.00', '200.00']);
+    expect(written('gasolina 1,500')).toHaveLength(1);
+  });
+  it('solo el monto también vale: se llama como su tipo', () => {
+    expect(readRow(written('350')[0]!, ctx)).toMatchObject({ state: 'ok', description: 'Salida', minor: 35_000 });
+  });
+});
+
+describe('una fila', () => {
+  it('hereda la cuenta, la fecha y lo que se diga para todas; lo suyo manda', () => {
+    const all = { ...ctx, shared: { ...shared, values: { per: 'Almacenes del Norte' } } };
+    expect(readRow(row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '100' }), all)).toMatchObject({ accountId: 'caja', date: '2026-12-23', values: { per: { optionId: 'alm' } }, own: { date: false, account: false } });
+    expect(readRow(row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '100', [COL_ACCOUNT]: 'Banco', [COL_DATE]: 'hoy' }), all)).toMatchObject({ accountId: 'banco', date: TODAY, own: { date: true, account: true } });
+  });
+  it('lo de todas que no vale para su tipo se queda fuera sin marcar la fila', () => {
+    const all = { ...ctx, shared: { ...shared, values: { cat: 'Mercancía' } } };
+    expect(readRow(row({ [COL_KIND]: 'income', [COL_AMOUNT]: '100' }), all)).toMatchObject({ state: 'ok', values: {} });
+  });
+  it('dos categorías con el mismo nombre: la de su tipo', () => {
+    expect(readRow(row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '1', cat: 'Otros' }), ctx).values).toEqual({ cat: { type: 'list', optionId: 'otros-out' } });
+    expect(readRow(row({ [COL_KIND]: 'income', [COL_AMOUNT]: '1', cat: 'Otros' }), ctx).values).toEqual({ cat: { type: 'list', optionId: 'otros-in' } });
+  });
+  it('distingue lo que falta de lo que no vale, y la propuesta de lo confirmado', () => {
+    expect(readRow(row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Luz' }), ctx).state).toBe('lacks');
+    expect(readRow(row({ [COL_KIND]: 'expense', [COL_AMOUNT]: 'dos mil' }), ctx).state).toBe('bad');
+    expect(readRow(row({ [COL_KIND]: 'transfer', [COL_AMOUNT]: '5' }), ctx)).toMatchObject({ state: 'lacks', issues: [{ col: COL_ACCOUNT, issue: 'to' }] });
+    expect(readRow(row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '5' }, { ask: true }), ctx)).toMatchObject({ state: 'ask', draft: null });
+    expect(readRow(row({ [COL_KIND]: 'expense' }), ctx).state).toBe('blank');
+  });
+  it('las cuentas de una transferencia se escriben juntas', () => {
+    expect(splitRoute('Caja → Banco')).toEqual({ from: 'Caja', to: 'Banco' });
+    expect(splitRoute('> ban')).toEqual({ from: '', to: 'ban' });
+    expect(splitRoute('Banco')).toEqual({ from: 'Banco', to: null });
+    expect(readRow(row({ [COL_AMOUNT]: '5', [COL_ACCOUNT]: 'Banco > caja' }), ctx)).toMatchObject({ kind: 'transfer', accountId: 'banco', toId: 'caja' });
+    expect(readRow(row({ [COL_AMOUNT]: '5', [COL_ACCOUNT]: '→ Caja' }), ctx).issues).toEqual([{ col: COL_ACCOUNT, issue: 'same' }]);
+  });
+});
+
+describe('cambiar una fila', () => {
+  it('escribir un dato lo hace de la persona; escribir el monto confirma la propuesta', () => {
+    const r = row({ [COL_AMOUNT]: '5', cat: 'Suministros' }, { usual: ['cat'], ask: true });
+    expect(writeCell(r, 'cat', 'Mercancía')).toMatchObject({ ask: true });
+    expect(writeCell(r, 'cat', 'Mercancía').usual).toBeUndefined();
+    expect(writeCell(r, COL_AMOUNT, '6').ask).toBeUndefined();
+  });
+  it('cambiar el tipo quita lo que ya no vale', () => {
+    const r = row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '5', cat: 'Suministros', per: 'Almacenes del Norte' });
+    expect(writeKind(r, 'income', fields, ctx).cells).toEqual({ [COL_KIND]: 'income', [COL_AMOUNT]: '5', per: 'Almacenes del Norte' });
+    const moved = writeKind(r, 'transfer', fields, ctx).cells;
+    expect(moved).toEqual({ [COL_KIND]: 'transfer', [COL_AMOUNT]: '5', [COL_ACCOUNT]: '' });
+    expect(writeKind(row({ [COL_KIND]: 'transfer', [COL_ACCOUNT]: 'Banco → Caja' }), 'income', fields, ctx).cells[COL_ACCOUNT]).toBe('Banco');
+  });
+  it('lo escrito en el concepto se reparte, sin tocar lo que ya estaba puesto', () => {
+    expect(spread(row({ [COL_DESCRIPTION]: 'hielo 350' }), line).cells).toMatchObject({ [COL_DESCRIPTION]: 'Hielo', [COL_AMOUNT]: '350.00', cat: 'Suministros' });
+    const kept = spread(row({ [COL_DESCRIPTION]: 'Factura 1234', [COL_AMOUNT]: '90', cat: 'Mercancía' }), line);
+    expect(kept.cells).toMatchObject({ [COL_DESCRIPTION]: 'Factura 1234', [COL_AMOUNT]: '90', cat: 'Mercancía' });
+  });
+  it('el monto queda como se lee', () => {
+    expect(tidyAmount('1500+350', 'es-DO', 2, money)).toBe('1,850.00');
+    expect(tidyAmount('dos mil', 'es-DO', 2, money)).toBe('dos mil');
+  });
+});
+
+describe('el cierre de caja contra su papel', () => {
+  const read = (rows: SheetRow[]) => rows.map((r) => readRow(r, ctx));
+  it('entradas menos salidas menos lo que se pasó a otra cuenta', () => {
+    const count = countSheet(read(closing('4600')), 'caja');
+    expect(count).toMatchObject({ inMinor: 2_095_000, outMinor: 495_000, movedMinor: -1_200_000, sumMinor: 400_000, ready: 6, oneSide: false });
+    expect(gapOf(count, 220_000)).toEqual({ state: 'over', minor: 180_000 });
+    expect(gapOf(countSheet(read(closing('6400')), 'caja'), 220_000).state).toBe('square');
+  });
+  it('no cuadra mientras quede una fila sin terminar, aunque la suma dé', () => {
+    const rows = [...closing('6400'), row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Funda' })];
+    expect(gapOf(countSheet(read(rows), 'caja'), 220_000).state).toBe('pending');
+  });
+  it('solo entradas o solo salidas van sin signo; un papel sin filas no dice nada', () => {
+    expect(countSheet(read([...written('pan 100, leche 200')]), 'caja')).toMatchObject({ sumMinor: 30_000, oneSide: true });
+    expect(countSheet(read(closing('6400')), 'caja', 'in').sumMinor).toBe(2_095_000);
+    expect(countSheet(read(closing('6400')), 'caja', 'out').sumMinor).toBe(675_000);
+    expect(gapOf(countSheet([], 'caja'), 0).state).toBe('none');
+  });
+  it('de qué es lo que va: el depósito aparte, con las filas de cada parte', () => {
+    const parts = partsOf(read(closing('6400')), 'caja', 'cat');
+    expect(parts.map((p) => [p.side, p.optionId ?? p.toId, p.minor, p.rowIds.length])).toEqual([
+      ['in', 'ventas', 1_965_000, 2], ['in', null, 130_000, 1], ['out', null, -640_000, 1], ['out', 'suministros', -35_000, 1], ['moved', 'banco', -1_200_000, 1],
+    ]);
+  });
+});
