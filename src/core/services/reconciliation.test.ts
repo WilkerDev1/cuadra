@@ -227,6 +227,31 @@ describe('emparejar', () => {
     expect(await R().get(id)).toEqual(v);
   });
 
+  it('a mano se llega a cualquier movimiento libre de la cuenta, por viejo que sea', async () => {
+    await opening(1_000_000, '2025-01-01');
+    const old = await add('2025-02-10', -80_000, 'Cheque del taller', {});
+    await add('2026-06-08', -79_000, 'Café y jabón');
+    await add('2026-06-12', 80_000, 'Reembolso');
+    await add('2026-06-12', -4_200, 'Luz');
+    await add('2026-06-12', -80_000, 'De otra cuenta', {}, cash);
+    const v = await start({ source: csv(1_000_000, [['2026-06-12', -80_000, 'CHEQUE 0042'], ['2026-06-12', -4_200, 'PAGO LUZ']]) });
+    const id = v.statement.id;
+    const cheque = line(v, 'CHEQUE');
+    expect(v.missing.map((m) => m.id)).not.toContain(old);
+    const ids = async (opts: { text?: string; limit?: number } = {}) => (await R().candidates(id, cheque.id, { limit: 40, ...opts })).list.map((m) => m.description);
+
+    // Justo ese monto, luego el mismo sentido y al final lo contrario. Lo ya conciliado y lo de otra cuenta, no.
+    expect(await ids()).toEqual(['Cheque del taller', 'Café y jabón', 'Reembolso']);
+    expect(await R().candidates(id, cheque.id, { limit: 1 })).toMatchObject({ list: [{ id: old }], total: 3 });
+    expect(await ids({ text: 'CAFE jab' })).toEqual(['Café y jabón']);
+    expect(await ids({ text: '790.0' })).toEqual(['Café y jabón']);
+    expect(await ids({ text: '100%' })).toEqual([]);
+    expect(await codeOf(R().candidates(id, 'no-existe', { limit: 1 }))).toBe('not_found');
+
+    await R().match(id, [{ lineIds: [cheque.id], transactionIds: [old] }]);
+    expect(line(await R().get(id), 'CHEQUE')).toMatchObject({ state: 'matched', movements: [{ id: old }] });
+  });
+
   it('un depósito que junta varias ventas', async () => {
     await opening(100_000);
     const sales = [await add('2026-06-10', 12_345, 'Venta mostrador'), await add('2026-06-10', 23_456, 'Venta mostrador'), await add('2026-06-11', 34_567, 'Venta mostrador')];

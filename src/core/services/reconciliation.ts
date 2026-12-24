@@ -22,6 +22,7 @@ import { proposeForLines, readable, type DebtCandidate, type LineProposal, type 
 import { readStatement, type StatementSource } from '../statements/read';
 import type { ParsedLine, ParsedStatement, StatementLayout, StatementNote, StatementTable } from '../statements/types';
 import type { TaxInput } from '../tax-math';
+import { escapeLike, searchTerms } from '../text';
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -195,6 +196,11 @@ export interface ReconciliationService {
   get(id: Id): Promise<StatementView>;
   /** La que está abierta en esa cuenta. */
   current(accountId: Id): Promise<StatementView | null>;
+  /**
+   * Con qué se puede emparejar a mano una línea: lo de la cuenta que no está en ninguna conciliación, por viejo que sea,
+   * de lo más parecido a lo menos. Con `text`, lo que lo lleva en el nombre, en las notas o en el monto.
+   */
+  candidates(id: Id, lineId: Id, opts: { text?: string; limit: number }): Promise<{ list: StatementMovement[]; total: number }>;
   /** Empareja. Una línea con varios movimientos o un movimiento con varias líneas; tienen que sumar lo mismo. */
   match(id: Id, pairs: ReadonlyArray<{ lineIds: Id[]; transactionIds: Id[] }>): Promise<Mutation<StatementSummary>>;
   /** Deshace la pareja de esas líneas. Los movimientos se quedan en el libro. */
@@ -405,6 +411,36 @@ async function loadFree(tx: SqlExecutor, accountId: Id, from: IsoDate | null, to
      FROM transactions t WHERE ${FREE} AND t.date BETWEEN ? AND ? ORDER BY t.date DESC, t.seq DESC LIMIT ?`,
     [accountId, from ?? '1900-01-01', to, limit],
   );
+}
+
+/**
+ * Lo libre de la cuenta para una línea: primero lo que es justo ese monto, luego lo que va en el mismo sentido y, dentro,
+ * lo más cercano en fecha.
+ */
+async function loadAlike(tx: SqlExecutor, core: Core, line: Pick<LineCore, 'amountMinor' | 'date'>, text: string, limit: number): Promise<{ list: StatementMovement[]; total: number }> {
+  const where: string[] = [];
+  const asked: SqlValue[] = [];
+  const terms = searchTerms(text);
+  if (terms.length > 0) {
+    const named = terms.map(() => "t.search_text LIKE ? ESCAPE '\\'").join(' AND ');
+    asked.push(...terms.map((q) => `%${escapeLike(q)}%`));
+    const digits = text.replace(/[^\d.]/g, '');
+    if (digits.length > 1) {
+      const ws = await tx.get<WorkspaceRecord>(`SELECT ${selectColumns('workspaces')} FROM workspaces WHERE id = ?`, [core.row.workspace_id]);
+      const places = toCurrency(ws!).minorDigits;
+      const unit = 10 ** places;
+      const amount = places === 0 ? 't.amount_minor' : `(t.amount_minor / ${unit}) || '.' || substr('${'0'.repeat(places)}' || (t.amount_minor % ${unit}), -${places})`;
+      where.push(`((${named}) OR instr(${amount}, ?) > 0)`);
+      asked.push(digits);
+    } else where.push(`(${named})`);
+  }
+  const rows = await tx.all<MovementRow & { total: number }>(
+    `SELECT ${MOVEMENT}, COUNT(*) OVER () AS total FROM transactions t
+     WHERE ${[FREE, 't.date <= ?', ...where].join(' AND ')}
+     ORDER BY CASE WHEN ${SIGNED} = ? THEN 0 WHEN (${SIGNED} < 0) = (? < 0) THEN 1 ELSE 2 END, ABS(julianday(t.date) - julianday(?)), t.seq DESC LIMIT ?`,
+    [core.account.id, addDays(core.row.through_date, DAYS_AHEAD), ...asked, line.amountMinor, line.amountMinor, line.date, limit],
+  );
+  return { list: rows.map(toMovement), total: Number(rows[0]?.total ?? 0) };
 }
 
 interface Candidates {
@@ -992,6 +1028,12 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
       readTx(deps, async (tx) => {
         const open = await tx.get<{ id: string }>("SELECT id FROM statements WHERE account_id = ? AND status = 'open'", [accountId]);
         return open === undefined ? null : loadView(tx, open.id, deps.clock.today());
+      }),
+
+    candidates: (id, lineId, opts) =>
+      readTx(deps, async (tx) => {
+        const core = await loadCore(tx, id);
+        return loadAlike(tx, core, linesOf(core, [lineId])[0]!, opts.text ?? '', opts.limit);
       }),
 
     match: (id, pairs) =>

@@ -1,21 +1,21 @@
 // Emparejar a mano: una línea del banco y los movimientos que la suman, con lo que falta para dar igual siempre a la
 // vista. En ancho va al lado de la mesa; en el teléfono es un paso, y al terminar se vuelve.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { pairGap, type Id, type StatementLineView, type StatementView } from '../../../core';
+import { pairGap, type Id, type StatementLineView, type StatementMovement, type StatementView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Input, KindBadge, List, ListItem, MovementRow, SheetSave, Skeleton } from '../../../ui';
 import { useHistory } from '../components/useHistory';
 import { useRowName } from '../components/useRowName';
 import { openLines } from '../logic/desk';
-import { candidatesFor, linesBeside, search } from '../logic/pair';
+import { linesBeside } from '../logic/pair';
 import '../reconcile.css';
 
 /** Los que se enseñan de entrada, del más parecido al menos: del libro y, si hacen falta, otras líneas del banco. */
@@ -37,36 +37,48 @@ export function Component() {
 
 function Pair({ view: v, line }: { view: StatementView; line: StatementLineView }) {
   const t = useT();
+  const ws = useWorkspaceId();
   const sheet = useSheet();
   const cuadra = useCuadra();
   const history = useHistory(v.statement.id, () => undefined);
   const today = useToday();
   const rowName = useRowName(today);
   const currency = useCurrency();
-  const money = useMoneyFormat({ reveal: true });
   const [query, setQuery] = useState('');
   const [bookShown, setBookShown] = useState(SHOWN);
   const [busy, setBusy] = useState(false);
-  const [chosen, setChosen] = useState<ReadonlySet<Id>>(() => new Set(line.state === 'differs' ? line.movements.filter((m) => !m.voided).map((m) => m.id) : []));
+  /** Con lo que ya va esta línea: se ofrece aunque no esté libre. */
+  const own = line.state === 'differs' ? line.movements.filter((m) => !m.voided) : [];
+  const [chosen, setChosen] = useState<ReadonlyMap<Id, StatementMovement>>(() => new Map(own.map((m) => [m.id, m])));
   /** Otras líneas del banco que van con el mismo movimiento. */
   const [beside, setBeside] = useState<ReadonlySet<Id>>(new Set());
   const [besideShown, setBesideShown] = useState(BESIDE);
 
-  const all = useMemo(() => candidatesFor(line, [...v.missing, ...(line.state === 'differs' ? line.movements : [])]), [v.missing, line]);
-  const found = useMemo(() => search(all, query, (m) => money(Math.abs(m.amountMinor))), [all, query, money]);
-  const picked = all.filter((m) => chosen.has(m.id));
+  const text = query.trim();
+  const { data: found } = useCuadraQuery({ ...queryDefs.statementCandidates(ws, v.statement.id, line.id, { text, limit: bookShown }), keepPrevious: true });
+  const free = found?.list ?? [];
+  const listed = new Map([...own, ...free].map((m) => [m.id, m]));
+  const picked = [...chosen.values()].map((m) => listed.get(m.id) ?? m);
   // Lo elegido no desaparece al buscar otra cosa.
-  const shown = [...found.slice(0, bookShown), ...picked.filter((m) => found.indexOf(m) < 0 || found.indexOf(m) >= bookShown)];
+  const shown = [...own, ...free, ...picked.filter((m) => !listed.has(m.id))];
+  const nothing = text === '' && found?.total === 0 && shown.length === 0;
   const others = linesBeside(line, openLines(v).filter((l) => l.id !== line.id && l.state === 'pending'));
   const lines = [line, ...others.filter((l) => beside.has(l.id))];
   const gap = pairGap(lines, picked);
   // Un depósito que el banco partió en dos: con un solo movimiento elegido que se pasa, las otras líneas pueden completarlo.
   const offerLines = beside.size > 0 || (picked.length === 1 && gap.differenceMinor !== 0 && Math.abs(picked[0]!.amountMinor) > Math.abs(line.amountMinor));
-  const flip = (set: ReadonlySet<Id>, id: Id) => {
-    const next = new Set(set);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  };
+  const flip = (m: StatementMovement) =>
+    setChosen((before) => {
+      const next = new Map(before);
+      if (!next.delete(m.id)) next.set(m.id, m);
+      return next;
+    });
+  const flipLine = (id: Id) =>
+    setBeside((before) => {
+      const next = new Set(before);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const { setDirty } = sheet;
   useEffect(() => setDirty(false), [setDirty]);
 
@@ -100,11 +112,23 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
         </span>
         <AmountText minor={line.amountMinor} currency={currency} size="l" kind={line.amountMinor < 0 ? 'expense' : 'income'} />
       </div>
-      {all.length === 0 ? (
+      {found === undefined ? (
+        <Skeleton rows={6} />
+      ) : nothing ? (
         <p className="t-meta">{t('reconciliation.pair.empty')}</p>
       ) : (
         <>
-          <Input type="search" value={query} placeholder={t('reconciliation.pair.search')} aria-label={t('reconciliation.pair.search')} autoComplete="off" onChange={(e) => setQuery(e.currentTarget.value)} />
+          <Input
+            type="search"
+            value={query}
+            placeholder={t('reconciliation.pair.search')}
+            aria-label={t('reconciliation.pair.search')}
+            autoComplete="off"
+            onChange={(e) => {
+              setQuery(e.currentTarget.value);
+              setBookShown(SHOWN);
+            }}
+          />
           {shown.length === 0 ? <p className="t-meta">{t('reconciliation.pair.none')}</p> : null}
           <List label={t('reconciliation.pair.book')}>
             {shown.map((m) => (
@@ -118,13 +142,13 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
                   minor={Math.abs(m.amountMinor)}
                   currency={currency}
                   wrap
-                  mark={{ checked: chosen.has(m.id), picking: true, onToggle: () => setChosen((s) => flip(s, m.id)) }}
-                  onOpen={() => setChosen((s) => flip(s, m.id))}
+                  mark={{ checked: chosen.has(m.id), picking: true, onToggle: () => flip(m) }}
+                  onOpen={() => flip(m)}
                 />
               </div>
             ))}
           </List>
-          <ShowMore left={found.length - bookShown} onMore={() => setBookShown((n) => n + MORE)} />
+          <ShowMore left={found.total - free.length} onMore={() => setBookShown((n) => n + MORE)} />
         </>
       )}
       {!offerLines || others.length === 0 ? null : (
@@ -142,8 +166,8 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
                   lead={<KindBadge kind={l.amountMinor < 0 ? 'expense' : 'income'} iconOnly size="mark" />}
                   meta={formatShortDate(l.date, today)}
                   trailing={<AmountText minor={l.amountMinor} currency={currency} kind={l.amountMinor < 0 ? 'expense' : 'income'} />}
-                  mark={{ checked: beside.has(l.id), picking: true, onToggle: () => setBeside((s) => flip(s, l.id)) }}
-                  onOpen={() => setBeside((s) => flip(s, l.id))}
+                  mark={{ checked: beside.has(l.id), picking: true, onToggle: () => flipLine(l.id) }}
+                  onOpen={() => flipLine(l.id)}
                 />
               </div>
             ))}
@@ -151,7 +175,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
           <ShowMore left={others.length - besideShown} onMore={() => setBesideShown((n) => n + MORE)} />
         </section>
       )}
-      {all.length === 0 ? null : (
+      {found === undefined || nothing ? null : (
         <SheetSave>
           <div className="rec-pair__foot">
             <p className="rec-pair__gap" role="status" data-even={state === 'even' || undefined} data-idle={picked.length === 0 || undefined}>

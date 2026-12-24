@@ -185,7 +185,12 @@ test('lo emparejado a mano entra en la misma cola: Z deshace eso, no lo anterior
   await main.getByRole('button', { name: 'Más para PAGO SUELTO' }).click();
   await chooseItem(page, 'Emparejar a mano');
   const pairing = sheet(page, mobile, 'Emparejar');
+  // Se busca por lo que dice o por el monto, y lo elegido sigue ahí al buscar otra cosa.
+  await pairing.getByRole('searchbox').fill('1,234.5');
+  await expect(pairing.getByRole('checkbox')).toHaveCount(1);
   await pairing.getByRole('checkbox', { name: /Pago suelto/ }).click();
+  await pairing.getByRole('searchbox').fill('nada que se llame así');
+  await expect(pairing.getByRole('checkbox')).toHaveCount(1);
   await pairing.getByRole('button', { name: 'Emparejar', exact: true }).click();
   await missing(page, 1);
   await page.keyboard.press('z');

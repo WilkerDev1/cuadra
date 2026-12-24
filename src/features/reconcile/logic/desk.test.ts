@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementLineView, StatementMovement, StatementProposal, StatementView } from '../../../core';
 import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, olderThatOpens, openLines, setAside, shut, stated, withMark, withSolved, type RecordContext } from './desk';
-import { candidatesFor, linesBeside, search } from './pair';
+import { linesBeside } from './pair';
 import { typedBalance } from '../../../app/data/bankBalance';
 
 const line = (id: string, more: Partial<StatementLineView> = {}): StatementLineView => ({
@@ -105,21 +105,6 @@ describe('una tarjeta', () => {
     expect(typedBalance(-300, true)).toBe(300);
     expect(Object.is(typedBalance(0, true), 0)).toBe(true);
     expect(typedBalance(5_000, false)).toBe(5_000);
-  });
-});
-
-describe('emparejar a mano', () => {
-  const l = { amountMinor: -10_000, date: '2026-11-10' };
-  it('primero el justo, luego los del mismo sentido por cercanía, y al final los contrarios', () => {
-    const list = [move('contrario', { amountMinor: 10_000 }), move('lejos', { amountMinor: -4_000, date: '2026-10-01' }), move('cerca', { amountMinor: -6_000, date: '2026-11-12' }), move('justo', { date: '2026-10-01' }), move('anulado', { voided: true })];
-    expect(candidatesFor(l, list).map((m) => m.id)).toEqual(['justo', 'cerca', 'lejos', 'contrario']);
-  });
-  it('se busca por texto, sin tildes, o por monto', () => {
-    const list = [move('Café', { amountMinor: -123_450 }), move('Luz')];
-    const amount = (m: StatementMovement) => String(Math.abs(m.amountMinor) / 100);
-    expect(search(list, 'cafe', amount).map((m) => m.id)).toEqual(['Café']);
-    expect(search(list, '1,234', amount).map((m) => m.id)).toEqual(['Café']);
-    expect(search(list, ' ', amount)).toHaveLength(2);
   });
 });
 
