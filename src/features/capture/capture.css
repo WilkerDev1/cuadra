@@ -88,6 +88,13 @@
   .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
   .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
 }
+/* Con un aviso bajo la pieza (mes cerrado, lo que no coincide) la segunda fila de categorías quedaba bajo las teclas también
+   en un teléfono alto: cede igual. */
+@media (48rem <= height < 60rem) {
+  .cap-entry--keypad:has(.cap-photo__note) .cap-shelf[data-shelf="category"] { min-block-size: 3.5rem; }
+  .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
+  .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
+}
 /* En uno estrecho, «Leído de tu factura» sigue en un renglón. */
 @media (width < 23rem) {
   .cap-photo .cap-read { gap: var(--s-1); }
