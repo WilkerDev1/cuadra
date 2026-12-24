@@ -172,16 +172,16 @@
 /* ---------- Enlaces ---------- */
 .lb-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--seg-gap); border-radius: var(--seg-outer); overflow: clip; }
 .lb-links .ui-field { border-radius: var(--seg-inner); }
-@container lb (width >= 40rem) { .lb-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container lb (width >= 40rem) {
+  .lb-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* La que queda sola llena su fila: un hueco en blanco parece algo que falta. */
+  .lb-links > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 
 /* ---------- Fichas y formulario ---------- */
 .lb-form { display: grid; gap: var(--s-5); }
-.lb-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .lb-table--entry .lb-main { min-inline-size: 0; }
 .lb-table--entry th .lb-source { margin-inline-start: 0; display: block; }
-.lb-into { display: grid; gap: var(--s-1); justify-items: start; }
-.lb-into > p { margin: 0; color: var(--c-on-surface-variant); }
-.lb-into > .ui-btn { margin-inline-start: calc(-1 * var(--s-3)); }
 /* La × va en la esquina de la cuenta: así el renglón en blanco y los escritos miden lo mismo. */
 .lb-entry .ui-rowedit:not(.ui-rowedit--gone) { position: relative; grid-template-columns: auto minmax(0, 1fr); padding-inline-end: calc(var(--s-1) + var(--s-3)); }
 .lb-entry .ui-rowedit:not(:has(> .ui-rowedit__x)) .ui-rowedit__body { padding-inline-end: 0; }

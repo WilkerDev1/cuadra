@@ -8,7 +8,7 @@ import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Detail, Dialog, EmptyState, Field, Input, Skeleton, Stamp } from '../../../ui';
+import { AmountText, Detail, Dialog, EmptyState, Field, FieldGroup, Input, Skeleton, Stamp } from '../../../ui';
 import { useVoidAdjustment } from '../actions';
 import { Cell } from '../components/Figure';
 import { booksDefs, useBook } from '../data';
@@ -31,6 +31,10 @@ export function Component() {
   if (a === undefined) return <Skeleton rows={4} />;
   const voided = a.voidedAt !== null;
   const locked = closed !== null && a.date <= closed.throughDate;
+  const confirm = () => {
+    if (annul.isPending) return;
+    annul.mutate({ id: a.id, reason }, { onSuccess: () => { setAsking(false); setReason(''); }, onError: () => document.getElementById('adj-void-reason')?.focus() });
+  };
   const copy = (as: 'repetir' | 'revertir') => go(`${resolveTo('workspace', 'asientos/nuevo', ws)}?de=${a.id}&como=${as}`);
   return (
     <Detail
@@ -84,11 +88,15 @@ export function Component() {
         description={t('books.adjust.voidText')}
         confirmLabel={t('books.adjust.void')}
         confirmLoading={annul.isPending}
-        onConfirm={() => annul.mutate({ id: a.id, reason }, { onSuccess: () => { setAsking(false); setReason(''); } })}
+        onConfirm={confirm}
       >
-        <Field label={t('books.adjust.reason')} {...(annul.error === null ? {} : { error: errorMessage(annul.error, t) })}>
-          <Input value={reason} maxLength={200} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); confirm(); }}>
+          <FieldGroup>
+            <Field id="adj-void-reason" label={t('books.adjust.reason')} {...(annul.error === null ? {} : { error: errorMessage(annul.error, t) })}>
+              <Input value={reason} maxLength={200} autoComplete="off" enterKeyHint="done" onChange={(e) => setReason(e.target.value)} />
+            </Field>
+          </FieldGroup>
+        </form>
       </Dialog>
     </Detail>
   );

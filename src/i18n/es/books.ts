@@ -240,7 +240,6 @@ export default {
   'books.chart.class': 'Clase',
   'books.chart.name': 'Nombre',
   'books.chart.into': 'Entra aquí',
-  'books.chart.change': 'Cambiar',
   'books.chart.ledger': 'Ver su mayor',
   'books.chart.archive': 'Archivar',
   'books.chart.unarchive': 'Recuperar',
