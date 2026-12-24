@@ -19,6 +19,6 @@ CREATE TABLE agent_proposals (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   decided_at TEXT
-);
+) STRICT;
 CREATE INDEX agent_proposals_by_space ON agent_proposals (workspace_id, status, created_at);
 CREATE INDEX agent_proposals_by_connection ON agent_proposals (connection_id, created_at);
