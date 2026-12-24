@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useAuth } from '../../../app/data/auth';
 import { useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
-import { transferTax, type AccountWithBalance, type Field, type FieldOption, type Minor, type TxDraft } from '../../../core';
+import { transferTax, type AccountWithBalance, type Cuadra, type Field, type FieldOption, type Minor, type TxDraft } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { Switch } from '../../../ui';
 import { useCurrency, useSignedAmount } from '../hooks';
@@ -32,7 +32,8 @@ export function useTransferTax(i: { enabled: boolean; state: EntryState; minor: 
   const tax = i.enabled && dominican && byTransfer && fromBank && i.state.kind === 'expense' && i.minor !== null && mode !== 'off' ? transferTax({ kind: 'third_party', amountMinor: i.minor, date: i.state.date }) : null;
   const shown = tax !== null && tax.amountMinor > 0;
   const label = shown ? t('transferTax.line', { rate: percent(tax.rateBp) }) : '';
-  const pay = useCuadraMutation((c, d: TxDraft) => c.transferTax.pay(d, { description: label }), {
+  const write = (c: Pick<Cuadra, 'transferTax'>, d: TxDraft) => c.transferTax.pay(d, { description: label });
+  const pay = useCuadraMutation(write, {
     successToast: (r) => ({ key: 'capture.toast.saved', params: { amount: money(r.payment.amountMinor + (r.tax?.amountMinor ?? 0), 'expense'), account: i.account?.name ?? '' } }),
     undo: async (c, r) => {
       if (r.tax !== null) await c.transactions.void(r.tax.id, tGlobal('capture.undoReason'));
@@ -47,6 +48,8 @@ export function useTransferTax(i: { enabled: boolean; state: EntryState; minor: 
     /** Todavía no se sabe si la persona lo quiere puesto. */
     loading: mode === undefined,
     pay: pay.mutateAsync,
+    /** El mismo pago, para quien lo guarda junto a su papel. */
+    write,
     view: shown ? <Switch label={label} description={money(tax.amountMinor)} checked={mode === 'on'} onChange={choose} /> : null,
   };
 }

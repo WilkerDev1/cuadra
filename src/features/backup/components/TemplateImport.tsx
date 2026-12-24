@@ -1,5 +1,5 @@
 import { FileJson, FolderOpen } from 'lucide-react';
-import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useGo } from '../../../app/registry/navigation';
@@ -22,7 +22,6 @@ export function TemplateImport() {
   const cuadra = useCuadra();
   const toast = useUiStore((s) => s.pushToast);
   const go = useGo();
-  const ids = useId();
   const picker = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>({ kind: 'idle' });
@@ -140,11 +139,9 @@ export function TemplateImport() {
       </section>
     );
 
+  // Sin título propio: la página ya se llama así.
   return (
-    <Card as="section" aria-labelledby={`${ids}-h`} className="bk-card">
-      <h2 id={`${ids}-h`} className="bk-h2">
-        {t('backup.tpl.importTitle')}
-      </h2>
+    <Card as="section" aria-label={t('backup.tpl.importTitle')} className="bk-card">
       {file}
 
       {view.kind === 'idle' ? <EmptyState message={t('backup.tpl.importEmpty')} action={pick(t('backup.tpl.pick'))} /> : null}

@@ -28,6 +28,8 @@ export interface FillInvoice extends InvoiceContext {
   again?: boolean;
   /** El tipo lo dijo la persona o el enlace, y no es solo el de siempre. */
   kindSaid?: boolean;
+  /** La persona tocó el tipo en esta hoja. */
+  kindTouched?: boolean;
 }
 
 /** Los comprobantes fiscales van en pesos: en un libro en otra moneda ese total no es el del libro. */
@@ -125,20 +127,23 @@ export function paperValues(r: PaperReading, fields: InvoiceContext['fields']): 
   return out;
 }
 
-export function fillInvoice(state: EntryState, r: PaperReading, { fields, currency, openedOn, closedThrough, taxRules, force = false, again = false, kindSaid = false }: FillInvoice): EntryState {
+export function fillInvoice(state: EntryState, r: PaperReading, { fields, currency, openedOn, closedThrough, taxRules, force = false, again = false, kindSaid = false, kindTouched = false }: FillInvoice): EntryState {
   // Sin el RNC propio el papel no sabe de qué lado está: vale lo que dijo la persona y, si no dijo nada, lo que es casi
   // siempre un papel que se guarda, una compra. Nunca el tipo que más se anota.
-  const kind = kindSaid && paperFits(r, state.kind) ? state.kind : r.kind;
+  // El tipo que la persona tocó en esta hoja manda siempre, aunque el papel sea del otro.
+  const kind = kindTouched || (kindSaid && paperFits(r, state.kind)) ? state.kind : r.kind;
+  /** En el otro sentido, el número, de quién es y el ITBIS del papel no valen: entran el monto, la fecha y el concepto. */
+  const fits = paperFits(r, kind);
   const values: FieldValues = {};
   for (const [id, v] of Object.entries(state.values)) if (kind === state.kind || valueFits(fields, id, v, kind)) values[id] = v;
   const number = again ? fieldOf(fields, 'reference')?.id : undefined;
-  for (const { id, value } of paperValues(r, fields)) if (id !== number && value !== null && (force || values[id] === undefined)) values[id] = value;
+  for (const { id, value } of fits ? paperValues(r, fields) : []) if (id !== number && value !== null && (force || values[id] === undefined)) values[id] = value;
   const amount = amountOf(r, currency);
   const { date } = r.draft;
   const untouched = state.date === openedOn || state.date === '';
   const concept = conceptOf(r, fields);
   // Si el papel dice que no lleva ITBIS, se apunta sin ninguno para que la costumbre no lo añada.
-  const taxes = amount === null ? null : paperTaxes(r, taxRules, kind, date ?? openedOn);
+  const taxes = amount === null || !fits ? null : paperTaxes(r, taxRules, kind, date ?? openedOn);
   return {
     ...state,
     kind,

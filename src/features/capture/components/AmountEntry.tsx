@@ -7,6 +7,7 @@ import { getLocale } from '../../../i18n/format';
 import { AmountKeypad, AmountText, Button, Field, FieldGroup, FieldNote, Input, SheetSave, formatExpression, type AmountKeypadHandle } from '../../../ui';
 import { useCurrency } from '../hooks';
 import { parseAmountText } from '../logic/amount';
+import { useToastBelow } from './useToastBelow';
 
 export type AmountKind = 'income' | 'expense' | 'transfer' | 'opening';
 
@@ -51,11 +52,13 @@ export function AmountEntry(props: AmountEntryProps) {
 function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel, busy, hideKeys, dimKeys, aside, beside, error, children, focusSignal }: AmountEntryProps) {
   const currency = useCurrency();
   const ref = useRef<AmountKeypadHandle>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useToastBelow(box, '.ui-keypad__display');
   useEffect(() => {
     if (focusSignal !== undefined && focusSignal > 0) ref.current?.focus();
   }, [focusSignal]);
   return (
-    <div className="cap-amount">
+    <div className="cap-amount" ref={box}>
       <AmountKeypad
         ref={ref}
         kind={kind}

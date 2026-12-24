@@ -75,3 +75,28 @@ test('saltar las preguntas también abre un espacio', async ({ page }) => {
   await page.getByRole('main').getByRole('link', { name: 'Suscripciones' }).click();
   await expect(page).toHaveURL(/\/por-venir\/suscripciones$/);
 });
+
+/** Renglones que ocupa cada palabra del nombre: una palabra partida ocupa dos. */
+const wordLines = (name: HTMLElement) => {
+  const text = name.firstChild as Text;
+  return [...text.data.matchAll(/\S+/g)].map((word) => {
+    const range = document.createRange();
+    range.setStart(text, word.index);
+    range.setEnd(text, word.index + word[0].length);
+    return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size;
+  });
+};
+
+test('en el teléfono, lo pendiente se lee entero junto a una cifra larga', async ({ page, colmado, mobile }) => {
+  test.skip(!mobile, 'En ancho sobra sitio.');
+  await allBooks(page);
+  await page.getByRole('main').getByRole('link', { name: /^Mis finanzas/ }).click();
+  const row = page.getByRole('listitem').filter({ hasText: 'Mantenimiento del edificio' }).first();
+  await expect(row).toContainText('aprox.');
+  await expect.poll(() => row.locator('.ui-row__title').evaluate(wordLines)).toEqual([1, 1, 1]);
+  // La cifra, en una línea y dentro de la fila.
+  const figure = row.locator('.ui-amount').first();
+  const [amount, box] = [await figure.boundingBox(), await row.boundingBox()];
+  expect(amount!.x + amount!.width).toBeLessThanOrEqual(box!.x + box!.width);
+  expect(colmado).toBeTruthy();
+});

@@ -1,5 +1,6 @@
 // «Anotar varios»: la hoja donde se escribe, se pega o se fotografía y se compara con el papel. Todo inventado.
 import type { Locator, Page } from '@playwright/test';
+import { facturePdf, sample } from '../scripts/gen-facturas';
 import { invoicePhoto } from './factura';
 import { expect, go, test } from './fixtures';
 import { balanceOf, chooseItem, expectBalance } from './helpers';
@@ -193,6 +194,42 @@ test('la foto de un recibo con su QR llena el monto y el comprobante', async ({ 
   await save(page).click();
   await expect(page.getByRole('region', { name: 'Anotado' })).toContainText('1 anotado');
   await expectBalance(page, colmado, 'Caja', cash - 590_000);
+});
+
+test('un PDF con contraseña la pide junto a la hoja y, con la buena, se ve como papel', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/captura`);
+  const bytes = await facturePdf(sample('2026-01-15', 'E320000000123'), { password: 'clave-de-ejemplo' });
+  await page.locator('input[data-paper="file"]').setInputFiles({ name: 'cerrada.pdf', mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
+
+  const paper = page.getByRole('region', { name: 'Tu papel' });
+  const password = paper.getByLabel('Contraseña del PDF');
+  await expect(password).toBeFocused();
+  await expect(paper.getByText('cerrada.pdf')).toBeVisible();
+  await password.fill('otra');
+  await password.press('Enter');
+  await expect(paper.getByText('No es esa contraseña.')).toBeVisible();
+  await password.fill('clave-de-ejemplo');
+  await paper.getByRole('button', { name: 'Abrir' }).click();
+  await expect(password).toHaveCount(0);
+  await expect(paper.getByRole('list', { name: 'Texto pegado' })).toContainText('E320000000123');
+});
+
+test('el aviso de lo guardado a medias sale abajo y no tapa dónde se escribe, la suma ni el botón', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/captura`);
+  for (const line of ['Arroz y habichuelas 6400', 'Hielo para la nevera 350', 'Falta el monto']) await write(page, line);
+  await save(page).click();
+  const toast = page.locator('.ui-toast');
+  await expect(toast).toContainText('Guardados 2 movimientos');
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  const clear = async (target: Locator) => {
+    const [a, b] = [await box(toast), await box(target)];
+    expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `el aviso tapa ${target}`).toBe(true);
+  };
+  await expect.poll(async () => (await box(toast)).y).toBeGreaterThan(page.viewportSize()!.height / 2);
+  await clear(page.locator('[data-write]'));
+  await clear(save(page));
+  await clear(gap(page));
+  if (!mobile) await clear(page.locator('.bt-ledger thead'));
 });
 
 test('lo que queda a medias se retoma con sus filas, su total y su papel', async ({ page, colmado, mobile }) => {

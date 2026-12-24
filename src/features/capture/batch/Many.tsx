@@ -13,7 +13,7 @@ import { SheetBar } from '../../../app/registry/SheetBar';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { isPhoto } from '../../../app/state/sharedText';
 import { useSelection } from '../../../app/state/useSelection';
-import type { CaptureDrafts, CaptureSheetDraft, Id, Minor, QuickKind } from '../../../core';
+import { isDomainError, type CaptureDrafts, type CaptureSheetDraft, type Id, type Minor, type QuickKind } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { Button, FIELD_TYPE_ICON, Input, Menu, SelectionBar, Sheet, Switch, cx, haptic, type MenuItem } from '../../../ui';
 import { captureDefs } from '../data';
@@ -30,6 +30,7 @@ import { DropZones } from './DropZones';
 import { GapCard } from './GapCard';
 import { Ledger } from './Ledger';
 import { LineEditor } from './LineEditor';
+import { LockedPaper, type Locked } from './LockedPaper';
 import { Lines, useRowNote } from './Lines';
 import { PaperPane } from './PaperPane';
 import { Parts } from './Parts';
@@ -43,6 +44,7 @@ import { useReceipts } from './useReceipts';
 import { useRepeated } from './useRepeated';
 import { useSaveSheet } from './useSaveSheet';
 import { useSmallRoom } from './useSmallRoom';
+import { useToastAbove } from './useToastAbove';
 import { PasteSheet, Ways } from './Ways';
 import { WriteBar } from './WriteBar';
 import './many.css';
@@ -99,6 +101,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
   const [columns, setColumns] = useWorkspaceSetting('capture.columns');
   const chosen = useMemo(() => new Set(columns), [columns]);
   useSmallRoom(root);
+  useToastAbove(root, wide ? '.bt-side > .bt-save' : '.bt-dock');
 
   const written = useMemo(() => data.rows.filter((r) => !isBlank(r)), [data.rows]);
   const selection = useSelection(useMemo(() => written.map((r) => r.id), [written]));
@@ -195,6 +198,28 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
     instead.current = id;
     fileInput.current?.click();
   };
+  /** Los PDF que piden contraseña, en el orden en que llegaron. Se pregunta por uno cada vez. */
+  const [locked, setLocked] = useState<readonly Locked[]>([]);
+  const unlock = (file: File) => setLocked((all) => all.filter((l) => l.file !== file));
+  const unread = (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' });
+  /** De un PDF no salen filas: un extracto del banco se trae con «Archivo», que sabe leer sus columnas. */
+  const openPdf = (file: File, password?: string) =>
+    void file
+      .arrayBuffer()
+      .then((bytes) => readPdf(new Uint8Array(bytes), password))
+      .then((pages) => {
+        unlock(file);
+        putPaper(pdfLines(pages), file.name);
+      })
+      .catch((e: unknown) => {
+        const reason = isDomainError(e) ? e.details?.['reason'] : undefined;
+        if (reason !== 'password' && reason !== 'wrong_password') {
+          unlock(file);
+          return unread(e);
+        }
+        const ask: Locked = { file, wrong: reason === 'wrong_password', busy: false };
+        setLocked((all) => (all.some((l) => l.file === file) ? all.map((l) => (l.file === file ? ask : l)) : [...all, ask]));
+      });
   /** El papel: una foto se mira; un PDF o un texto se lee. */
   const onPaper = (files: readonly File[], replaced?: string) => {
     const photos = files.filter(isPhoto);
@@ -202,11 +227,8 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
     for (const file of files.filter((f) => !isPhoto(f))) {
       const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
       if (!pdf && file.type !== 'text/plain') pushToast({ message: 'capture.many.paper.unknown', tone: 'warn' });
-      else
-        void (pdf ? file.arrayBuffer().then((b) => readPdf(new Uint8Array(b))).then(pdfLines) : file.text())
-          // De un PDF no salen filas: un extracto del banco se trae con «Archivo», que sabe leer sus columnas.
-          .then((words) => (pdf ? putPaper(words, file.name) : putText(words, file.name)))
-          .catch((e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' }));
+      else if (pdf) openPdf(file);
+      else void file.text().then((words) => putText(words, file.name)).catch(unread);
     }
   };
   const onPhotos = (files: readonly File[]) => {
@@ -230,6 +252,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
   };
   const doSave = useWhenReady(sheet.ready, () => {
     setEditing(null);
+    setLocked([]);
     // Las fotos de esta hoja se quedan: «Deshacer» las devuelve. Se sueltan al guardar la siguiente.
     void save.save().then((done) => done && papers.prune([...data.rows.flatMap((r) => (r.photo === undefined ? [] : [r.photo])), ...data.papers.flatMap((p) => (p.text === undefined ? [p.id] : []))]));
   });
@@ -315,7 +338,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
           { id: 'photos', label: t('many.way.photos'), icon: Camera, onSelect: () => rowsInput.current?.click() },
         ]),
     { id: 'batches', label: t('batches.open'), icon: Layers, onSelect: () => frame.leaveTo(`/e/${sheet.ws}/lotes`) },
-    ...(written.length > 0 || papers.papers.length > 0 ? [{ id: 'clear', label: t('many.clear'), icon: RotateCcw, tone: 'danger' as const, onSelect: () => { selection.clear(); setEditing(null); sheet.clear(); } }] : []),
+    ...(written.length > 0 || papers.papers.length > 0 ? [{ id: 'clear', label: t('many.clear'), icon: RotateCcw, tone: 'danger' as const, onSelect: () => { selection.clear(); setEditing(null); setLocked([]); sheet.clear(); } }] : []),
   ];
 
   const markRows = (ids: readonly string[]) => {
@@ -323,9 +346,21 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
     selection.clear();
     for (const id of ids) selection.toggle(id);
   };
-  const showPaper = papers.wanted && hasPaper;
+  const asking = locked[0];
+  // Mientras se pide la contraseña, ese sitio es suyo.
+  const showPaper = asking === undefined && papers.wanted && hasPaper;
   const phoneEmpty = written.length === 0 && writing.length === 0 && editing === null;
-  const pane = showPaper ? <PaperPane papers={papers} receipt={receipt} line={activeRow?.paper === face?.id ? activeRow?.line : undefined} used={usedLines} onLine={toLine} onCamera={camera} onFile={choose} /> : null;
+  const pane = asking !== undefined ? (
+    <LockedPaper
+      key={asking.file.name}
+      locked={asking}
+      onOpen={(password) => {
+        setLocked((all) => all.map((l) => (l.file === asking.file ? { ...l, busy: true } : l)));
+        openPdf(asking.file, password);
+      }}
+      onRemove={() => unlock(asking.file)}
+    />
+  ) : showPaper ? <PaperPane papers={papers} receipt={receipt} line={activeRow?.paper === face?.id ? activeRow?.line : undefined} used={usedLines} onLine={toLine} onCamera={camera} onFile={choose} /> : null;
   const bar = selection.active ? (
     <SelectionBar
       count={selection.count}

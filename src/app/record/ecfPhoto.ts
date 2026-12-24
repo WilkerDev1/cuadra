@@ -4,7 +4,6 @@
 import { DomainError, isDomainError, readPaperFacts, withPaper, type Cuadra, type EcfReading, type FieldValue, type Id, type IsoDate, type PaperReading, type Voucher } from '../../core';
 import { t } from '../../i18n';
 import { readQr } from '../data/qr';
-import type { Undo } from '../data/useReversible';
 import { entityPath } from '../registry/entities';
 import { isPhoto } from '../state/sharedText';
 import { isPdf, lookAtPdf, type PdfLook } from './pdfPaper';
@@ -70,7 +69,9 @@ export interface BackWith {
  * Pone la factura leída como comprobante de un movimiento. No añade ITBIS: el QR no lo trae. El RNC sí, y si la ficha de esa
  * persona no lo tenía ni lo tiene otra, se queda con él.
  */
-export async function backWithEcf(cuadra: Pick<Cuadra, 'vouchers' | 'contacts' | 'transactions'>, transactionId: Id, reading: PaperReading, { contactId, vatIsGuess = false }: BackWith): Promise<{ voucher: Voucher; undo: Undo }> {
+type Books = Pick<Cuadra, 'vouchers' | 'contacts' | 'transactions'>;
+
+export async function backWithEcf(cuadra: Books, transactionId: Id, reading: PaperReading, { contactId, vatIsGuess = false }: BackWith): Promise<{ voucher: Voucher; undo: (on?: Books) => Promise<unknown> }> {
   const { draft } = reading;
   // El número se escribe en su campo: deshacer deja lo que hubiera.
   const before = (await cuadra.transactions.get(transactionId)).values;
@@ -92,16 +93,17 @@ export async function backWithEcf(cuadra: Pick<Cuadra, 'vouchers' | 'contacts' |
   }
   return {
     voucher,
-    undo: async () => {
-      if (named) await cuadra.contacts.update(contactId!, { taxId: null });
-      const { values } = await cuadra.transactions.get(transactionId);
+    // `on`: con qué deshacerlo, si se puso dentro de `compose` y aquellos servicios ya no valen.
+    undo: async (on = cuadra) => {
+      if (named) await on.contacts.update(contactId!, { taxId: null });
+      const { values } = await on.transactions.get(transactionId);
       const written = ([id, v]: [Id, FieldValue]) => {
         const had = before[id];
         return v.type === 'text' && v.value === draft.voucher && !(had?.type === 'text' && had.value === draft.voucher);
       };
       const field = Object.entries(values).find(written)?.[0];
-      if (field === undefined) await cuadra.vouchers.void(voucher.id, { reason: t('common.ecf.undoReason') });
-      else await cuadra.transactions.update(transactionId, { values: { [field]: before[field] ?? null } });
+      if (field === undefined) await on.vouchers.void(voucher.id, { reason: t('common.ecf.undoReason') });
+      else await on.transactions.update(transactionId, { values: { [field]: before[field] ?? null } });
     },
   };
 }

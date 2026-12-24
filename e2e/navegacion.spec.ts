@@ -149,7 +149,7 @@ test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmad
 // Respaldo, Seguridad y demás no son de un espacio, pero llevan el marco del último: ahí la app entera llegó a caerse.
 test('las pantallas de Ajustes que no son de un espacio abren con su marco', async ({ page, colmado }) => {
   const screens: ReadonlyArray<readonly [string, string]> = [
-    ['respaldo', 'Respaldo'], ['seguridad', 'Seguridad'], ['ajustes/apariencia', 'Apariencia'], ['ajustes/formatos', 'Idioma y formatos'], ['ajustes/acerca', 'Acerca de Cuadra'],
+    ['respaldo', 'Respaldo'], ['seguridad', 'Seguridad'], ['ajustes/apariencia', 'Apariencia'], ['ajustes/formatos', 'Montos y fechas'], ['ajustes/acerca', 'Acerca de Cuadra'],
     ['plantillas', 'Crear un espacio con una plantilla'], ['abrir', 'Abrir archivo'],
   ];
   for (const [path, title] of screens) {

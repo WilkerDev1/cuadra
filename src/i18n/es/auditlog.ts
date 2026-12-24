@@ -159,6 +159,10 @@ export default {
 
   // Entrada
   'auditlog.times': '{n} veces seguidas',
+  'auditlog.paper.invoice': '{n, plural, one {con su factura} other {con sus facturas}}',
+  'auditlog.paper.photo': '{n, plural, one {con su foto} other {con sus fotos}}',
+  'auditlog.paper.pdf': '{n, plural, one {con su PDF} other {con sus PDF}}',
+  'auditlog.paper.file': '{n, plural, one {con su archivo} other {con sus archivos}}',
   'auditlog.undo': 'Deshacer',
   'auditlog.undo.all': 'Deshacer los {n}',
   'auditlog.undo.why.person': 'No se deshace aquí: incluye algo que solo se cambia en su pantalla.',

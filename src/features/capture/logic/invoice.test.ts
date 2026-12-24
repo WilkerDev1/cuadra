@@ -87,6 +87,17 @@ describe('una factura leída de su foto', () => {
     expect(fillInvoice(usual, reading(), { fields, currency, openedOn: TODAY, kindSaid: true }).kind).toBe('expense');
   });
 
+  it('el tipo que la persona tocó manda, aunque el papel sea del otro: entran el monto y la fecha, no su número ni de quién es', () => {
+    const r = reading({ contact: true });
+    const sold = said({ kind: 'income', values: { cat: { type: 'list', optionId: 'ventas' } } });
+    const after = fillInvoice(sold, r, { fields, currency, openedOn: TODAY, kindSaid: true, kindTouched: true });
+    expect(after).toMatchObject({ kind: 'income', expr: '11800', date: '2026-11-05', values: { cat: { optionId: 'ventas' } } });
+    expect(after.values['ref']).toBeUndefined();
+    expect(after.values['who']).toBeUndefined();
+    expect(after.taxes).toBeUndefined();
+    expect(marks(after, r).turn).toBe('expense');
+  });
+
   it('puesto en el otro sentido dice de qué es el papel y no ofrece su número', () => {
     const r = reading({ contact: true });
     const turned = { ...fill(said(), r), kind: 'income' as const, values: {} };

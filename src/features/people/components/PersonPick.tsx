@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useFields, useWorkspaceId } from '../../../app/data/hooks';
+import { useFormerNames } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -42,6 +43,7 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
   const today = useToday();
   const currency = useCurrency();
   const q = useCuadraQuery(queryDefs.contacts(ws, onlyPending ? { side } : {}));
+  const formerNames = useFormerNames(useFields().data?.find((f) => f.role === 'contact'));
   const create = useCuadraMutation((c, name: string) => c.contacts.create({ workspaceId: ws, name }), {
     successToast: (c) => ({ key: 'common.picker.optionCreated', params: { name: c.name } }),
   });
@@ -54,6 +56,7 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
       value: c.id,
       label: c.name,
       mark: <PersonMark id={c.id} name={c.name} />,
+      aliases: formerNames(c.id) ?? [],
       inactive: !c.active,
       uses: c.movementCount + weight(c, p, side),
       ...(line === null ? {} : { hint: line }),
