@@ -11,7 +11,7 @@ import type { Answer, Column } from '../data';
 import { partsOf, type Part, type Span } from '../model/look';
 import { cumulative, measureOf, shortPeriodLabel } from '../model/series';
 import type { Measure } from '../model/state';
-import { PartRow, PLAIN, stepName, usePartLook, useSaid, Value } from './parts';
+import { PartRow, PLAIN, stepName, usePartLook, useSaid, useSaidExact, Value } from './parts';
 
 /** Los renglones de entrada; lo demás se junta en el último y se abre ahí mismo. */
 const ROWS = { compact: 7, wide: 9 } as const;
@@ -174,27 +174,38 @@ function RiverView({ answer, fields, compact, onEnter, onMeasure, onTable, nameO
 
 const TINTS: Record<Measure, string> = { in: 'var(--c-in)', out: 'var(--c-primary)', net: 'var(--c-primary)', count: 'var(--c-primary)' };
 
-/** Solo el tiempo: las columnas y, al lado, cada una con su cifra. */
+/** Solo el tiempo. En ancho, las columnas bastan: cada una lleva su cifra y se toca. En estrecho son una lista con su largo detrás. */
 function TimeView({ answer, measure, compact, onSpan }: DrawingProps) {
   const t = useT();
   const said = useSaid(measure);
   const column = useColumns(answer, measure);
   const { unit } = answer.window;
+  const exact = useSaidExact(measure);
+  if (!compact) {
+    return (
+      <Steps
+        label={t('insights.bars')}
+        tint={TINTS[measure]}
+        columns={answer.columns.map((c, i) => {
+          const value = measureOf(c.flows, measure);
+          return { ...column(c, i), value, said: said(value, { short: true }), full: exact(value) };
+        })}
+        onColumn={(id) => onSpan(answer.columns.find((c) => c.key === id)!.span)}
+      />
+    );
+  }
   const on = answer.columns.filter((c) => c.on);
   // Lo último arriba: es lo que se busca.
   const list = (on.length > 1 ? on : answer.columns).filter((c) => c.flows.count > 0).reverse();
   const most = Math.max(1, ...list.map((c) => Math.abs(measureOf(c.flows, measure))));
   return (
-    <div className="ins-beside" style={{ '--bar': TINTS[measure] } as CSSProperties}>
-      {compact ? null : <Steps label={t('insights.bars')} tint={TINTS[measure]} columns={answer.columns.map((c, i) => ({ ...column(c, i), value: measureOf(c.flows, measure), said: said(measureOf(c.flows, measure), { short: true }) }))} onColumn={(id) => onSpan(answer.columns.find((c) => c.key === id)!.span)} />}
-      <ul className="ins-list" aria-label={t('insights.parts')}>
-        {list.map((c) => (
-          <li key={c.key}>
-            <PartRow label={stepName(t, c.key, unit)} value={measureOf(c.flows, measure)} measure={measure} strong={c.on && on.length === 1} {...(compact ? { bar: Math.abs(measureOf(c.flows, measure)) / most } : {})} onOpen={() => onSpan(c.span)} />
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ul className="ins-list" aria-label={t('insights.parts')} style={{ '--bar': TINTS[measure] } as CSSProperties}>
+      {list.map((c) => (
+        <li key={c.key}>
+          <PartRow label={stepName(t, c.key, unit)} value={measureOf(c.flows, measure)} measure={measure} strong={c.on && on.length === 1} bar={Math.abs(measureOf(c.flows, measure)) / most} onOpen={() => onSpan(c.span)} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

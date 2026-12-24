@@ -241,6 +241,8 @@ export interface StepColumn {
   value: number;
   /** Su cifra, corta: va encima si cabe. */
   said: string;
+  /** La cifra entera, que la sustituye cuando la columna es ancha. */
+  full?: string;
   on: boolean;
 }
 export interface StepsProps {
@@ -265,7 +267,7 @@ export function Steps({ columns, label, tint, onColumn }: StepsProps) {
         const inside = (
           <>
             <span className="ui-steps__plot" aria-hidden="true">
-              <i data-down={c.value < 0 || undefined} style={{ '--h': `${(Math.abs(c.value) / all) * 100}%` } as CSSProperties}>{each >= 52 && c.value !== 0 ? <b>{c.said}</b> : null}</i>
+              <i data-down={c.value < 0 || undefined} style={{ '--h': `${(Math.abs(c.value) / all) * 100}%` } as CSSProperties}>{each >= 52 && c.value !== 0 ? <b>{c.full !== undefined && each >= c.full.length * 8 + 16 ? c.full : c.said}</b> : null}</i>
             </span>
             <small aria-hidden="true">{(columns.length - 1 - i) % every === 0 ? c.label : ''}</small>
           </>

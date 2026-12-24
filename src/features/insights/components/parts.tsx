@@ -59,6 +59,13 @@ export function useSaid(measure: Measure): (value: number, opts?: { short?: bool
   return (value, opts) => (measure === 'count' ? (opts?.short === true ? new Intl.NumberFormat(getLocale()).format(value) : t('insights.count.value', { n: value })) : opts?.short === true ? money(value, { compact: true }).replace(symbol, '') : money(value));
 }
 
+/** La cifra entera y sin la moneda, para escribirla encima de su columna. */
+export function useSaidExact(measure: Measure): (value: number) => string {
+  const money = useMoneyFormat();
+  const { symbol = '' } = useCurrency();
+  return (value) => (measure === 'count' ? new Intl.NumberFormat(getLocale()).format(value) : money(value).replace(symbol, '').trim());
+}
+
 export interface PartRowProps {
   label: string;
   mark?: ReactNode;

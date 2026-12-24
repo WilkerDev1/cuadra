@@ -162,7 +162,7 @@
 .ui-steps > li > * { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-inline-size: 0; padding: var(--s-5) 0 0; border-radius: var(--shape-md); background: none; color: inherit; }
 .ui-steps__plot { position: relative; display: block; }
 .ui-steps:has([data-down]) .ui-steps__plot { margin-block-end: 1.25rem; }
-.ui-steps i { position: absolute; inset-block-end: var(--zero); inset-inline: max(1px, 14%); max-inline-size: 4rem; margin-inline: auto; block-size: var(--h); min-block-size: 2px; border-radius: min(var(--shape-sm), 40%) min(var(--shape-sm), 40%) 2px 2px; background: color-mix(in srgb, var(--tint) 32%, var(--page)); transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; transition: block-size var(--motion-spatial-slow); font-style: normal; }
+.ui-steps i { position: absolute; inset-block-end: var(--zero); inset-inline: max(1px, 14%); max-inline-size: 6.5rem; margin-inline: auto; block-size: var(--h); min-block-size: 2px; border-radius: min(var(--shape-sm), 40%) min(var(--shape-sm), 40%) 2px 2px; background: color-mix(in srgb, var(--tint) 32%, var(--page)); transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; transition: block-size var(--motion-spatial-slow); font-style: normal; }
 .ui-steps i[data-down] { inset-block: calc(100% - var(--zero)) auto; border-radius: 2px 2px var(--shape-sm) var(--shape-sm); transform-origin: top; }
 .ui-steps [data-on] i { background: var(--tint); }
 /* De varias, la última es la de ahora */
