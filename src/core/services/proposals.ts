@@ -1,4 +1,4 @@
-// Lo que una IA dejó esperando en una tarjeta (ARCHITECTURE.md 3.23). Aceptar repite las mismas llamadas y compara con lo
+// Lo que una IA dejó esperando en una tarjeta (ARCHITECTURE.md 3.22). Aceptar repite las mismas llamadas y compara con lo
 // que se está viendo: si algo cambió, no guarda y enseña lo nuevo; aceptar dos veces no duplica. Guardar, descartar y
 // caducar no escriben historial: hasta que se acepta no ha pasado nada en el libro.
 //
