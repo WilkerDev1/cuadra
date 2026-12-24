@@ -44,7 +44,7 @@ export function Component() {
   };
 
   const ready = views.data !== undefined || views.isError;
-  const papers = useMemo(() => (ready ? byTurn(shelfOf(views.data ?? [], (form, period) => cuadra.reports.preset(form, period)), clock) : []), [ready, views.data, cuadra, clock]);
+  const papers = useMemo(() => (ready ? byTurn(shelfOf(views.data ?? [], (form, period) => cuadra.reports.preset(form, period), clock), clock) : []), [ready, views.data, cuadra, clock]);
   // Quien empezó este mes no tiene nada del anterior: delante va el primero que diga algo.
   const first = useReportDoc(wsId, papers[0] === undefined ? null : coverRecipe(papers[0].recipe)).data;
   const current = papers.find((p) => 'preset' in p.config.period && p.config.period.preset === 'this_month');

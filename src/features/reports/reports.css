@@ -49,6 +49,7 @@
 .rep-cover__when[data-long] > strong { font: var(--type-title-lg-em); }
 .rep-cover__body { grid-area: body; display: grid; gap: var(--s-3); align-content: space-between; min-inline-size: 0; padding: var(--s-4); }
 .rep-cover__name { color: inherit; font: var(--type-title-md-em); text-decoration: none; overflow-wrap: anywhere; }
+.rep-cover__only { margin: var(--s-1) 0 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); overflow-wrap: anywhere; }
 .rep-cover__name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .rep-cover:has(.rep-cover__name:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
 .rep-cover__name:focus-visible { outline: none; }
@@ -100,6 +101,8 @@
 .rep-keep { display: grid; justify-items: start; gap: var(--s-1); }
 
 .rep[data-wide] { grid-template-columns: 18rem minmax(0, 1fr); align-items: start; column-gap: var(--s-6); }
+/* El aviso de «Guardado» sale bajo los ajustes, no encima de la hoja. */
+.shell:has(.rep[data-wide]) .ui-toasts { inset-inline: calc(var(--content-start) + var(--gutter)) auto; margin-inline: 0; inline-size: 18rem; }
 [data-wide] > .rep-side { position: sticky; inset-block-start: var(--s-4); display: grid; justify-content: stretch; justify-items: stretch; gap: var(--s-4); }
 [data-wide] .rep-side__out { display: grid; }
 [data-wide] .rep-side__out .ui-btn-split { display: flex; }
@@ -147,7 +150,12 @@
 .rep-table--movements .ui-table { table-layout: fixed; min-inline-size: 36rem; }
 .rep-table--movements .ui-table th.is-grow { inline-size: auto; }
 .rep-table--movements .ui-table :is(th, td) { padding-inline: var(--s-2); }
-.rep-table--movements .ui-table td:not(.is-grow) { overflow: hidden; text-overflow: ellipsis; }
+/* En la hoja nada se corta: lo que no cabe en un renglón baja al siguiente. */
+.rep-table .ui-table .is-grow { max-inline-size: none; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: break-word; }
+.rep-wraps { display: block; min-inline-size: 4rem; white-space: normal; overflow-wrap: break-word; }
+/* Con cifras de nueve dígitos la hoja escribe más pequeño y junta las columnas. */
+.rep-paper[data-big] .rep-table .ui-table { font-size: var(--t-meta); }
+.rep-paper[data-big] .rep-table .ui-table :is(th, td) { padding-inline: var(--s-1); }
 .rep-chunk { content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--rows, 20) * var(--fila-densa) + 6rem); }
 .rep-chunk__title { margin: var(--s-4) 0 var(--s-1); font-size: var(--t-small); font-weight: var(--w-strong); font-stretch: var(--wd-normal); color: var(--ink-2); text-transform: capitalize; }
 .rep-table thead th { position: static; background: transparent; }
@@ -213,8 +221,7 @@
   .rep-table .ui-table tr { break-inside: avoid; }
   .rep-table .ui-table th { border-block-end: 0.5pt solid CanvasText; }
   .rep-table .ui-table td { border-block-end: 0.5pt solid var(--rule); block-size: auto; padding-block: 2.2pt; }
-  /* El concepto completo en papel: nada de puntos suspensivos; la etiqueta de transferencia pasa a su propia línea. */
-  .rep-table .ui-table .is-grow { max-inline-size: none; overflow: visible; text-overflow: clip; white-space: normal; }
+  /* La etiqueta de transferencia pasa a su propia línea. */
   .rep-tag { display: block; margin-inline-start: 0; font-size: 8pt; font-style: italic; }
   .rep-xfer::before { content: '['; }
   .rep-xfer::after { content: ']'; }

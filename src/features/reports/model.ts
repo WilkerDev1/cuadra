@@ -169,7 +169,7 @@ export interface Paper {
 const READY: ReadonlyArray<readonly [ReportForm, PeriodPreset]> = [['summary', 'last_month'], ['summary', 'this_month'], ['detailed', 'this_month'], ['summary', 'this_year']];
 
 /** Lo guardado y, detrás, los de siempre que no estén ya guardados. */
-export function shelfOf(views: readonly SavedView<'report'>[], preset: (form: ReportForm, period: DateRange) => ReportRecipe): Paper[] {
+export function shelfOf(views: readonly SavedView<'report'>[], preset: (form: ReportForm, period: DateRange) => ReportRecipe, clock: Clock): Paper[] {
   const saved = views.map((view): Paper => ({ path: view.id, view, recipe: view.recipe, config: recipeToConfig(view.recipe) }));
   const ready = READY.map(([form, period]): Paper => {
     const base = defaultConfig(form);
@@ -177,8 +177,10 @@ export function shelfOf(views: readonly SavedView<'report'>[], preset: (form: Re
     const query = configToParams(config, base).toString();
     return { path: `${presetIdOf(form)}${query === '' ? '' : `?${query}`}`, config, recipe: configToRecipe(config, preset(form, config.period)) };
   });
-  // El mismo papel con otro nombre: lo repartan por lo que lo repartan, cuenta lo mismo de las mismas fechas.
-  const covers = (own: ReportConfig, r: ReportConfig) => own.form === r.form && own.accountIds.length === 0 && Object.keys(own.rest).length === 0 && JSON.stringify(own.period) === JSON.stringify(r.period);
+  // El mismo papel con otro nombre: lo repartan por lo que lo repartan, cuenta lo mismo de las mismas fechas, estén
+  // dichas como «este mes» o con sus dos días.
+  const dates = (c: ReportConfig) => JSON.stringify(resolvePeriod(c.period, clock));
+  const covers = (own: ReportConfig, r: ReportConfig) => own.form === r.form && own.accountIds.length === 0 && Object.keys(own.rest).length === 0 && dates(own) === dates(r);
   return [...saved, ...ready.filter((r) => !saved.some((p) => covers(p.config, r.config)))];
 }
 
@@ -226,6 +228,26 @@ export function issueTitle(heading: string, doc: ReportDocument): string {
 export const deliveredOf = (issued: readonly IssuedPaper[] | undefined, title: string): IssuedPaper | undefined => issued?.find((p) => !p.books && p.title === title);
 
 // ── Piezas del documento ────────────────────────────────────────────────────────────────
+
+/** Lo útil de la hoja, sin márgenes (rem). Lo que no quepa ahí va en renglones y no en columnas. */
+export const SHEET_REM = 43;
+
+/** Cuántos caracteres ocupa la cifra más larga, con sus paréntesis: de eso depende el ancho de su columna. */
+export function longestAmount(minors: Iterable<number>, minorDigits: number): number {
+  let top = 0;
+  let below = false;
+  for (const m of minors) {
+    top = Math.max(top, Math.abs(m));
+    below ||= m < 0;
+  }
+  const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: minorDigits, maximumFractionDigits: minorDigits });
+  return format.format(top / 10 ** minorDigits).length + (below ? 2 : 0);
+}
+
+/** El ancho de una columna de cifras, en rem. Desde nueve cifras la hoja escribe más pequeño (`big`). */
+export const amountRem = (chars: number, big: boolean): number => Math.max(4.5, Math.round((chars * (big ? 0.44 : 0.5) + 0.75) * 4) / 4);
+/** Con cifras de nueve dígitos o más. */
+export const isBig = (chars: number): boolean => chars > 13;
 
 /** Campos por los que se puede agrupar: listas activas. */
 export function groupableFields(fields: readonly Field[]): Field[] {

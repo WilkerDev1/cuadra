@@ -3,17 +3,20 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createTestCuadra } from '../../test/harness';
 import { ReportPaper } from './ReportPaper';
-import type { Field } from '../../core';
+import type { Clock, Field, SavedView } from '../../core';
 import {
   MAX_GROUPS,
+  amountRem,
   applyParams,
   configToParams,
   configToRecipe,
   defaultConfig,
   filterLines,
   groupableFields,
+  isBig,
   isPresetId,
   joinNames,
+  longestAmount,
   lowerFirst,
   chunkByMonth,
   withRunningBalances,
@@ -21,6 +24,7 @@ import {
   recipeForSave,
   recipeToConfig,
   sameConfig,
+  shelfOf,
   toggleLimited,
   type ReportRecipe,
 } from './model';
@@ -183,6 +187,35 @@ describe('withRunningBalances', () => {
   });
   it('respeta el saldo que ya dio el núcleo', () => {
     expect(withRunningBalances([{ ...row('a', 'in', 500), runningMinor: 1500 }], lines)).toBeNull();
+  });
+});
+
+describe('el estante', () => {
+  const clock: Clock = { now: () => new Date('2026-12-24T12:00:00Z'), today: () => '2026-12-24' };
+  const paths = (filter: ReportRecipe['filter']) => {
+    const view = { id: 'v1', name: 'Diciembre', recipe: { ...base('summary'), filter } } as SavedView<'report'>;
+    return shelfOf([view], (form, period) => ({ ...base(form), filter: { period } }), clock).map((p) => p.path);
+  };
+
+  it('lo guardado con los dos días de este mes ocupa el sitio del de «este mes»', () => {
+    expect(paths({ period: { from: '2026-12-01', to: '2026-12-31' } })).toEqual(['v1', 'resumido?periodo=last_month', 'detallado', 'resumido?periodo=this_year']);
+  });
+
+  it('con algo dejado fuera es otro papel y los de siempre se quedan', () => {
+    expect(paths({ period: { preset: 'this_month' }, accountIds: ['a1'] })).toContain('resumido');
+  });
+});
+
+describe('el ancho de las cifras', () => {
+  it('cuenta los caracteres de la más larga, con sus paréntesis', () => {
+    expect(longestAmount([100, 99_950], 2)).toBe('999.50'.length);
+    expect(longestAmount([100, -123_456_789_012], 2)).toBe('(1,234,567,890.12)'.length);
+  });
+
+  it('da sitio a la cifra y avisa de cuándo escribir más pequeño', () => {
+    expect(amountRem(5, false)).toBe(4.5);
+    expect(amountRem(18, true)).toBeGreaterThan(amountRem(13, false));
+    expect([isBig(13), isBig(14)]).toEqual([false, true]);
   });
 });
 

@@ -7,7 +7,7 @@ import { periodText } from '../../app/data/period';
 import { useT } from '../../i18n';
 import { formatDate, formatDayMonth } from '../../i18n/format';
 import { AmountText, MoneyNotes, Table, type TableColumn } from '../../ui';
-import { chunkByMonth, filterLines, hasSection, joinNames, lowerFirst, withRunningBalances } from './model';
+import { amountRem, chunkByMonth, filterLines, hasSection, isBig, joinNames, longestAmount, lowerFirst, SHEET_REM, withRunningBalances } from './model';
 
 export interface ReportPaperProps {
   doc: ReportDocument;
@@ -80,6 +80,12 @@ export function paperZoom(stageInnerPx: number, rootFontPx = 16): number | null 
   return stageInnerPx / paper;
 }
 
+/** Todas las cifras de la hoja: la más larga dice cuánto sitio piden las columnas. */
+function* amountsOf(doc: ReportDocument): Generator<number> {
+  for (const l of [doc.statement, ...doc.byAccount]) for (const v of Object.values(l)) if (typeof v === 'number') yield v;
+  for (const b of doc.byField) for (const g of b.groups) yield* [g.inMinor, g.outMinor, g.netMinor];
+}
+
 export function ReportPaper({ doc, title, kindLine, zoom, code, narrow = false }: ReportPaperProps) {
   const t = useT('reports');
   const titleId = useId();
@@ -91,9 +97,10 @@ export function ReportPaper({ doc, title, kindLine, zoom, code, narrow = false }
   const name = (id: string) => accountName.get(id) ?? '';
   const empty = isEmptyReport(doc);
   const showStatement = hasSection(doc.recipe, 'statement') || hasSection(doc.recipe, 'by_account');
+  const big = isBig(longestAmount(amountsOf(doc), doc.meta.currency.minorDigits));
 
   return (
-    <article className="rep-paper" aria-labelledby={titleId} {...(zoom == null ? {} : { 'data-fit': '', style: { '--rep-zoom': zoom } as CSSProperties })}>
+    <article className="rep-paper" aria-labelledby={titleId} data-big={big || undefined} {...(zoom == null ? {} : { 'data-fit': '', style: { '--rep-zoom': zoom } as CSSProperties })}>
       <div className="rep-paper__body">
         <header className="rep-head">
           <p className="rep-head__space">{doc.meta.workspaceName}</p>
@@ -164,6 +171,9 @@ function Lines({ label, lines }: { label: string; lines: Line[] }) {
   );
 }
 
+/** Un texto en una celda que no es la ancha: baja de renglón en vez de empujar las cifras. */
+const Wraps = ({ children }: { children: ReactNode }) => <span className="rep-wraps">{children}</span>;
+
 function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section className="rep-section">
@@ -230,7 +240,9 @@ function StatementTable({ doc, currency, narrow, t }: { doc: ReportDocument; cur
   // «Saldo inicial» junta lo anterior al periodo y los saldos iniciales fechados dentro (línea propia en el núcleo).
   const opening = (l: StatementLine) => l.periodOpeningMinor + l.openingsInPeriodMinor;
   const net = (l: StatementLine) => l.transfersInMinor - l.transfersOutMinor;
-  if (narrow) {
+  // Cinco columnas de cifras enormes no caben en una hoja: entonces, cada cuenta en sus renglones.
+  const chars = longestAmount([...rows, { line: s }].flatMap(({ line: l }) => [opening(l), l.inMinor, l.outMinor, net(l), l.closingMinor]), currency.minorDigits);
+  if (narrow || (withTransfers ? 5 : 4) * amountRem(chars, isBig(chars)) + 8 > SHEET_REM) {
     const line = (id: string, label: string, l: StatementLine, total: boolean): Line => ({
       id,
       name: label,
@@ -365,8 +377,8 @@ function TransfersTable({ doc, name, narrow, t }: { doc: ReportDocument; name: (
   }
   const columns: TableColumn<(typeof rows)[number]>[] = [
     { key: 'date', header: t('doc.col.date'), numeric: true, render: (x) => formatDate(x.date) },
-    { key: 'from', header: t('doc.col.from'), render: (x) => name(x.fromAccountId) },
-    { key: 'to', header: t('doc.col.to'), render: (x) => name(x.toAccountId) },
+    { key: 'from', header: t('doc.col.from'), render: (x) => <Wraps>{name(x.fromAccountId)}</Wraps> },
+    { key: 'to', header: t('doc.col.to'), render: (x) => <Wraps>{name(x.toAccountId)}</Wraps> },
     { key: 'desc', header: t('doc.col.concept'), grow: true, render: (x) => x.description },
     { key: 'amt', header: t('doc.col.amount'), align: 'end', numeric: true, render: (x) => <Amount minor={x.amountMinor} currency={doc.meta.currency} kind="transfer" /> },
   ];
@@ -406,7 +418,16 @@ function MovementsTable({ rows: raw, doc, accounts, narrow, t }: { rows: Transac
   const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? '';
   const chunks = rows.length >= CHUNK_MIN_ROWS ? chunkByMonth(rows) : null;
   const byMonth = chunks !== null && chunks.length > 1;
-  if (narrow) {
+  // Las columnas de cifras miden lo que su cifra más larga, igual en todos los meses; el concepto se lleva lo demás.
+  const widths = useMemo(() => {
+    const of = (minors: number[]) => longestAmount(minors, currency.minorDigits);
+    const chars = [of(rows.flatMap((r) => (r.direction === 'in' ? [r.amountMinor] : []))), of(rows.flatMap((r) => (r.direction === 'out' ? [r.amountMinor] : []))), of(rows.flatMap((r) => (r.runningMinor === null ? [] : [r.runningMinor])))] as const;
+    const big = isBig(Math.max(...chars));
+    return { in: amountRem(chars[0], big), out: amountRem(chars[1], big), balance: amountRem(chars[2], big) };
+  }, [rows, currency]);
+  // Lo que las demás columnas dejan al concepto; con menos, va todo en renglones.
+  const left = SHEET_REM - (byMonth ? 4 : 6.5) - 3.25 - (multi ? 6 : 0) - widths.in - widths.out - (hasBalance ? widths.balance : 0);
+  if (narrow || left < 8) {
     return (
       <Section title={t('doc.movements')}>
         {rows.length === 0 ? <p>{t('doc.noMovements')}</p> : null}
@@ -431,14 +452,14 @@ function MovementsTable({ rows: raw, doc, accounts, narrow, t }: { rows: Transac
     // Partido por meses, el mes y el año ya están en el título de cada tramo: la fecha va corta.
     { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDayMonth(r.date) : formatDate(r.date)) },
     { key: 'seq', header: t('doc.col.seq'), numeric: true, hideStacked: true, width: '3.25rem', render: (r) => String(r.seq).padStart(4, '0') },
-    ...(multi ? [{ key: 'account', header: t('doc.col.account'), hideStacked: false, width: '6rem', render: (r: TransactionRow) => name(r.accountId) }] : []),
+    ...(multi ? [{ key: 'account', header: t('doc.col.account'), hideStacked: false, width: '6rem', render: (r: TransactionRow) => <Wraps>{name(r.accountId)}</Wraps> }] : []),
     { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, t) },
     {
       key: 'in',
       header: t('doc.col.in'),
       align: 'end',
       numeric: true,
-      width: '6.5rem',
+      width: `${widths.in}rem`,
       render: (r) => (r.direction === 'in' ? <Amount minor={r.amountMinor} currency={currency} kind={r.kind === 'transfer' ? 'transfer' : 'income'} /> : null),
     },
     {
@@ -446,11 +467,11 @@ function MovementsTable({ rows: raw, doc, accounts, narrow, t }: { rows: Transac
       header: t('doc.col.out'),
       align: 'end',
       numeric: true,
-      width: '6.5rem',
+      width: `${widths.out}rem`,
       render: (r) => (r.direction === 'out' ? <Amount minor={r.amountMinor} currency={currency} kind={r.kind === 'transfer' ? 'transfer' : 'expense'} /> : null),
     },
     ...(hasBalance
-      ? [{ key: 'balance', header: t('doc.col.balance'), align: 'end' as const, numeric: true, width: '7rem', render: (r: TransactionRow) => (r.runningMinor === null ? null : <Amount minor={r.runningMinor} currency={currency} />) }]
+      ? [{ key: 'balance', header: t('doc.col.balance'), align: 'end' as const, numeric: true, width: `${widths.balance}rem`, render: (r: TransactionRow) => (r.runningMinor === null ? null : <Amount minor={r.runningMinor} currency={currency} />) }]
       : []),
   ];
   return (
@@ -479,10 +500,10 @@ function VoidedTable({ rows, doc, name, t }: { rows: TransactionRow[]; doc: Repo
   const columns: TableColumn<TransactionRow>[] = [
     { key: 'date', header: t('doc.col.date'), numeric: true, render: (r) => formatDate(r.date) },
     { key: 'seq', header: t('doc.col.seq'), numeric: true, hideStacked: true, render: (r) => String(r.seq).padStart(4, '0') },
-    { key: 'account', header: t('doc.col.account'), render: (r) => name(r.accountId) },
+    { key: 'account', header: t('doc.col.account'), render: (r) => <Wraps>{name(r.accountId)}</Wraps> },
     { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => r.description },
     { key: 'amt', header: t('doc.col.amount'), align: 'end', numeric: true, render: (r) => <Amount minor={r.amountMinor} currency={doc.meta.currency} kind={r.direction === 'in' ? 'income' : 'expense'} voided /> },
-    { key: 'why', header: t('doc.col.reason'), render: (r) => r.voidReason ?? '' },
+    { key: 'why', header: t('doc.col.reason'), render: (r) => <Wraps>{r.voidReason ?? ''}</Wraps> },
   ];
   return (
     <Section title={t('doc.voided')}>

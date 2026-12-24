@@ -8,7 +8,7 @@ import { toIsoDate, type IssuedPaper } from '../../core';
 import { useT } from '../../i18n';
 import { formatDate, formatDayMonth } from '../../i18n/format';
 import { AmountText, tintVars, type Tint } from '../../ui';
-import { coverRecipe, whenOf, type Paper, type Span } from './model';
+import { coverRecipe, filterLines, whenOf, type Paper, type Span } from './model';
 import { useDelivery, useReportDoc } from './useReport';
 
 /** El color dice cuánto abarca. Nunca el del aviso ni el del error. */
@@ -46,9 +46,13 @@ export function Cover({ paper, to, children }: { paper: Paper; to: string; child
       </p>
       {delivered === undefined ? null : <Given paper={delivered} short />}
       <div className="rep-cover__body">
-        <Link to={to} className="rep-cover__name" viewTransition>
-          {paper.view?.name ?? t(`reports.form.${form}`)}
-        </Link>
+        <div>
+          <Link to={to} className="rep-cover__name" viewTransition>
+            {paper.view?.name ?? t(`reports.form.${form}`)}
+          </Link>
+          {/* Con algo fuera se dice aquí: es lo que distingue a dos del mismo mes. */}
+          {doc === undefined || filterLines(doc.meta.filterDescription).length === 0 ? null : <p className="rep-cover__only">{filterLines(doc.meta.filterDescription).join(' · ')}</p>}
+        </div>
         {doc === undefined ? null : form === 'detailed' ? (
           <p className="rep-lines">
             {t('reports.list.moves', { n: doc.totals.count })}
