@@ -29,6 +29,9 @@ export interface TableSort {
   dir: 'asc' | 'desc';
 }
 
+/** «Ana 2» va antes que «Ana 10», y las tildes no cuentan. */
+const words = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+
 /** Las filas en el orden pedido; sin él, como llegan. Lo vacío, al final en los dos sentidos. */
 export function sortRows<R>(rows: readonly R[], columns: readonly TableColumn<R>[], sort: TableSort | null): readonly R[] {
   const by = columns.find((c) => c.key === sort?.key)?.sortBy;
@@ -37,7 +40,7 @@ export function sortRows<R>(rows: readonly R[], columns: readonly TableColumn<R>
   return [...rows].sort((a, b) => {
     const [x, y] = [by(a), by(b)];
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-    return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es')) * way;
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : words.compare(String(x), String(y))) * way;
   });
 }
 

@@ -22,6 +22,8 @@ describe('ordenar una tabla por su cabecera', () => {
     expect(names({ key: 'name', dir: 'asc' })).toEqual(['ana', 'Óscar', 'Pedro', 'Zoila']);
     expect(names({ key: 'name', dir: 'desc' })).toEqual(['Zoila', 'Pedro', 'Óscar', 'ana']);
     expect(rows[0]!.name).toBe('Óscar');
+    const numbered = ['Local 10', 'Local 2'].map((name) => ({ name, owed: null }));
+    expect(sortRows(numbered, columns, { key: 'name', dir: 'asc' }).map((r) => r.name)).toEqual(['Local 2', 'Local 10']);
   });
   it('las cifras, por lo que valen; lo vacío, al final en los dos sentidos', () => {
     expect(names({ key: 'owed', dir: 'asc' })).toEqual(['Óscar', 'Pedro', 'Zoila', 'ana']);
