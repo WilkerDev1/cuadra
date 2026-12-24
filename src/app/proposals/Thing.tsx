@@ -6,9 +6,10 @@ import { useAccounts, useCurrency, useFields, useMoneyFormat, useTransaction } f
 import { thingMark } from '../registry/marks';
 import { useToday } from '../state/day';
 import { hrefOf } from '../registry/links';
+import { LONG_CHANGE } from '../data/changes';
 import { useT } from '../../i18n';
 import { formatRelativeDay } from '../../i18n/format';
-import { AmountText, CategoryMark, KindBadge, PencilEntry, PencilRow, PersonMark, TintMark, type AmountSize, type PencilChange } from '../../ui';
+import { ACCOUNT_ICON, AmountText, CategoryMark, KindBadge, PencilEntry, PencilRow, PersonMark, TintMark, type AmountSize, type PencilChange } from '../../ui';
 import type { ProposedThing } from './read';
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -24,6 +25,10 @@ function useLook(t: ProposedThing, brief = false) {
   const values = { ...(old?.values ?? {}), ...t.values };
   const contact = fields.flatMap((f) => { const v = f.role === 'contact' ? values[f.id] : undefined; return v?.type === 'list' ? f.options.filter((o) => o.id === v.optionId) : []; })[0];
   const category = t.parts.length > 0 ? null : categoryIn(values);
+  // Una categoría que aún no existe ya sale con el distintivo que tendrá.
+  const born = t.category && category === null && t.entityId !== null ? { id: t.entityId, label: t.title, color: null, icon: null } : null;
+  // De una cuenta, el icono de su tipo: el que dice la entrada o el que ya tiene.
+  const type = t.accountType ?? (t.entityType === 'account' ? (accounts?.find((a) => a.id === t.entityId)?.type ?? null) : null);
   const name = (id: string | null) => accounts?.find((a) => a.id === id)?.name;
   const [from, to] = [name(t.accountId ?? old?.accountId ?? null), name(t.toAccountId)];
   const m = thingMark(t.entityType);
@@ -31,17 +36,21 @@ function useLook(t: ProposedThing, brief = false) {
     const size = large ? { size: 'lg' as const } : {};
     if (t.contact || t.debt !== null) return <PersonMark id={contact?.id ?? t.entityId ?? t.id} name={contact?.label ?? t.title} {...size} />;
     if (t.parts.length > 0 && contact !== undefined) return <PersonMark id={contact.id} name={contact.label} {...size} />;
-    if (category !== null) return <CategoryMark category={category} {...size} />;
+    if (t.person !== null) return <PersonMark id={t.person} name={t.title} {...size} />;
+    if (category !== null || born !== null) return <CategoryMark category={category ?? born!} {...size} />;
+    if (type !== null) return <TintMark icon={ACCOUNT_ICON[type]} tint={m.tint} />;
     return t.kind !== null ? <KindBadge kind={t.kind} iconOnly size="mark" /> : <TintMark icon={m.icon} tint={m.tint} />;
   };
   const date = t.date ?? old?.date ?? null;
   return {
     mark,
     meta: [
-      t.kind === null && t.lines.length === 0 ? t.did : null,
+      t.what ?? (t.kind === null && t.lines.length === 0 ? t.did : null),
       contact === undefined || contact.label === t.title || t.debt !== null ? null : contact.label,
-      category?.label,
+      // En una categoría, el nombre ya es el título.
+      category === null || category.label === t.title ? null : category.label,
       from !== undefined && to !== undefined ? `${from} → ${to}` : from,
+      ...t.extra,
       date === null || (brief && date === today) ? null : cap(formatRelativeDay(date, today)).replaceAll(' ', '\u00a0'),
     ].filter((x): x is string => x != null && x !== ''),
   };
@@ -69,8 +78,9 @@ export function ThingEntry({ thing: x, open }: { thing: ProposedThing; open?: Re
   const { mark, meta } = useLook(x);
   const renamed = renameIn(x);
   const lines = x.lines.filter((l) => l !== renamed);
-  // Sin dinero de por medio, manda el dato que cambia.
-  const lead = x.minor === null && x.deed === 'edit' && lines.length === 1 ? lines[0] : undefined;
+  // Sin dinero de por medio, manda el dato que cambia, si cabe donde iría la cifra.
+  const only = x.minor === null && x.deed === 'edit' && lines.length === 1 ? lines[0] : undefined;
+  const lead = only !== undefined && Math.max(only.old?.length ?? 0, only.new?.length ?? 0) <= LONG_CHANGE ? only : undefined;
   const changes: PencilChange[] = [
     ...(x.debt === null || x.debt.beforeMinor === null ? [] : [{ key: 'debt', label: t(`debt.${x.debt.side}`), old: money(x.debt.beforeMinor), now: money(x.debt.afterMinor) }]),
     ...(lead === undefined ? lines : []).map((l, i) => ({ key: `${l.path} ${i}`, label: l.label, old: l.old, now: l.new })),
@@ -81,16 +91,19 @@ export function ThingEntry({ thing: x, open }: { thing: ProposedThing; open?: Re
       title={x.title}
       struck={x.deed === 'void'}
       {...(renamed?.old == null ? {} : { was: renamed.old })}
-      {...(lead !== undefined ? { meta: lead.label } : meta.length === 0 ? {} : { meta: meta.join(DOT) })}
+      {...(lead !== undefined ? { meta: (x.what === null || x.what === lead.label ? [lead.label] : [x.what, lead.label]).join(DOT) } : meta.length === 0 ? {} : { meta: meta.join(DOT) })}
       {...(x.minor !== null
         ? { figure: <Figure thing={x} minor={x.minor} size="l" />, ...(x.wasMinor === null ? {} : { figureWas: <Figure thing={x} minor={x.wasMinor} size="m" old /> }) }
         : lead !== undefined
           ? { figure: <span className="ui-pencil__text">{lead.new ?? t('remove')}</span>, ...(lead.old === null ? {} : { figureWas: <span className="ui-pencil__text">{lead.old}</span> }) }
           : {})}
-      parts={x.parts.map((p) => {
-        const c = categoryIn(p.values);
-        return { key: p.id, label: c?.label ?? t('noCategory'), ...(c === null ? {} : { mark: <CategoryMark category={c} size="sm" /> }), amount: <AmountText minor={p.minor} currency={currency} neutral /> };
-      })}
+      parts={[
+        ...x.parts.map((p) => {
+          const c = categoryIn(p.values);
+          return { key: p.id, label: c?.label ?? t('noCategory'), ...(c === null ? {} : { mark: <CategoryMark category={c} size="sm" /> }), amount: <AmountText minor={p.minor} currency={currency} neutral /> };
+        }),
+        ...x.items.map((i) => ({ key: i.id, label: i.label, amount: <AmountText minor={i.minor} currency={currency} neutral /> })),
+      ]}
       changes={changes}
       quote={x.reason}
       open={open}
@@ -101,7 +114,8 @@ export function ThingEntry({ thing: x, open }: { thing: ProposedThing; open?: Re
 export function ThingRow({ thing: x, to = null, undone = false }: { thing: ProposedThing; to?: string | null; undone?: boolean }) {
   const { mark, meta } = useLook(x, true);
   const renamed = renameIn(x);
-  const lines = x.deed === 'edit' ? x.lines.filter((l) => l !== renamed) : [];
+  // De lo que no es un movimiento, en un renglón caben sus dos datos de más peso; lo que cambia, entero.
+  const lines = x.deed === 'edit' ? x.lines.filter((l) => l !== renamed) : x.what === null ? [] : x.lines.slice(0, 2);
   const shown = undone ? { ...x, deed: 'void' as const } : x;
   return (
     <PencilRow
