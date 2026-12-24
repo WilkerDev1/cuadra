@@ -9,7 +9,7 @@ import { homeCardsForPlan } from '../../../app/registry/hooks';
 import { useUiStore } from '../../../app/state/uiStore';
 import { planFromProfile, profilesOf, systemClock, type Id, type Profile, type Purpose } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ChoiceTiles, Field, IconButton, Input, prefersReducedMotion } from '../../../ui';
+import { Banner, Button, ChoiceTiles, Field, FieldGroup, IconButton, Input, prefersReducedMotion } from '../../../ui';
 import { DemoRun, type DemoState } from '../components/DemoRun';
 import { Notebook } from '../components/Notebook';
 import { Helpers, Income, Sells, Spending, Tasks, useTiles } from '../components/Questions';
@@ -38,6 +38,7 @@ export function Component() {
   const [demo, setDemo] = useState<DemoState | null>(null);
   const [client, setClient] = useState('');
   const [clientMissing, setClientMissing] = useState(false);
+  const clientInput = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -82,7 +83,8 @@ export function Component() {
     setLeaving(true);
     const settle = new Promise((r) => setTimeout(r, prefersReducedMotion() ? 0 : LEAVE_MS));
     try {
-      const names = known.map((w) => w.name);
+      // Se miran al guardar, no lo que haya llegado a la pantalla: así no sale repetido un nombre.
+      const names = (await cuadra.workspaces.list({ includeArchived: true })).map((w) => w.name);
       let first: Id | null = null;
       for (const { profile, name } of list) {
         const free = freeName(name, names);
@@ -140,9 +142,10 @@ export function Component() {
   };
 
   // ── La libreta ─────────────────────────────────────────────────────────────────────────
-  // En las preguntas del negocio, la del negocio; en las demás, la de casa.
+  // En las preguntas del negocio, la del negocio; en las demás, la de casa. La de un cliente lleva su nombre según se escribe.
   const businessStep = step === 'negocio' || step === 'tareas' || step === 'ambos';
-  const writing = purpose === null || step === 'para' || step === 'excel' || step === 'cliente' ? null : profilesOf(answersAt(purpose, answers))[businessStep && purpose === 'both' ? 1 : 0]!;
+  const writing: Profile | null = step === 'cliente' ? { v: 1, use: 'client' } : purpose === null || step === 'para' || step === 'excel' ? null : profilesOf(answersAt(purpose, answers))[businessStep && purpose === 'both' ? 1 : 0]!;
+  const bookName = writing === null ? '' : writing.use === 'client' ? client.trim() || t('onboarding.name.client') : nameOf(writing);
   const content = writing === null ? null : notebookOf(writing, cuadra.templates.list());
 
   const personal = { labelledBy: QUESTION, value: answers.personal, onChange: answers.setPersonal };
@@ -214,12 +217,26 @@ export function Component() {
           onSubmit={(e) => {
             e.preventDefault();
             setClientMissing(client.trim() === '');
-            if (client.trim() !== '') void create([{ profile: { v: 1, use: 'client' }, name: client.trim() }], (id) => `/e/${id}`);
+            if (client.trim() === '') return clientInput.current?.focus();
+            void create([{ profile: { v: 1, use: 'client' }, name: client.trim() }], (id) => `/e/${id}`);
           }}
         >
-          <Field label={t('onboarding.client.name')} {...(clientMissing ? { error: t('onboarding.client.missing') } : {})}>
-            <Input value={client} onChange={(e) => setClient(e.target.value)} maxLength={80} autoComplete="off" autoFocus />
-          </Field>
+          <FieldGroup>
+            <Field label={t('onboarding.client.name')} lead error={clientMissing ? t('onboarding.client.missing') : undefined}>
+              <Input
+                ref={clientInput}
+                value={client}
+                onChange={(e) => {
+                  setClient(e.target.value);
+                  setClientMissing(false);
+                }}
+                maxLength={80}
+                autoComplete="off"
+                autoFocus
+                enterKeyHint="done"
+              />
+            </Field>
+          </FieldGroup>
         </form>
       );
       break;
@@ -261,7 +278,7 @@ export function Component() {
       </header>
 
       <div className="start__stage">
-        <Notebook content={content} name={writing === null ? '' : nameOf(writing)} color={writing?.use === 'business' ? 'tint-1' : 'tint-4'} currency={currency} behind={purpose === 'both'} />
+        <Notebook content={content} name={bookName} color={writing?.use === 'business' ? 'tint-1' : 'tint-4'} currency={currency} behind={purpose === 'both'} />
       </div>
 
       <section className="start__panel" aria-labelledby={QUESTION}>

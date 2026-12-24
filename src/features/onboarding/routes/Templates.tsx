@@ -1,7 +1,6 @@
 import { Building2, Calculator, FileUp, HandHeart, Square, Store, Wallet, type LucideIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import type { TemplateFile } from '../../../core';
 import { useT } from '../../../i18n';
@@ -16,8 +15,11 @@ export function Component() {
   const t = useT();
   const navigate = useNavigate();
   const templates = useCuadra().templates.list();
-  const spaces = useWorkspaces({ includeArchived: true });
-  const create = useCuadraMutation((c, file: TemplateFile) => c.templates.apply(file.id, { name: freeName(file.name, (spaces.data ?? []).map((w) => w.name)), currency: currencyFor(navigator.languages) }));
+  // Los nombres se miran al crear: tocar antes de que llegue la lista no repite ninguno.
+  const create = useCuadraMutation(async (c, file: TemplateFile) => {
+    const taken = (await c.workspaces.list({ includeArchived: true })).map((w) => w.name);
+    return c.templates.apply(file.id, { name: freeName(file.name, taken), currency: currencyFor(navigator.languages) });
+  });
   return (
     <div className="start-list">
       <PageHeader title={t('onboarding.templates')} />
