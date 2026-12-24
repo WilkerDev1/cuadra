@@ -841,3 +841,127 @@ describe('deshacer una acción a varias cosas', () => {
 it('cada vuelta atrás del registro se ha probado', () => {
   expect(Object.entries(INVERSES).filter(([message, inverse]) => 'step' in inverse && !proven.has(message)).map(([message]) => message)).toEqual([]);
 });
+
+describe('deshacer no deja de más ni de menos', () => {
+  const later = async <T>(group: (c: ComposedCuadra) => Promise<T>) => {
+    const done = await save(group);
+    await clean();
+    k.clock.advance(60_000);
+    return done;
+  };
+
+  it('quitar el abono que había saldado una deuda: vuelve a quedar pagada', async () => {
+    const { entry } = (await k.cuadra.debts.addPayment(k.debt, { accountId: k.acc['banco']!, amountMinor: 1_180_000, date: '2026-06-20' })).value;
+    await k.cuadra.debts.settle(k.debt, 'paid');
+    const before = await money(k);
+    const done = await later((c) => c.transactions.void(entry.transactionId!));
+    expect((await k.cuadra.debts.get(k.debt)).settledAs).toBeNull();
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await k.cuadra.debts.get(k.debt)).toMatchObject({ settledAs: 'paid', balanceMinor: 0 });
+    expect(await money(k)).toEqual(before);
+    await clean();
+  });
+
+  it('un arqueo que cuadró no anota nada: no hay nada que deshacer', async () => {
+    const counted = (await k.cuadra.accounts.get(k.acc['caja']!)) && 5_000_000;
+    const done = await later((c) => c.cash.count({ accountId: k.acc['caja']!, countedMinor: counted }));
+    expect(undoOutlook(done.entries)).toMatchObject({ can: false, why: 'nothing' });
+    expect(await codeOf(undo(done.group))).toBe('not_undoable');
+    // Junto a otra cosa no estorba.
+    const both = await later(async (c) => {
+      await spend(c);
+      await c.cash.count({ accountId: k.acc['caja']!, countedMinor: 4_990_000 });
+    });
+    expect((await undo(both.group)).status).toBe('undone');
+  });
+
+  it('omitir una fecha y recuperarla en el mismo grupo', async () => {
+    const done = await later(async (c) => {
+      await c.schedules.skip(k.rent, '2026-06-05');
+      await c.schedules.unskip(k.rent, '2026-06-05');
+    });
+    expect((await undo(done.group)).status).toBe('undone');
+    await clean();
+  });
+
+  describe('lo anulado con su lote vuelve a ser cosa del lote', () => {
+    const capture = async () => {
+      const r = await k.cuadra.batches.capture({ workspaceId: k.ws, accountId: k.acc['caja']!, kind: 'expense', date: '2026-06-20', rows: [{ amount: '10', description: 'a' }, { amount: '20', description: 'b' }, { amount: '30', description: 'c' }] as never });
+      const batch = (r as unknown as { batchId: Id }).batchId;
+      const ids = (await k.driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id = ? ORDER BY seq', [batch])).map((x) => x.id);
+      return { batch, ids };
+    };
+    const rows = (batch: Id) => k.driver.all('SELECT seq, status, void_reason, voided_with_batch FROM transactions WHERE batch_id = ? ORDER BY seq', [batch]);
+
+    it.each<[string, (c: ComposedCuadra, x: { batch: Id; ids: Id[] }) => Promise<unknown>]>([
+      ['recuperar uno', (c, { ids }) => c.transactions.restore(ids[1]!)],
+      ['recuperar el lote', (c, { batch }) => c.batches.restore(batch)],
+    ])('%s y deshacerlo', async (_, op) => {
+      const x = await capture();
+      await k.cuadra.batches.void(x.batch, 'Repetido');
+      // Uno ya lo había recuperado la persona: eso no es del grupo.
+      await k.cuadra.transactions.restore(x.ids[0]!);
+      const before = await rows(x.batch);
+      const done = await later((c) => op(c, x));
+      expect((await undo(done.group)).status).toBe('undone');
+      expect(await rows(x.batch)).toEqual(before);
+      await clean();
+    });
+
+    it('anular el lote y deshacerlo no recupera lo que ya estaba anulado', async () => {
+      const x = await capture();
+      await k.cuadra.batches.void(x.batch, 'Todo mal');
+      await k.cuadra.transactions.restore(x.ids[0]!);
+      const before = await rows(x.batch);
+      const done = await later((c) => c.batches.void(x.batch));
+      expect((await undo(done.group)).status).toBe('undone');
+      expect(await rows(x.batch)).toEqual(before);
+    });
+  });
+
+  it('separar el comprobante de un movimiento anulado y deshacerlo', async () => {
+    const id = (await spend(k.cuadra)).value.id;
+    const v = (await k.cuadra.vouchers.attach({ transactionId: id }, { number: ncf('B01', 94) })).value.id;
+    await k.cuadra.transactions.void(id);
+    const done = await later((c) => c.vouchers.unlink(v, { transactionId: id }));
+    expect((await undo(done.group)).status).toBe('undone');
+    expect((await k.cuadra.vouchers.get(v)).links.map((l) => l.transactionId)).toEqual([id]);
+    await clean();
+  });
+
+  it('juntar una compra dividida y deshacerlo devuelve el comprobante, con su proveedor y su propina', async () => {
+    const [a] = (await k.cuadra.transactions.createSplit({
+      accountId: k.acc['banco']!, kind: 'expense', amountMinor: 900, date: '2026-06-20', description: 'Súper', values: { [k.field.reference]: { type: 'text', value: ncf('B01', 95) } },
+      parts: [{ amountMinor: 400 }, { amountMinor: 500 }],
+    })).value.parts;
+    const [voucher] = await k.cuadra.vouchers.list(k.ws, { target: { transactionId: a!.id } });
+    await k.cuadra.vouchers.update(voucher!.id, { contactId: k.supplier, tipMinor: 50 });
+    const held = async () => (await k.cuadra.vouchers.list(k.ws, { target: { transactionId: a!.id } })).map(({ number, contactId, tipMinor, links }) => ({ number, contactId, tipMinor, links: links.length }));
+    const before = await held();
+    const done = await later((c) => c.transactions.unsplit(a!.id));
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await held()).toEqual(before);
+    await clean();
+  });
+
+  it('cambiar de cuenta a varios con foto deja el libro entero, también al deshacerlo', async () => {
+    const id = (await spend(k.cuadra)).value.id;
+    await k.cuadra.attachments.add(id, [{ name: 'a.jpg', bytes: JPG(5) }]);
+    const done = await later((c) => c.bulk.move({ workspaceId: k.ws, select: { ids: [id] }, change: { op: 'account', accountId: k.acc['banco']! } }));
+    expect((await undo(done.group)).status).toBe('undone');
+    await clean();
+  });
+
+  it('un reparto que la persona ya devolvió no se saca otra vez', async () => {
+    const goal = (await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['caja']!, name: 'Nevera', targetMinor: 900_000, initialMinor: 50_000 })).value.id;
+    const done = await later((c) => c.allocation.apply(k.ws, { fromAccountId: k.acc['caja']!, goals: [{ goalId: goal, amountMinor: 30_000 }], savings: [] }));
+    await k.cuadra.goals.take(goal, { amountMinor: 30_000 });
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+  });
+
+  it('un gasto suyo que la persona repartió después', async () => {
+    const done = await later(async (c) => (await spend(c)).value.id);
+    await k.cuadra.transactions.split(done.value, { parts: [{ amountMinor: 6_000 }, { amountMinor: 4_000 }] });
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+  });
+});

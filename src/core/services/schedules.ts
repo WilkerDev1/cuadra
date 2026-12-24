@@ -224,8 +224,9 @@ export interface SchedulesService {
    * Lo registrado se anula; lo enlazado sigue anotado y pierde el abono que se le añadió. Lo que ya cambió se salta.
    * También deshace crear un fijo o una suscripción (termina, sin quedar como cancelada), reanudar y volver a poner
    * (vuelve a su fecha de antes, y lo que se omitió de paso deja de estarlo).
+   * `checked`: quien llama ya comprobó que nadie de fuera tocó esas fechas (deshacer un grupo); solo se mira cómo están.
    */
-  undo(actionId: Id): Promise<Mutation<BulkResult<OccurrenceRef>>>;
+  undo(actionId: Id, opts?: { checked?: boolean }): Promise<Mutation<BulkResult<OccurrenceRef>>>;
   /**
    * Registra los automáticos vencidos y dice qué falta por decidir. Se llama al abrir y al cambiar de día; repetirla
    * o llamarla desde dos pestañas a la vez no duplica nada.
@@ -1242,7 +1243,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       });
     },
 
-    async undo(actionId) {
+    async undo(actionId, opts = {}) {
       const past = await pastAction(deps.driver, actionId, [...UNDOABLE, ...Object.keys(UNDO_WHOLE)]);
       const whole = UNDO_WHOLE[past.message];
       if (whole !== undefined) return mutate(deps, past.workspaceId, 'schedules.undo', (ctx) => undoWhole(ctx, past, whole));
@@ -1261,10 +1262,12 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           for (const x of since.get(`${ref.scheduleId}/${ref.dueDate}`) ?? []) {
             if (x.reverts === actionId) undone = true;
             else if (!linked && x.old === current && ACCOUNT_MOVES.includes(x.message)) current = x.new;
-            else changed = true;
+            else changed = opts.checked !== true;
           }
           if (undone) continue;
           const row = rowsOf(st.rows, ref.scheduleId).get(ref.dueDate);
+          // Un paso de después del mismo grupo ya la dejó por pedir: no queda nada que quitar.
+          if (opts.checked === true && (row === undefined || row.status === 'pending')) continue;
           // Si desde entonces pasó otra cosa con ella, ya no es esto lo que hay que deshacer.
           const same = !changed && row !== undefined && (current === 'skipped' ? row.status === 'skipped' : row.status === 'posted' && row.transactionId === current);
           if (same) open.push({ ...ref, row });

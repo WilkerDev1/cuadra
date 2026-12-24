@@ -23,8 +23,8 @@ export interface UndoReport {
 
 /** Lo que no se puede borrar y queda a la vista: la cuenta archivada, la meta o el san cerrados, el fijo terminado, el arqueo. */
 export type UndoLeaves = 'archived' | 'closed' | 'ended' | 'count';
-/** `person`: habla con la DGII, cierra algo o es de ajustes, y lo hace la persona en su pantalla. `undo`: ya era una vuelta atrás. `missing`: no tiene. */
-export type NoUndo = 'person' | 'undo' | 'missing';
+/** `person`: habla con la DGII, cierra algo o es de ajustes, y lo hace la persona en su pantalla. `undo`: ya era una vuelta atrás. `missing`: no tiene. `nothing`: no anotó nada que se pueda quitar. */
+export type NoUndo = 'person' | 'undo' | 'missing' | 'nothing';
 /** Lo que pasará al deshacer, para decirlo antes. */
 export interface UndoOutlook {
   can: boolean;
@@ -50,7 +50,8 @@ type Line = AuditEntry['changes'][number];
 type Plain = (c: ComposedCuadra, e: AuditEntry, driver: SqlDriver) => Promise<unknown>;
 type Step = (c: ComposedCuadra, e: AuditEntry, driver: SqlDriver, renames: Renames) => Promise<unknown>;
 /** `moved`: el paso cuando lo que nombra ya es otro porque deshacer lo de después lo devolvió a su cuenta. */
-type Inverse = { step: Step; moved?: Step; leaves?: UndoLeaves } | { never: NoUndo };
+/** `empty`: el paso no escribe nada. Solo con estos no hay qué deshacer. */
+type Inverse = { step: Step; moved?: Step; leaves?: UndoLeaves; empty?: true } | { never: NoUndo };
 
 const stuck = (e: AuditEntry, why: NoUndo | 'differs') => new DomainError('not_undoable', { reason: why, message: e.message });
 const later = (e: AuditEntry) => new DomainError('changed_later', { entityId: e.entityId, message: e.message });
@@ -163,12 +164,22 @@ const undoBulkMove: Step = async (c, e, driver, renames) => {
   await moveBack(c, driver, renames, was.map((id, i) => ({ was: id, now: now[i]! })));
 };
 
-/** Anula lo capturado o importado junto, y lo que de ello se había pasado a otra cuenta. */
+const oldReason = (e: AuditEntry, id?: Id): string | undefined =>
+  (e.changes.find((l) => l.path === 'void_reason' && (id === undefined || l.entityId === id))?.old as string | null | undefined) ?? undefined;
+
+/**
+ * Anula lo que la acción puso en pie: lo capturado o importado junto, y lo que de ello se había pasado a otra cuenta. De un
+ * lote recuperado, solo lo que se recuperó: lo demás ya estaba así.
+ */
 const voidBatch: Step = async (c, e, driver, renames) => {
-  const rows = (await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id = ?', [e.batchId])).map((r) => r.id);
-  if ((await active(driver, 'transactions', rows)).length > 0) await c.batches.void(e.batchId!);
+  const rows =
+    e.message === 'audit.batch.restore' ? idsAt(e, 'status') : (await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id = ?', [e.batchId])).map((r) => r.id);
+  const live = await active(driver, 'transactions', rows);
+  if (live.length > 0) await c.batches.void(e.batchId!, oldReason(e), { only: live });
   for (const id of await active(driver, 'transactions', rows.map(renames.resolve))) await c.transactions.void(id);
 };
+/** De un lote anulado, vuelve lo que esta acción anuló: lo que ya estaba anulado antes se queda. */
+const restoreBatch: Step = async (c, e) => c.batches.restore(e.batchId!, { only: idsAt(e, 'status') });
 
 /** Anula lo que nació en la acción: movimientos con lo que cuelga de ellos, líneas de deuda y deudas. */
 const voidBorn: Plain = async (c, e, driver) => {
@@ -259,14 +270,29 @@ const restoreSplit: Step = async (c, e, driver) => {
   for (const { now, was } of before) if (differs(await c.transactions.get(now.id), was)) throw stuck(e, 'differs');
 };
 
-/** Un movimiento anulado que vuelve, o al revés. */
-const toggleVoid = (to: 'active' | 'voided'): Step => async (c, e) => {
+/** El lote con el que estaba anulado antes de `e`. null: lo habían anulado suelto. */
+async function voidedWithBatch(driver: SqlDriver, e: AuditEntry, id: Id): Promise<Id | null> {
+  const last = await driver.get<{ message: string; batch: Id | null }>(
+    `SELECT a.message, a.batch_id AS batch FROM audit_log_changes c JOIN audit_log a ON a.id = c.action_id JOIN audit_chain k ON k.action_id = a.id
+     WHERE c.entity_id = ? AND c.path = 'status' AND c.new_value = '"voided"' AND k.pos < (SELECT pos FROM audit_chain WHERE action_id = ?)
+     ORDER BY k.pos DESC LIMIT 1`,
+    [id, e.id],
+  );
+  return last?.message === 'audit.batch.void' ? last.batch : null;
+}
+
+/** Un movimiento anulado que vuelve, o al revés. El que se había anulado con su lote vuelve a ser cosa del lote. */
+const toggleVoid = (to: 'active' | 'voided'): Step => async (c, e, driver) => {
+  const batches = new Map<Id, Id[]>();
   for (const id of idsAt(e, 'status')) {
     const now = await c.transactions.get(id);
     if (now.status === to) continue;
+    const batch = to === 'voided' ? await voidedWithBatch(driver, e, id) : null;
     if (to === 'active') await c.transactions.restore(id);
-    else await c.transactions.void(id, (e.changes.find((l) => l.entityId === id && l.path === 'void_reason')?.old as string | null) ?? undefined);
+    else if (batch === null) await c.transactions.void(id, oldReason(e, id));
+    else batches.set(batch, [...(batches.get(batch) ?? []), id]);
   }
+  for (const [batch, only] of batches) await c.batches.void(batch, oldReason(e, only[0]), { only });
 };
 
 const revertBulk: Step = async (c, e) => {
@@ -275,7 +301,8 @@ const revertBulk: Step = async (c, e) => {
   if (changed === 0) throw stuck(e, 'differs');
 };
 const undoDates: Plain = async (c, e) => {
-  if ((await c.schedules.undo(e.id)).value.failed.length > 0) throw later(e);
+  // Que nadie de fuera tocó las fechas ya se comprobó: lo que cambió después es del propio grupo y de su vuelta atrás.
+  if ((await c.schedules.undo(e.id, { checked: true })).value.failed.length > 0) throw later(e);
 };
 
 /** Lo vuelve a poner en marcha. Lo que venció mientras tanto se debe: reanudar lo omitiría, pero esto es como si no hubiera parado. */
@@ -427,7 +454,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.bulk.revert': never('undo'),
   ...all('batch', 'capture restore import', back(voidBatch)),
   'audit.import.commit': back(voidBatch),
-  'audit.batch.void': back((c, e) => c.batches.restore(e.batchId!)),
+  'audit.batch.void': back(restoreBatch),
   ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
   'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
   ...all('voucher', 'add none', back((c, e) => c.vouchers.void(own(e), { reason: 'Se deshizo' }))),
@@ -528,8 +555,9 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   })),
 
   // ── Caja, banco y preguntas ──
-  // El arqueo dice lo que había ese día y así se queda; se anulan los movimientos que anotó.
-  ...all('cash', 'adjusted sold count match', back(voidBorn, 'count')),
+  // El arqueo dice lo que había ese día y así se queda; se anulan los movimientos que anotó. El que cuadró no anotó ninguno.
+  ...all('cash', 'adjusted sold count', back(voidBorn, 'count')),
+  'audit.cash.match': { step: voidBorn, leaves: 'count', empty: true },
   // Al anular lo anotado, su línea del extracto vuelve a estar pendiente.
   'audit.statement.record': back(async (c, e, driver) => {
     if (e.changes.some((l) => l.path.startsWith('occurrence:'))) await undoDates(c, e, driver);
@@ -575,6 +603,7 @@ export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 
     else if ('never' in inverse) why ??= inverse.never;
     else if (inverse.leaves !== undefined) leaves.add(inverse.leaves);
   }
+  if (why === null && entries.every((e) => (INVERSES[e.message] as { empty?: true }).empty === true)) why = 'nothing';
   return { can: why === null, why, leaves: [...leaves] };
 }
 
@@ -620,7 +649,7 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
   const paths = new Set(entries.flatMap((e) => e.changes.map((l) => `${l.entityId ?? ''} ${l.path}`)));
   const ids = new Set([...fresh, ...entries.flatMap((e) => e.changes.flatMap((l) => l.entityId ?? []))]);
 
-  const reopened = new Set(entries.flatMap((e) => (REOPENS.has(e.message) && e.entityId !== null ? [e.entityId] : [])));
+  const reopened = new Set([...entries.flatMap((e) => (REOPENS.has(e.message) && e.entityId !== null ? [e.entityId] : [])), ...reopenedBy(entries)]);
   // Anular un abono viejo cambia la deuda que se volvió a abrir.
   for (const r of await driver.all<{ id: Id }>('SELECT transaction_id AS id FROM debt_entries WHERE transaction_id IS NOT NULL AND debt_id IN (SELECT value FROM json_each(?))', [JSON.stringify([...reopened])])) reopened.add(r.id);
   /** Hacia dónde movió el grupo cada apartado. */
@@ -663,6 +692,16 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
   if (ticked !== undefined) throw changed(ticked.id, null, 'audit.statement.group');
 }
 
+/** Las deudas que el grupo reabrió al quitarles dinero: con todo ya de vuelta, se cierran como estaban. */
+const reopenedBy = (entries: readonly AuditEntry[]): Id[] => entries.flatMap((e) => e.changes.flatMap((l) => (l.path === 'settled_as' && l.new == null && l.entityId != null ? [l.entityId] : [])));
+
+async function settleAgain(c: ComposedCuadra, entries: readonly AuditEntry[]): Promise<void> {
+  // La primera línea de cada deuda dice cómo estaba antes del grupo.
+  const before = new Map<Id, 'paid' | 'forgiven' | null>();
+  for (const e of entries) for (const l of e.changes) if (l.path === 'settled_as' && !before.has(l.entityId!)) before.set(l.entityId!, (l.old ?? null) as 'paid' | 'forgiven' | null);
+  for (const [id, as] of before) if (as !== null && (await c.debts.get(id)).settledAs === null) await c.debts.settle(id, as);
+}
+
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Services): UndoService {
@@ -697,7 +736,7 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
           if ((await undoneGroups(driver, workspaceId, [group])).has(group)) return 'already' as const;
           const entries = await entriesOf(driver, rows.map((r) => r.id));
           const { why } = undoOutlook(entries);
-          if (why !== null) throw new DomainError('not_undoable', { reason: why, message: entries.find((e) => undoOutlook([e]).why !== null)!.message });
+          if (why !== null) throw new DomainError('not_undoable', { reason: why, message: (entries.find((e) => undoOutlook([e]).why !== null) ?? entries[0]!).message });
           await assertUntouched(driver, workspaceId, entries, Number(rows.at(-1)!.pos));
           const made = await madeBy(driver, entries);
           const renames = createRenames();
@@ -706,6 +745,7 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
             const now = renames.apply(e);
             await ((now !== e && inverse.moved) || inverse.step)(cuadra as ComposedCuadra, now, driver, renames);
           }
+          await settleAgain(cuadra as ComposedCuadra, entries);
           // Lo que anotó el grupo no puede quedar contando, ni con otro número.
           const left = await active(driver, 'transactions', made.map(renames.resolve));
           if (left.length > 0) throw new DomainError('not_undoable', { reason: 'differs', message: entries[0]!.message });
