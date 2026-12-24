@@ -7,7 +7,7 @@ import { sanPot, type SanView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, cx } from '../../../ui';
-import { roundOf } from '../logic';
+import { roundOf, shortNames } from '../logic';
 import { useTurnName } from './parts';
 
 /** Con más, los números no se leen en círculo: van las rondas en fila. */
@@ -27,6 +27,10 @@ export function Wheel({ san }: { san: SanView }) {
   const over = san.closedAt !== null || san.state?.done === true || turn.date < today;
   const missing = new Set(san.board?.rounds[now - 1]?.missing);
   const flat = numbers > ROUND;
+  const dots = !flat && !over && san.board !== null;
+  const late = turn.date < today;
+  const short = shortNames(san.turns.map((r) => (r.mine ? null : r.name)));
+  const put = (n: number) => t(!missing.has(n) ? 'sans.key.put' : late ? 'sans.key.late' : 'sans.key.missing');
   return (
     <div className={cx('san-wheel', flat && 'san-wheel--flat')} aria-hidden="true">
       <ol style={{ '--n': numbers } as CSSProperties}>
@@ -35,10 +39,10 @@ export function Wheel({ san }: { san: SanView }) {
             key={r.number}
             style={{ '--i': i } as CSSProperties}
             className={cx(r.date < today && 'is-past', r.mine && 'is-mine', !over && r.number === now && 'is-now')}
-            {...(san.board === null ? {} : { 'data-open': true, title: nameOf(r), onClick: () => go(`/e/${ws}/personas/sanes/${san.id}/ronda/${r.number}`) })}
+            {...(san.board === null ? {} : { 'data-open': true, title: dots ? `${nameOf(r)}: ${put(r.number).toLocaleLowerCase()}` : nameOf(r), onClick: () => go(`/e/${ws}/personas/sanes/${san.id}/ronda/${r.number}`) })}
           >
-            {flat ? null : <><b>{r.number}</b><small>{r.name || formatShortDate(r.date, today)}</small></>}
-            {flat || over || san.board === null ? null : <i data-gave={!missing.has(r.number) || undefined} data-late={(turn.date < today && missing.has(r.number)) || undefined} />}
+            {flat ? null : <><b>{r.number}</b><small>{short[i] || formatShortDate(r.date, today)}</small></>}
+            {dots ? <i data-gave={!missing.has(r.number) || undefined} data-late={(late && missing.has(r.number)) || undefined} /> : null}
           </li>
         ))}
       </ol>
@@ -54,6 +58,12 @@ export function Wheel({ san }: { san: SanView }) {
           </>
         )}
       </div>
+      {dots ? (
+        <p className="san-key">
+          <span><i data-gave />{t('sans.key.put')}</span>
+          <span><i data-late={late || undefined} />{t(late ? 'sans.key.late' : 'sans.key.missing')}</span>
+        </p>
+      ) : null}
     </div>
   );
 }

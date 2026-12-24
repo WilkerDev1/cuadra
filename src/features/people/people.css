@@ -71,6 +71,11 @@
 .ppl-bar .ppl-search { flex: 1 1 16rem; }
 /* Buscar ocupa lo que deja el botón de empezar algo: en el teléfono caben en la misma fila. */
 .ppl-bar--find .ppl-search { flex: 1 1 9rem; min-inline-size: 0; max-inline-size: none; }
+/* En el teléfono comparte renglón con lo que elige qué ver; al buscar, se lo queda entero. */
+@container page (width < 30rem) {
+  .ppl-bar--find > .ui-group ~ .ppl-search { flex-basis: 6.5rem; }
+  .ppl-bar--find:has(> .ppl-search :is(input:focus, input:not(:placeholder-shown))) > .ui-group { display: none; }
+}
 
 /* Personas: lo que urge por cuándo y, al final, quien está al día, a dos o tres por renglón si hay sitio. */
 .ppl-group { container: pplgroup / inline-size; }
@@ -144,13 +149,17 @@
 .ppl-wait[data-dim] .ppl-wait__paid > i { opacity: 1; }
 .ppl-wait__day { grid-row: 3; justify-self: start; font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; }
 .ppl-wait__bin[data-typical]::before { content: ""; position: absolute; z-index: -1; inset: 0 0 1.125rem; border-radius: var(--shape-sm); background: color-mix(in srgb, var(--band-next) 70%, transparent); }
-.ppl-wait__usual { position: absolute; inset-block-start: var(--s-1); inset-inline-start: 50%; translate: -50% 0; font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; }
+.ppl-wait__usual { display: flex; align-items: center; gap: var(--s-2); }
+/* La muestra: el mismo color y la misma forma que en el dibujo. */
+.ppl-wait__swatch { flex: none; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 0 0 var(--shape-xs) var(--shape-xs); }
+.ppl-wait__swatch[data-is="paid"] { background: color-mix(in srgb, var(--c-in) 55%, transparent); }
+.ppl-wait__swatch[data-is="usual"] { border-radius: var(--shape-xs); background: color-mix(in srgb, var(--band-next) 70%, transparent); }
+@container sums (width < 38rem) { .ppl-wait__bin { grid-template-rows: auto 1rem 1.125rem; } .ppl-wait__stack { min-block-size: 2.75rem; } }
 @container sums (width >= 38rem) {
   .ppl-wait__stack { min-block-size: 4.5rem; }
   .ppl-wait__stack .ppl-paper { --w: 2.25rem; }
   .ppl-wait__stack > span + span { margin-block-start: -2rem; }
 }
-.ppl-begin { margin-inline-start: auto; }
 
 /* Una factura: su camino, su papel en pequeño y lo demás. */
 .ppl-path { display: grid; gap: var(--s-1); }

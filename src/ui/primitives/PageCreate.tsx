@@ -15,6 +15,8 @@ export interface PageCreate {
   more?: readonly FabMenuItem[];
   /** Nombre accesible de la flecha que abre `more`: «Otras formas de facturar». */
   moreLabel?: string;
+  /** `title`: en ancho no flota, va en la línea del título. Donde la esquina taparía lo que se mira. */
+  at?: 'corner' | 'title';
 }
 
 /**

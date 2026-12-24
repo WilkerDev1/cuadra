@@ -31,6 +31,8 @@ export interface SumBandProps {
   /** Entra o sale: la flecha del rótulo. */
   way?: 'in' | 'out';
   parts: readonly SumPart[];
+  /** Con dibujo propio, cómo se ve esta cifra en él: su muestra, delante del rótulo. */
+  swatch?: ReactNode;
   /** De quién es la mayor parte, con su enlace. */
   note?: ReactNode;
   /** Lo que filtra la lista: toda la cifra (`all`) o una parte. */
@@ -40,12 +42,13 @@ export interface SumBandProps {
 }
 
 /** Una cifra y sus partes. Va sola o con otra dentro de `SumBands`. */
-export function SumBand({ label, minor, currency, way, parts, note, pressed = null, onPress }: SumBandProps) {
+export function SumBand({ label, minor, currency, way, parts, swatch, note, pressed = null, onPress }: SumBandProps) {
   const Arrow = way === 'in' ? ArrowDownLeft : ArrowUpRight;
   const figure = (
     <>
       <span className="ui-sum__label">
         {way === undefined ? null : <Arrow aria-hidden="true" data-way={way} />}
+        {swatch}
         {label}
       </span>
       <AmountText minor={minor} currency={currency} size="l" neutral animate />

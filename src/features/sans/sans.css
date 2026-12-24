@@ -20,7 +20,7 @@
 .san-wheel li[data-open] { cursor: pointer; pointer-events: auto; transition: scale var(--motion-spatial-fast); }
 @media (hover: hover) { .san-wheel li[data-open]:hover { scale: 1.06; } }
 .san-wheel li > b { font: var(--type-title-lg-em); font-size: min(2rem, 36cqi); line-height: 1.1; font-variant-numeric: tabular-nums; }
-.san-wheel li > small { max-inline-size: 88cqi; overflow: clip; text-overflow: ellipsis; font: var(--type-label-sm); font-size: clamp(0.625rem, 15cqi, 0.875rem); font-stretch: var(--wd-table); white-space: nowrap; }
+.san-wheel li > small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-inline-size: 88cqi; font: var(--type-label-sm); font-size: clamp(0.625rem, 15cqi, 0.875rem); line-height: 1.15; font-stretch: var(--wd-table); text-align: center; text-wrap: balance; overflow-wrap: anywhere; hyphens: auto; }
 @container (width < 2.75rem) { .san-wheel li > small { display: none; } }
 .san-wheel .is-past { background: var(--in); }
 .san-wheel .is-now { box-shadow: 0 0 0 0.25rem var(--tint-5); scale: 1.08; }
@@ -29,6 +29,11 @@
 .san-wheel i { --coin: min(0.875rem, 24cqi); --off: calc(50% + var(--coin) * 0.95); position: absolute; inset-inline-start: calc(50% - var(--off) * sin(var(--a))); inset-block-start: calc(50% + var(--off) * cos(var(--a))); translate: -50% -50%; inline-size: var(--coin); block-size: var(--coin); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--tint-5); transition: background-color var(--motion-effects-fast); }
 .san-wheel i[data-gave] { background-color: var(--tint-5); }
 .san-wheel i[data-late] { background-color: var(--band-late); box-shadow: none; }
+/* Qué es cada punto. */
+.san-wheel:has(> .san-key) { margin-block-end: var(--s-8); }
+.san-key { position: absolute; inset-block-start: calc(100% + var(--s-3)); inset-inline: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1) var(--s-4); font: var(--type-label-md); }
+.san-key > span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.san-wheel .san-key i { --coin: 0.75rem; position: static; translate: none; }
 .san-now { position: absolute; inset: 28cqi; display: grid; place-content: center; justify-items: center; gap: var(--s-1); text-align: center; font: var(--type-body-md); }
 .san-now strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: var(--type-title-lg-em); overflow-wrap: anywhere; }
 .san-now .ui-amount__figure { font-size: min(1em, calc(44cqi / ((var(--chars) + var(--sym, 3)) * 0.6))); }
@@ -44,6 +49,13 @@
 .ui-detail__media .san-wheel li:not(.is-past, .is-mine) { background: var(--c-surface-container-lowest); }
 @media (forced-colors: active) { .san-wheel li { border: 1px solid CanvasText; } .san-wheel :is(.is-now, .is-mine) { border: 3px solid Highlight; } }
 
+/* En la ficha: lo puesto y lo que falta, con su barra. */
+.san-mine { display: grid; gap: var(--s-2); padding: var(--s-4); border-radius: var(--shape-lg-inc); background: var(--tint-5-container); }
+.san-mine dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-1) var(--s-4); margin: 0; }
+.san-mine dt { font: var(--type-body-sm); }
+.san-mine dd { margin: 0; font: var(--type-title-lg); }
+.san-mine .ui-meter { --mt: var(--tint-5); background: color-mix(in srgb, var(--tint-5) 26%, transparent); }
+
 /* Quién ha dado: tocarlo lo apunta. */
 .san-givers { position: relative; display: grid; gap: var(--s-2); }
 .san-givers h3 { font: var(--type-title-sm); }
@@ -56,7 +68,8 @@
   .san-piece .san-givers { order: 2; }
 }
 @container piece (width >= 40rem) {
-  .san-piece { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: stretch; gap: var(--s-6); }
+  .san-piece { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: stretch; gap: var(--s-6); }
+  .san-piece .ui-piece__head > .ui-tint { --size: 3.5rem; }
   .ui-pieces__cell:only-child > .san-piece { min-block-size: min(100dvh - 11rem, 34rem); }
 }
 

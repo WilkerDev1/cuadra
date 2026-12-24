@@ -638,7 +638,7 @@ function Amounts() {
       <Sums />
       <SumBands drawing={<Sparkline values={SPARK} width={600} height={56} label="Lo que se espera" />}>
         <SumBand label="Por cobrar" way="in" minor={9_049_800} currency={DOP} parts={[{ id: 'late', label: 'Vencidas', minor: 4_849_800, tone: 'late', pieces: [] }, { id: 'plan', label: 'Cuotas siguientes', minor: 4_200_000, tone: 'plan', pieces: [] }]} />
-        <SumBand label="Cobradas en 12 meses" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
+        <SumBand label="Cobradas en un año" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
       </SumBands>
       <Agenda label="Lo que viene" items={WAITING} />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
