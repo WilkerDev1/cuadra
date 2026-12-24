@@ -1,5 +1,5 @@
 // /e/:wsId/informes — el estante: delante, el informe que toca entregar; detrás, los demás. DESIGN 10.12.
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Trash2 } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -10,7 +10,7 @@ import { periodDates, periodText } from '../../../app/data/period';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { ReportDocument, SavedView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, Dialog, Menu, PageHeader } from '../../../ui';
+import { Banner, Button, Menu, PageHeader } from '../../../ui';
 import { Cover, Given, useWhen } from '../Cover';
 import { byTurn, coverRecipe, shelfOf, type Paper } from '../model';
 import { isEmptyReport } from '../ReportPaper';
@@ -26,20 +26,14 @@ export function Component() {
   const clock = useSpaceClock();
   const pushToast = useUiStore((s) => s.pushToast);
   const views = useViews('report');
-  const [removing, setRemoving] = useState<SavedView<'report'> | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const remove = async () => {
-    if (removing === null) return;
-    setBusy(true);
+  // Se quita sin preguntar: el aviso trae «Deshacer».
+  const remove = async ({ id, name }: SavedView<'report'>) => {
+    const failed = (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tAll) }, tone: 'warn' });
     try {
-      await cuadra.views.remove(removing.id);
-      pushToast({ message: 'reports.list.removed', params: { name: removing.name } });
-      setRemoving(null);
+      await cuadra.views.remove(id);
+      pushToast({ message: 'reports.list.removed', params: { name }, undo: () => void cuadra.views.restore(id).catch(failed) });
     } catch (e) {
-      pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tAll) }, tone: 'warn' });
-    } finally {
-      setBusy(false);
+      failed(e);
     }
   };
 
@@ -53,7 +47,7 @@ export function Component() {
 
   const to = (p: Paper) => `/e/${wsId}/informes/${p.path}`;
   const menu = (p: Paper) =>
-    p.view === undefined ? null : <Menu label={t('list.actions', { name: p.view.name })} items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(p.view!) }]} />;
+    p.view === undefined ? null : <Menu label={t('list.actions', { name: p.view.name })} items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => void remove(p.view!) }]} />;
 
   return (
     <div className="rep-wrap rep-wrap--list">
@@ -83,17 +77,6 @@ export function Component() {
           </Cover>
         ))}
       </ul>
-
-      <Dialog
-        open={removing !== null}
-        onClose={() => setRemoving(null)}
-        variant="destructive"
-        title={t('list.removeTitle', { name: removing?.name ?? '' })}
-        description={t('list.removeBody')}
-        confirmLabel={t('list.removeConfirm')}
-        confirmLoading={busy}
-        onConfirm={() => void remove()}
-      />
     </div>
   );
 }

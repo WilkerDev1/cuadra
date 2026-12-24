@@ -100,8 +100,6 @@ export default {
   'insights.views.name': 'Nombre',
   'insights.views.saveTitle': 'Guardar resumen',
   'insights.views.renameTitle': 'Renombrar vista',
-  'insights.views.removeTitle': '¿Eliminar la vista «{name}»?',
-  'insights.views.removeDesc': 'Sale de la lista de vistas y queda en el historial. Los movimientos no cambian.',
   'insights.views.saved': 'Vista guardada',
   'insights.views.updated': 'Cambios guardados',
   'insights.views.renamed': 'Vista renombrada',

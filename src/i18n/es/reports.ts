@@ -13,9 +13,6 @@ export default {
   'reports.list.retry': 'Reintentar',
   'reports.list.actions': 'Acciones de {name}',
   'reports.list.remove': 'Quitar de la lista',
-  'reports.list.removeTitle': '¿Quitar «{name}» de la lista?',
-  'reports.list.removeBody': 'Deja de aparecer aquí, pero queda anotado en el historial.',
-  'reports.list.removeConfirm': 'Quitar',
   'reports.list.removed': 'Se quitó «{name}»',
 
   // Formas

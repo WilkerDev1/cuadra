@@ -27,7 +27,6 @@ export function useViewActions({ ws, view, dirty, state, filter, onOpen }: ViewA
   const cuadra = useCuadra();
   const pushToast = useUiStore((s) => s.pushToast);
   const [dialog, setDialog] = useState<NameDialog>(null);
-  const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const recipe = () => toRecipe(state, filter);
   const run = async (work: () => Promise<string>, failed?: (message: string) => void) => {
@@ -75,13 +74,17 @@ export function useViewActions({ ws, view, dirty, state, filter, onOpen }: ViewA
       onOpen(r.value.id);
       return 'insights.views.duplicated';
     });
+  // Se quita sin preguntar: el aviso trae «Deshacer».
   const remove = async () => {
-    const done = await run(async () => {
-      await cuadra.views.remove(view!.id);
+    const { id } = view!;
+    const failed = (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, t) }, tone: 'warn' });
+    try {
+      await cuadra.views.remove(id);
       onOpen(null);
-      return 'insights.views.removed';
-    });
-    if (done) setRemoving(false);
+      pushToast({ message: 'insights.views.removed', undo: () => void cuadra.views.restore(id).catch(failed) });
+    } catch (e) {
+      failed(e);
+    }
   };
   const items: MenuItem[] =
     view === null
@@ -90,7 +93,7 @@ export function useViewActions({ ws, view, dirty, state, filter, onOpen }: ViewA
           { id: 'saveAs', label: t('insights.views.saveAs'), icon: Save, onSelect: saveNew },
           { id: 'rename', label: t('insights.views.rename'), icon: Pencil, onSelect: () => setDialog({ mode: 'rename', name: view.name, error: null }) },
           { id: 'duplicate', label: t('insights.views.duplicate'), icon: Copy, onSelect: duplicate },
-          { id: 'remove', label: t('insights.views.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(true) },
+          { id: 'remove', label: t('insights.views.remove'), icon: Trash2, tone: 'danger', onSelect: () => void remove() },
         ];
   const rename = dialog?.mode === 'rename';
   const dialogs = (
@@ -122,16 +125,6 @@ export function useViewActions({ ws, view, dirty, state, filter, onOpen }: ViewA
           </FormField>
         </form>
       </Dialog>
-      <Dialog
-        open={removing}
-        onClose={() => setRemoving(false)}
-        variant="destructive"
-        title={t('insights.views.removeTitle', { name: view?.name ?? '' })}
-        description={t('insights.views.removeDesc')}
-        confirmLabel={t('insights.views.remove')}
-        confirmLoading={busy}
-        onConfirm={() => void remove()}
-      />
     </>
   );
   return { items, dialogs, saveNew, saveChanges, busy };
