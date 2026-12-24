@@ -27,3 +27,15 @@ it('cada consulta declara todas las tablas que lee: cerrar un mes o cambiar un c
   }
   expect(missing).toEqual({});
 });
+
+it('el papel de varios movimientos dice cuánto suma lo demás que respalda', async () => {
+  const k = await fiscalKit();
+  const small = await k.buy(1_000, { voucher: ncf('B01', 1), date: '2026-05-10' });
+  const rest = await k.buy(20_000, { date: '2026-05-11' });
+  const others = async (id: string) => (await taxDefs.paper(k.ws, id).fn(k.cuadra)).others;
+  expect(await others(small)).toEqual({ amountMinor: 0, vatMinor: 0 });
+  const paper = (await k.cuadra.vouchers.list(k.ws, { target: { transactionId: small } }))[0]!.id;
+  await k.cuadra.vouchers.link(paper, { transactionId: rest });
+  expect(await others(small)).toEqual({ amountMinor: 23_600, vatMinor: 3_600 });
+  expect(await others(rest)).toEqual({ amountMinor: 1_180, vatMinor: 180 });
+});

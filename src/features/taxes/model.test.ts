@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CategoryType, Filing, FiscalDocument, FiscalIssue, FiscalMonth, It1Sheet, MonthObligation, SheetBox } from '../../core';
-import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, from607, heldIsr, ir17Filled, ir17Total, isBalance, it1Box, it1Count, it1Filled, it1Ids, it1Parts, locksWhenClosed, looksLikeEcf, markStart, monthIn, proposals, rangeNumber, sequenceTone, sinceClosed, sinceMonths, subjectOf, whyBlocked, withheldLabel, without } from './model';
+import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, from607, heldIsr, ir17Filled, ir17Total, isBalance, it1Box, it1Count, it1Filled, it1Ids, it1Parts, locksWhenClosed, looksLikeEcf, markStart, monthIn, paperOver, proposals, rangeNumber, sequenceTone, sinceClosed, sinceMonths, subjectOf, whyBlocked, withheldLabel, without } from './model';
 
 const obligation = (o: Partial<MonthObligation>): MonthObligation =>
   ({ key: '606', period: '2026-11', dueDate: '2026-12-15', confirmed: true, whenEmpty: 'file_zero', installment: null, note: null, state: 'pending', filing: null, deliverable: true, figures: null, changes: [], ...o }) as MonthObligation;
@@ -229,7 +229,18 @@ describe('arreglar un pago al exterior', () => {
 
 describe('en un periodo cerrado', () => {
   it('anular números perdidos tampoco se puede', () => {
-    expect((['void_unused', 'add_voucher', 'set_type', 'card_withheld'] as const).map((a) => locksWhenClosed(a))).toEqual([true, true, false, false]);
+    expect((['void_unused', 'add_voucher', 'set_type', 'card_withheld'] as const).map((a) => locksWhenClosed(a))).toEqual([true, true, false, true]);
+  });
+  it('lo escrito en un papel de varios movimientos se mide con el papel entero', () => {
+    const small = { amountMinor: 1_180, vatMinor: 180 };
+    const rest = { amountMinor: 26_600, vatMinor: 3_600 };
+    expect(paperOver(small, 3_000, { amountMinor: 0, vatMinor: 0 })).toBe(true);
+    expect(paperOver(small, 3_000, rest)).toBe(false);
+    expect(paperOver(small, 24_001, rest)).toBe(true);
+    // El ITBIS sí es de este movimiento, sepa o no lo que suma el resto.
+    expect(paperOver({ ...small, vatMinor: 1_181 }, 0, rest)).toBe(true);
+    expect(paperOver({ ...small, vatMinor: 1_181 }, 0, null)).toBe(true);
+    expect(paperOver(small, 3_000, null)).toBe(false);
   });
   it('con el primer mes declarado cerrado, el saldo con el que se empieza ya no se cambia', () => {
     expect(sinceClosed('2026-06', '2026-06-30')).toBe(true);
