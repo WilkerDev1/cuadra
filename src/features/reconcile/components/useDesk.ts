@@ -14,7 +14,7 @@ import { useUiStore } from '../../../app/state/uiStore';
 import { DomainError, type Id, type StatementLineView, type StatementRecordItem, type StatementSummary, type StatementView, type Tax } from '../../../core';
 import { t as tGlobal, useT, type TranslateParams } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { itemsOf, itemOf, withMark, withSolved, type RecordContext } from '../logic/desk';
+import { itemsOf, itemOf, offeredOf, withMark, withSolved, type RecordContext } from '../logic/desk';
 
 type Undo = () => Promise<unknown>;
 const NO_TAXES: readonly Tax[] = [];
@@ -44,7 +44,7 @@ export function useDesk(view: StatementView) {
   const [busy, setBusy] = useState<ReadonlySet<Id> | 'all' | null>(null);
   /** Lo que se marcó aquí: la fila se queda donde estaba. */
   const [kept, setKept] = useState<ReadonlySet<Id>>(new Set());
-  const ctx: RecordContext = useMemo(() => ({ categoryId: category?.id ?? null, chosen, closedThrough, taxes: taxesOn }), [category?.id, chosen, closedThrough, taxesOn]);
+  const ctx: RecordContext = useMemo(() => ({ categoryId: category?.id ?? null, chosen, closedThrough, today, taxes: taxesOn }), [category?.id, chosen, closedThrough, today, taxesOn]);
 
   const patch = useCallback((change: (v: StatementView) => StatementView) => client.setQueryData<StatementView>(key, (v) => (v === undefined ? v : change(v))), [client, id, ws]);
   const settle = (summary: StatementSummary, change: (v: StatementView) => StatementView = (v) => v) => patch((v) => ({ ...change(v), ...summary }));
@@ -180,7 +180,7 @@ export function useDesk(view: StatementView) {
       setChosen((m) => new Map(m).set(lineId, optionId));
       setFailed((m) => (m.has(lineId) ? new Map([...m].filter(([k]) => k !== lineId)) : m));
     },
-    accept: (line: StatementLineView, own?: Partial<StatementRecordItem>) => record([line], [line.proposal?.as === 'match' && own === undefined ? { lineId: line.id } : itemOf(line, ctx, own)]),
+    accept: (line: StatementLineView, own?: Partial<StatementRecordItem>) => record([line], [own === undefined ? offeredOf(line, ctx) : itemOf(line, ctx, own)]),
     acceptAll: (lines: readonly StatementLineView[]) => record(lines, itemsOf(lines, ctx), true),
     release, setAside, bringBack, mark, markEarlier, update, finish, undoLast,
     today,

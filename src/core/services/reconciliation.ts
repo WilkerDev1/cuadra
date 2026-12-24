@@ -7,7 +7,7 @@
 //   de una deuda y, por último, un movimiento nuevo. Nada se crea ni se enlaza sin que se acepte.
 // - Que un movimiento conciliado no cambie lo guardan movement-guard.ts y el trigger `reconciled_movement` (005).
 import { autofill, type FillContext } from '../autofill';
-import { addDays } from '../dates';
+import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
 import { statementBalanced } from '../facts';
 import { closedThrough } from '../integrity/period';
@@ -147,7 +147,9 @@ export interface StatementRecordItem {
    * Sin `as`, lo que se propone para esa línea. `movement` y `transfer` crean uno nuevo; `schedule` registra una fecha
    * de un fijo; `debt` anota un abono.
    */
-  as?: 'movement' | 'transfer' | 'schedule' | 'debt';
+  as?: 'movement' | 'transfer' | 'schedule' | 'debt' | 'match';
+  /** Con `match`: la pareja que se vio. Si ya no es esa, se dice y no se anota otra cosa. */
+  transactionIds?: Id[];
   description?: string;
   notes?: string;
   values?: FieldValues;
@@ -284,6 +286,7 @@ interface Core {
 const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const sumOf = (list: ReadonlyArray<{ amountMinor: Minor }>): Minor => list.reduce((t, x) => t + x.amountMinor, 0);
 const active = (list: readonly StatementMovement[]) => list.filter((m) => !m.voided);
+const sameIds = (a: readonly Id[], b: readonly Id[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
 async function requireStatement(tx: Pick<SqlExecutor, 'get'>, id: Id): Promise<StatementRecord> {
   const row = await tx.get<StatementRecord>(`SELECT ${selectColumns('statements')} FROM statements WHERE id = ?`, [id]);
@@ -727,15 +730,46 @@ const fillLine = (ctx: FillContext, accountId: Id) => (line: MatchLine): Movemen
   return { concept: f.concept, values: Object.fromEntries(filled.map(([id, v]) => [id, v.value])), taxIds: f.taxIds?.value ?? [], why: f.values[category]?.why ?? filled[0]?.[1].why ?? (f.concept === null ? null : 'alike'), last: f.last };
 };
 
+/**
+ * Lo de un día ya cerrado se anota el primer día abierto, y puede quedar demasiado lejos de su línea para emparejarlo
+ * por fecha. Para no anotarlo dos veces se ofrece el del mismo monto que está en ese día, o que lleva su referencia más
+ * tarde. Solo se ofrece: no se marca solo.
+ */
+async function loadLate(tx: SqlExecutor, core: Core, closed: IsoDate, lines: readonly MatchLine[], taken: ReadonlySet<Id>): Promise<Array<{ line: MatchLine; movement: FreeRow }>> {
+  const first = addDays(closed, 1);
+  const rows = (await loadFree(tx, core.account.id, first, '9999-12-31', MAX_CANDIDATES)).filter((r) => !taken.has(r.id));
+  const found: Array<{ line: MatchLine; movement: FreeRow }> = [];
+  const used = new Set<Id>();
+  for (const line of lines) {
+    const same = rows.filter((r) => !used.has(r.id) && Number(r.signed) === line.amountMinor);
+    const movement = same.find((r) => line.reference !== '' && r.notes.includes(line.reference)) ?? same.find((r) => r.date === first);
+    if (movement === undefined) continue;
+    used.add(movement.id);
+    found.push({ line, movement });
+  }
+  return found;
+}
+
 /** Para cada línea pendiente, qué hacer. En orden: lo ya anotado, y lo que falta por anotar. */
-async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Promise<{ proposals: Map<Id, StatementProposal>; near: Map<Id, NearMatch> }> {
+async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Promise<{ proposals: Map<Id, StatementProposal>; near: Map<Id, NearMatch>; late: StatementMovement[] }> {
   const pending = core.lines.filter((l) => l.state === 'pending').map(toMatchLine);
   const proposals = new Map<Id, StatementProposal>();
-  if (pending.length === 0) return { proposals, near: new Map() };
+  if (pending.length === 0) return { proposals, near: new Map(), late: [] };
   const { list, expand } = await loadCandidates(tx, core);
   const result = matchStatement(pending, list);
   for (const m of result.matches) {
     for (const lineId of m.lineIds) proposals.set(lineId, { as: 'match', lineIds: m.lineIds, transactionIds: expand(m.movementIds), sure: m.level === 'sure', reasons: m.reasons });
+  }
+  const near = new Map(result.near.map((n) => [n.lineId, n]));
+  const late: StatementMovement[] = [];
+  const closed = st.closed;
+  const old = closed === null ? [] : pending.filter((l) => l.date <= closed && !proposals.has(l.id));
+  if (closed !== null && old.length > 0) {
+    for (const { line, movement } of await loadLate(tx, core, closed, old, new Set(expand(result.matches.flatMap((m) => m.movementIds))))) {
+      proposals.set(line.id, { as: 'match', lineIds: [line.id], transactionIds: [movement.id], sure: false, reasons: [{ code: 'same_amount' }, { code: 'days_earlier', days: diffDays(line.date, movement.date) }] });
+      near.delete(line.id);
+      late.push(toMovement(movement));
+    }
   }
   const rest = pending.filter((l) => !proposals.has(l.id));
   if (rest.length > 0) {
@@ -746,7 +780,7 @@ async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Pro
     }, fillLine(await loadFillContext(tx, core.row.workspace_id), core.account.id));
     for (const [lineId, p] of found) proposals.set(lineId, p);
   }
-  return { proposals, near: new Map(result.near.map((n) => [n.lineId, n])) };
+  return { proposals, near, late };
 }
 
 async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<StatementView> {
@@ -767,7 +801,10 @@ async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<Statem
       if (Number(before?.n ?? 0) > 0) earlier = { count: Number(before!.n), amountMinor: Number(before!.minor), throughDate: start === null ? addDays(limit, -1) : limit };
     }
   }
-  const { proposals, near } = open ? await proposalsFor(tx, core, await loadUpcoming(tx, core.row.workspace_id, today)) : { proposals: new Map<Id, StatementProposal>(), near: new Map<Id, NearMatch>() };
+  const { proposals, near, late } = open ? await proposalsFor(tx, core, await loadUpcoming(tx, core.row.workspace_id, today)) : { proposals: new Map<Id, StatementProposal>(), near: new Map<Id, NearMatch>(), late: [] };
+  // Lo que se ofrece desde después del cierre se lista con lo demás: su fila lo nombra y se puede elegir a mano.
+  const listed = new Set(missing.map((m) => m.id));
+  missing = [...late.filter((m) => !listed.has(m.id)), ...missing];
   return {
     ...summaryOf(core, missing),
     accountName: core.account.name,
@@ -1169,7 +1206,7 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
     failed.push({ lineId, code: error.code, details: { ...error.details } });
   };
   const st = await loadUpcoming(tx, core.row.workspace_id, ctx.clock.today());
-  const { proposals } = items.some((i) => i.as === undefined) ? await proposalsFor(tx, core, st) : { proposals: new Map<Id, StatementProposal>() };
+  const { proposals } = items.some((i) => i.as === undefined || i.as === 'match') ? await proposalsFor(tx, core, st) : { proposals: new Map<Id, StatementProposal>() };
   const links: Link[] = [];
   let drafts: Array<{ lineId: Id; as: 'movement' | 'transfer'; draft: TxDraft | TransferDraft }> = [];
   const plans: Array<{ lineId: Id; plan: PostPlan }> = [];
@@ -1183,6 +1220,7 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
       if (used.has(line.id)) continue; // ya entró con otra línea de su grupo, o vino repetida
       if (line.state !== 'pending') throw new DomainError('statement_unbalanced', { reason: 'line_resolved', lineId: line.id });
       const p = proposals.get(line.id);
+      if (item.as === 'match' && !(p?.as === 'match' && (item.transactionIds === undefined || sameIds(p.transactionIds, item.transactionIds)))) throw new DomainError('statement_unbalanced', { reason: 'changed', lineId: line.id });
       const as = item.as ?? p?.as ?? 'movement';
       const size = Math.abs(line.amountMinor);
       const into = line.amountMinor > 0;

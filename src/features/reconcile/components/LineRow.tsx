@@ -9,7 +9,7 @@ import type { Id, StatementLineView, StatementMovement } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, EditableValue, KindBadge, ListItem, Menu, normalizeForSearch, type ListItemProps, type MenuItem } from '../../../ui';
-import { categoryOf, dateOf, offerOf, type Offer } from '../logic/desk';
+import { categoryOf, dateOf, offerOf, shut, type Offer } from '../logic/desk';
 import type { Desk } from './useDesk';
 
 /** Lo que pide una hoja aparte. */
@@ -45,8 +45,10 @@ export const LineRow = memo(function LineRow({ desk, line, editable, about, sele
   const waiting = desk.waiting(line.id);
   const name = line.description;
   const failed = desk.failed.get(line.id);
-  const date = dateOf(line, desk.ctx.closedThrough);
+  const date = dateOf(line, desk.ctx);
   const records = offer === null || offer.do === 'record';
+  /** No hay día en que anotarla: solo queda emparejarla o dejarla fuera. */
+  const nowhere = shut(line, desk.ctx);
   const withCategory = desk.category !== null && (offer === null || (offer.do === 'record' && offer.proposal.as === 'movement'));
 
   const more: MenuItem[] = [
@@ -55,9 +57,13 @@ export const LineRow = memo(function LineRow({ desk, line, editable, about, sele
     ...(line.state !== 'pending'
       ? []
       : [
-          { id: 'transfer', label: t('reconciliation.do.transfer'), icon: ArrowLeftRight, onSelect: () => onAsk({ what: 'transfer', line }) },
-          { id: 'debt', label: t('reconciliation.do.debt'), icon: Handshake, onSelect: () => onAsk({ what: 'debt', line }) },
-          ...(offer !== null && !(offer.do === 'record' && offer.proposal.as === 'movement') ? [{ id: 'new', label: t('reconciliation.do.asNew'), icon: ListPlus, onSelect: () => onDo(line, () => desk.accept(line, { as: 'movement' })) }] : []),
+          ...(nowhere
+            ? []
+            : [
+                { id: 'transfer', label: t('reconciliation.do.transfer'), icon: ArrowLeftRight, onSelect: () => onAsk({ what: 'transfer', line }) },
+                { id: 'debt', label: t('reconciliation.do.debt'), icon: Handshake, onSelect: () => onAsk({ what: 'debt', line }) },
+                ...(offer !== null && !(offer.do === 'record' && offer.proposal.as === 'movement') ? [{ id: 'new', label: t('reconciliation.do.asNew'), icon: ListPlus, onSelect: () => onDo(line, () => desk.accept(line, { as: 'movement' })) }] : []),
+              ]),
           ...(date !== line.date && records ? [{ id: 'today', label: t('reconciliation.do.today'), icon: CalendarPlus, onSelect: () => onDo(line, () => desk.accept(line, { date: desk.today })) }] : []),
           { id: 'leave', label: t('reconciliation.do.leave'), icon: EyeOff, onSelect: () => onAsk({ what: 'leave', line }) },
         ]),
@@ -102,7 +108,7 @@ export const LineRow = memo(function LineRow({ desk, line, editable, about, sele
             control: (
               <>
                 {withCategory && desk.category !== null ? <CategoryCell desk={desk} line={line} /> : null}
-                <Button data-accept="" loading={waiting} aria-label={`${t(`reconciliation.do.${verb}`)}: ${name}`} onClick={act}>
+                <Button data-accept="" loading={waiting} disabled={verb === 'record' && nowhere} aria-label={`${t(`reconciliation.do.${verb}`)}: ${name}`} onClick={act}>
                   {t(`reconciliation.do.${verb}`)}
                 </Button>
                 <Menu label={t('reconciliation.do.more', { name })} items={more} />
@@ -177,8 +183,12 @@ function useOffer(desk: Desk, line: StatementLineView, about: StatementMovement 
   const offer = offerOf(line);
   const { today } = desk;
   const movementPath = (id: Id) => hrefFor({ type: 'movement', id }, ws);
-  const date = dateOf(line, desk.ctx.closedThrough);
-  const closed: Said[] = date === line.date ? [] : [{ text: t('reconciliation.say.closed', { date: formatShortDate(date, today) }), warn: true }];
+  const date = dateOf(line, desk.ctx);
+  const closed: Said[] = shut(line, desk.ctx)
+    ? [{ text: t('errors.period_closed'), warn: true }]
+    : date === line.date
+      ? []
+      : [{ text: t('reconciliation.say.closed', { date: formatShortDate(date, today) }), warn: true }];
 
   if (offer === null) return { offer, to: null, says: closed };
   if (offer.do === 'changed') return { offer, to: movementPath(offer.movement.id), says: [{ text: t('reconciliation.say.changed', { amount: money(offer.movement.amountMinor), name: offer.movement.description }), warn: true }] };

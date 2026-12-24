@@ -456,6 +456,39 @@ describe('anotar lo que falta', () => {
     expect((await R().takeBack(id, done)).value.pendingLines).toBe(5);
   });
 
+  it('lo anotado con el día cerrado se reconoce después: ni soltando ni volviendo a traer se anota dos veces', async () => {
+    await opening(1_000_000, '2026-05-01');
+    await close('2026-06-15');
+    const source = csv(1_000_000, [['2026-05-29', -2_000, 'COMISION', '00046110']]);
+    const v = await start({ source, throughDate: '2026-05-31' });
+    const [done] = (await R().record(v.statement.id, [{ lineId: v.lines[0]!.id, date: '2026-06-16' }])).value.done;
+    const [made] = done!.transactionIds;
+    await R().unmatch(v.statement.id, [v.lines[0]!.id]);
+    const loose = await R().get(v.statement.id);
+    // Se ofrece, no se marca sola: va fechado después que la línea.
+    expect(loose.lines[0]!.proposal).toMatchObject({ as: 'match', transactionIds: [made], sure: false });
+    await R().discard(v.statement.id);
+    const again = await start({ source, throughDate: '2026-05-31' });
+    expect(again.lines[0]).toMatchObject({ state: 'pending', proposal: { as: 'match', transactionIds: [made] } });
+    await R().record(again.statement.id, [{ lineId: again.lines[0]!.id }]);
+    expect(await countRows(h.driver, 'transactions')).toBe(2);
+    expect(line(await R().get(again.statement.id), 'COMISION')).toMatchObject({ state: 'matched', movements: [{ id: made }] });
+  });
+
+  it('aceptar una pareja que ya no vale lo dice y no anota otra cosa', async () => {
+    await opening(1_000_000);
+    const fee = await add('2026-06-10', -2_000, 'Cargo');
+    const v = await start({ source: csv(1_000_000, [['2026-06-10', -2_000, 'CARGO XYZ']]) });
+    const id = v.statement.id;
+    const lineId = v.lines[0]!.id;
+    await R().unmatch(id, [lineId]);
+    await T().void(fee);
+    const r = await R().record(id, [{ lineId, as: 'match', transactionIds: [fee] }]);
+    expect(r.value.done).toEqual([]);
+    expect(r.value.failed).toMatchObject([{ lineId, code: 'statement_unbalanced', details: { reason: 'changed' } }]);
+    expect(await countRows(h.driver, 'transactions')).toBe(2);
+  });
+
   it('deshacer no toca lo que no salió de esas líneas', async () => {
     await opening(1_000_000);
     const other = await add('2026-06-05', -5_000, 'Otra cosa');

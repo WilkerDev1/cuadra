@@ -32,13 +32,17 @@ export interface RecordContext {
   chosen: ReadonlyMap<Id, Id | null>;
   /** Hasta dónde está cerrado el libro. */
   closedThrough: IsoDate | null;
+  today: IsoDate;
   /** El espacio lleva impuestos. */
   taxes: boolean;
 }
 
+type Closing = Pick<RecordContext, 'closedThrough' | 'today'>;
+/** Cerrado hasta hoy: lo de esos días no tiene dónde anotarse sin ponerle una fecha que aún no ha llegado. */
+export const shut = (line: Pick<StatementLineView, 'date'>, { closedThrough, today }: Closing): boolean => closedThrough !== null && line.date <= closedThrough && closedThrough >= today;
 /** Con qué fecha se anota: la del banco o, si ese día ya está cerrado, el primero que no. */
-export const dateOf = (line: Pick<StatementLineView, 'date'>, closedThrough: IsoDate | null): IsoDate =>
-  closedThrough !== null && line.date <= closedThrough ? addDays(closedThrough, 1) : line.date;
+export const dateOf = (line: Pick<StatementLineView, 'date'>, ctx: Closing): IsoDate =>
+  ctx.closedThrough !== null && line.date <= ctx.closedThrough && !shut(line, ctx) ? addDays(ctx.closedThrough, 1) : line.date;
 
 /** Los datos con que se anotaría, con la categoría elegida en la fila. */
 export function valuesOf(line: StatementLineView, ctx: Pick<RecordContext, 'categoryId' | 'chosen'>): FieldValues {
@@ -62,7 +66,7 @@ export function categoryOf(line: StatementLineView, ctx: Pick<RecordContext, 'ca
  */
 export function itemOf(line: StatementLineView, ctx: RecordContext, own: Partial<StatementRecordItem> = {}): StatementRecordItem {
   const p = line.proposal;
-  const date = dateOf(line, ctx.closedThrough);
+  const date = dateOf(line, ctx);
   const common = { lineId: line.id, ...(date === line.date ? {} : { date }) };
   const as = own.as ?? (p === null || p.as === 'match' ? 'movement' : p.as);
   if (own.as === undefined && p?.as === 'schedule') return { ...common, as: 'schedule', scheduleId: p.scheduleId, dueDate: p.dueDate, ...own };
@@ -81,12 +85,13 @@ export function itemOf(line: StatementLineView, ctx: RecordContext, own: Partial
 }
 
 /** Las que se pueden aceptar de una vez sin mirarlas: ya se hicieron antes, o encajan sin duda. */
-export function clearLines(lines: readonly StatementLineView[], ctx: Pick<RecordContext, 'categoryId' | 'chosen'>): StatementLineView[] {
+export function clearLines(lines: readonly StatementLineView[], ctx: Pick<RecordContext, 'categoryId' | 'chosen'> & Closing): StatementLineView[] {
   return lines.filter((l) => {
     const offer = offerOf(l);
     if (offer === null || offer.do === 'look' || offer.do === 'changed') return false;
     const p = offer.proposal;
     if (p.as === 'match') return p.sure;
+    if (shut(l, ctx)) return false;
     if (p.as === 'schedule') return p.sameAmount;
     // El abono de alguien baja lo que debe: ese se mira.
     if (p.as === 'debt') return false;
@@ -94,8 +99,11 @@ export function clearLines(lines: readonly StatementLineView[], ctx: Pick<Record
   });
 }
 
-/** Lo mismo para todas en una sola llamada. Una pareja propuesta va sin más: el núcleo la une. */
-export const itemsOf = (lines: readonly StatementLineView[], ctx: RecordContext): StatementRecordItem[] => lines.map((l) => (l.proposal?.as === 'match' ? { lineId: l.id } : itemOf(l, ctx)));
+/** Lo que la fila ofrece. De una pareja se dice cuál se vio: si ya no es esa, el núcleo lo dice en vez de anotar otra. */
+export const offeredOf = (line: StatementLineView, ctx: RecordContext): StatementRecordItem =>
+  line.proposal?.as === 'match' ? { lineId: line.id, as: 'match', transactionIds: line.proposal.transactionIds } : itemOf(line, ctx);
+/** Lo mismo para todas en una sola llamada. */
+export const itemsOf = (lines: readonly StatementLineView[], ctx: RecordContext): StatementRecordItem[] => lines.map((l) => offeredOf(l, ctx));
 
 const newest = (a: StatementMovement, b: StatementMovement): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.seq - a.seq);
 

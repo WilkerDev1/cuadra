@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementLineView, StatementMovement, StatementProposal, StatementView } from '../../../core';
-import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, openLines, setAside, stated, typedBalance, withMark, withSolved, type RecordContext } from './desk';
+import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, openLines, setAside, shut, stated, typedBalance, withMark, withSolved, type RecordContext } from './desk';
 import { candidatesFor, search } from './pair';
 
 const line = (id: string, more: Partial<StatementLineView> = {}): StatementLineView => ({
@@ -9,7 +9,7 @@ const line = (id: string, more: Partial<StatementLineView> = {}): StatementLineV
 const move = (id: string, more: Partial<StatementMovement> = {}): StatementMovement => ({ id, seq: 1, date: '2026-11-10', kind: 'expense', description: id, amountMinor: -10_000, voided: false, ...more });
 const movement = (more: Partial<Extract<StatementProposal, { as: 'movement' }>> = {}): StatementProposal => ({ as: 'movement', description: 'Comisión', values: {}, taxIds: [], from: 'bank', why: null, ...more });
 const pick = (optionId: string) => ({ cat: { type: 'list' as const, optionId } });
-const ctx = (more: Partial<RecordContext> = {}): RecordContext => ({ categoryId: 'cat', chosen: new Map(), closedThrough: null, taxes: false, ...more });
+const ctx = (more: Partial<RecordContext> = {}): RecordContext => ({ categoryId: 'cat', chosen: new Map(), closedThrough: null, today: '2026-11-15', taxes: false, ...more });
 
 describe('qué se ofrece en una línea', () => {
   it('el que se le parece va antes que anotar otro, y una pareja que cambió se mira', () => {
@@ -52,14 +52,23 @@ describe('con qué se anota', () => {
   });
 
   it('lo de un periodo cerrado se anota el primer día abierto; lo demás, el día del banco', () => {
-    expect(dateOf({ date: '2026-10-31' }, '2026-10-31')).toBe('2026-11-01');
-    expect(dateOf({ date: '2026-11-01' }, '2026-10-31')).toBe('2026-11-01');
+    expect(dateOf({ date: '2026-10-31' }, ctx({ closedThrough: '2026-10-31' }))).toBe('2026-11-01');
+    expect(dateOf({ date: '2026-11-01' }, ctx({ closedThrough: '2026-10-31' }))).toBe('2026-11-01');
     expect(itemOf(line('a', { date: '2026-10-02', proposal: movement() }), ctx({ closedThrough: '2026-10-31' })).date).toBe('2026-11-01');
     expect(itemOf(line('a', { proposal: movement() }), ctx({ closedThrough: '2026-10-31' }))).not.toHaveProperty('date');
   });
 
-  it('en bloque, una pareja propuesta va sin decir cómo', () => {
-    expect(itemsOf([line('a', { proposal: { as: 'match', lineIds: ['a'], transactionIds: ['m'], sure: true, reasons: [] } })], ctx())).toEqual([{ lineId: 'a' }]);
+  it('cerrado hasta hoy no se inventa una fecha que no ha llegado, ni entra en «todas»', () => {
+    const closed = ctx({ closedThrough: '2026-11-15' });
+    const l = line('a', { date: '2026-11-15', proposal: movement() });
+    expect(shut(l, closed)).toBe(true);
+    expect(dateOf(l, closed)).toBe('2026-11-15');
+    expect(itemOf(l, closed)).not.toHaveProperty('date');
+    expect(clearLines([l], ctx({ closedThrough: '2026-11-15', chosen: new Map([['a', 'com']]) }))).toEqual([]);
+  });
+
+  it('en bloque, de una pareja propuesta se dice cuál se vio', () => {
+    expect(itemsOf([line('a', { proposal: { as: 'match', lineIds: ['a'], transactionIds: ['m'], sure: true, reasons: [] } })], ctx())).toEqual([{ lineId: 'a', as: 'match', transactionIds: ['m'] }]);
   });
 });
 
