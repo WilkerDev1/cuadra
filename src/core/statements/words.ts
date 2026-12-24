@@ -33,6 +33,7 @@ export const isClosingLabel = (text: string): boolean => CLOSING.test(normalizeS
 /** Saldo final, al cierre o disponible: nunca es un movimiento. */
 export const isBalanceLabel = (text: string): boolean => isClosingLabel(text) || AVAILABLE.test(normalizeSearch(text));
 export const isDatedTotalLabel = (text: string): boolean => DATED_TOTAL.test(normalizeSearch(text));
+export const isBareTotalLabel = (text: string): boolean => /^total(?:es)?:?$/.test(normalizeSearch(text));
 export const isDayBalanceLabel = (text: string): boolean => DAY_BALANCE.test(normalizeSearch(text));
 /** Totales y saldos: hablan de la cuenta, no son un movimiento. */
 export const isSummaryLabel = (text: string): boolean =>

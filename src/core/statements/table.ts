@@ -25,7 +25,7 @@ import { normalizeSearch } from '../text';
 import { isMonthFirst, type DayParts } from './amount';
 import { chainOf, cleanText, isNewestFirst, joinText } from './finish';
 import { fileInvalid, MAX_SKIPPED, MAX_STATEMENT_ROWS } from './limits';
-import { accountNumberIn, isBalanceLabel, isClosingLabel, isDatedTotalLabel, isDayBalanceLabel, isOpeningLabel, isSummaryLabel, signFromWords } from './words';
+import { accountNumberIn, isBalanceLabel, isBareTotalLabel, isClosingLabel, isDatedTotalLabel, isDayBalanceLabel, isOpeningLabel, isSummaryLabel, signFromWords } from './words';
 import type { ParsedLine, RawStatement, ReadContext, SignSource, SkippedRow, SkipReason, StatementLayout, StatementNote } from './types';
 
 type Rows = readonly (readonly Cell[])[];
@@ -188,9 +188,12 @@ interface TableRead {
   closingMinor: Minor | null;
 }
 
-/** ¿Esas cifras son lo que ya suman las líneas de arriba (todas, o las de su página), o el saldo que dejan? */
-function repeatsAbove(stated: readonly Minor[], lines: readonly ParsedLine[], opening: Minor | null, page: number | undefined): boolean {
-  if (stated.length === 0 || lines.length < 2) return false;
+/**
+ * ¿Esas cifras son lo que ya suman las líneas de arriba (todas, o las de su página), o el saldo que dejan? `least`: cuántas
+ * hacen falta para poder decirlo.
+ */
+function repeatsAbove(stated: readonly Minor[], lines: readonly ParsedLine[], opening: Minor | null, page: number | undefined, least: number): boolean {
+  if (stated.length === 0 || lines.length < least) return false;
   const sumsOf = (some: readonly ParsedLine[]): Minor[] => {
     let into = 0;
     let out = 0;
@@ -273,7 +276,8 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext, pages?:
     if (day !== null && (isDatedTotalLabel(label) || isDayBalanceLabel(label))) {
       const columns = [...(amount.mode === 'split' ? [amount.inColumn, amount.outColumn] : [amount.column]), ...(layout.balance === null ? [] : [layout.balance])];
       const stated = columns.map((c) => money(row[c])).flatMap((r) => (r.ok && r.value !== 0 ? [r.value] : []));
-      if (repeatsAbove(stated, out.lines, out.openingMinor, at)) continue;
+      // Un «Total» a secas puede ser una gasolinera que cobró lo mismo que la fila de antes; «Total del periodo», no.
+      if (repeatsAbove(stated, out.lines, out.openingMinor, at, isBareTotalLabel(label) ? 2 : 1)) continue;
     }
     if (day === null) {
       // Títulos, pies y notas sin fecha ni monto no son un problema; un monto sin fecha sí.

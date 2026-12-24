@@ -121,4 +121,10 @@ describe('lo que el papel comprueba de sí mismo', () => {
     expect(read.lines.map((l) => [l.description, l.amountMinor])).toEqual([['DEPOSITO', 50_000], ['LUZ', -20_000], ['TOTAL', -15_000]]);
     expect([read.openingMinor, read.closingMinor]).toEqual([100_000, 115_000]);
   });
+
+  it('con una sola línea arriba, el total que la repite tampoco entra; un «Total» a secas, sí', () => {
+    const after = (label: string) => readStatement({ kind: 'rows', rows: [['Fecha', 'Descripción', 'Monto'], ['29/11/2026', 'UNO', '2,000.00'], ['30/11/2026', label, '2,000.00']] }, { currency: DOP, today: TODAY })[0]!.lines.length;
+    expect(after('TOTAL DEL PERIODO')).toBe(1);
+    expect(after('Total')).toBe(2);
+  });
 });
