@@ -114,3 +114,17 @@ for (const text of ['100%', '200%']) {
     }
   });
 }
+
+test('con nueve cifras y la letra al doble, Movimientos no se sale de la pantalla', async ({ page, mobile }) => {
+  test.skip(!mobile, 'donde no sobra ancho es en el teléfono');
+  const ws = await fresh(page);
+  const lines = 'vendí RD$987,654,321 de la contrata del comedor\npagué RD$876,543,210 de almacén\nvendí RD$456,789,123 de aceite\nvendí 1800 de mostrador';
+  await go(page, `/e/${ws}/nuevo?modo=texto&texto=${encodeURIComponent(lines)}`);
+  await page.getByRole('main').getByRole('button', { name: 'Guardar (4)' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Revisar antes de guardar' })).toBeHidden();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await go(page, `/e/${ws}/movimientos`);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await expect(page.getByRole('main').getByText('987,654,321.00').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
