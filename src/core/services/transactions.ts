@@ -15,11 +15,13 @@ import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import type { Pace } from '../pace';
-import { ROWS_PER_TRIP, runManyInTrips, runSeries, type SqlExecutor, type SqlStep } from '../ports';
+import { ROWS_PER_TRIP, runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
   fieldValueToRecord,
   groupFieldValues,
   insertSql,
+  jsonObjectSql,
+  multiInsertSteps,
   parseTaxes,
   recordValues,
   selectColumns,
@@ -67,17 +69,20 @@ import {
   draftLegs,
   fieldValueEquals,
   loadWorkspaceContext,
+  loadWorkspaceContextByAccount,
   MAX_NOTES_LENGTH,
   lowBalance,
   normalizeValues,
+  parseWorkspaceContext,
   resolveForeignAccounts,
   sumAmountsOrThrow,
   voucherWarnings,
-  workspaceOfAccount,
+  workspaceContextColumnsSql,
   type Contribution,
   type Leg,
   type WarnItem,
   type WorkspaceContext,
+  type WorkspaceContextRow,
 } from './validation';
 import { canonicalVouchers, insertVouchers, syncVouchers, vouchersOf } from './voucher-store';
 
@@ -225,24 +230,28 @@ export interface Loaded {
 }
 
 const TX_COLUMNS = selectColumns('transactions');
+const LOAD_VALUE_JSON = `json_object('transaction_id', v.transaction_id, 'field_id', v.field_id, 'value_text', v.value_text, 'value_number', CASE WHEN v.value_number IS NOT NULL THEN quote(v.value_number) END, 'value_date', v.value_date, 'value_option_id', v.value_option_id, 'value_bool', v.value_bool)`;
 
-/** Dos viajes: el movimiento con los que van con él (otro lado o partes), y los valores de todos. */
-export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const records = await ex.all<TransactionRecord & { split_group: string | null; taxes: string; mark: string | null }>(
-    `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group,
-       ${taxesJsonSql('transactions.id')} AS taxes, ${statementOfRowSql('transactions')} AS mark
-     FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq`,
-    { id },
-  );
+type LoadedRow = TransactionRecord & {
+  split_group: string | null;
+  taxes: string;
+  mark: string | null;
+  field_values: string;
+};
+
+type RawFieldValueJson = Omit<FieldValueRecord, 'value_number'> & { value_number: string | null };
+
+function buildLoaded(id: Id, records: readonly LoadedRow[]): Loaded {
   const record = records.find((r) => r.id === id);
   if (!record) throw new DomainError('not_found', { entity: 'transaction', id });
-  const values = groupFieldValues(
-    await ex.all<FieldValueRecord>(
-      `SELECT ${selectColumns('transaction_field_values')} FROM transaction_field_values
-       WHERE transaction_id IN (${records.map(() => '?').join(', ')})`,
-      records.map((r) => r.id),
-    ),
-  );
+  const allValues: FieldValueRecord[] = [];
+  for (const r of records) {
+    if (r.field_values === '[]') continue;
+    for (const v of JSON.parse(r.field_values) as RawFieldValueJson[]) {
+      allValues.push({ ...v, value_number: v.value_number === null ? null : Number(v.value_number) });
+    }
+  }
+  const values = groupFieldValues(allValues);
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
   if (record.transfer_group_id !== null) {
     const pair = records.find((r) => r.id !== id);
@@ -255,6 +264,51 @@ export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
     other: null,
     receipt: record.split_group === null ? null : { groupId: record.split_group, members },
   };
+}
+
+/** Un viaje: el movimiento con los que van con él (otro lado o partes) y los valores de todos. */
+export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
+  const records = await ex.all<LoadedRow>(
+    `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group,
+       ${taxesJsonSql('transactions.id')} AS taxes, ${statementOfRowSql('transactions')} AS mark,
+       (SELECT json_group_array(${LOAD_VALUE_JSON}) FROM transaction_field_values v WHERE v.transaction_id = transactions.id) AS field_values
+     FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq`,
+    { id },
+  );
+  return buildLoaded(id, records);
+}
+
+/** Movimiento + contexto del espacio + volumen en UNA sola consulta (para editar, anular y restaurar). */
+async function loadOneWithWorkspace(ex: SqlExecutor, id: Id): Promise<{ loaded: Loaded; ws: WorkspaceContext }> {
+  const row = await ex.get<WorkspaceContextRow & { rows: string }>(
+    `WITH ws AS (SELECT workspace_id AS id FROM transactions WHERE id = :id)
+     SELECT
+       (SELECT json_group_array(json_object(
+         't', ${jsonObjectSql('transactions', 't')},
+         'split_group', (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id),
+         'taxes', ${taxesJsonSql('t.id')},
+         'mark', ${statementOfRowSql('t')},
+         'field_values', (SELECT json_group_array(${LOAD_VALUE_JSON}) FROM transaction_field_values v WHERE v.transaction_id = t.id)
+       )) FROM (SELECT ${TX_COLUMNS} FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq) t) AS rows,
+       ${workspaceContextColumnsSql('(SELECT id FROM ws)', true)}`,
+    { id },
+  );
+  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'transaction', id });
+  const parsed = JSON.parse(row.rows) as Array<{
+    t: TransactionRecord;
+    split_group: string | null;
+    taxes: string;
+    mark: string | null;
+    field_values: string;
+  }>;
+  const records: LoadedRow[] = parsed.map((p) => ({
+    ...p.t,
+    split_group: p.split_group,
+    taxes: p.taxes,
+    mark: p.mark,
+    field_values: p.field_values,
+  }));
+  return { loaded: buildLoaded(id, records), ws: parseWorkspaceContext(row) };
 }
 
 /** Espacio de un movimiento (inmutable: se puede leer fuera de la transacción). */
@@ -393,7 +447,7 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
     }
   }
   // Techo de volumen del espacio: saldos y totales siempre en enteros seguros (antes de calcular avisos).
-  await assertWorkspaceCapacity(tx, ctx.workspace.id, sumAmountsOrThrow(items.flatMap((it) => it.rows.map((r) => r.amountMinor))));
+  await assertWorkspaceCapacity(tx, ctx.workspace.id, sumAmountsOrThrow(items.flatMap((it) => it.rows.map((r) => r.amountMinor))), ctx.volume);
 }
 
 const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => ({ transaction_id: transactionId, tax_id: x.taxId, base_minor: x.baseMinor, amount_minor: x.amountMinor });
@@ -473,33 +527,39 @@ export async function insertRows(
     for (const [fieldId, v] of Object.entries(row.values)) values.push(fieldValueToRecord(row.id, fieldId, v));
     for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
   }
+  const valueSteps = values.length > 0 ? multiInsertSteps('transaction_field_values', values.map((v) => recordValues('transaction_field_values', v)), 100) : [];
+  const taxSteps = taxes.length > 0 ? multiInsertSteps('transaction_taxes', taxes.map((x) => recordValues('transaction_taxes', x)), 100) : [];
+  const canCombine = pace === undefined && steps.length + valueSteps.length + taxSteps.length <= STEPS_PER_TRIP;
+  const allSteps = canCombine ? [...steps, ...valueSteps, ...taxSteps] : steps;
+
   // En varias idas: cada una es un SAVEPOINT y su tiempo crece con el cuadrado de las filas. Deshacer lo garantiza la transacción.
   const changes: number[] = [];
-  for (let at = 0; at < steps.length; at += STEPS_PER_TRIP) {
-    changes.push(...(await runSeries(uow.tx, steps.slice(at, at + STEPS_PER_TRIP))).changes);
+  for (let at = 0; at < allSteps.length; at += STEPS_PER_TRIP) {
+    changes.push(...(await runSeries(uow.tx, allSteps.slice(at, at + STEPS_PER_TRIP))).changes);
     await pace?.('save', Math.min(rows.length, Math.floor((at + STEPS_PER_TRIP) / 2)), rows.length);
   }
   // Cada reserva debe tocar exactamente su cuenta (si no, el trigger ya habría abortado el INSERT). Y el
   // contexto queda al día por si quien llama vuelve a insertar en la misma transacción.
-  if (changes.some((n, i) => i >= before.length && (i - before.length) % 2 === 0 && n !== 1)) {
-    throw new DomainError('not_found', { entity: 'account' });
+  for (let i = 0; i < rows.length; i++) {
+    if (changes[before.length + i * 2] !== 1) throw new DomainError('not_found', { entity: 'account' });
   }
   for (const [id, seq] of nextSeq) {
     const known = workspace.accounts.get(id);
     if (known !== undefined) workspace.accounts.set(id, { ...known, next_seq: seq });
   }
-  if (values.length > 0) {
-    await runManyInTrips(
-      uow.tx,
-      insertSql('transaction_field_values'),
-      values.map((v) => recordValues('transaction_field_values', v)),
-    );
-    uow.touch('transaction_field_values');
+  if (workspace.volume !== undefined) {
+    let added = 0n;
+    for (const r of rows) added += BigInt(r.amountMinor);
+    workspace.volume += added;
   }
-  if (taxes.length > 0) {
-    await runManyInTrips(uow.tx, insertSql('transaction_taxes'), taxes.map((x) => recordValues('transaction_taxes', x)));
-    uow.touch('transaction_taxes');
+  if (!canCombine) {
+    const extraSteps = [...valueSteps, ...taxSteps];
+    for (let at = 0; at < extraSteps.length; at += 10) {
+      await runSeries(uow.tx, extraSteps.slice(at, at + 10));
+    }
   }
+  if (values.length > 0) uow.touch('transaction_field_values');
+  if (taxes.length > 0) uow.touch('transaction_taxes');
   uow.touch('transactions', 'accounts');
   if (vouchers !== 'later') await insertVouchers(uow, workspaceId, vouchersOf(workspace, rows), { shared: vouchers === 'shared' });
   return records;
@@ -593,7 +653,7 @@ export async function insertBatch(
   has: { ws?: WorkspaceContext; rowWarnings?: boolean } = {},
 ): Promise<InsertBatchResult> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
-  const ws = has.ws ?? (await loadWorkspaceContext(ctx.tx, input.workspaceId));
+  const ws = has.ws ?? (await loadWorkspaceContext(ctx.tx, input.workspaceId, { withVolume: true }));
   if (input.batch.accountId !== null) {
     await resolveForeignAccounts(ctx.tx, ws, [input.batch.accountId]);
     assertAccount(ws, input.batch.accountId, { isNew: true });
@@ -695,59 +755,63 @@ export async function writeEdits(
   now: string,
 ): Promise<void> {
   // voided_with_batch vuelve a 0: anular o restaurar a mano deja de ser "cosa del lote".
-  await uow.tx.run(
-    `UPDATE transactions SET kind = ?, direction = ?, amount_minor = ?, date = ?, description = ?, notes = ?,
+  const steps: SqlStep[] = [
+    {
+      sql: `UPDATE transactions SET kind = ?, direction = ?, amount_minor = ?, date = ?, description = ?, notes = ?,
        search_text = ?, status = ?, void_reason = ?, voided_at = ?, voided_with_batch = 0, updated_at = ?
      WHERE id = ?`,
-    [
-      after.kind,
-      after.direction,
-      after.amountMinor,
-      after.date,
-      after.description,
-      after.notes,
-      buildSearchText(after.description, after.notes),
-      after.status,
-      after.voidReason,
-      after.voidedAt,
-      now,
-      after.id,
-    ],
-  );
+      params: [
+        after.kind,
+        after.direction,
+        after.amountMinor,
+        after.date,
+        after.description,
+        after.notes,
+        buildSearchText(after.description, after.notes),
+        after.status,
+        after.voidReason,
+        after.voidedAt,
+        now,
+        after.id,
+      ],
+    },
+  ];
   const fieldIds = new Set([...Object.keys(before.values), ...Object.keys(after.values)]);
   for (const fieldId of fieldIds) {
     const oldV = before.values[fieldId];
     const newV = after.values[fieldId];
     if (fieldValueEquals(oldV, newV)) continue;
     if (newV === undefined) {
-      await uow.tx.run('DELETE FROM transaction_field_values WHERE transaction_id = ? AND field_id = ?', [after.id, fieldId]);
+      steps.push({ sql: 'DELETE FROM transaction_field_values WHERE transaction_id = ? AND field_id = ?', params: [after.id, fieldId] });
     } else {
       const r = fieldValueToRecord(after.id, fieldId, newV);
-      await uow.tx.run(
-        `${insertSql('transaction_field_values')}
+      steps.push({
+        sql: `${insertSql('transaction_field_values')}
          ON CONFLICT (transaction_id, field_id) DO UPDATE SET value_text = excluded.value_text,
            value_number = excluded.value_number, value_date = excluded.value_date,
            value_option_id = excluded.value_option_id, value_bool = excluded.value_bool`,
-        recordValues('transaction_field_values', r),
-      );
+        params: recordValues('transaction_field_values', r),
+      });
     }
     uow.touch('transaction_field_values');
   }
   const kept = new Set(after.taxes.map((x) => x.taxId));
   for (const { taxId } of before.taxes) {
     if (kept.has(taxId)) continue;
-    await uow.tx.run('DELETE FROM transaction_taxes WHERE transaction_id = ? AND tax_id = ?', [after.id, taxId]);
+    steps.push({ sql: 'DELETE FROM transaction_taxes WHERE transaction_id = ? AND tax_id = ?', params: [after.id, taxId] });
     uow.touch('transaction_taxes');
   }
   for (const x of after.taxes) {
     const old = before.taxes.find((b) => b.taxId === x.taxId);
     if (old?.baseMinor === x.baseMinor && old.amountMinor === x.amountMinor) continue;
-    await uow.tx.run(
-      `${insertSql('transaction_taxes')} ON CONFLICT (transaction_id, tax_id) DO UPDATE SET base_minor = excluded.base_minor, amount_minor = excluded.amount_minor`,
-      recordValues('transaction_taxes', taxToRecord(after.id, x)),
-    );
+    steps.push({
+      sql: `${insertSql('transaction_taxes')} ON CONFLICT (transaction_id, tax_id) DO UPDATE SET base_minor = excluded.base_minor, amount_minor = excluded.amount_minor`,
+      params: recordValues('transaction_taxes', taxToRecord(after.id, x)),
+    });
     uow.touch('transaction_taxes');
   }
+  if (steps.length === 1) await uow.tx.run(steps[0]!.sql, steps[0]!.params);
+  else await runSeries(uow.tx, steps);
   uow.touch('transactions');
 }
 
@@ -804,9 +868,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
   /** Crea uno (entrada/salida, transferencia o saldo inicial) con avisos completos y su acción 'create'. */
   async function createOne(draft: TxDraft | TransferDraft | CreateManyDraft, reason: string): Promise<Mutation<Transaction[]>> {
     const firstAccount = 'fromAccountId' in draft ? draft.fromAccountId : draft.accountId;
-    const workspaceId = await workspaceOfAccount(deps.driver, firstAccount);
-    return mutate(deps, workspaceId, reason, async (ctx) => {
-      const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+    return mutate(deps, null, reason, async (ctx) => {
+      const ws = await loadWorkspaceContextByAccount(ctx.tx, firstAccount, { withVolume: true });
+      const workspaceId = ws.workspace.id;
+      ctx.setWorkspaceId(workspaceId);
       const { items, changes } = await insertMovements(ctx, ws, [draft]);
       const created = items[0]!;
       const first = created[0]!;
@@ -831,10 +896,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     verb: 'edit' | 'void' | 'restore',
     build: (l: Loaded, ws: WorkspaceContext, now: string) => { afters: Transaction[]; params?: Record<string, unknown> },
   ): Promise<Mutation<Transaction>> {
-    const workspaceId = await workspaceOfTransaction(deps.driver, id);
-    return mutate(deps, workspaceId, reason, async (ctx) => {
-      const loaded = await loadOne(ctx.tx, id);
-      const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+    return mutate(deps, null, reason, async (ctx) => {
+      const { loaded, ws } = await loadOneWithWorkspace(ctx.tx, id);
+      const workspaceId = ws.workspace.id;
+      ctx.setWorkspaceId(workspaceId);
       const now = ctx.clock.now().toISOString();
       const befores = legsOf(loaded);
       const { afters, params } = build(loaded, ws, now);
@@ -847,7 +912,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const effects = rulesFor(links, befores.map((before, i) => ({ before: state(before), after: state(afters[i]!) })), ws.closedThrough);
       const grown =
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
-      await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);
+      await assertWorkspaceCapacity(ctx.tx, workspaceId, grown, ws.volume);
 
       const active = afters.filter((a) => a.status === 'active');
       const divided = isDivided(loaded);

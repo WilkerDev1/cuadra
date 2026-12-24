@@ -2,7 +2,7 @@
 // de las migraciones tal cual (snake_case, 0/1, JSON en texto); los servicios leen con ellas y convierten aquí.
 // Son `type` (no `interface`) para que cumplan `Row` y se puedan usar en `tx.all<WorkspaceRecord>(…)`.
 import { DomainError } from '../errors';
-import type { SqlValue } from '../ports';
+import type { SqlStep, SqlValue } from '../ports';
 import { parseViewRecipe } from '../recipes';
 import type { SavedView } from '../services/views';
 import type {
@@ -843,6 +843,24 @@ export function jsonObjectSql(table: keyof typeof COLUMNS, alias: string): strin
 export function insertSql(table: keyof typeof COLUMNS): string {
   const cols = COLUMNS[table];
   return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
+}
+
+/** "INSERT INTO <tabla> (<cols>) VALUES (?, …), (?, …)" para insertar `count` filas en una sola sentencia. */
+export function multiInsertSql(table: keyof typeof COLUMNS, count: number): string {
+  const cols = COLUMNS[table];
+  const row = `(${cols.map(() => '?').join(', ')})`;
+  return `INSERT INTO ${table} (${cols.join(', ')}) VALUES ${Array(count).fill(row).join(', ')}`;
+}
+
+/** Parte muchas filas en sentencias multi-fila de hasta `perInsert` filas (un subdiario por bloque, no por fila). */
+export function multiInsertSteps(table: keyof typeof COLUMNS, rows: readonly SqlValue[][], perInsert = 100): SqlStep[] {
+  if (rows.length === 0) return [];
+  const steps: SqlStep[] = [];
+  for (let at = 0; at < rows.length; at += perInsert) {
+    const chunk = rows.slice(at, at + perInsert);
+    steps.push({ sql: multiInsertSql(table, chunk.length), params: chunk.flat() });
+  }
+  return steps;
 }
 
 /** Valores posicionales de un registro en el orden de COLUMNS (para insertSql/runMany). */

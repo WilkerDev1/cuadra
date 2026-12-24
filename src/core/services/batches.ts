@@ -100,11 +100,11 @@ interface ParsedCapture {
 }
 
 /** Validación de cabecera (lanza) y de filas (se recogen). No escribe. */
-async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput): Promise<ParsedCapture> {
+async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput, withVolume = false): Promise<ParsedCapture> {
   if (input.kind !== 'income' && input.kind !== 'expense') {
     throw new DomainError('kind_change_forbidden', { kind: input.kind });
   }
-  const ws = await loadWorkspaceContext(tx, input.workspaceId);
+  const ws = await loadWorkspaceContext(tx, input.workspaceId, { withVolume });
   await resolveForeignAccounts(tx, ws, [input.accountId]);
   assertAccount(ws, input.accountId, { isNew: true });
   const control = input.controlTotalMinor ?? null;
@@ -295,7 +295,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
   return {
     async capture(input) {
       const m = await mutate(deps, input.workspaceId, 'batches.capture', async (ctx): Promise<CaptureResult> => {
-        const parsed = await parseCapture(ctx.tx, deps, input);
+        const parsed = await parseCapture(ctx.tx, deps, input, true);
         if (parsed.valid.length === 0) return { status: 'nothing_to_save', rowErrors: parsed.rowErrors };
         const mismatch = parsed.control !== null && parsed.control !== parsed.sumMinor;
         if (mismatch && input.acceptControlMismatch !== true) {

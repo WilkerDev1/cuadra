@@ -6,12 +6,12 @@
 //   esquema (UNIQUE, CHECK, GLOB de fechas) se adelantan aquí para que nunca lleguen como SqlError.
 // - Suaves: avisos que no bloquean (zero_amount, far_date, possible_duplicate, before_opening,
 //   negative_balance). Se calculan por lotes: pocas consultas aunque haya miles de filas.
-import { diffDays, isIsoDate } from '../dates';
+import { addDays, diffDays, isIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import { looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
 import { assertOpenDates } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
-import type { SqlExecutor } from '../ports';
+import type { SqlExecutor, SqlValue } from '../ports';
 import {
   groupFieldValues,
   jsonObjectSql,
@@ -26,8 +26,8 @@ import {
 } from '../sql/rows';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Tax, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
-import { accountMoney, type AccountMoney } from './balances';
-import { matchExisting, type ExistingCharge } from './duplicates';
+import { accountMoneyJsonSql, parseAccountMoneyJson, type AccountMoney } from './balances';
+import { DUPLICATE_DAYS, matchExisting, nearChargesJsonSql, type ExistingCharge } from './duplicates';
 import type { TransferDraft, TxDraft } from './transactions';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
@@ -53,27 +53,37 @@ export interface WorkspaceContext {
   foreignAccounts: Set<Id>;
   /** Última fecha cerrada, o null. */
   closedThrough: IsoDate | null;
+  /** Suma exacta de amount_minor del espacio (si se pidió con `withVolume`), para evitar otra ida en assertWorkspaceCapacity. */
+  volume?: bigint;
 }
 
-/**
- * UNA consulta (una ida al worker), sea cual sea el tamaño del lote: espacio, cuentas, campos, opciones e impuestos
- * como JSON. Toda escritura empieza por aquí, así que leerlas por separado eran cuatro viajes por guardado.
- * `not_found` si el espacio no existe. Las columnas son TEXT/INTEGER (sin BLOB ni REAL): JSON las conserva.
- */
-export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Promise<WorkspaceContext> {
-  const row = await tx.get<{ workspace: string | null; accounts: string; fields: string; options: string; taxes: string; closed: string | null }>(
-    `SELECT
-       (SELECT ${jsonObjectSql('workspaces', 'w')} FROM workspaces w WHERE w.id = :ws) AS workspace,
-       (SELECT json_group_array(${jsonObjectSql('accounts', 'a')}) FROM accounts a WHERE a.workspace_id = :ws) AS accounts,
-       (SELECT json_group_array(${jsonObjectSql('fields', 'f')}) FROM fields f WHERE f.workspace_id = :ws) AS fields,
+export type WorkspaceContextRow = {
+  workspace: string | null;
+  accounts: string;
+  fields: string;
+  options: string;
+  taxes: string;
+  closed: string | null;
+  volume?: string | null;
+};
+
+/** Fragmento SELECT del contexto del espacio `wsExpr` (p. ej. `:ws` o `(SELECT id FROM ws)`). */
+export function workspaceContextColumnsSql(wsExpr: string, withVolume = false): string {
+  return `(SELECT ${jsonObjectSql('workspaces', 'w')} FROM workspaces w WHERE w.id = ${wsExpr}) AS workspace,
+       (SELECT json_group_array(${jsonObjectSql('accounts', 'a')}) FROM accounts a WHERE a.workspace_id = ${wsExpr}) AS accounts,
+       (SELECT json_group_array(${jsonObjectSql('fields', 'f')}) FROM fields f WHERE f.workspace_id = ${wsExpr}) AS fields,
        (SELECT json_group_array(${jsonObjectSql('field_options', 'o')})
-          FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws) AS options,
-       (SELECT json_group_array(${jsonObjectSql('taxes', 'x')}) FROM taxes x WHERE x.workspace_id = :ws) AS taxes,
-       (SELECT MAX(c.through_date) FROM period_closings c WHERE c.workspace_id = :ws AND c.reopened_at IS NULL) AS closed`,
-    { ws: workspaceId },
-  );
-  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
-  const workspace = JSON.parse(row.workspace) as WorkspaceRecord;
+          FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ${wsExpr}) AS options,
+       (SELECT json_group_array(${jsonObjectSql('taxes', 'x')}) FROM taxes x WHERE x.workspace_id = ${wsExpr}) AS taxes,
+       (SELECT MAX(c.through_date) FROM period_closings c WHERE c.workspace_id = ${wsExpr} AND c.reopened_at IS NULL) AS closed${
+         withVolume
+           ? `, CAST(COALESCE((SELECT SUM(amount_minor) FROM transactions WHERE workspace_id = ${wsExpr}), 0) AS TEXT) AS volume`
+           : ''
+       }`;
+}
+
+export function parseWorkspaceContext(row: WorkspaceContextRow): WorkspaceContext {
+  const workspace = JSON.parse(row.workspace!) as WorkspaceRecord;
   const accounts = JSON.parse(row.accounts) as AccountRecord[];
   const fields = JSON.parse(row.fields) as FieldRecord[];
   const options = JSON.parse(row.options) as FieldOptionRecord[];
@@ -86,7 +96,41 @@ export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Pr
     taxes: new Map(taxes.map((x) => [x.id, toTax(x)])),
     foreignAccounts: new Set(),
     closedThrough: row.closed,
+    ...(row.volume !== undefined && row.volume !== null ? { volume: BigInt(row.volume) } : {}),
   };
+}
+
+/**
+ * UNA consulta (una ida al worker), sea cual sea el tamaño del lote: espacio, cuentas, campos, opciones e impuestos
+ * como JSON. Toda escritura empieza por aquí, así que leerlas por separado eran cuatro viajes por guardado.
+ * `not_found` si el espacio no existe. Las columnas son TEXT/INTEGER (sin BLOB ni REAL): JSON las conserva.
+ */
+export async function loadWorkspaceContext(
+  tx: SqlExecutor,
+  workspaceId: Id,
+  opts: { withVolume?: boolean } = {},
+): Promise<WorkspaceContext> {
+  const row = await tx.get<WorkspaceContextRow>(
+    `SELECT ${workspaceContextColumnsSql(':ws', opts.withVolume === true)}`,
+    { ws: workspaceId },
+  );
+  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
+  return parseWorkspaceContext(row);
+}
+
+/** Igual que `loadWorkspaceContext`, resolviendo el espacio a partir de una cuenta en la misma consulta. */
+export async function loadWorkspaceContextByAccount(
+  tx: SqlExecutor,
+  accountId: Id,
+  opts: { withVolume?: boolean } = {},
+): Promise<WorkspaceContext> {
+  const row = await tx.get<WorkspaceContextRow>(
+    `WITH ws AS (SELECT workspace_id AS id FROM accounts WHERE id = :acc)
+     SELECT ${workspaceContextColumnsSql('(SELECT id FROM ws)', opts.withVolume === true)}`,
+    { acc: accountId },
+  );
+  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'account', id: accountId });
+  return parseWorkspaceContext(row);
 }
 
 /** Marca en el contexto qué cuentas desconocidas existen en otro espacio (una consulta). */
@@ -257,9 +301,16 @@ export async function assertWorkspaceCapacity(
   tx: Pick<SqlExecutor, 'get'>,
   workspaceId: Id,
   addedMinor: number,
+  knownVolume?: bigint,
 ): Promise<void> {
   if (!(addedMinor > 0)) return;
   if (!Number.isSafeInteger(addedMinor)) throw new DomainError('invalid_amount', { reason: 'workspace_total_too_large' });
+  if (knownVolume !== undefined) {
+    if (knownVolume + BigInt(addedMinor) > BigInt(MAX_MINOR)) {
+      throw new DomainError('invalid_amount', { reason: 'workspace_total_too_large', max: MAX_MINOR });
+    }
+    return;
+  }
   const row = await tx.get<{ over: number }>(
     'SELECT (COALESCE(SUM(amount_minor), 0) + ?) > ? AS over FROM transactions WHERE workspace_id = ?',
     [addedMinor, MAX_MINOR, workspaceId],
@@ -352,26 +403,8 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
   const out: Warning[][] = items.map(() => []);
   if (accountIds.length === 0) return out;
   const excluded = new Set(items.flatMap((it) => it.excludeIds ?? []));
-
-  // Lo que hay hoy. Lo fechado para después no lo mueve: de eso avisa la proyección.
-  const money = negative ? await accountMoney(tx, accountIds, opts.today) : new Map<Id, AccountMoney>();
   const countsToday = (date: string) => !isStorableDate(date) || date <= opts.today;
 
-  // Saldos iniciales activos (los del propio lote mandan sobre los guardados).
-  const openings = new Map<Id, IsoDate>();
-  if (basic) {
-    const rows = await tx.all<{ id: string; account_id: string; date: string }>(
-      `SELECT id, account_id, date FROM transactions
-       WHERE kind = 'opening' AND status = 'active' AND account_id IN (${placeholders(accountIds.length)})`,
-      accountIds,
-    );
-    for (const r of rows) if (!excluded.has(r.id)) openings.set(r.account_id, r.date);
-    for (const it of items) {
-      for (const l of it.legs) if (l.kind === 'opening' && isStorableDate(l.date)) openings.set(l.accountId, l.date);
-    }
-  }
-
-  // Posibles duplicados: la regla y sus excepciones están en core/duplicates.ts.
   const drafts = items.flatMap((it, index) =>
     it.legs.flatMap((leg) => {
       const oneSide = leg.kind !== 'opening' && !(leg.kind === 'transfer' && leg.direction === 'in');
@@ -379,10 +412,55 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
       return [{ index, draft: { ...leg, references: referencesOf(leg.values), editing: it.excludeIds ?? [] } }];
     }),
   );
+  const wantedDups = drafts.filter((d) => d.draft.amountMinor > 0);
+
+  // Saldos, saldos iniciales y candidatos a duplicado salen en UNA sola consulta al driver.
+  const selectParts: string[] = [];
+  const params: Record<string, SqlValue> = { accounts: JSON.stringify(accountIds) };
+  if (negative) {
+    params['today'] = opts.today;
+    selectParts.push(`${accountMoneyJsonSql(':accounts')} AS money`);
+  }
+  if (basic) {
+    selectParts.push(
+      `(SELECT json_group_array(json_object('id', t.id, 'account_id', t.account_id, 'date', t.date))
+          FROM transactions t WHERE t.kind = 'opening' AND t.status = 'active'
+          AND t.account_id IN (SELECT value FROM json_each(:accounts))) AS openings`,
+    );
+  }
+  if (wantedDups.length > 0) {
+    const dates = wantedDups.map((d) => d.draft.date).sort();
+    params['dupAccounts'] = JSON.stringify([...new Set(wantedDups.map((d) => d.draft.accountId))]);
+    params['dupFrom'] = addDays(dates[0]!, -DUPLICATE_DAYS);
+    params['dupTo'] = addDays(dates.at(-1)!, DUPLICATE_DAYS);
+    selectParts.push(`${nearChargesJsonSql(':dupAccounts', ':dupFrom', ':dupTo')} AS near`);
+  }
+  const bundle =
+    selectParts.length > 0
+      ? await tx.get<{ money?: string; openings?: string; near?: string }>(`SELECT ${selectParts.join(', ')}`, params)
+      : undefined;
+
+  // Lo que hay hoy. Lo fechado para después no lo mueve: de eso avisa la proyección.
+  const money = negative && bundle?.money !== undefined ? parseAccountMoneyJson(bundle.money) : new Map<Id, AccountMoney>();
+
+  // Saldos iniciales activos (los del propio lote mandan sobre los guardados).
+  const openings = new Map<Id, IsoDate>();
+  if (basic) {
+    const rows = bundle?.openings ? (JSON.parse(bundle.openings) as Array<{ id: string; account_id: string; date: string }>) : [];
+    for (const r of rows) if (!excluded.has(r.id)) openings.set(r.account_id, r.date);
+    for (const it of items) {
+      for (const l of it.legs) if (l.kind === 'opening' && isStorableDate(l.date)) openings.set(l.accountId, l.date);
+    }
+  }
+
+  // Posibles duplicados: la regla y sus excepciones están en core/duplicates.ts.
   const repeated = new Map<number, ExistingCharge[]>();
-  (await matchExisting(tx, drafts.map((d) => d.draft), { excludeIds: excluded })).forEach((match, i) => {
-    if (match !== null) repeated.set(drafts[i]!.index, [...(repeated.get(drafts[i]!.index) ?? []), match]);
-  });
+  if (wantedDups.length > 0) {
+    const near: ExistingCharge[] = bundle?.near ? (JSON.parse(bundle.near) as ExistingCharge[]) : [];
+    (await matchExisting(tx, drafts.map((d) => d.draft), { excludeIds: excluded, candidates: near })).forEach((match, i) => {
+      if (match !== null) repeated.set(drafts[i]!.index, [...(repeated.get(drafts[i]!.index) ?? []), match]);
+    });
+  }
 
   const running = new Map([...money].map(([id, m]) => [id, m.balanceMinor]));
   items.forEach((it, index) => {

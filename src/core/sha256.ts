@@ -15,17 +15,61 @@ const K = new Int32Array([
 ]);
 
 const encoder = new TextEncoder();
-/** Palabras del bloque en curso. Es seguro compartirla: la función es síncrona. */
+/** Palabras y búfer de trabajo reutilizables. Es seguro compartirlos: la función es síncrona. */
 const W = new Int32Array(64);
+const SCRATCH_SIZE = 8192;
+const SCRATCH = new Uint8Array(SCRATCH_SIZE);
+const SCRATCH_VIEW = new DataView(SCRATCH.buffer);
+const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 
 export function sha256Hex(input: string | Uint8Array): string {
-  const data = typeof input === 'string' ? encoder.encode(input) : input;
-  const bitLength = data.length * 8;
-  const paddedLength = Math.ceil((data.length + 9) / 64) * 64;
-  const bytes = new Uint8Array(paddedLength);
-  bytes.set(data);
-  bytes[data.length] = 0x80;
-  const view = new DataView(bytes.buffer);
+  let bytes: Uint8Array;
+  let view: DataView;
+  let dataLen: number;
+  let paddedLength: number;
+
+  if (typeof input === 'string') {
+    const strLen = input.length;
+    if (strLen * 3 + 9 <= SCRATCH_SIZE) {
+      let ascii = true;
+      for (let i = 0; i < strLen; i++) {
+        const c = input.charCodeAt(i);
+        if (c > 0x7f) {
+          ascii = false;
+          break;
+        }
+        SCRATCH[i] = c;
+      }
+      dataLen = ascii ? strLen : encoder.encodeInto(input, SCRATCH).written;
+      paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
+      bytes = SCRATCH;
+      view = SCRATCH_VIEW;
+      bytes.fill(0, dataLen + 1, paddedLength - 8);
+    } else {
+      const data = encoder.encode(input);
+      dataLen = data.length;
+      paddedLength = Math.ceil((dataLen + 9) / 64) * 64;
+      bytes = new Uint8Array(paddedLength);
+      bytes.set(data);
+      view = new DataView(bytes.buffer);
+    }
+  } else {
+    dataLen = input.length;
+    paddedLength = Math.ceil((dataLen + 9) / 64) * 64;
+    if (paddedLength <= SCRATCH_SIZE) {
+      bytes = SCRATCH;
+      view = SCRATCH_VIEW;
+      bytes.set(input);
+      bytes.fill(0, dataLen + 1, paddedLength - 8);
+    } else {
+      bytes = new Uint8Array(paddedLength);
+      bytes.set(input);
+      view = new DataView(bytes.buffer);
+    }
+  }
+
+  const bitLength = dataLen * 8;
+  bytes[dataLen] = 0x80;
   // Longitud en bits como entero de 64 bits big-endian.
   view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x100000000));
   view.setUint32(paddedLength - 4, bitLength >>> 0);
@@ -83,7 +127,11 @@ export function sha256Hex(input: string | Uint8Array): string {
     h7 = (h7 + h) | 0;
   }
 
+  const words = [h0, h1, h2, h3, h4, h5, h6, h7];
   let hex = '';
-  for (const word of [h0, h1, h2, h3, h4, h5, h6, h7]) hex += (word >>> 0).toString(16).padStart(8, '0');
+  for (let i = 0; i < 8; i++) {
+    const w = words[i]!;
+    hex += HEX[(w >>> 24) & 0xff]! + HEX[(w >>> 16) & 0xff]! + HEX[(w >>> 8) & 0xff]! + HEX[w & 0xff]!;
+  }
   return hex;
 }

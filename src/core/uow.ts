@@ -36,6 +36,8 @@ export interface UowCtx {
   warn(w: Warning): void;
   /** Un umbral que se acaba de cruzar (facts.ts). Sale en el evento, tras el COMMIT. null: no se cruzó nada. */
   fact(f: DomainFact | null): void;
+  /** Fija el espacio del evento cuando se resuelve dentro de la propia transacción (evita una ida previa). */
+  setWorkspaceId(id: Id | null): void;
 }
 
 export class UowError extends Error {
@@ -49,6 +51,7 @@ export async function mutate<T>(
   reason: string,
   fn: (ctx: UowCtx) => Promise<T>,
 ): Promise<Mutation<T>> {
+  let resolvedWorkspaceId: Id | null = workspaceId;
   const touched = new Set<TableName>();
   const warnings: Warning[] = [];
   const warningKeys = new Set<string>();
@@ -89,6 +92,9 @@ export async function mutate<T>(
       fact(f) {
         if (f !== null) facts.set(JSON.stringify(f), f);
       },
+      setWorkspaceId(id) {
+        resolvedWorkspaceId = id;
+      },
     };
     await clearForeignMarks(tx);
     let result: T;
@@ -98,17 +104,18 @@ export async function mutate<T>(
       open = false;
     }
     // El historial se encadena aquí, con todo ya escrito: ningún servicio puede olvidarse de hacerlo.
-    if (auditActionId !== null) await sealAction(tx, auditActionId);
+    let allCleared = false;
+    if (auditActionId !== null) allCleared = await sealAction(tx, auditActionId);
     else if (touched.has('transactions') || touched.has('transaction_field_values')) {
       throw new DomainError('write_without_history', { reason });
     }
     // Lo que marcaron los triggers manda sobre lo que dijo el servicio con touch().
-    if (await hasUnsealed(tx)) throw new DomainError('write_without_history', { reason });
+    if (!allCleared && (await hasUnsealed(tx))) throw new DomainError('write_without_history', { reason });
     return result;
   });
 
   if (touched.size > 0) {
-    deps.events.emit({ workspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
+    deps.events.emit({ workspaceId: resolvedWorkspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
   }
   return { value, warnings, auditActionId, ...(facts.size === 0 ? {} : { facts: [...facts.values()] }) };
 }
