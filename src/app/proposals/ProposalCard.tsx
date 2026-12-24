@@ -100,7 +100,7 @@ export function ProposalCard({ proposal: p, onHold, onRelease }: ProposalCardPro
         const entries = out.status === 'accepted' ? out.entries : preview.entries;
         setPlay(true);
         await withTransition(() => setPhase({ at: 'ink', group: out.group, entries, undone: false }));
-        if (focused) root.current?.querySelector<HTMLElement>('.ui-pencil__quiet button, a[href]')?.focus({ preventScroll: true });
+        if (focused) (root.current?.querySelector<HTMLElement>('.ui-pencil__quiet button') ?? root.current?.querySelector<HTMLElement>('a[href]'))?.focus({ preventScroll: true });
         return;
       }
       if (out.status === 'changed') setAgain(out);
