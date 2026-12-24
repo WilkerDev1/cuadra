@@ -18,6 +18,7 @@ export const REF_KINDS = {
   cuenta_contable: 'con',
   conciliacion: 'est',
   cambio: 'cam',
+  pregunta: 'pre',
 } as const;
 export type RefKind = keyof typeof REF_KINDS;
 export const REF_NAMES: Record<RefKind, string> = {
@@ -34,6 +35,7 @@ export const REF_NAMES: Record<RefKind, string> = {
   cuenta_contable: 'una cuenta contable',
   conciliacion: 'una conciliación',
   cambio: 'un cambio del historial',
+  pregunta: 'una pregunta del contador',
 };
 const KIND_OF = new Map<string, RefKind>(Object.entries(REF_KINDS).map(([kind, prefix]) => [prefix, kind as RefKind]));
 /** Sin vocales (no forman palabras) ni lo que se confunde al copiar: l y 1, o y 0. */

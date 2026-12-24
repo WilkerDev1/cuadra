@@ -2069,6 +2069,70 @@
       }
     },
     {
+      "name": "responder_al_contador",
+      "title": "Preguntas del contador",
+      "description": "Las preguntas sobre movimientos entre quien lleva el negocio y su contador: preguntar, contestar (y ponerles la categoría si la respuesta la dice), cerrar y reabrir. Las que hay salen en ver_pendientes, tema preguntas_del_contador. La respuesta es la de la persona: no la inventes. Contestar siempre queda en propuesta.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "preguntar",
+                    "contestar",
+                    "cerrar",
+                    "reabrir"
+                  ],
+                  "description": "cerrar: quien preguntó ya vio la respuesta. reabrir: volver sobre una cerrada."
+                },
+                "pregunta": {
+                  "type": "string",
+                  "description": "Cuál: su referencia (pre_…), lo que dice o el concepto preguntado. Sin ella, la única que sirva."
+                },
+                "movimientos": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Referencia del movimiento (mov_…)."
+                  },
+                  "description": "En preguntar: por cuáles."
+                },
+                "texto": {
+                  "type": "string",
+                  "description": "La pregunta nueva, o la respuesta tal como la dio la persona."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "En contestar: si la respuesta dice de qué categoría fue, se le pone."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 20 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "abrir_en_pantalla",
       "title": "Abrir en Cuadra",
       "description": "Abre una pantalla de Cuadra para que la persona haga allí lo que solo se hace a mano: emitir o anular una factura, cerrar un mes, conciliar, los impuestos, juntar fichas, ajustes. No cambia nada del libro. Úsala solo si la persona lo pide o si otra herramienta dijo que algo se hace en su pantalla.",

@@ -349,7 +349,24 @@ const CASES: readonly Case[] = [
   { name: 'un arqueo que ajusta lo que falta', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(-10_000), si_no_cuadra: 'ajustar' }) },
   { name: 'la venta del día contando la caja', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(70_000), si_no_cuadra: 'venta' }) },
   { name: 'un arqueo que deja dicho lo que falta', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(-500), si_no_cuadra: 'dejar' }) },
+  { name: 'preguntar por un movimiento', tool: 'responder_al_contador', go: 'card', input: async (key) => ({ operaciones: [{ que: 'preguntar', movimientos: [await refOf(key, 'Fundas')], texto: '¿Tiene factura?' }] }) },
+  ...(
+    [
+      ['contestar al contador', 'open', { que: 'contestar', texto: 'Fundas para las entregas' }],
+      ['contestar con la categoría que fue', 'open', { que: 'contestar', categoria: 'Electricidad' }],
+      ['cerrar una pregunta contestada', 'answered', { que: 'cerrar' }],
+      ['reabrir una pregunta', 'closed', { que: 'reabrir' }],
+    ] as const
+  ).map(([name, upTo, operation]): Case => ({ name, tool: 'responder_al_contador', go: 'card', input: async () => (await question(upTo), { operaciones: [operation] }) })),
 ];
+
+/** Una pregunta del contador sobre el gasto que ya estaba. `upTo`: hasta dónde ha llegado. */
+async function question(upTo: 'open' | 'answered' | 'closed' = 'open'): Promise<void> {
+  const id = (await k.cuadra.questions.ask({ workspaceId: k.ws, transactionIds: [old], text: '¿De qué fue esto?' })).value.id;
+  if (upTo !== 'open') await k.cuadra.questions.answer(id, { text: 'Fundas' });
+  if (upTo === 'closed') await k.cuadra.questions.close([id]);
+  k.clock.advance(60_000);
+}
 
 /** Lo que dice el libro de la caja más `delta`, como lo escribiría el modelo. */
 const boxPlus = async (delta: number) => (((await k.cuadra.cash.expected(k.acc['caja']!)).expectedMinor + delta) / 100).toFixed(2);

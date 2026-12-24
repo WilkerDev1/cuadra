@@ -2619,6 +2619,7 @@ herramienta ─▶ plan (llamadas a servicios) ─▶ ensayo (compose) ─▶ de
 | `planificar` | Topes de presupuesto, metas y lo apartado en ellas, y los días de corte y pago de una tarjeta. No mueve dinero |
 | `contar_caja` | Arqueo de una caja: lo contado (total o por billetes) frente al libro. Si no cuadra pregunta: dejarlo dicho, ajustar o anotar lo que sobra como venta del día. **Siempre en tarjeta**: un conteo no se retira; deshacer anula solo lo que anotó |
 | `organizar_libro` | Cuentas y su saldo inicial, categorías y otras opciones, campos propios y vistas guardadas. Un saldo inicial espera siempre; archivar, borrar, juntar, el catálogo contable y lo fiscal no están: son de la pantalla |
+| `responder_al_contador` | Preguntas sobre movimientos: preguntar, contestar (y clasificar si la respuesta dice de qué fue), cerrar y reabrir. La pregunta se busca por su texto o por lo que pregunta. Contestar siempre espera; cerrar sin respuesta, también |
 | `abrir_en_pantalla` | Llevar la app a una pantalla. No escribe |
 
 - **Decide lo que el ensayo escribió**, nunca el nombre de la herramienta ni lo que diga el modelo o un documento. Lo que no se reconoce espera en una tarjeta. La tabla está en `decide.ts` y se prueba entera en `decide.test.ts`.

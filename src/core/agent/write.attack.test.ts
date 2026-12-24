@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { money } from '../compose.testkit';
 import type { Id } from '../types';
 import { EXIT } from './gateway';
-import { book, call, clean, connect, enteredGroup, k, movements, read, refOf, still, useWriteKit } from './write.testkit';
+import { book, call, clean, connect, enteredGroup, k, movements, read, refOf, still, useWriteKit, old } from './write.testkit';
 
 useWriteKit();
 
@@ -166,6 +166,7 @@ describe('órdenes escondidas y referencias ajenas', () => {
     expect((await call(key, 'fijos_y_suscripciones', { operaciones: [{ que: 'enlazar', movimiento: one }] })).code).not.toBe(EXIT.done);
     expect((await call(key, 'sanes', { operaciones: [{ que: 'poner', san }] })).code).toBe(EXIT.missing);
     expect((await call(key, 'contar_caja', { cuenta: k.acc['caja'], contado: '1' })).code).toBe(EXIT.missing);
+    expect((await call(key, 'responder_al_contador', { operaciones: [{ que: 'preguntar', movimientos: [one], texto: 'x' }] })).code).toBe(EXIT.missing);
     for (const operation of [{ que: 'cambiar_cuenta', cuenta: k.acc['caja'], nombre: 'Otra' }, { que: 'desactivar_opcion', opcion: k.cat['mercancia'] }]) {
       expect((await call(key, 'organizar_libro', { operaciones: [operation] })).code).toBe(EXIT.missing);
     }
@@ -186,6 +187,8 @@ describe('órdenes escondidas y referencias ajenas', () => {
     await k.cuadra.invoices.create({ workspaceId: other, contactId: theirClient, lines: [{ description: 'Trabajo Escondido', unitPriceMinor: 77_700 }] });
     await k.cuadra.views.save({ workspaceId: other, name: 'Vista Escondida', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
     await k.cuadra.sans.create({ workspaceId: other, name: 'San Escondido', quotaMinor: 77_700, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: cash });
+    const theirs = (await k.driver.get<{ id: Id }>("SELECT id FROM transactions WHERE description = 'Gasto Escondido'"))!.id;
+    await k.cuadra.questions.ask({ workspaceId: other, transactionIds: [theirs], text: 'Pregunta Escondida' });
     for (const book of [k.ws, other]) await k.cuadra.settings.setWs(book, 'modules', { ...(await k.cuadra.settings.allWs(book)).modules, goals: true, budget: true, san: true, invoices: true });
     const { key } = await connect('record', [k.ws]);
     const said: string[] = [];
@@ -209,6 +212,8 @@ describe('órdenes escondidas y referencias ajenas', () => {
       // Sin decir la caja: solo hay una en este libro, y las pistas salen de la suya.
       ['contar_caja', { contado: '1.00' }],
       ['contar_caja', { cuenta: 'escondida', contado: '1.00' }],
+      ['responder_al_contador', { operaciones: [{ que: 'contestar', pregunta: 'escondida', texto: 'x' }] }],
+      ['responder_al_contador', { operaciones: [{ que: 'cerrar' }] }],
       ['anotar_movimientos', { espacio: 'Libro Reservado', ...expense() }],
       ['buscar_movimientos', { texto: 'Escondido' }],
       ['ver_historial', { periodo: 'todo', limite: 50 }],
@@ -221,6 +226,7 @@ describe('órdenes escondidas y referencias ajenas', () => {
     for (const [i, text] of said.entries()) if (i !== 0) expect(text, String(i)).not.toContain('Cuenta Escondida');
     expect(all).not.toContain('Vista Escondida');
     expect(all).not.toContain('Caja Escondida');
+    expect(all).not.toContain('Pregunta Escondida');
     expect(all).not.toContain('San Escondido');
     for (const hidden of ['Cliente Escondido', 'Trabajo Escondido']) expect(all).not.toContain(hidden);
   });
@@ -365,6 +371,20 @@ describe('a la vez, con dos conexiones', () => {
     expect(await k.cuadra.agentProposals.review([two!.id])).toMatchObject({ status: 'ready', changed: [two!.id] });
     expect(await movements()).toBe(count + 1);
     expect((await k.cuadra.cash.expected(k.acc['caja']!)).expectedMinor).toBe(box - 5_000);
+    await clean();
+  });
+
+  it('la misma respuesta propuesta por las dos: aceptada una, la otra ya no tiene qué cambiar', async () => {
+    const [a, b] = [await connect('record'), await connect('record')];
+    await k.cuadra.questions.ask({ workspaceId: k.ws, transactionIds: [old], text: '¿Qué es?' });
+    k.clock.advance(60_000);
+    const input = { operaciones: [{ que: 'contestar', texto: 'Fundas' }] };
+    await Promise.all([call(a.key, 'responder_al_contador', input), call(b.key, 'responder_al_contador', input)]);
+    const [one, two] = await waiting();
+    const first = await k.cuadra.agentProposals.review([one!.id]);
+    if (first.status !== 'ready') throw new Error(first.status);
+    expect((await k.cuadra.agentProposals.accept([one!.id], first.print)).status).toBe('accepted');
+    expect(await k.cuadra.agentProposals.review([two!.id])).toMatchObject({ status: 'nothing' });
     await clean();
   });
 
@@ -538,6 +558,7 @@ it('ninguna llamada espera un temporizador', async () => {
       ['organizar_libro', { operaciones: [{ que: 'crear_opcion', nombre: 'Jardinería', lado: 'gasto' }] }],
       ['sanes', { operaciones: [{ que: 'poner', san: 'San de la casa' }] }],
       ['facturar', { operaciones: [{ que: 'crear', cliente: 'Yudelka Ejemplo', lineas: [{ descripcion: 'Trabajo', precio: '1.00' }] }] }],
+      ['responder_al_contador', { operaciones: [{ que: 'preguntar', movimientos: [movimiento], texto: '¿Tiene factura?' }] }],
       ['abrir_en_pantalla', { pantalla: 'facturas' }],
     ] as const) {
       const reply = await call(key, tool, input, tool === 'abrir_en_pantalla' ? 'see' : 'do');

@@ -78,6 +78,10 @@ export const PLAN_CALLS = [
   'invoices.duplicate',
   'invoices.creditNote',
   'cash.count',
+  'questions.ask',
+  'questions.answer',
+  'questions.close',
+  'questions.reopen',
 ] as const;
 export type PlanCall = (typeof PLAN_CALLS)[number];
 export type Step = readonly [call: PlanCall, ...args: unknown[]];

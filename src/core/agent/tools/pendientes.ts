@@ -129,6 +129,7 @@ async function questions(desk: Desk): Promise<OutObject> {
     cerradas: count(list.length - waiting.length),
     preguntas: rows(
       waiting.map((q) => ({
+        ref: desk.ref('pregunta', q.id),
         pregunta: quote(q.text),
         hecha_el: moment(q.askedAt),
         estado: wordOf(STATES, questionState(q)),

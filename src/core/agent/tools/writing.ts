@@ -1,9 +1,10 @@
 // Lo que comparten las herramientas de escribir: de lo que dice el modelo a las cosas del libro. Un nombre se busca; si
 // hay dos, se devuelven los dos y no se elige; si no hay ninguno, se dice. Nada se inventa.
-import type { AccountWithBalance, Field, FieldValue, FieldValues, Id, Minor } from '../../types';
+import { DomainError } from '../../errors';
+import type { AccountWithBalance, Field, FieldValue, FieldValues, Id, Minor, TransactionRow } from '../../types';
 import { editDistance, normalizeSearch } from '../../text';
 import { readDay, readMoney } from '../filter';
-import { optionsOf, pick, roleField, type Named } from '../names';
+import { fromRef, optionsOf, pick, roleField, type Named } from '../names';
 import { argument, count, joined, own, phrase, quote, unquote, type Said } from '../out';
 import { CONTACT_FIELD, fromStep, type Step } from '../plan';
 import { RefBook, type RefKind } from '../refs';
@@ -36,6 +37,14 @@ export const pickAccount = async (desk: Desk, field: Said, said: string): Promis
 export async function askAccount(desk: Desk, field: Said, question: Said): Promise<never> {
   const names = (await openAccounts(desk)).slice(0, 10).map((a) => phrase`${quote(a.name)} (${desk.ref('cuenta', a.id)})`);
   throw new ToolFault('datos_invalidos', phrase`${question} Pregúntaselo a la persona: ${joined(names)}.`, { field, options: names });
+}
+
+/** El movimiento, leído por la lista del libro: uno de otro libro no aparece. */
+export async function movement(desk: Desk, at: Said, ref: string): Promise<TransactionRow> {
+  const id = fromRef(desk, 'movimiento', at, ref);
+  const { items } = await desk.cuadra.queries.listTransactions(desk.ws, { filter: { ids: [id], status: 'all' }, limit: 1 });
+  if (items[0] === undefined) throw new DomainError('not_found', { id });
+  return items[0];
 }
 
 /** Las categorías que valen para lo que entra o para lo que sale. */
