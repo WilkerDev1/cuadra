@@ -205,14 +205,16 @@ interface Paper {
   links: Array<{ target: Id; alive: boolean }>;
 }
 
+/** Si lo que enlaza la fila `l` de `voucher_links` sigue en el libro: lo anulado no cuenta. */
+export const LIVE_LINK = `CASE WHEN l.transaction_id IS NOT NULL THEN EXISTS (SELECT 1 FROM transactions t WHERE t.id = l.transaction_id AND t.status = 'active')
+  WHEN l.debt_entry_id IS NOT NULL THEN EXISTS (SELECT 1 FROM debt_entries e WHERE e.id = l.debt_entry_id AND e.voided_at IS NULL)
+  ELSE EXISTS (SELECT 1 FROM invoices i WHERE i.id = l.invoice_id AND i.status = 'issued') END`;
+
 async function papers(tx: Pick<SqlExecutor, 'all'>, where: string, params: ReadonlyArray<string | null>): Promise<Paper[]> {
   const rows = await tx.all<VoucherRecord & { links: string }>(
     `SELECT v.id, v.workspace_id, v.side, v.number, v.doc_date, v.report_month, v.goods_minor, v.services_minor, v.selective_minor,
        v.other_taxes_minor, v.tip_minor, v.vat_to_cost_minor, v.details, v.voided_at,
-       (SELECT json_group_array(json_object('target', COALESCE(l.transaction_id, l.debt_entry_id, l.invoice_id), 'alive',
-          CASE WHEN l.transaction_id IS NOT NULL THEN EXISTS (SELECT 1 FROM transactions t WHERE t.id = l.transaction_id AND t.status = 'active')
-               WHEN l.debt_entry_id IS NOT NULL THEN EXISTS (SELECT 1 FROM debt_entries e WHERE e.id = l.debt_entry_id AND e.voided_at IS NULL)
-               ELSE EXISTS (SELECT 1 FROM invoices i WHERE i.id = l.invoice_id AND i.status = 'issued') END))
+       (SELECT json_group_array(json_object('target', COALESCE(l.transaction_id, l.debt_entry_id, l.invoice_id), 'alive', ${LIVE_LINK}))
         FROM voucher_links l WHERE l.voucher_id = v.id) AS links
      FROM vouchers v WHERE ${where}`,
     [...params],

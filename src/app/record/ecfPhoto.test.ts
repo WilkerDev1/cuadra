@@ -41,6 +41,29 @@ describe('la factura electrónica de una foto', () => {
     expect((await k.cuadra.fiscal.month(k.ws, '2026-06')).issues.map((i) => i.code)).toContain('unconfirmed');
   });
 
+  it('lo anulado ya no tiene la factura: se puede volver a anotar, entera o repartida', async () => {
+    const k = await fiscalKit();
+    const read = async () => (await ecfAmong(k.cuadra, k.ws, [LINK]))!.known;
+    const first = await k.buy(1_180_000, { voucher: 'E310000000001' });
+    expect(await read()).toMatchObject({ ref: { type: 'movement', id: first } });
+    await k.cuadra.transactions.void(first, 'Deshecho');
+    expect(await read()).toBeNull();
+    // Restaurada, vuelve a tenerla con su comprobante intacto.
+    await k.cuadra.transactions.restore(first);
+    expect(await read()).toMatchObject({ ref: { type: 'movement', id: first } });
+    await k.cuadra.transactions.void(first, 'Deshecho');
+
+    const part = (amountMinor: number, key: string) => ({ amountMinor, values: { [k.categoryField]: { type: 'list' as const, optionId: k.cat[key]! } } });
+    const { value } = await k.cuadra.transactions.createSplit({
+      accountId: k.acc['banco']!, kind: 'expense', amountMinor: 1_180_000, date: '2026-06-05', description: 'Compra de ejemplo',
+      values: { [k.field.reference]: { type: 'text', value: 'E310000000001' } }, parts: [part(1_000_000, 'mercancia'), part(180_000, 'electricidad')],
+    });
+    // Manda la que está viva, no la anulada que se anotó antes.
+    expect(value.parts.map((p) => p.id)).toContain((await read())!.ref!.id);
+    await k.cuadra.transactions.void(value.parts[0]!.id, 'Deshecho');
+    expect(await read()).toBeNull();
+  });
+
   it('solo se pone sola si es de lo mismo', async () => {
     const k = await fiscalKit();
     const r = (await ecfAmong(k.cuadra, k.ws, [LINK]))!;
