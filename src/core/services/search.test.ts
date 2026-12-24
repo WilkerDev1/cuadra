@@ -75,6 +75,23 @@ describe('lo que encuentra cada frase', () => {
     expect(all(await find('colmado', 'luz'))).toContain('category:Electricidad');
   });
 
+  // El mes del espacio vale para lo escrito en todas partes: la lista, sus totales, el informe cuenta por cuenta.
+  it('«mes pasado» cuenta lo mismo en todas partes si el mes empieza el 15', async () => {
+    await t.cuadra.settings.setWs(ws.colmado, 'period.monthStart', 15);
+    try {
+      const filter = { period: { preset: 'all' as const }, text: 'mes pasado' };
+      const list = (await t.cuadra.queries.listTransactions(ws.colmado, { filter })).totals;
+      expect(group(await find('colmado', filter.text), 'transaction')?.total).toBe(list.count);
+      expect(await t.cuadra.queries.totals(ws.colmado, filter)).toEqual(list);
+      const days = await t.cuadra.queries.listByDay(ws.colmado, { filter, limit: 1000 });
+      expect(days.items.reduce((n, d) => n + d.items.length, 0)).toBe(list.count);
+      const report = await t.cuadra.reports.build(ws.colmado, { ...t.cuadra.reports.preset('detailed', { preset: 'all' }), filter });
+      expect([report.statement.inMinor, report.statement.outMinor]).toEqual([list.inMinor, list.outMinor]);
+    } finally {
+      await t.cuadra.settings.setWs(ws.colmado, 'period.monthStart', 1);
+    }
+  });
+
   it('el número de movimientos es el de la lista con ese mismo filtro', async () => {
     for (const [book, text] of [['colmado', 'hielo'], ['colmado', 'almacenes noviembre'], ['despacho', 'cobro'], ['personal', 'colmado 2026'], ['iglesia', 'diezmos el mes pasado'], ['colmado', 'banco'], ['colmado', '35,000']] as const) {
       const r = await find(book, text);
