@@ -6,6 +6,21 @@ license = "MIT"
 edition = "2021"
 rust-version = "1.90"
 publish = false
+default-run = "cuadra-app"
+
+[workspace]
+members = ["puente"]
+# `cargo test` y `cargo clippy` aquí prueban también el puente.
+default-members = [".", "puente"]
+
+# La app se llama `cuadra-app` por dentro: `cuadra` es el comando de la terminal y de las IA de fuera.
+[[bin]]
+name = "cuadra-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "cuadra"
+path = "src/bin/cuadra.rs"
 
 [lib]
 name = "cuadra_lib"
@@ -24,6 +39,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+cuadra-puente = { path = "puente" }
+tokio = { version = "1", features = ["sync", "time"] }
 tauri-plugin-single-instance = "~2.5"
 tauri-plugin-window-state = "~2.5.0"
 
