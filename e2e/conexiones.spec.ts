@@ -52,6 +52,10 @@ test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobil
   await expect(page.getByRole('navigation').getByRole('link', { name: mobile ? 'Más' : 'Ajustes' })).toBeVisible();
   const out = main(page).getByRole('region', { name: 'Qué salió' });
   await expect(out.getByRole('listitem').filter({ hasText: 'Qué puede leer' })).toContainText('1 dato');
+  // De una suma se dice qué miró con palabras de cualquiera y que solo salió el resultado.
+  expect((await desktop.ask(key, { do: 'call', tool: 'resumir_dinero', input: {} })).code).toBe(0);
+  await expect(out.getByRole('listitem').filter({ hasText: 'Cuánto entró y salió' })).toContainText('Solo el resultado');
+  await expect(main(page).getByText('1 dato en 2 consultas')).toBeVisible();
 
   // El último espacio no se apaga; otro se añade al momento y se puede deshacer.
   await expect(main(page).getByRole('switch', { name: COLMADO })).toBeDisabled();
