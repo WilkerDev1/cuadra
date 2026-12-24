@@ -7,6 +7,8 @@ import { shiftMonth } from '../fiscal/do/holidays';
 import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile } from '../fiscal/do/types';
 import type { Clock, SqlExecutor, SqlValue } from '../ports';
+import { readProfiles } from '../services/fiscal-profile';
+import { loadFiscalRows } from '../services/fiscal-rows';
 import { minorOf } from '../services/queries';
 import { compileFilter } from '../sql/filter';
 import type { Id, IsoDate, Minor, TxFilter } from '../types';
@@ -130,15 +132,47 @@ export async function readPending(tx: SqlExecutor, clock: Clock, periods: readon
 
 // ── Lo que se declara ────────────────────────────────────────────────────────────────
 
-export { readProfiles } from '../services/fiscal-profile';
-
-/** Lo que ya se marcó como presentado: `${obligación}|${periodo}` de cada espacio. */
-export async function readFiled(tx: SqlExecutor, workspaceIds: readonly Id[]): Promise<Map<Id, Set<string>>> {
+/**
+ * Los meses, desde `from`, en que el libro trae un pago al exterior. Lo decide quien arma el 609: aquí solo se busca en qué
+ * meses puede haber uno, y las filas se leen de esos. `needed` se salta los que no cambian nada.
+ */
+export async function readAbroad(tx: SqlExecutor, workspaceIds: readonly Id[], from: string, needed: (workspaceId: Id, month: string) => boolean = () => true): Promise<Map<Id, Set<string>>> {
   const out = new Map<Id, Set<string>>(workspaceIds.map((id) => [id, new Set()]));
-  for (const r of await tx.all<{ ws: Id; obligation: string; period: string }>(
-    'SELECT f.workspace_id AS ws, f.obligation, f.period FROM json_each(?) j CROSS JOIN filings f ON f.workspace_id = j.value WHERE f.voided_at IS NULL', [JSON.stringify(workspaceIds)],
-  )) out.get(r.ws)!.add(`${r.obligation}|${r.period}`);
+  const maybe = await tx.all<{ ws: Id; month: string }>(
+    `SELECT DISTINCT v.workspace_id AS ws, substr(COALESCE(t.date, p.date), 1, 7) AS month
+     FROM json_each(:ids) j CROSS JOIN vouchers v ON v.workspace_id = j.value JOIN voucher_links l ON l.voucher_id = v.id
+       LEFT JOIN transactions t ON t.id = l.transaction_id AND t.status = 'active'
+       LEFT JOIN debt_entries e ON e.id = l.debt_entry_id
+       LEFT JOIN debt_entries p ON p.debt_id = e.debt_id AND p.kind = 'payment' AND p.voided_at IS NULL
+     WHERE v.side = 'received' AND v.voided_at IS NULL AND substr(v.number, 1, 3) IN ('B17', 'E47') AND substr(COALESCE(t.date, p.date), 1, 7) >= :from`,
+    { ids: JSON.stringify(workspaceIds), from },
+  );
+  for (const { ws, month } of maybe) if (needed(ws, month) && (await loadFiscalRows(tx, ws, month, null)).foreign.length > 0) out.get(ws)!.add(month);
   return out;
+}
+
+/** Quien declara y lo que ya marcó. */
+export interface Filer {
+  profile: FiscalProfile;
+  /** Lo presentado, o lo que se dijo que no tocaba: `${obligación}|${periodo}`. Un 609 que no tocaba vuelve a tocar si el mes trae un pago al exterior. */
+  filed: ReadonlySet<string>;
+}
+/** De cada espacio con datos fiscales, el perfil que valía ese día con lo que añade el libro. `from`: el primer mes por el que se va a preguntar. */
+export async function readFilers(tx: SqlExecutor, workspaceIds: readonly Id[], date: IsoDate, from: string): Promise<Map<Id, Filer>> {
+  const profiles = await readProfiles(tx, workspaceIds, date);
+  const ids = [...profiles.keys()];
+  if (ids.length === 0) return new Map();
+  const rows = await tx.all<{ ws: Id; key: string; skipped: 0 | 1 }>(
+    "SELECT f.workspace_id AS ws, f.obligation || '|' || f.period AS key, f.obligation = '609' AND f.status = 'not_applicable' AS skipped FROM json_each(?) j CROSS JOIN filings f ON f.workspace_id = j.value WHERE f.voided_at IS NULL",
+    [JSON.stringify(ids)],
+  );
+  const filed = new Map(ids.map((id) => [id, new Set<string>()]));
+  for (const r of rows) if (Number(r.skipped) === 0) filed.get(r.ws)!.add(r.key);
+  const skipped = rows.filter((r) => Number(r.skipped) === 1 && !filed.get(r.ws)!.has(r.key));
+  // Si ya se contestó que sí y nadie ha dicho que ese mes no toca, el libro no cambia nada.
+  const abroad = await readAbroad(tx, ids, from, (ws, month) => profiles.get(ws)!.paysAbroad !== true || skipped.some((r) => r.ws === ws && r.key === `609|${month}`));
+  for (const r of skipped) if (!abroad.get(r.ws)!.has(r.key.slice(4))) filed.get(r.ws)!.add(r.key);
+  return new Map(ids.map((id) => [id, { profile: { ...profiles.get(id)!, abroadMonths: abroad.get(id)! }, filed: filed.get(id)! }]));
 }
 export const isFiled = (filed: ReadonlySet<string>, o: Pick<Obligation, 'key' | 'period'>): boolean => filed.has(`${o.key}|${o.period}`);
 

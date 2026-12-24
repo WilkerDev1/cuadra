@@ -78,10 +78,15 @@ const ISR_CAP: Readonly<Record<number, { rate: Parameters<typeof rateOn>[0]; bas
   9: { rate: 'isr_cattle', base: 'goods' },
 };
 
+/**
+ * Lo retenido en un pago al exterior no va en el 606: se informa en el 609 y se paga con el IR-17. Ningún tipo de la
+ * columna 17 admite el 27 %, así que la herramienta de la DGII rechazaría la línea.
+ */
+const isrOf = (r: PurchaseRow): { type: number | null; minor: Minor } => (/^.(17|47)/.test(r.voucher) ? { type: null, minor: 0 } : { type: r.isrType, minor: r.isrWithheldMinor });
 const total = (r: PurchaseRow): Minor => r.servicesMinor + r.goodsMinor;
 /** ITBIS por adelantar: lo facturado menos lo que se llevó al costo. */
 const credit = (r: PurchaseRow): Minor => r.vatMinor - r.vatToCostMinor;
-const withheld = (r: PurchaseRow): boolean => r.vatWithheldMinor > 0 || r.isrWithheldMinor > 0;
+const withheld = (r: PurchaseRow): boolean => r.vatWithheldMinor > 0 || isrOf(r).minor > 0;
 
 /**
  * Las líneas del 606 de un mes. Una compra a crédito sale en su mes sin fecha de pago ni retención, como compra a
@@ -122,8 +127,8 @@ const columns = (r: PurchaseRow): string[] => [
   optional(r.vatToCostMinor),
   amount(credit(r)), // la plantilla la calcula siempre, aunque dé cero, y la herramienta la comprueba
   '', // ITBIS percibido: no habilitado
-  code2(r.isrType),
-  optional(r.isrWithheldMinor),
+  code2(isrOf(r).type),
+  optional(isrOf(r).minor),
   '', // ISR percibido: no habilitado
   optional(r.selectiveMinor),
   optional(r.otherTaxesMinor),
@@ -196,12 +201,10 @@ function checkRow(r: PurchaseRow, c: Checker, request: FilingRequest<PurchaseRow
     for (const [column, value] of [[12, r.vatWithheldMinor], [13, r.vatProportionalMinor], [14, r.vatToCostMinor], [20, r.selectiveMinor], [21, r.otherTaxesMinor], [22, r.tipMinor]] as const) {
       if (value > 0) c.block('amount_not_allowed', column, { amount: value, type });
     }
-    // La retención del pago al exterior va en el IR-17 y en el 609 (respuesta de la DGII en su comunidad de ayuda).
-    if (r.isrWithheldMinor > 0) c.warn('amount_not_allowed', 18, { amount: r.isrWithheldMinor, type });
   }
   if (type !== null && PURCHASE_VOUCHERS.has(type) && r.vatMinor > 0 && r.paidOn !== null && r.vatWithheldMinor === 0) c.warn('vat_withheld_missing', 12, { type });
 
-  checkIsr(r, c, type, request);
+  if (type !== '17' && type !== '47') checkIsr(r, c, type, request);
   // Propina: hasta el 10 % del monto facturado.
   const tipCap = Math.floor(total(r) / 10);
   if (r.tipMinor > tipCap) c.block('tip_exceeds', 22, { amount: r.tipMinor, max: tipCap });
@@ -272,7 +275,7 @@ export function totals606(rows: readonly PurchaseRow[], period: string): Purchas
   for (const r of rows) {
     const sign = CREDIT_NOTES.has(r.voucher.slice(1, 3)) ? -1 : 1;
     t.vatWithheldMinor += sign * r.vatWithheldMinor;
-    t.isrWithheldMinor += sign * r.isrWithheldMinor;
+    t.isrWithheldMinor += sign * isrOf(r).minor;
     if (r.reportMonth !== period) continue;
     t.servicesMinor += sign * r.servicesMinor;
     t.goodsMinor += sign * r.goodsMinor;

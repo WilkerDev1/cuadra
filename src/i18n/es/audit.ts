@@ -203,7 +203,9 @@ export default {
   'audit.fiscal.sequence': 'Se registraron los comprobantes del {from} al {to}',
   'audit.fiscal.sequence_close': 'Se dejó de usar un rango de comprobantes {prefix}',
   'audit.fiscal.unused': '{count, plural, one {Se anuló # comprobante sin usar} other {Se anularon # comprobantes sin usar}}, del {from} al {to}',
+  'audit.fiscal.card': 'Se anotó el ITBIS que retuvo la tarjeta en {month}',
   'audit.filing.file': 'Se marcó como presentado: {obligation} de {period}',
+  'audit.filing.restore': 'Volvió la marca de presentado de {obligation} de {period}',
   'audit.filing.void': 'Se quitó la marca de presentado de {obligation} de {period}: {reason}',
 
   // ── Verificación ──

@@ -426,6 +426,15 @@ describe('el contador y lo que se declara', () => {
     expect(of(await list(), 'filing_due')).toHaveLength(due.length - 1);
   });
 
+  it('con el módulo Impuestos quitado no se avisa de lo que vence: la pantalla ya no está', async () => {
+    await profile();
+    expect(of(await list(), 'filing_due').length).toBeGreaterThan(0);
+    await h.cuadra.settings.setWs(ws, 'modules', { taxes: false });
+    expect(of(await list(), 'filing_due')).toEqual([]);
+    expect(of(await closing(), 'filing_due')).toEqual([]);
+    expect((await h.cuadra.attention.closing(ws, { from: '2026-05-01', to: '2026-05-31' })).applies).not.toContain('filing_due');
+  });
+
   it('quien declara ve todos sus bancos sin conciliar; quien no, solo los que ya concilió', async () => {
     await add('income', 100, { date: '2026-05-10', accountId: bank });
     expect(of(await closing(), 'account_unreconciled')).toEqual([]);

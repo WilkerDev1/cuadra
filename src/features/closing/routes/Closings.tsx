@@ -21,7 +21,7 @@ import { isMonthEnd, stepHref, stepNames } from '../logic';
 import '../closing.css';
 
 /** Lo que cambia algún paso: casi cualquier escritura del libro deja historial. */
-const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts', 'schedules', 'filings', 'vouchers', 'voucher_links'] as const;
+const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts', 'schedules', 'filings', 'vouchers', 'voucher_links', 'debt_entries'] as const;
 
 export function Component() {
   const t = useT();

@@ -9,12 +9,11 @@
 // cerrar: revisarlas cuesta un segundo en un libro grande y ninguna es urgente.
 import { FIRST_DAY } from '../books/facts';
 import { CARD_SOON_DAYS } from '../card-cycle';
-import { isFiled, obligationsOfMonth, readFiled, readPending, readProfiles } from '../clients/pending';
+import { isFiled, obligationsOfMonth, readFilers, readPending, type Filer } from '../clients/pending';
 import { addDays, diffDays, isIsoDate, monthKey, toIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import { shiftMonth } from '../fiscal/do/holidays';
 import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
-import type { FiscalProfile } from '../fiscal/do/types';
 import { LEAD_DAYS, type RingSource } from '../notices/rings';
 import type { SqlExecutor } from '../ports';
 import { addCapped } from '../projection';
@@ -25,7 +24,7 @@ import { findDuplicates } from './duplicates';
 import { cardsWithTerms } from './cards';
 import { firstShortDay } from './forecast';
 import { agendaItems, debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
-import { MAX_SNOOZED, readSetting, writeSetting } from './settings';
+import { MAX_SNOOZED, readSetting, readWsSetting, writeSetting } from './settings';
 import type { SignalsService } from './signals';
 import { requireWorkspace } from './workspaces';
 
@@ -138,6 +137,8 @@ interface Rest {
   /** Sin contestar. En la copia de un cliente contesta él, no quien la revisa: ahí es 0. */
   questions: number;
   declares: boolean;
+  /** false: quitó el módulo Impuestos. Lo que vence no se anuncia: la pantalla a la que llevaría ya no está. */
+  taxes: boolean;
   /** Alguna tarjeta tiene corte: sin él no hay nada que pagar y no se arma la agenda. */
   cards: boolean;
   /** Cierra sus meses: es un negocio, declara o ya cerró alguno. */
@@ -149,7 +150,7 @@ interface Rest {
 }
 
 async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed: IsoDate | null): Promise<Rest> {
-  const row = await tx.get<Record<'movements' | 'questions' | 'declares' | 'cards' | 'closes' | 'firstOpen' | 'salesDays' | 'snoozed' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
+  const row = await tx.get<Record<'movements' | 'questions' | 'declares' | 'untaxed' | 'cards' | 'closes' | 'firstOpen' | 'salesDays' | 'snoozed' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
     `SELECT
        (SELECT COUNT(*) FROM (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws LIMIT :enough)) AS movements,
        (SELECT MIN(t.date) FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND t.date > :closed) AS firstOpen,
@@ -167,6 +168,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed
        (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = :ws AND q.closed_at IS NULL AND q.answer IS NULL
           AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.scope_id = :ws AND c.key = 'review.copy')) AS questions,
        EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares,
+       EXISTS (SELECT 1 FROM settings m WHERE m.scope_id = :ws AND m.key = 'modules' AND json_extract(m.value, '$.taxes') = 0) AS untaxed,
        EXISTS (SELECT 1 FROM accounts a JOIN card_terms c ON c.account_id = a.id
           WHERE a.workspace_id = :ws AND a.archived_at IS NULL AND c.closing_day IS NOT NULL) AS cards`,
     { ws: workspaceId, today, closed: closed ?? '', monthAgo: addDays(today, -DAILY_SALES.of), enough: FIRST_BACKUP.movements },
@@ -181,6 +183,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed
     statements: parse(row?.statements, []),
     questions: Number(row?.questions ?? 0),
     declares: Number(row?.declares) === 1,
+    taxes: Number(row?.untaxed) !== 1,
     cards: Number(row?.cards) === 1,
     closes: Number(row?.closes) === 1 || Number(row?.declares) === 1,
     firstOpen: row?.firstOpen ?? null,
@@ -281,13 +284,13 @@ const filing = (o: Obligation, urgency: AttentionItem['urgency']): AttentionItem
  * Lo que vence este mes o en los próximos días y no se ha marcado como presentado. Más atrás no se mira: no se sabe qué se
  * presentó antes de llevarlo aquí. Con la fecha sin confirmar no se puede decir que ya venció.
  */
-function filingAttention(profile: FiscalProfile | null, filed: ReadonlySet<string>, day: IsoDate): AttentionItem[] {
-  if (profile === null) return [];
+function filingAttention(filer: Filer | null, day: IsoDate): AttentionItem[] {
+  if (filer === null) return [];
   const month = monthKey(day);
   const limit = addDays(day, LEAD_DAYS.filing);
   return [month, shiftMonth(month, 1)]
-    .flatMap((m) => obligationsFor(profile, m))
-    .filter((o) => o.nominalDate <= limit && !isFiled(filed, o))
+    .flatMap((m) => obligationsFor(filer.profile, m))
+    .filter((o) => o.nominalDate <= limit && !isFiled(filer.filed, o))
     .map((o) => filing(o, o.confirmed && o.dueDate <= day ? 'now' : 'soon'));
 }
 
@@ -299,8 +302,8 @@ const questionLine = (n: number): AttentionItem[] => (n === 0 ? [] : [item('ques
 export interface DatedFacts {
   st: UpcomingState;
   rest: Rest;
-  profile: FiscalProfile | null;
-  filed: ReadonlySet<string>;
+  /** null: no declara, o Impuestos está apagado. */
+  filer: Filer | null;
   cards: readonly CardBills[];
   /** El primer día en que el dinero no alcanza. */
   shortOn: IsoDate | null;
@@ -312,12 +315,12 @@ async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days:
   if (st.ws.workspace.archived_at !== null) return null;
   const rest = await loadRest(tx, workspaceId, today, st.closed);
   const money = await spaceMoney(tx, workspaceId, today);
+  const files = rest.declares && rest.taxes;
   return {
     st,
     rest,
     money,
-    profile: rest.declares ? ((await readProfiles(tx, [workspaceId], today)).get(workspaceId) ?? null) : null,
-    filed: rest.declares ? (await readFiled(tx, [workspaceId])).get(workspaceId)! : new Set<string>(),
+    filer: files ? ((await readFilers(tx, [workspaceId], today, shiftMonth(monthKey(today), -1))).get(workspaceId) ?? null) : null,
     cards: rest.cards ? await loadCardBills(tx, st, until) : [],
     // En un libro sin nada anotado no se sabe cuánto hay: cualquier fijo parecería que no alcanza.
     shortOn: rest.movements === 0 || rest.salesDays >= DAILY_SALES.days ? null : await firstShortDay(tx, st, money, days),
@@ -325,7 +328,7 @@ async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days:
 }
 
 /** Lo que pedirá la lista ese día, sin mirar aún qué se pospuso: por eso los avisos no pueden decir otra cosa. */
-export function datedItems({ st: now, rest, profile, filed, cards, shortOn }: DatedFacts, day: IsoDate): AttentionItem[] {
+export function datedItems({ st: now, rest, filer, cards, shortOn }: DatedFacts, day: IsoDate): AttentionItem[] {
   const st = day === now.today ? now : { ...now, today: day };
   const workspaceId = st.ws.workspace.id;
   // Un automático sin motivo se registra solo al abrir (runDue): no hay nada que pedir.
@@ -333,7 +336,7 @@ export function datedItems({ st: now, rest, profile, filed, cards, shortOn }: Da
     ...scheduleAttention(scheduleItems(st, day).filter((it) => it.reason !== null)),
     ...owedAttention(st),
     ...cardAttention(cards, day),
-    ...filingAttention(profile, filed, day),
+    ...filingAttention(filer, day),
   ];
   // Se llama siempre igual aunque el día se mueva con cada gasto: es el mismo aviso.
   if (shortOn !== null && day <= shortOn && diffDays(day, shortOn) <= LEAD_DAYS.short) out.push(item('forecast_short', workspaceId, { date: shortOn }));
@@ -509,9 +512,9 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
              EXISTS (SELECT 1 FROM questions WHERE workspace_id = :ws AND closed_at IS NULL) AS asked`,
           { ws: workspaceId, first: `${month}-01`, to },
         );
-        const profile = (await readProfiles(tx, [workspaceId], to)).get(workspaceId);
-        const filed = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
-        const obligations = profile === undefined ? [] : obligationsOfMonth(profile, month);
+        const off = (await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false;
+        const filer = off ? undefined : (await readFilers(tx, [workspaceId], to, month)).get(workspaceId);
+        const obligations = filer === undefined ? [] : obligationsOfMonth(filer.profile, month);
         const period = { to, ...(from === null ? {} : { from }) };
         const { unclassified, receipts } = pending;
         const items = [
@@ -536,7 +539,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
                 }),
               ]),
           ...questionLine(pending.questions),
-          ...obligations.filter((o) => !isFiled(filed, o)).map((o) => filing(o, 'closing')),
+          ...obligations.filter((o) => !isFiled(filer!.filed, o)).map((o) => filing(o, 'closing')),
         ];
         const applies: AttentionKind[] = ['book_missing', 'signal'];
         if (pending.hasBanks) applies.push('account_unreconciled');

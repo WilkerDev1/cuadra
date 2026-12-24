@@ -100,6 +100,7 @@ export type It1Check =
   | { code: 'treatment_mismatch'; id: string; baseMinor: Minor; assignedMinor: Minor } // el reparto no suma la venta
   | { code: 'charged_differs'; boxMinor: Minor; chargedMinor: Minor } // lo facturado de ITBIS no es tasa por base
   | { code: 'withheld_differs'; boxMinor: Minor; withheldMinor: Minor; blocks: boolean } // casilla 60 contra el 606
+  | { code: 'withheld_rounded'; box: string; addedMinor: Minor } // centavos sumados a una base para que la 60 cuadre
   | { code: 'withholding_box_missing'; id: string }
   | { code: 'withheld_by_missing'; id: string }
   | { code: 'note_date_missing'; id: string }
@@ -300,6 +301,37 @@ function liquidate(input: It1Input, a: SheetBuilder, s: SheetBuilder, paid: Reco
   s.sum('38', ['33', '35', '36', '37']);
 }
 
+/** Lo que el formulario calcula sobre cada base. Las casillas 39 y 40 se suman en la 41. */
+const TAX_OF: Readonly<Record<'41' | '42' | '43' | '44' | '45' | '47' | '48', (base: Minor) => Minor>> = {
+  '41': (b) => applyRate(b, 1800),
+  '42': (b) => applyRate(b, 1800),
+  '43': (b) => mulDiv(b, 1800 * 3000, 100_000_000),
+  '44': (b) => applyRate(b, 1800),
+  '45': (b) => applyRate(b, 1600),
+  '47': (b) => applyRate(b, 1800),
+  '48': (b) => applyRate(b, 1600),
+};
+
+/**
+ * La 60 sale del total de cada base y lo retenido, factura a factura: por medio centavo de cada una puede quedar corta, y
+ * así no se puede enviar. Se suman a una base los centavos justos, y se dice cuántos.
+ */
+function roundUp(s: SheetBuilder, withheld: Minor, checks: It1Check[]): void {
+  const tax = () => TAX_OF['41'](s.get('39') + s.get('40')) + (['42', '43', '44', '45', '47', '48'] as const).reduce((n, b) => n + TAX_OF[b](s.get(b)), 0);
+  const short = withheld - tax();
+  const rows = ['39', '40', '42', '43', '44', '45', '47', '48'].filter((b) => s.get(b) > 0);
+  // Más que un centavo por casilla usada y por factura no es redondeo: se avisa y no se toca.
+  const most = s.boxes().filter((b) => rows.includes(b.box)).reduce((n, b) => n + b.ids.length, 0);
+  if (short <= 0 || short > most || rows.length === 0) return;
+  const box = rows.reduce((a, b) => (s.get(b) > s.get(a) ? b : a));
+  let added = 0;
+  while (tax() < withheld) {
+    s.entry(box, 1);
+    added += 1;
+  }
+  checks.push({ code: 'withheld_rounded', box, addedMinor: added });
+}
+
 /** Sección A: lo que se le retuvo a otros. */
 function withheldFromOthers(input: It1Input, s: SheetBuilder, checks: It1Check[]): void {
   for (const n of [39, 40, 42, 43, 44, 45, 47, 48]) s.entry(String(n), 0);
@@ -316,17 +348,13 @@ function withheldFromOthers(input: It1Input, s: SheetBuilder, checks: It1Check[]
     const box = p.reduced && (p.withholdingBox === 44 || p.withholdingBox === 47) ? p.withholdingBox + 1 : p.withholdingBox;
     s.entry(String(box), sign * (p.servicesMinor + p.goodsMinor), p.id);
   }
+  const unplaced = checks.some((c) => c.code === 'withholding_box_missing');
+  if (!unplaced) roundUp(s, withheld, checks);
   s.sum('41', ['39', '40']);
   s.sum('46', ['44', '45']);
   s.sum('49', ['47', '48']);
-  s.formula('50', applyRate(s.get('41'), 1800), ['41']);
-  s.formula('51', applyRate(s.get('42'), 1800), ['42']);
-  s.formula('52', mulDiv(s.get('43'), 1800 * 3000, 100_000_000), ['43']);
-  s.formula('53', applyRate(s.get('44'), 1800), ['44']);
-  s.formula('54', applyRate(s.get('45'), 1600), ['45']);
+  for (const [box, of] of [['50', '41'], ['51', '42'], ['52', '43'], ['53', '44'], ['54', '45'], ['56', '47'], ['57', '48']] as const) s.formula(box, TAX_OF[of](s.get(of)), [of]);
   s.sum('55', ['53', '54']);
-  s.formula('56', applyRate(s.get('47'), 1800), ['47']);
-  s.formula('57', applyRate(s.get('48'), 1600), ['48']);
   s.sum('58', ['56', '57']);
   s.input('59', 0); // percepción: no habilitada
   s.sum('60', ['50', '51', '52', '55', '58', '59']);

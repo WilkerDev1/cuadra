@@ -99,10 +99,7 @@
 td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-content; }
 .up-cap .ui-edit--open { inline-size: 9rem; }
 /* Las flechas quedan a ras del margen, y el nombre cede sitio con la letra al 200 %. */
-.up-month { display: flex; align-items: center; margin-inline: calc(var(--s-3) * -1); font: var(--type-title-md); }
 /* «Septiembre» entre las dos flechas, también a 360 px con la letra al 200 % */
-.up-month > span { flex: 0 1 6.5rem; min-inline-size: 0; font-size: min(1em, 7.5cqi); text-align: center; }
-.up-month > span::first-letter { text-transform: uppercase; }
 
 /* ---------- Apartados: cada uno, una pieza de su color ---------- */
 .up-goals { display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); margin: 0; padding: 0; list-style: none; }

@@ -15,6 +15,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { ChangeHistory, useChangeContext } from '../../../app/record/ChangeHistory';
 import { Receipts, useAttach, useFileDrop } from '../../../app/record/Receipts';
 import { useRelations } from '../../../app/record/relations';
+import { SameReceipt } from '../../../app/record/SameReceipt';
 import { entityPath } from '../../../app/registry/entities';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
@@ -67,6 +68,7 @@ function Movement({ tx }: { tx: Transaction }) {
   const voided = tx.status === 'voided';
   const { over, drop } = useFileDrop(add, !voided);
   const noticeText = useNoticeText();
+  const taxesOn = useModule('taxes');
 
   const run: Record<DetailVerb, () => void> = {
     edit: () => go(`/e/${ws}/nuevo?editar=${tx.id}`),
@@ -123,6 +125,7 @@ function Movement({ tx }: { tx: Transaction }) {
           );
         })}
         <Data tx={tx} incomplete={ready ? (fields) => lacksCategory(tx, fields, related) : () => null} />
+        {taxesOn && tx.kind !== 'transfer' ? <SameReceipt transactionId={tx.id} currency={currency} /> : null}
         <Related wsId={ws} items={items} currency={currency} />
         <Similar tx={tx} />
         <Asked tx={tx} />
@@ -166,6 +169,7 @@ function Data({ tx, incomplete }: { tx: Transaction; incomplete: (fields: readon
   const money = useMoneyFormat();
   const taxesOn = useModule('taxes');
   const { accounts, fields } = useLookups();
+  const voucher = useCuadraQuery({ ...queryDefs.voucherOf(ws, tx.id), enabled: taxesOn && tx.kind !== 'transfer' }).data?.voucher;
   const rows: DetailRow[] = [];
   if (tx.status === 'voided') {
     const reason = t('ledger.void.reason');
@@ -197,6 +201,8 @@ function Data({ tx, incomplete }: { tx: Transaction; incomplete: (fields: readon
   if (taxesOn)
     for (const x of tx.taxes)
       rows.push({ id: `tax:${x.taxId}`, label: ctx.nameOf?.('tax', x.taxId) ?? t('auditlog.path.tax'), value: money(x.amountMinor), href: hrefOf(movementsHref(ws, { period: monthOf(tx.date), taxIds: [x.taxId] })) });
+  // Lo que dice su comprobante (ITBIS impreso, propina, pago al exterior) se corrige en Impuestos.
+  if (taxesOn && voucher?.number != null) rows.push({ id: 'voucher', label: t('taxes.voucher.data'), value: t('taxes.voucher.open'), href: hrefOf(`/e/${ws}/impuestos/comprobante/${tx.id}`) });
   if (tx.notes !== '') rows.push({ id: 'notes', label: t('ledger.field.notes'), value: tx.notes });
   return <DetailData rows={rows} />;
 }

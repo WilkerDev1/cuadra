@@ -22,9 +22,11 @@ export interface ProposeInput {
   declined: ReadonlySet<ProposedPart>;
   /** El espacio lleva impuestos. */
   taxes: boolean;
+  /** Impuestos que con lo escrito ya no tocan, aunque sean los de siempre. */
+  drop?: ReadonlySet<Id>;
 }
 
-export function propose(said: EntryState, { ctx, fields, accountSaid, declined, taxes }: ProposeInput): Proposal {
+export function propose(said: EntryState, { ctx, fields, accountSaid, declined, taxes, drop }: ProposeInput): Proposal {
   if (ctx === undefined) return { state: said, parts: [] };
   const concept = said.description.trim();
   const fill = autofill(
@@ -46,8 +48,11 @@ export function propose(said: EntryState, { ctx, fields, accountSaid, declined, 
   }
   state.values = values;
   if (taxes && said.taxes === undefined && fill.taxIds !== null && !declined.has('taxes')) {
-    state.taxes = fill.taxIds.value;
-    parts.push('taxes');
+    const usual = fill.taxIds.value.filter((id) => drop?.has(id) !== true);
+    if (usual.length > 0 || fill.taxIds.value.length === 0) {
+      state.taxes = usual;
+      parts.push('taxes');
+    }
   }
   return { state, parts };
 }

@@ -1,6 +1,6 @@
 // De cada asunto del registro (cuadra.attention) a una línea que se lee y se abre. Es la única: Pendientes, la tarjeta de
 // Inicio, los avisos del sistema y el cierre dicen el mismo asunto con las mismas palabras.
-import { attentionAmount, attentionSide, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
+import { attentionAmount, attentionSide, monthKey, shiftMonth, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
 import { entityPath, hasScreen } from '../registry/entities';
@@ -118,7 +118,7 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
     case 'backup_overdue':
       return plain(it.facts['daysSince'] === undefined ? t(`${key}.never`) : t(`${key}.last`, { age: ageText(Number(it.facts['daysSince'])).toLocaleLowerCase(getLocale()) }));
     case 'filing_due':
-      return plain(it.facts['confirmed'] === 1 ? dueText(it.date, today, t) : t(`${key}.confirm`), t(key, { name: names(items.map(obligationName)), period: monthLabel(String(it.facts['period']), today) }));
+      return plain(it.facts['confirmed'] === 1 ? dueText(it.date, today, t) : t(`${key}.confirm`), t(key, { name: items.length === 1 ? t(`fiscal.obligation.${it.facts['obligation']}`) : names(items.map(obligationName)), period: monthLabel(String(it.facts['period']), today) }));
     default:
       return plain();
   }
@@ -152,7 +152,7 @@ function stepOf(ws: Id, line: Pick<AttentionLine, 'items' | 'kind' | 'href' | 'f
   }
 }
 
-/** «606», «IT-1»: las siglas con que se conoce lo que se presenta. */
+/** «606», «IT-1»: las siglas, para nombrar varias juntas. */
 export const obligationName = (it: AttentionItem): string => t(`attention.filing.${it.facts['obligation']}`);
 
 /** La misma tabla o el mismo archivo cargado dos veces: lo que sobra es el lote, y en su ficha se anula entero. */
@@ -184,8 +184,9 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
       return '/respaldo';
     case 'question_open':
       return `/e/${ws}/preguntas`;
+    // Impuestos enseña en cada mes lo que vence el siguiente, sea del mes o del año.
     case 'filing_due':
-      return `/e/${ws}/impuestos`;
+      return it.date === null ? `/e/${ws}/impuestos` : hrefFor({ type: 'tax_month', id: shiftMonth(monthKey(it.date), -1) }, ws);
     case 'book_missing':
       return `/e/${ws}/importar`;
     case 'period_open':
