@@ -337,6 +337,8 @@ export default {
   'upcoming.share.left': 'Te queda',
   'upcoming.share.short': 'Te falta',
   'upcoming.share.do': 'Repartir',
+  'upcoming.share.doAmount': 'Repartir {amount}',
+  'upcoming.share.nothing': 'Escribe al menos un monto.',
 
   // Avisos: dicen lo que se hizo
   'upcoming.toast.expense': '{name}, pagado: {amount}',

@@ -31,19 +31,14 @@ export function useWords() {
   );
 }
 
-/** Texto de un campo de monto y al revés. `null`: no es un monto mayor que cero. */
+/** Para lo que se cambia en el sitio (`EditableValue`): el monto como texto y al revés. Un formulario usa `MoneyInput`. */
 export function useAmountField() {
   const parse = useMoneyParse();
   const currency = useCurrency();
   return useMemo(
     () => ({
-      prefix: currency.symbol ?? currency.code,
       text: (minor: Minor) => (minor === 0 ? '' : minorToDecimalString(minor, currency.minorDigits)),
-      read: (text: string): Minor | null => {
-        const r = parse(text);
-        return r.ok && r.value > 0 ? r.value : null;
-      },
-      /** Vacío vale cero: no poner nada en un apartado es una respuesta. */
+      /** Vacío vale cero: quitar un tope o una meta es una respuesta. */
       readOrZero: (text: string): Minor | null => {
         if (text.trim() === '') return 0;
         const r = parse(text);

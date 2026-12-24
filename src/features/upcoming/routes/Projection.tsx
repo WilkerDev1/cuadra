@@ -1,18 +1,19 @@
 // Por venir → Proyección: hasta dónde baja el saldo y cuándo. Se puede mover un fijo y ver qué pasa antes de guardarlo.
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useToday } from '../../../app/state/day';
-import type { ForecastView, IsoDate, SchedulePatch, ScheduleView, TryingChange } from '../../../core';
+import type { ForecastView, IsoDate, Minor, SchedulePatch, ScheduleView, TryingChange } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Combobox, Field, HeroAmount, Input, List, PageHeader, Skeleton } from '../../../ui';
+import { Banner, Button, ButtonGroup, Combobox, ctrlEnterSaves, Field, FieldGroup, focusFirstInvalid, HeroAmount, List, PageHeader, Skeleton } from '../../../ui';
 import { AgendaRow } from '../components/AgendaRow';
 import { Balance, useLowWords } from '../components/Balance';
 import { StartFixed } from '../components/Ideas';
 import { RuleEditor } from '../components/RuleEditor';
-import { useAmountField, useWords } from '../components/words';
+import { useWords } from '../components/words';
 import { undoPatch } from '../logic/form';
 import { draftOf, ruleErrors, rulePatch, type RuleDraft } from '../logic/rule';
 import '../upcoming.css';
@@ -107,16 +108,18 @@ function Try({ before, after, trying, onTry }: { before: ForecastView; after: Fo
   return (
     <section className="up-part" aria-labelledby="up-try">
       <h2 id="up-try" className="t-title-lg">{t('upcoming.try')}</h2>
-      <Combobox
-        label={t('upcoming.try.which')}
-        placeholder={t('upcoming.try.which')}
-        value={id}
-        onChange={(next) => {
-          setId(next);
-          onTry(null);
-        }}
-        options={list.map((x) => ({ value: x.id, label: x.description, detail: words.rule(x.rule) }))}
-      />
+      <FieldGroup>
+        <Field label={t('upcoming.try.which')}>
+          <Combobox
+            value={id}
+            onChange={(next) => {
+              setId(next);
+              onTry(null);
+            }}
+            options={list.map((x) => ({ value: x.id, label: x.description, detail: words.rule(x.rule) }))}
+          />
+        </Field>
+      </FieldGroup>
       {s === undefined ? null : (
         <Change
           key={`${s.id}:${s.updatedAt}`}
@@ -137,10 +140,10 @@ function Try({ before, after, trying, onTry }: { before: ForecastView; after: Fo
 function Change({ s, trying, onTry, says, onDone }: { s: ScheduleView; trying: TryingChange | null; onTry: (c: TryingChange | null) => void; says: string | null; onDone: () => void }) {
   const t = useT();
   const today = useToday();
-  const amount = useAmountField();
   const initial = draftOf(s.rule, s.next?.dueDate ?? s.rule.startDate);
   const [rule, setRule] = useState<RuleDraft>(initial);
-  const [text, setText] = useState(() => amount.text(s.amountMinor));
+  const [minor, setMinor] = useState<Minor | null>(s.amountMinor || null);
+  const [bad, setBad] = useState(false);
   const save = useCuadraMutation(
     async (c, patch: SchedulePatch) => {
       const m = await c.schedules.update(s.id, patch);
@@ -148,36 +151,41 @@ function Change({ s, trying, onTry, says, onDone }: { s: ScheduleView; trying: T
     },
     { successToast: (r) => ({ key: 'upcoming.toast.saved', params: { name: r.name } }), undo: (c, r) => c.schedules.update(s.id, r.back) },
   );
-  const look = (nextRule: RuleDraft, nextText: string) => {
+  const look = (nextRule: RuleDraft, nextMinor: Minor | null) => {
     setRule(nextRule);
-    setText(nextText);
-    const minor = amount.read(nextText);
-    if (minor === null || ruleErrors(nextRule, today).length > 0) return;
+    setMinor(nextMinor);
+    if (nextMinor === null || nextMinor <= 0 || ruleErrors(nextRule, today).length > 0) return;
+    setBad(false);
     const change = rulePatch(s.rule, initial, nextRule);
     const changed = Object.keys(change).length > 0;
-    onTry(!changed && minor === s.amountMinor ? null : { scheduleId: s.id, ...(changed ? { rule: change } : {}), ...(minor === s.amountMinor ? {} : { amountMinor: minor }) });
+    onTry(!changed && nextMinor === s.amountMinor ? null : { scheduleId: s.id, ...(changed ? { rule: change } : {}), ...(nextMinor === s.amountMinor ? {} : { amountMinor: nextMinor }) });
+  };
+  // La gráfica se queda con lo último que se entendió; guardar, solo con lo que está a la vista.
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (trying === null) return;
+    const missing = minor === null || minor <= 0;
+    setBad(missing);
+    if (missing || ruleErrors(rule, today).length > 0) return focusFirstInvalid(e.currentTarget);
+    const { scheduleId: _, ...patch } = trying;
+    save.mutate(patch, { onSuccess: onDone });
   };
   return (
-    <div className="up-form">
-      <Field label={t('upcoming.form.amount')}>
-        <Input inputMode="decimal" className="num" prefix={amount.prefix} value={text} onChange={(e) => look(rule, e.currentTarget.value)} autoComplete="off" />
-      </Field>
-      <RuleEditor value={rule} onChange={(r) => look(r, text)} today={today} errors={new Set(ruleErrors(rule, today))} says={says} />
+    <form className="up-form" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
+      <FieldGroup>
+        <Field lead label={t('upcoming.form.amount')} {...(bad ? { error: t('upcoming.form.bad.amount') } : {})}>
+          <MoneyInput value={minor} onChange={(next) => look(rule, next)} />
+        </Field>
+      </FieldGroup>
+      <RuleEditor value={rule} onChange={(r) => look(r, minor)} today={today} errors={new Set(ruleErrors(rule, today))} says={says} />
       {trying === null ? null : (
         <div className="up-due__do">
-          <Button
-            variant="filled"
-            loading={save.isPending}
-            onClick={() => {
-              const { scheduleId: _, ...patch } = trying;
-              save.mutate(patch, { onSuccess: onDone });
-            }}
-          >
+          <Button type="submit" variant="filled" loading={save.isPending}>
             {t('upcoming.try.save')}
           </Button>
           <Button variant="secondary" onClick={onDone}>{t('upcoming.try.drop')}</Button>
         </div>
       )}
-    </div>
+    </form>
   );
 }

@@ -7,6 +7,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -16,7 +17,7 @@ import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type GoalDetail, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Detail, DetailData, DetailSection, Field, Input, List, ListItem, Meter, Skeleton, type DetailRow } from '../../../ui';
+import { AmountText, Banner, Button, ctrlEnterSaves, Detail, DetailData, DetailSection, Field, FieldGroup, focusFirstInvalid, List, ListItem, Meter, Skeleton, type DetailRow } from '../../../ui';
 import { useGoalWords } from '../components/goals';
 import { GoalMark } from '../components/looks';
 import { useAmountField, useWords } from '../components/words';
@@ -49,7 +50,8 @@ function Goal({ g }: { g: GoalDetail }) {
   const [params, setParams] = useSearchParams();
   const way = WAY[params.get('mover') ?? ''];
   const setWay = (w: Way | undefined) => setParams(w === undefined ? {} : { mover: w === 'put' ? 'apartar' : 'sacar' }, { replace: true });
-  const accounts = useAccounts({ includeArchived: true }).data ?? [];
+  const allAccounts = useAccounts({ includeArchived: true });
+  const accounts = allAccounts.data ?? [];
   const account = accounts.find((a) => a.id === g.accountId);
   const closed = g.state === 'closed';
   const say = useGoalWords();
@@ -107,7 +109,8 @@ function Goal({ g }: { g: GoalDetail }) {
       }
       more={closed ? [] : [{ id: 'close', label: t('upcoming.goal.close'), icon: CircleCheck, onSelect: toggle('goalClosed', () => goals.close(g.id), () => goals.reopen(g.id)) }]}
     >
-      {way === undefined || closed ? null : <Move key={way} g={g} way={way} onDone={() => setWay(undefined)} />}
+      {/* Con la cuenta a la vista: la propuesta y lo disponible salen de ella. */}
+      {way === undefined || closed || allAccounts.isPending ? null : <Move key={way} g={g} way={way} available={account?.availableMinor ?? 0} onDone={() => setWay(undefined)} />}
       <DetailData rows={rows} />
       {g.moves.length === 0 ? null : (
         <DetailSection title={t('upcoming.goal.moves')}>
@@ -123,13 +126,11 @@ function Goal({ g }: { g: GoalDetail }) {
 }
 
 /** Meter o sacar: un monto y listo. No mueve dinero de cuenta, solo dice que ya tiene dueño. */
-function Move({ g, way, onDone }: { g: GoalDetail; way: Way; onDone: () => void }) {
+function Move({ g, way, available, onDone }: { g: GoalDetail; way: Way; available: Minor; onDone: () => void }) {
   const t = useT();
   const today = useToday();
   const words = useWords();
-  const amount = useAmountField();
-  const available = useAccounts({ includeArchived: true }).data?.find((a) => a.id === g.accountId)?.availableMinor ?? 0;
-  const [text, setText] = useState(() => (way === 'put' ? amount.text(putHint(g, Math.max(0, available))) : ''));
+  const [minor, setMinor] = useState<Minor | null>(() => (way === 'put' ? putHint(g, Math.max(0, available)) || null : null));
   const [bad, setBad] = useState(false);
   const move = useCuadraMutation(
     async (c, amountMinor: Minor) => {
@@ -142,18 +143,21 @@ function Move({ g, way, onDone }: { g: GoalDetail; way: Way; onDone: () => void 
       errorToast: false,
     },
   );
-  const save = (e: FormEvent) => {
+  const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const minor = amount.read(text);
-    setBad(minor === null);
-    if (minor !== null) move.mutate(minor, { onSuccess: onDone });
+    const missing = minor === null || minor <= 0;
+    setBad(missing);
+    if (missing) return focusFirstInvalid(e.currentTarget);
+    move.mutate(minor, { onSuccess: onDone });
   };
   const error = bad ? t('upcoming.form.bad.amount') : move.error === null ? undefined : errorMessage(move.error, t);
   return (
-    <form className="up-due" onSubmit={save} noValidate aria-label={t(`upcoming.goal.${way}`)}>
-      <Field label={t(way === 'put' ? 'upcoming.goal.howPut' : 'upcoming.goal.howTake')} help={t(way === 'put' ? 'upcoming.goal.canPut' : 'upcoming.goal.canTake', { amount: words.money(way === 'put' ? Math.max(0, available) : g.savedMinor) })} {...(error === undefined ? {} : { error })}>
-        <Input inputMode="decimal" className="num" prefix={amount.prefix} value={text} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setText(e.currentTarget.value)} autoComplete="off" />
-      </Field>
+    <form className="up-due" onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate aria-label={t(`upcoming.goal.${way}`)}>
+      <FieldGroup>
+        <Field lead label={t(way === 'put' ? 'upcoming.goal.howPut' : 'upcoming.goal.howTake')} help={t(way === 'put' ? 'upcoming.goal.canPut' : 'upcoming.goal.canTake', { amount: words.money(way === 'put' ? Math.max(0, available) : g.savedMinor) })} {...(error === undefined ? {} : { error })}>
+          <MoneyInput value={minor} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={setMinor} />
+        </Field>
+      </FieldGroup>
       <div className="up-due__do">
         <Button type="submit" variant="filled" loading={move.isPending}>{t(`upcoming.goal.${way}`)}</Button>
         <Button variant="secondary" onClick={onDone}>{t('upcoming.cancel')}</Button>

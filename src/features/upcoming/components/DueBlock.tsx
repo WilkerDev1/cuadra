@@ -4,36 +4,36 @@ import { doneKey, useLinkNoted, usePost, useSkip } from '../../../app/data/answe
 import { blockText } from '../../../app/data/blockText';
 import { scheduleText } from '../../../app/data/dueText';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
 import type { NotedDate, ScheduleAgendaItem } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, DateField, Field, Input } from '../../../ui';
+import { Button, ctrlEnterSaves, DateField, Field, FieldGroup, focusFirstInvalid } from '../../../ui';
 import { blockOf, refOf } from '../logic/agenda';
-import { useAmountField, useWords } from './words';
+import { useWords } from './words';
 
 export function DueBlock({ item, noted, asked }: { item: ScheduleAgendaItem; noted: NotedDate | undefined; asked: boolean }) {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
   const words = useWords();
-  const amount = useAmountField();
   const post = usePost();
   const skip = useSkip();
   const link = useLinkNoted();
   const block = blockOf(item);
   // Con el mes de esa fecha cerrado todavía se puede: el pago lleva la fecha de hoy.
   const closed = block === 'period_closed';
-  const [text, setText] = useState(() => amount.text(item.amountMinor));
+  const [minor, setMinor] = useState(item.amountMinor || null);
   const [date, setDate] = useState(item.date > today || closed ? today : item.date);
   const [other, setOther] = useState(false);
   const [bad, setBad] = useState(false);
 
-  const save = (e: FormEvent) => {
+  const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const minor = amount.read(text);
-    setBad(minor === null);
-    if (minor === null) return;
+    const missing = minor === null || minor <= 0;
+    setBad(missing);
+    if (missing) return focusFirstInvalid(e.currentTarget);
     post.mutate({ ...refOf(item), overrides: { ...(minor === item.amountMinor ? {} : { amountMinor: minor }), ...(date === item.date || date === '' ? {} : { date }) } });
   };
 
@@ -57,24 +57,15 @@ export function DueBlock({ item, noted, asked }: { item: ScheduleAgendaItem; not
       ) : block !== null && !closed ? (
         <p className="up-warn">{blockText(t, block)}</p>
       ) : (
-        <form onSubmit={save} noValidate>
-          <div className="up-pair">
-            <Field label={t('upcoming.due.amount')} {...(bad ? { error: t('upcoming.form.bad.amount') } : {})}>
-              <Input
-                inputMode="decimal"
-                className="num"
-                prefix={amount.prefix}
-                value={text}
-                autoFocus={asked && item.amountIsEstimate}
-                onFocus={(e) => e.currentTarget.select()}
-                onChange={(e) => setText(e.currentTarget.value)}
-                autoComplete="off"
-              />
+        <form onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate>
+          <FieldGroup>
+            <Field lead label={t('upcoming.due.amount')} {...(bad ? { error: t('upcoming.form.bad.amount') } : {})}>
+              <MoneyInput value={minor} onChange={setMinor} autoFocus={asked && item.amountIsEstimate} onFocus={(e) => e.currentTarget.select()} />
             </Field>
             <Field label={t('upcoming.due.date')}>
               <DateField quick={false} future="ok" value={date} today={today} onChange={setDate} />
             </Field>
-          </div>
+          </FieldGroup>
           <div className="up-due__do">
             <Button type="submit" variant="filled" loading={post.isPending}>
               {date > today ? t('upcoming.due.later', { date: words.short(date) }) : t(doneKey(item.kind))}
