@@ -511,11 +511,16 @@ describe('listas, antigüedad y papel', () => {
     }
     const noted = await issued({ issueDate: '2026-05-01', lines: [item(300)] });
     await I().issue((await I().creditNote(noted.id)).value.id);
+    // Cobrada a medias y rebajado el resto: tampoco la cerró un cobro.
+    const mixed = await issued({ issueDate: '2026-05-02', lines: [item(500)] });
+    await I().collect(mixed.id, { accountId: caja, amountMinor: 200, date: '2026-05-03' });
+    await I().issue((await I().creditNote(mixed.id, { lines: [item(300)] })).value.id);
+    expect(await I().get(mixed.id)).toMatchObject({ state: 'paid', paidDate: null });
     // De hace más de un año: ni se cuenta ni sale.
     await issued({ issueDate: '2025-05-01', lines: [item(9_000)] }, { accountId: caja, date: '2025-05-02' });
 
     const o = await I().outlook(ws);
-    expect(o).toMatchObject({ pendingMinor: 3_500, overdueMinor: 1_000, onTimeMinor: 2_500, paid: { since: '2025-07-01', count: 3, totalMinor: 1_700, days: [10, 30], typicalDays: 10 } });
+    expect(o).toMatchObject({ pendingMinor: 3_500, overdueMinor: 1_000, onTimeMinor: 2_500, paid: { since: '2025-07-01', count: 4, totalMinor: 2_200, days: [10, 30], typicalDays: 10 } });
     expect(o.waiting.map((w) => [w.days, w.overdue, w.pendingMinor])).toEqual([[75, true, 1_000], [10, false, 2_500]]);
     const list = async (filter: InvoiceFilter) => (await I().list(ws, { kinds: ['invoice'], ...filter })).totals;
     expect((await list({ states: ['overdue'] })).pendingMinor).toBe(o.overdueMinor);
