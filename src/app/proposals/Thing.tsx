@@ -51,7 +51,8 @@ function useLook(t: ProposedThing, brief = false) {
       // En una categoría, el nombre ya es el título (o el que se tacha, si se está cambiando).
       category === null || t.category || category.label === t.title ? null : category.label,
       // De una cuenta, y de lo que lleva su nombre, el título ya la dice.
-      from !== undefined && to !== undefined ? `${from} → ${to}` : t.entityType === 'account' || from === t.title ? null : from,
+      // Al cambiar de nombre, la cuenta que se llama como antes tampoco dice nada: ese nombre ya sale tachado.
+      from !== undefined && to !== undefined ? `${from} → ${to}` : t.entityType === 'account' || from === t.title || from === renameIn(t)?.old ? null : from,
       ...t.extra,
       date === null || (brief && date === today) ? null : cap(formatRelativeDay(date, today)).replaceAll(' ', '\u00a0'),
     ].filter((x): x is string => x != null && x !== ''),
