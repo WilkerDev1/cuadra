@@ -195,7 +195,7 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
   const record = (ctx: UowCtx, s: Schedule, entry: Pick<AuditRecordInput, 'action' | 'message' | 'changes'> & { params?: Record<string, unknown> }) =>
     ctx.audit.record(ctx.tx, {
       workspaceId: s.workspaceId, entityType: 'schedule', entityId: s.id, accountId: s.accountId, batchId: null, ...entry,
-      params: { description: s.description, amountMinor: s.amountMinor, ...entry.params },
+      params: { description: s.description, amountMinor: s.amountMinor, rule: s.rule, ...entry.params },
     });
   /** Escribe la marca. La que ya existía conserva su fecha de alta. */
   const writeMark = async (ctx: UowCtx, scheduleId: Id, set: Partial<Pick<SubscriptionRecord, 'trial_ends_on' | 'cancelled_on' | 'unmarked_at'>>): Promise<void> => {

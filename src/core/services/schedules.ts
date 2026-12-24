@@ -251,6 +251,10 @@ export interface SchedulesService {
 export interface NotedDate extends OccurrenceRef {
   transaction: Pick<Transaction, 'id' | 'date' | 'amountMinor' | 'description'>;
 }
+
+/** De qué fijo habla una entrada, cuánto es y cada cuánto: para decirlo sin ir a buscarlo. */
+const which = (s: Pick<Schedule, 'description' | 'amountMinor' | 'rule'>) => ({ description: s.description, amountMinor: s.amountMinor, rule: s.rule });
+
 /** Lo que cambió el fijo entero, y qué se dice al deshacerlo. */
 const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> = {
   'audit.schedule.create': { action: 'end', message: 'audit.schedule.undo_create' },
@@ -934,7 +938,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
         await record(ctx, s, {
           action: verb === 'reopen' ? 'resume' : verb,
           message,
-          params: { description: s.description, ...change.params },
+          params: { ...which(s), ...change.params },
           changes: [{ entityId: id, path: change.column, old, new: change.value }, ...(change.lines ?? [])],
         });
       }
@@ -1179,7 +1183,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
         await record(ctx, { ...schedule, accountId: t.accountId }, {
           action: 'edit',
           message: 'audit.schedule.link',
-          params: { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: schedule.description, date: t.date, dueDate },
+          params: { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: schedule.description, rule: schedule.rule, date: t.date, dueDate },
           changes,
         });
         return { scheduleId, dueDate, transaction: t };
@@ -1241,7 +1245,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           await record(ctx, schedule, {
             action: 'skip',
             message: 'audit.schedule.skip',
-            params: { description: schedule.description, dueDate },
+            params: { ...which(schedule), dueDate },
             changes: [occurrenceLine({ scheduleId, dueDate }, row?.status ?? null, 'skipped')],
           });
         }
@@ -1295,7 +1299,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           await record(ctx, schedule, {
             action: 'restore',
             message: 'audit.schedule.unskip',
-            params: { description: schedule.description, dueDate },
+            params: { ...which(schedule), dueDate },
             changes: [occurrenceLine({ scheduleId, dueDate }, 'skipped', 'pending')],
           });
         }

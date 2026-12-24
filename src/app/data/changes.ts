@@ -42,6 +42,10 @@ const dayText = (v: unknown, ctx: Pick<ChangeContext, 'formatDate'>): string | n
 };
 const day: Say = dayText;
 const yesNo: Say = (v, ctx) => (empty(v) ? null : ctx.t(v === true || v === 1 ? 'auditlog.value.yes' : 'auditlog.value.no'));
+/** El día de una tarjeta: el 31 es «el último», tenga el mes los días que tenga. */
+function cardDay(v: unknown, ctx: ChangeContext): string | null {
+  return v === 31 ? ctx.t('accounts.card.lastDay') : plain(v, ctx);
+}
 /** Uno de una lista cerrada: su clave es `prefijo.valor`. */
 const word = (prefix: string, values: readonly string[]): Say => (v, ctx) => (typeof v === 'string' && values.includes(v) ? ctx.t(`${prefix}.${v}`) : null);
 /** Cada cuánto, dicho igual que en Por venir. */
@@ -77,8 +81,8 @@ export const PATHS: Record<string, Say> = {
   archived_at: day,
   deactivated_at: day,
   report_month: plain,
-  closing_day: plain,
-  due_day: plain,
+  closing_day: cardDay,
+  due_day: cardDay,
   rule,
   kind: word('ui.kind', ['income', 'expense', 'transfer', 'opening']),
   direction: word('auditlog.value', ['in', 'out']),
@@ -101,6 +105,10 @@ export const PATHS: Record<string, Say> = {
   to_account_id: named('account'),
   contact_option_id: option,
   category_option_id: option,
+  holder_option_id: option,
+  showInList: yesNo,
+  /** La pregunta que se cierra o se vuelve a abrir. */
+  text: plain,
 };
 
 /** Lo que se llama igual que en la pantalla donde se cambia. */
@@ -109,6 +117,10 @@ const LABELS: Record<string, string> = {
   contact_option_id: 'contacts.who',
   mode: 'upcoming.fact.mode',
   amount_is_estimate: 'upcoming.form.estimate',
+  closing_day: 'accounts.card.closingDay',
+  due_day: 'accounts.card.dueDay',
+  holder_option_id: 'sans.form.holder',
+  showInList: 'settings.field.showInList',
 };
 /** Con qué clave se rotula una ruta con nombre. */
 export const labelKey = (path: string): string => LABELS[path] ?? `auditlog.path.${path}`;
@@ -156,7 +168,8 @@ export const PREFIXES: Record<string, (rest: string, c: Change, ctx: ChangeConte
   member: (n, _c, ctx) => ({ label: ctx.t('auditlog.path.member', { n }), say: plain }),
   paid: (rest, _c, ctx) => {
     const [round = '', n = ''] = rest.split(':');
-    return { label: ctx.t('auditlog.path.paid', { round, n }), say: yesNo };
+    // Lo que se guarda es el día en que pagó; con un sí o un no, se dice eso.
+    return { label: ctx.t('auditlog.path.paid', { round, n }), say: (v, x) => { if (typeof v === 'boolean') return yesNo(v, x); const on = dayText(v, x); return on === null ? null : x.t('auditlog.value.paidOn', { date: on }); } };
   },
   module: (key, _c, ctx) => ({ label: ctx.t(`common.module.${key}`), say: (v, x) => (empty(v) ? null : x.t(v === true ? 'auditlog.value.on' : 'auditlog.value.off')) }),
   /** Cómo cuenta el tiempo este espacio: el día del mes, el de la semana y el mes del año fiscal, por su nombre. */

@@ -144,10 +144,13 @@ export function createQuestionsService(deps: CoreDeps): QuestionsService {
           [id, JSON.stringify(ids), input.workspaceId],
         );
         if (changes !== ids.length) throw new DomainError('not_found', { entity: 'transaction' });
-        // Sin línea por movimiento: preguntar no le cambia nada.
-        await record(ctx, input.workspaceId, 'create', id, 'audit.question.ask', { text, count: ids.length }, [{ entityId: id, path: '*', new: { text, transactionIds: ids } }]);
+        const asked = await readOne(ctx.tx, id);
+        const [first] = asked.movements;
+        // Sin línea por movimiento: preguntar no le cambia nada. Por cuál se pregunta se dice con sus palabras.
+        const about = first === undefined ? {} : { about: first.description, amountMinor: first.amountMinor };
+        await record(ctx, input.workspaceId, 'create', id, 'audit.question.ask', { text, count: ids.length, ...about }, [{ entityId: id, path: '*', new: { text, transactionIds: ids } }]);
         ctx.touch('questions', 'question_items');
-        return readOne(ctx.tx, id);
+        return asked;
       });
     },
 
@@ -226,7 +229,12 @@ export function createQuestionsService(deps: CoreDeps): QuestionsService {
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE questions SET closed_at = ? WHERE id IN (SELECT value FROM json_each(?))', [now, JSON.stringify(open.map((q) => q.id))]);
         // Cada una con su línea y la acción a su nombre si es una sola: así la devolución sabe cuáles cambiaron.
-        await record(ctx, workspaceId, 'edit', open.length === 1 ? open[0]!.id : null, 'audit.question.close', { count: open.length }, open.map((q) => ({ entityId: q.id, path: 'closed_at', old: null, new: now })));
+        const one = open.length === 1 ? await readOne(ctx.tx, open[0]!.id) : null;
+        const said = one === null ? {} : { text: one.text, ...(one.answer === null ? {} : { answer: one.answer }) };
+        await record(ctx, workspaceId, 'edit', one?.id ?? null, 'audit.question.close', { count: open.length, ...said }, [
+          ...open.map((q) => ({ entityId: q.id, path: 'closed_at', old: null, new: now })),
+          ...(one === null ? [] : [{ entityId: one.id, path: 'text', new: one.text }]),
+        ]);
         ctx.touch('questions');
         return { closed: open.length };
       });
@@ -237,7 +245,8 @@ export function createQuestionsService(deps: CoreDeps): QuestionsService {
         const q = await readOne(ctx.tx, id);
         if (q.closedAt === null) return q;
         await ctx.tx.run('UPDATE questions SET closed_at = NULL WHERE id = ?', [id]);
-        await record(ctx, q.workspaceId, 'edit', id, 'audit.question.reopen', { count: 1 }, [{ entityId: id, path: 'closed_at', old: q.closedAt, new: null }]);
+        const said = { text: q.text, ...(q.answer === null ? {} : { answer: q.answer }) };
+        await record(ctx, q.workspaceId, 'edit', id, 'audit.question.reopen', { count: 1, ...said }, [{ entityId: id, path: 'closed_at', old: q.closedAt, new: null }, { entityId: id, path: 'text', new: q.text }]);
         ctx.touch('questions');
         return { ...q, closedAt: null };
       });
