@@ -206,10 +206,18 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
+    /// La carpeta de la prueba, que se va con ella.
+    struct Folder(std::path::PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     fn serving<F>(
         name: &str,
         handler: impl Fn(String) -> F + Clone + Send + Sync + 'static,
-    ) -> (tokio::runtime::Runtime, String)
+    ) -> (tokio::runtime::Runtime, String, Folder)
     where
         F: Future<Output = String> + Send + 'static,
     {
@@ -226,7 +234,8 @@ mod tests {
             Listener::bind(&dir, "prueba").unwrap()
         };
         runtime.spawn(listener.serve(handler));
-        (runtime, place::link_in(&dir, "prueba"))
+        let link = place::link_in(&dir, "prueba");
+        (runtime, link, Folder(dir))
     }
 
     #[test]
@@ -234,7 +243,7 @@ mod tests {
         let now = Arc::new(AtomicUsize::new(0));
         let top = Arc::new(AtomicUsize::new(0));
         let (most, running) = (top.clone(), now.clone());
-        let (_runtime, link) = serving("tope", move |_| {
+        let (_runtime, link, _folder) = serving("tope", move |_| {
             let (now, top) = (running.clone(), most.clone());
             async move {
                 top.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
@@ -266,7 +275,7 @@ mod tests {
     #[test]
     fn one_who_never_reads_is_let_go() {
         const BIG: usize = 4 * 1024 * 1024;
-        let (_runtime, link) = serving("sordo", |_| async { "a".repeat(BIG) });
+        let (_runtime, link, _folder) = serving("sordo", |_| async { "a".repeat(BIG) });
         let mut stream = UnixStream::connect(link).unwrap();
         stream.write_all(b"x\n").unwrap();
         std::thread::sleep(Duration::from_secs(1));
