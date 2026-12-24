@@ -3,8 +3,8 @@
 import { editDistance, normalizeSearch, searchTerms } from '../text';
 import type { Field, FieldOption, Id } from '../types';
 import { count, fixed, joined, own, phrase, quote, unquote, type Said } from './out';
-import { REF_NAMES, RefBook, type RefKind } from './refs';
-import { ToolFault, type Desk } from './tool';
+import { REF_NAMES, RefBook, type Continuation, type Found, type RefKind } from './refs';
+import { badInput, ToolFault, type Desk } from './tool';
 
 export interface Named {
   id: Id;
@@ -54,7 +54,7 @@ export function pick<T extends Named>(desk: Pick<Desk, 'refs'> & { ws: Id }, kin
   const [none, many] = (NOUNS[kind] ?? ['No hay nada', 'Hay varias cosas']).map(fixed) as [Said, Said];
   if (RefBook.looksLikeRef(text)) {
     const found = desk.refs.find(desk.ws, kind, text);
-    if (!found.ok) throw refFault(field, text, found.why === 'kind' ? found.is : null, kind);
+    if (!found.ok) throw refFault(field, text, found, kind);
     const item = items.find((i) => i.id === found.id);
     if (item === undefined) throw new ToolFault('no_existe', phrase`${quote(text)} ya no está en este libro.`, { field });
     return item;
@@ -85,18 +85,31 @@ export function pick<T extends Named>(desk: Pick<Desk, 'refs'> & { ws: Id }, kin
   throw new ToolFault('no_existe', options.length === 0 ? phrase`${none} en este libro.` : phrase`${none} que se llame ${quote(text)}. ${offer}`, { field, options });
 }
 
-export function refFault(field: Said, text: string, is: RefKind | null, wanted: RefKind): ToolFault {
-  return is === null
-    ? new ToolFault('no_existe', phrase`${quote(text)} no es una referencia de esta conversación. Las referencias salen de una respuesta anterior: búscalo otra vez.`, { field })
-    : new ToolFault('no_existe', phrase`${quote(text)} es ${fixed(REF_NAMES[is])} y aquí va ${fixed(REF_NAMES[wanted])}.`, { field });
+/** Con otra marca no se dice si existe, solo que se busque aquí. Con la de aquí, una de otro libro contesta igual que una inventada. */
+export function refFault(field: Said, text: string, found: Extract<Found, { ok: false }>, wanted: RefKind): ToolFault {
+  if (found.why === 'foreign') return badInput(field, phrase`${quote(text)} es de antes o de otra conversación y aquí no vale. Búscalo otra vez y usa la referencia que salga.`);
+  return new ToolFault(
+    'no_existe',
+    found.why === 'kind'
+      ? phrase`${quote(text)} es ${fixed(REF_NAMES[found.is])} y aquí va ${fixed(REF_NAMES[wanted])}.`
+      : phrase`${quote(text)} no es una referencia de este libro. Las referencias salen de una respuesta anterior: búscalo otra vez.`,
+    { field },
+  );
 }
 
 /** De una referencia, y de nada más: un movimiento o una factura no se buscan por su nombre. */
 export function fromRef(desk: Desk, kind: RefKind, field: Said, said: string): Id {
   const text = unquote(said);
   const found = desk.refs.find(desk.ws, kind, text);
-  if (!found.ok) throw refFault(field, text, found.why === 'kind' ? found.is : null, kind);
+  if (!found.ok) throw refFault(field, text, found, kind);
   return found.id;
+}
+/** Por dónde seguía una lista larga. `lost`: qué decir si esa página no es de la lista que se pide. */
+export function pageOf(desk: Desk, tool: string, said: string, lost: Said): Continuation {
+  const field = own('continuar');
+  const found = desk.refs.resume(desk.ws, tool, said);
+  if (found.ok) return found.page;
+  throw found.why === 'foreign' ? refFault(field, said, found, 'movimiento') : new ToolFault('no_existe', lost, { field });
 }
 
 // ── Los campos del libro ─────────────────────────────────────────────────────────────

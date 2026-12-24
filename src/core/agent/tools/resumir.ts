@@ -123,7 +123,7 @@ const yearBefore = (from: IsoDate, end: IsoDate, to: IsoDate): { from: IsoDate; 
 
 export const resumir = defineTool({
   name: 'resumir_dinero',
-  title: 'Resumir dinero',
+  title: 'Cuánto entró y salió',
   description:
     'Cuánto entró, salió y la diferencia en un periodo que ya pasó o va corriendo, con filtros y repartido por categoría, persona, cuenta, mes u otro campo. Úsala para «en qué se me fue el dinero», «cuánto vendí en mayo», «cuánto le he pagado a alguien». Entrada no es venta: incluye cobros de fiado, aportes y préstamos, y lo fiado entra al cobrarse; para ventas filtra por sus categorías. Puede comparar con el periodo anterior o con el año pasado. Sin periodo, este mes. Las transferencias entre cuentas propias no cuentan. No trae los movimientos uno a uno (buscar_movimientos), lo que está por venir, el presupuesto o las metas (mirar_adelante), ni lo que se debe (consultar_personas).',
   input: object({

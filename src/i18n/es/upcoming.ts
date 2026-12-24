@@ -10,7 +10,7 @@ export default {
   'upcoming.yes': 'Sí',
   'upcoming.no': 'No',
   'upcoming.cancel': 'Cancelar',
-  'upcoming.optional': 'Opcional',
+  'upcoming.optional': 'opcional',
 
   // Reglas, como se dicen
   'upcoming.rule.daily': 'Todos los días',
@@ -194,7 +194,7 @@ export default {
   'upcoming.form.second': 'Segundo pago',
   'upcoming.form.which': 'Qué día',
   'upcoming.form.day': 'Día {n}',
-  'upcoming.form.lastDay': 'Último día del mes',
+  'upcoming.form.lastDay': 'Último día',
   'upcoming.form.n': 'Cada cuántos',
   'upcoming.form.unit': 'De qué',
   'upcoming.form.unit.day': 'Días',
@@ -202,7 +202,7 @@ export default {
   'upcoming.form.unit.month': 'Meses',
   'upcoming.form.unit.year': 'Años',
   'upcoming.form.on': 'La próxima fecha',
-  'upcoming.form.says': '{rule}. La próxima, el {date}.',
+  'upcoming.form.says': 'La próxima, el {date}',
   'upcoming.form.account.expense': 'Sale de',
   'upcoming.form.account.income': 'Entra a',
   'upcoming.form.account.transfer': 'Sale de',
@@ -221,8 +221,11 @@ export default {
   'upcoming.form.debt': 'Abona a',
   'upcoming.form.debt.none': 'Ninguna deuda',
   'upcoming.form.notes': 'Notas',
-  'upcoming.form.save': 'Guardar',
-  'upcoming.form.bad.name': 'Ponle un nombre.',
+  'upcoming.form.save': 'Guardar cambios',
+  'upcoming.form.create': 'Crear fijo',
+  'upcoming.form.createSub': 'Crear suscripción',
+  'upcoming.form.usual': 'Los de siempre',
+  'upcoming.form.bad.name': 'Escribe un nombre.',
   'upcoming.form.bad.amount': 'Escribe un monto.',
   'upcoming.form.bad.account': 'Elige una cuenta.',
   'upcoming.form.bad.toAccount': 'Elige otra cuenta.',
@@ -423,6 +426,7 @@ export default {
   'upcoming.goal.target.add': 'Poner una meta',
   'upcoming.goal.by': 'Para cuándo',
   'upcoming.goal.by.add': 'Poner una fecha',
+  'upcoming.goal.create': 'Crear apartado',
   'upcoming.goal.where': 'Está en',
   'upcoming.goal.initial': 'Ya tengo',
   'upcoming.goal.thisMonth': 'Este mes',
@@ -437,7 +441,7 @@ export default {
   'upcoming.goal.canTake': 'Hay {amount}',
   'upcoming.goal.close': 'Cerrar el apartado',
   'upcoming.goal.reopen': 'Volver a abrirlo',
-  'upcoming.goal.bad.name': 'Ponle un nombre.',
+  'upcoming.goal.bad.name': 'Escribe un nombre.',
 
   // Repartir
   'upcoming.arrived': 'Llegó {name}: {amount}',
@@ -455,6 +459,8 @@ export default {
   'upcoming.share.left': 'Te queda',
   'upcoming.share.short': 'Te falta',
   'upcoming.share.do': 'Repartir',
+  'upcoming.share.doAmount': 'Repartir {amount}',
+  'upcoming.share.nothing': 'Escribe al menos un monto.',
 
   // Avisos: dicen lo que se hizo
   'upcoming.toast.expense': '{name}, pagado: {amount}',

@@ -37,6 +37,7 @@ export function verbsOf(tx: Pick<Transaction, 'kind' | 'status'>, related: reado
 export interface Notice {
   code: string;
   ref: EntityRef | null;
+  paperMonth?: string;
   /** Se puede corregir algo (categoría, notas), aunque no el dinero ni la fecha. */
   partly: boolean;
 }
@@ -45,7 +46,7 @@ export interface Notice {
 export function noticesOf(locks: readonly Lock[]): Notice[] {
   return barriersOf(locks)
     .filter((b) => b.code !== 'split_mismatch' && (b.ops.includes('amount') || b.ops.includes('void') || b.ops.includes('restore')))
-    .map((b) => ({ code: b.code, ref: b.ref, partly: b.code !== 'period_closed' && !b.ops.includes('restore') }));
+    .map((b) => ({ code: b.code, ref: b.ref, ...(b.paperMonth === undefined ? {} : { paperMonth: b.paperMonth }), partly: b.code !== 'period_closed' && !b.ops.includes('restore') }));
 }
 
 /** Anularlo cambia algo que ya se dio por contado o por cobrado: se pregunta antes. Lo demás se deshace con un toque. */
@@ -54,6 +55,21 @@ export function voidConsequence(related: readonly Related[]): { key: 'count' | '
   if (count !== undefined) return { key: 'count', related: count };
   const invoice = related.find((r) => r.ref.type === 'invoice' && !r.voided);
   return invoice === undefined ? null : { key: 'invoice', related: invoice };
+}
+
+/** Los campos que nadie llenó y vale la pena ofrecer: la persona y las listas. Una fecha o un número sin poner no falta. */
+export function emptyFields(tx: Pick<Transaction, 'kind' | 'direction' | 'values'>, fields: readonly Field[]): Field[] {
+  if (tx.kind !== 'income' && tx.kind !== 'expense') return [];
+  return fields
+    .filter((f) => f.active && f.role !== 'category' && f.type === 'list' && tx.values[f.id] === undefined && (f.appliesTo === 'both' || f.appliesTo === tx.direction))
+    .sort((a, b) => Number(b.role === 'contact') - Number(a.role === 'contact'));
+}
+
+/** Los doce meses que terminan en el de `today`, enteros. */
+export function yearTo(today: IsoDate): { from: IsoDate; to: IsoDate } {
+  const [y = 0, m = 1] = today.split('-').map(Number);
+  const from = new Date(Date.UTC(y, m - 12, 1)).toISOString().slice(0, 10);
+  return { from, to: monthOf(today).to };
 }
 
 /** El mes de un día, entero: a donde lleva tocar una categoría de ese día. */

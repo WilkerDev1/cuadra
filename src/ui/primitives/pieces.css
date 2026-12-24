@@ -115,14 +115,15 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 /* De alguien: su cara, su nombre al lado y la cifra debajo. */
 .ui-detail__head[data-face] { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s-4); }
 .ui-detail__head[data-face] > * { grid-column: 1 / -1; }
-.ui-detail__head[data-face] > :is(.ui-person, .ui-tint) { grid-area: 1 / 1 / 3 / 2; align-self: center; --size: 3.5rem; }
+.ui-detail__head[data-face] > :is(.ui-person, .ui-tint, .ui-cat, .ui-kind--mark) { grid-area: 1 / 1 / 3 / 2; align-self: center; --size: 3.5rem; --mark-size: 3.5rem; }
+.ui-detail__head[data-face] > .ui-detail__title:not(.ui-detail__kind ~ *) { grid-row: 1 / 3; align-self: center; }
 .ui-detail__head[data-face] > .ui-detail__title { grid-area: 1 / 2; align-self: end; font: var(--type-title-lg-em); }
 .ui-detail__head[data-face] > .ui-detail__kind { grid-area: 2 / 2; margin: 0; }
 .ui-detail__head[data-face] > .ui-detail__amount { margin-block-start: var(--s-3); }
 /* Letra grande: la cara arriba y el nombre con la línea entera. */
 @container detail (width < 17rem) {
   .ui-detail__head[data-face] > * { grid-area: auto; grid-column: 1 / -1; order: 3; }
-  .ui-detail__head[data-face] > :is(.ui-person, .ui-tint) { grid-area: auto; order: 0; }
+  .ui-detail__head[data-face] > :is(.ui-person, .ui-tint, .ui-cat, .ui-kind--mark) { grid-area: auto; order: 0; }
   .ui-detail__head[data-face] > .ui-detail__title { grid-area: auto; grid-column: 1 / -1; order: 1; }
   .ui-detail__head[data-face] > .ui-detail__kind { grid-area: auto; grid-column: 1 / -1; order: 2; }
 }
@@ -172,6 +173,16 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-detail__row .ui-edit__pencil { inline-size: 1rem; block-size: 1rem; }
 @media (hover: hover) { .ui-detail__row--link:hover { background-color: color-mix(in srgb, currentColor var(--state-hover), var(--card)); } }
 .ui-detail__row--link:active { background-color: color-mix(in srgb, currentColor var(--state-press), var(--card)); }
+.ui-detail__row[data-wide] { grid-template-columns: minmax(0, 1fr); gap: 0; }
+/* De dos en dos: la etiqueta encima. El último, si queda solo, ocupa la fila. */
+.ui-detail__data[data-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--seg-outer); overflow: clip; }
+[data-columns] > .ui-detail__row { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 0; border-radius: var(--seg-inner); }
+[data-columns] > .ui-detail__row:is([data-wide], :last-child:nth-child(odd)) { grid-column: 1 / -1; }
+[data-columns] > .ui-detail__row dt { font: var(--type-label-md); }
+[data-columns] > .ui-detail__row dd { font: var(--type-body-md); font-weight: var(--w-medium); }
+[data-columns] > .ui-detail__row[data-wide] dd { font: var(--type-body-lg); }
+[data-columns] > .ui-detail__row a > svg { inline-size: 1rem; block-size: 1rem; }
+@container detail (width < 17rem) { .ui-detail__data[data-columns] { grid-template-columns: minmax(0, 1fr); } }
 /* Con letra muy grande o panel muy estrecho, una debajo de otra. */
 @container detail (width < 17rem) { .ui-detail__row { grid-template-columns: minmax(0, 1fr); } }
 
@@ -189,6 +200,10 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-detail__history[open] summary svg { rotate: 180deg; }
 .ui-detail__count { font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .ui-detail__historybody { padding: var(--s-1) var(--s-4) var(--s-4); }
+/* Con campos dentro, la tarjeta es solo la del renglón: los campos traen su propio bloque. */
+.ui-detail__history:has(.ui-fields) { background: none; }
+.ui-detail__history:has(.ui-fields) > summary { background: var(--card); border-radius: var(--seg-outer); }
+.ui-detail__history:has(.ui-fields) > .ui-detail__historybody { padding: var(--s-2) 0 0; }
 .ui-detail__history::details-content { block-size: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) { .ui-detail__history::details-content { transition: block-size var(--motion-effects), content-visibility var(--motion-effects) allow-discrete; } }
 .ui-detail__history[open]::details-content { block-size: auto; }

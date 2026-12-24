@@ -14,7 +14,10 @@ export type Reveal = { recoveryKey: string; profileName: string | null; doneToas
 
 type SetupField = 'profileName' | 'password' | 'confirm';
 
-export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
+/** Los nombres que pone la bienvenida no son de nadie: no se proponen. */
+const GENERIC = ['onboarding.name.personal', 'onboarding.name.business', 'onboarding.name.client'];
+
+export function SetupForm({ space, onReveal }: { space: { name: string; ownerName: string } | undefined; onReveal: (r: Reveal) => void }) {
   const t = useT();
   const cuadra = useCuadra();
   const refs = {
@@ -22,7 +25,10 @@ export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
     password: useRef<HTMLInputElement>(null),
     confirm: useRef<HTMLInputElement>(null),
   };
-  const [profileName, setProfileName] = useState('');
+  // Lo que ya se sabe de quién es se propone; mientras no se toque, sigue a lo que haya.
+  const [typed, setTyped] = useState<string | null>(null);
+  const proposed = space === undefined ? '' : space.ownerName.trim() || (GENERIC.some((k) => t(k) === space.name) ? '' : space.name);
+  const profileName = typed ?? proposed;
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<SetupErrors>({});
@@ -52,6 +58,11 @@ export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
   };
 
   const err = (k: keyof SetupErrors) => (errors[k] === undefined ? undefined : t(errors[k]));
+  // Al corregir un campo, su aviso se va.
+  const write = (k: keyof SetupErrors, set: (v: string) => void) => (v: string) => {
+    set(v);
+    setErrors(({ [k]: _drop, ...rest }) => rest);
+  };
 
   return (
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
@@ -61,7 +72,7 @@ export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
             ref={refs.profileName}
             name="username"
             value={profileName}
-            onChange={(e) => setProfileName(e.currentTarget.value)}
+            onChange={(e) => write('profileName', setTyped)(e.currentTarget.value)}
             autoComplete="username"
             spellCheck={false}
             autoCorrect="off"
@@ -75,7 +86,7 @@ export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
           id="new-password"
           label={t('auth.setup.passwordLabel')}
           value={password}
-          onChange={setPassword}
+          onChange={write('password', setPassword)}
           autoComplete="new-password"
           meter
           enterKeyHint="next"
@@ -86,7 +97,7 @@ export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
           id="confirm-password"
           label={t('auth.setup.confirmLabel')}
           value={confirm}
-          onChange={setConfirm}
+          onChange={write('confirm', setConfirm)}
           autoComplete="new-password"
           enterKeyHint="done"
           error={err('confirm')}
@@ -122,6 +133,11 @@ export function ChangePasswordForm({ status, onDone }: { status: AuthStatus; onD
   const [errors, setErrors] = useState<{ current?: string; password?: string; confirm?: string; general?: string }>({});
   const [pending, setPending] = useState(false);
   const { waiting, clock, handle } = useAttempts('auth.form.wrongCurrent');
+
+  const write = (k: 'current' | 'password' | 'confirm', set: (v: string) => void) => (v: string) => {
+    set(v);
+    setErrors(({ [k]: _drop, ...rest }) => rest);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -167,7 +183,7 @@ export function ChangePasswordForm({ status, onDone }: { status: AuthStatus; onD
           id="change-current-password"
           label={t('auth.settings.currentPasswordLabel')}
           value={current}
-          onChange={setCurrent}
+          onChange={write('current', setCurrent)}
           autoComplete="current-password"
           enterKeyHint="next"
           error={errors.current}
@@ -177,7 +193,7 @@ export function ChangePasswordForm({ status, onDone }: { status: AuthStatus; onD
           id="change-new-password"
           label={t('auth.settings.newPasswordLabel')}
           value={password}
-          onChange={setPassword}
+          onChange={write('password', setPassword)}
           autoComplete="new-password"
           meter
           enterKeyHint="next"
@@ -188,7 +204,7 @@ export function ChangePasswordForm({ status, onDone }: { status: AuthStatus; onD
           id="change-confirm-password"
           label={t('auth.setup.confirmLabel')}
           value={confirm}
-          onChange={setConfirm}
+          onChange={write('confirm', setConfirm)}
           autoComplete="new-password"
           enterKeyHint="done"
           error={errors.confirm}
@@ -202,7 +218,7 @@ export function ChangePasswordForm({ status, onDone }: { status: AuthStatus; onD
       <p className="auth-form__note">{t('auth.notice.oldBackups')}</p>
       {waiting ? <WaitLine clock={clock} /> : null}
       <div className="auth-form__actions">
-        <Button type="submit" loading={pending} disabled={waiting} disabledReason={t('auth.lock.waitReason')}>
+        <Button type="submit" variant="filled" loading={pending} disabled={waiting} disabledReason={t('auth.lock.waitReason')}>
           {t('auth.settings.changeSubmit')}
         </Button>
       </div>
@@ -263,7 +279,10 @@ function SinglePasswordForm({
           id={id}
           label={t('auth.settings.currentPasswordLabel')}
           value={password}
-          onChange={setPassword}
+          onChange={(v) => {
+            setPassword(v);
+            setErrors({});
+          }}
           autoComplete="current-password"
           enterKeyHint="done"
           error={errors.current}
@@ -276,7 +295,7 @@ function SinglePasswordForm({
       )}
       {waiting ? <WaitLine clock={clock} /> : null}
       <div className="auth-form__actions">
-        <Button type="submit" variant={danger === true ? 'danger' : 'secondary'} loading={pending} disabled={waiting} disabledReason={t('auth.lock.waitReason')}>
+        <Button type="submit" variant={danger === true ? 'danger' : 'filled'} loading={pending} disabled={waiting} disabledReason={t('auth.lock.waitReason')}>
           {submitLabel}
         </Button>
       </div>

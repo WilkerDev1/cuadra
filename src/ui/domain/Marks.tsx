@@ -199,6 +199,16 @@ export const ACCOUNT_ICON: Record<AccountType, LucideIcon> = {
   other: CircleDashed,
 };
 
+/** Una cuenta en una ficha, sin color propio: dice de qué clase es. */
+export function AccountMark({ type }: { type: AccountType }) {
+  const Icon = ACCOUNT_ICON[type];
+  return (
+    <span className="ui-accmark" aria-hidden="true">
+      <Icon />
+    </span>
+  );
+}
+
 export interface AccountChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'type'> {
   name: string;
   /** Tipo de cuenta: decide el icono. */

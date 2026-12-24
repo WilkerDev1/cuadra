@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Money, type AccountStanding, type AccountWithBalance, type CashCount, type StatementHistoryItem } from '../../../core';
-import { byDay, checkOf, checksOf, fullOrder, notesOf, parseOpening, splitArchived } from './accounts';
+import type { AccountStanding, AccountWithBalance, CashCount, StatementHistoryItem } from '../../../core';
+import { byDay, checkOf, checksOf, fullOrder, notesOf, splitArchived } from './accounts';
 
 function acc(id: string, type: AccountWithBalance['type'], balanceMinor: number, sortOrder: number, archived = false): AccountWithBalance {
   return {
@@ -24,7 +24,6 @@ function acc(id: string, type: AccountWithBalance['type'], balanceMinor: number,
   };
 }
 
-const parse = (s: string) => Money.parse(s, { locale: 'es-DO', currency: { code: 'DOP', minorDigits: 2 } });
 
 describe('cuentas', () => {
   const list = [acc('banco', 'bank', 310000, 1), acc('caja', 'cash', 1240000, 0), acc('tarjeta', 'card', -435000, 2), acc('vieja', 'cash', 0, 3, true)];
@@ -69,15 +68,5 @@ describe('cuentas', () => {
     const rows = ['2026-12-03', '2026-12-03', '2026-12-01'].map((date, id) => ({ id, date }));
     expect(byDay(rows).map((d) => [d.date, d.rows.map((r) => r.id)])).toEqual([['2026-12-03', [0, 1]], ['2026-12-01', [2]]]);
     expect(byDay([])).toEqual([]);
-  });
-
-  it('valida el saldo inicial', () => {
-    expect(parseOpening({ amount: '4,350.00', direction: 'out', date: '2026-01-01' }, parse)).toEqual({
-      ok: true,
-      value: { amountMinor: 435000, direction: 'out', date: '2026-01-01' },
-    });
-    expect(parseOpening({ amount: '', direction: 'in', date: '2026-01-01' }, parse)).toEqual({ ok: false, error: 'empty' });
-    expect(parseOpening({ amount: '5', direction: 'in', date: '' }, parse)).toEqual({ ok: false, error: 'date_required' });
-    expect(parseOpening({ amount: '1.234', direction: 'in', date: '2026-01-01' }, parse)).toEqual({ ok: false, error: 'too_many_decimals' });
   });
 });

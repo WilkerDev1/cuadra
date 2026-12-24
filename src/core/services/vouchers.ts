@@ -13,7 +13,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
-import { amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, linkLines, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, type VoucherDetails, type VoucherTarget, wholeVouchers } from './voucher-store';
+import { amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, linkLines, paperDate, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, type VoucherDetails, type VoucherTarget, wholeVouchers } from './voucher-store';
 import { requireWorkspace } from './workspaces';
 
 
@@ -420,6 +420,9 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
       return change(id, 'vouchers.void', async (ctx, v, now) => {
         if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
+        // Lo que ya entró en un mes cerrado está declarado: anularlo movería su IT-1.
+        const day = paperDate(v.docDate, v.reportMonth);
+        assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [day], { voucherId: id, reason: 'paper', month: day.slice(0, 7) });
         const release = input.release === true;
         await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, release ? null : (input.code ?? null), release ? null : reason, now, id]);
         if (release) await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ?', [id]);

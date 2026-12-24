@@ -1,5 +1,5 @@
 // La lógica de la pantalla de Impuestos, sin React y sin cuentas: las cifras las da `cuadra.fiscal`.
-import { addDays, isIsoDate, shiftMonth, outsideFormats, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type Filing, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox, type StoredFiscalProfile } from '../../core';
+import { addDays, isIsoDate, paperDate, shiftMonth, outsideFormats, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type Filing, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox, type StoredFiscalProfile, type Voucher } from '../../core';
 
 // ── El mes ───────────────────────────────────────────────────────────────────────────
 
@@ -155,6 +155,13 @@ export function paperOver(own: { amountMinor: Minor; vatMinor: Minor }, extrasMi
 }
 /** El primer mes declarado ya está cerrado: ni él ni el saldo con el que se empieza se cambian. */
 export const sinceClosed = (since: string | null | undefined, closedThrough: IsoDate | null): boolean => since != null && closedThrough !== null && closedThrough >= `${since}-01`;
+
+/** Por qué no se escribe la hoja de un comprobante: la fecha de su movimiento o, si no, el mes en que se informa. */
+export function paperLock(txDate: IsoDate, paper: Pick<Voucher, 'docDate' | 'reportMonth'>, closedThrough: IsoDate | null): 'movement' | 'paper' | null {
+  if (closedThrough === null) return null;
+  if (txDate <= closedThrough) return 'movement';
+  return paperDate(paper.docDate, paper.reportMonth) <= closedThrough ? 'paper' : null;
+}
 
 /** Volver a marcar empieza por lo que se declaró. Si se dijo que no tocaba, no se declaró nada. */
 export function markStart(filing: Filing | undefined, bookCreditMinor: Minor, today: IsoDate): { date: IsoDate; reference: string; creditMinor: Minor } {

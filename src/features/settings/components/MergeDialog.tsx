@@ -4,7 +4,7 @@ import type { Field, FieldOption } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
-import { Banner, Dialog, Field as FormField, Select } from '../../../ui';
+import { Banner, Dialog, Field as FormField, FieldGroup, Select } from '../../../ui';
 import { settingsDefs } from '../data';
 import { defaultMergeTarget, mergeCandidates } from '../lib/merge';
 import { useRun } from '../lib/useRun';
@@ -53,13 +53,11 @@ function MergeBody({ field, source, onClose }: { field: Field; source: FieldOpti
     >
       <div className="set-dialog">
         {error === null ? null : <Banner tone="warn">{error}</Banner>}
-        <FormField label={t('merge.target')}>
-          <Select
-            value={target}
-            onChange={setTarget}
-            options={candidates.map((o) => ({ value: o.id, label: o.label }))}
-          />
-        </FormField>
+        <FieldGroup>
+          <FormField label={t('merge.target')}>
+            <Select value={target} onChange={setTarget} options={candidates.map((o) => ({ value: o.id, label: o.label }))} />
+          </FormField>
+        </FieldGroup>
         <div className="set-merge" role="status">
           {targetOption === undefined || preview === undefined ? (
             <p>{t('merge.counting')}</p>

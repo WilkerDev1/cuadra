@@ -22,15 +22,15 @@ const nextCut = (terms: CardTerms, today: IsoDate): OutObject => {
   return { fecha: day(nextClosing), se_paga_antes_de: day(dueOf(terms, nextClosing)) };
 };
 
-/** Con varios libros y sin decir cuál: cuáles hay. */
+/** Cuáles hay. Con uno solo no hay que decir de cuál se habla. */
 export const spaceList = (spaces: readonly Workspace[], refs: RefBook): OutObject => ({
   libros: rows(spaces.map((s) => ({ ref: refs.give(s.id, 'espacio', s.id), nombre: quote(s.name), moneda: quote(s.currency.code, 10), archivado: s.archivedAt !== null }))),
-  siguiente_paso: own('Di en espacio de qué libro hablas, con su nombre o su referencia, en todas las llamadas.'),
+  ...(spaces.length > 1 ? { siguiente_paso: own('Di en espacio de qué libro hablas, con su nombre o su referencia, en todas las llamadas.') } : {}),
 });
 
 export const contexto = defineTool({
   name: 'contexto_del_libro',
-  title: 'Contexto del libro',
+  title: 'Cuentas, saldos y categorías',
   description:
     'Qué hay en este libro de cuentas: de quién es, su moneda, la fecha de hoy, cada cuenta de dinero (caja, banco, tarjeta) con su saldo (de una tarjeta, además, cuánto se debe, cuándo corta y hasta cuándo se paga), las categorías, los campos propios, qué módulos usa y hasta qué día está cerrado. Llámala primero, una vez por conversación: las demás piden nombres que salen de aquí. Con fecha, da los saldos que había al terminar ese día. No trae movimientos ni lo que deben personas o empresas.',
   input: object({ fecha: text('Saldos al terminar este día, AAAA-MM-DD. Sin fecha, los de hoy.') }),

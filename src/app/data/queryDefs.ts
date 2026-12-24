@@ -89,6 +89,8 @@ const STATEMENT_TABLES: TableName[] = tablesOf(
 const RELATED_TABLES: TableName[] = tablesOf(
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
   INVOICE_TABLES, 'invoice_lines', TAX_TABLES, 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
+  // De qué cuenta vino o a cuál pasó.
+  'audit_log',
 );
 /** De lo que sale un mes fiscal: casi todo lo que se anota. */
 export const FISCAL_TABLES: TableName[] = tablesOf(
@@ -221,6 +223,9 @@ export const queryDefs = {
     def(['queries.totals', ws, filter], filteredTables(filter), (c) => c.queries.totals(ws, filter)),
   summary: (ws: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }) =>
     def(['queries.summary', ws, input], filteredTables(input.filter), (c) => c.queries.summarize(ws, input)),
+  /** Cuánto entró y salió en cada paso del periodo de un filtro, y en qué. */
+  rhythm: (ws: Id, filter: TxFilter) => def(['rhythm.of', ws, filter], filteredTables(filter), (c) => c.rhythm.of(ws, filter)),
+  rhythmSplit: (ws: Id, filter: TxFilter, groupBy: GroupBy) => def(['rhythm.split', ws, filter, groupBy], filteredTables(filter), (c) => c.rhythm.split(ws, { filter, groupBy })),
   home: (ws: Id, input?: { month?: string }) =>
     def(['queries.home', ws, input?.month ?? null], tablesOf(TX_TABLES, GOAL_TABLES), (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */

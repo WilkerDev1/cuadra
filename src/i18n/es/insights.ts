@@ -132,6 +132,7 @@ export default {
   'insights.small.cap.bad': 'Escribe un monto.',
   'insights.small.cap.auto': 'Calcularlo de mi gasto: {amount}',
   'insights.small.cap.save': 'Guardar',
+  'insights.small.cap.saveUpTo': 'Contar hasta {amount}',
   'insights.small.cap.saved': 'Cuentan las compras de hasta {amount}',
   'insights.small.none': 'En estas fechas no se repite ninguna compra pequeña.',
   'insights.small.missing': 'Ya no hay compras de estas en esas fechas.',

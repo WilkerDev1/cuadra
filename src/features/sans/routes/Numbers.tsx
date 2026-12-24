@@ -7,7 +7,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import type { SanView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, Field, Input, Skeleton, SheetSave } from '../../../ui';
+import { Banner, Button, ctrlEnterSaves, Field, FieldGroup, Input, Skeleton, SheetSave } from '../../../ui';
 import '../sans.css';
 
 export function Component() {
@@ -36,15 +36,17 @@ function Names({ san }: { san: SanView }) {
     else save.mutate(changed, { onSuccess: done });
   };
   return (
-    <form className="sans-form" onSubmit={submit}>
-      {others.map((r) => (
-        <Field key={r.number} label={t('sans.turn.number', { n: r.number })}>
-          <Input value={names[r.number]!} maxLength={60} autoComplete="off" onChange={(e) => { const name = e.target.value; setNames((all) => ({ ...all, [r.number]: name })); sheet.setDirty(true); }} />
-        </Field>
-      ))}
+    <form className="sans-form" onSubmit={submit} onKeyDown={ctrlEnterSaves}>
+      <FieldGroup>
+        {others.map((r) => (
+          <Field key={r.number} label={t('sans.turn.number', { n: r.number })}>
+            <Input value={names[r.number]!} maxLength={60} autoComplete="off" enterKeyHint="done" onChange={(e) => { const name = e.target.value; setNames((all) => ({ ...all, [r.number]: name })); sheet.setDirty(true); }} />
+          </Field>
+        ))}
+      </FieldGroup>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>
-          {t('sans.form.save')}
+          {t('sans.numbers.save')}
         </Button>
       </SheetSave>
     </form>
