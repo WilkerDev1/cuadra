@@ -83,7 +83,7 @@ export async function asDesktop(page: Page): Promise<Desktop> {
       program('claude_code', null, `claude mcp add --env CUADRA_CLAVE=${key} --scope user --transport stdio cuadra -- ${COMMAND} mcp\n`),
       program('t3code', null, asJson(key)),
     ].map((p) => ({ ...p, ...desktop.programs[p.id] })),
-    terminal: { state: 'missing', command: 'cuadra', files: [`${HOME}/.local/share/app.cuadra.desktop/puente/terminal.clave`, `${HOME}/.local/bin/cuadra`, `${HOME}/.claude/skills/cuadra/SKILL.md`] },
+    terminal: { state: 'missing', command: 'cuadra', files: [`${HOME}/.local/share/app.cuadra.desktop/puente/terminal.clave`, `${HOME}/.local/bin/cuadra`, `${HOME}/.claude/skills/cuadra/SKILL.md`], kept: [] },
   });
   const written = (id: string): AgentWritten => {
     const refused = desktop.refuses[id];

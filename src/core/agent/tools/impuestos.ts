@@ -148,7 +148,7 @@ async function rates(desk: Desk, date: string | undefined): Promise<OutObject> {
 
 export const impuestos = defineTool({
   name: 'consultar_impuestos',
-  title: 'Consultar impuestos',
+  title: 'Impuestos',
   description:
     'Los impuestos de un negocio en República Dominicana según lo anotado: cuánto ITBIS (el impuesto a las ventas, 18 %) toca pagar un mes y de dónde sale, qué hay que declarar a la DGII (la oficina de impuestos), cuándo vence y si ya se presentó, qué comprobantes están mal y qué tasas se usan. No presenta ni paga nada. Para calcular el impuesto de un monto suelto usa calcular.',
   input: object({

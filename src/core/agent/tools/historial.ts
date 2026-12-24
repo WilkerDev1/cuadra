@@ -102,7 +102,7 @@ interface Asked extends PeriodInput {
 }
 export const historial = defineTool({
   name: TOOL,
-  title: 'Ver el historial',
+  title: 'Historial de cambios',
   description:
     'Qué cambió en el libro y quién lo hizo: lo anotado, corregido y anulado, con el valor de antes y el de ahora, de lo último a lo primero. Úsala para «qué cambió ayer», «quién cambió este monto», «qué ha hecho la IA». Con de, la historia de una sola cosa. Sin periodo, los últimos 30 días. El periodo aquí es cuándo se hizo el cambio, no la fecha del movimiento. No deshace nada: eso lo hace la persona en Historial.',
   input: object({

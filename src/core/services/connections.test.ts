@@ -93,7 +93,7 @@ describe('conexiones', () => {
 
   it('cada permiso que se da o se quita sale en el Historial de ese espacio', async () => {
     const seen = async (space: string) =>
-      (await t.cuadra.audit.list(space, { things: 'setup' })).items.map((e) => e.message).filter((m) => m.startsWith('connections.'));
+      (await t.cuadra.audit.list(space, { entityTypes: ['settings'] })).items.map((e) => e.message).filter((m) => m.startsWith('connections.'));
     const { connection } = await add([casa, colmado]);
     expect(await seen(casa)).toEqual(['connections.audit.granted']);
     await t.cuadra.connections.setSpaces(connection.id, [colmado]);
@@ -107,6 +107,18 @@ describe('conexiones', () => {
     // La ficha de la quitada sigue diciendo qué leía.
     expect((await t.cuadra.connections.list({ removed: true }))[0]!.spaces).toEqual([colmado, casa]);
     expect((await t.cuadra.integrity.verify(casa)).ok).toBe(true);
+  });
+
+  it('las líneas que no se pegaron se cambian por otras, y la clave de antes deja de valer', async () => {
+    const { connection, key } = await add();
+    expect(connection.written).toBe(false);
+    await t.cuadra.connections.markWritten(connection.id);
+    expect((await t.cuadra.connections.list())[0]!.written).toBe(true);
+    const next = await t.cuadra.connections.renewKey(connection.id);
+    expect(await t.cuadra.connections.resolve(key)).toBeNull();
+    expect(await t.cuadra.connections.resolve(next)).toMatchObject({ id: connection.id, written: false, spaces: [casa] });
+    await t.cuadra.connections.remove(connection.id);
+    await expect(t.cuadra.connections.renewKey(connection.id)).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('no viaja en un respaldo ni la toca una restauración', async () => {

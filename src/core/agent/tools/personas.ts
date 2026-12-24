@@ -359,7 +359,7 @@ type Input = InputOf<typeof INPUT>;
 
 export const personas = defineTool({
   name: 'consultar_personas',
-  title: 'Consultar personas',
+  title: 'Personas, deudas y facturas',
   description:
     'Clientes, suplidores, amigos y empresas: quién debe dinero, a quién se le debe, desde cuándo, su ficha, sus facturas y su estado de cuenta. Úsala para «cuánto me debe María», «quién no me ha pagado», «a quién le debo», «está cobrada la factura 12». Para cuánto se le ha vendido o pagado en un periodo usa resumir_dinero con personas.',
   input: INPUT,

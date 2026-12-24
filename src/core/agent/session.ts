@@ -134,7 +134,7 @@ export function createAgentSession(host: AgentHost): AgentSession {
 
   async function run(name: string, input: unknown, about: (space: Id) => void): Promise<{ value: OutObject; show: readonly Piece[] }> {
     const tool = TOOLS.find((t) => t.name === name);
-    if (tool === undefined) throw new ToolFault('no_existe', phrase`No hay ninguna herramienta ${quote(name, 60)}. Hay: ${joined(TOOLS.map((t) => fixed(t.name)))}.`);
+    if (tool === undefined) throw new ToolFault('no_existe', phrase`No hay ninguna herramienta ${quote(name, 60)}. Hay: ${joined((await offered()).map((t) => fixed(t.name)))}.`);
     const spaces = await open();
     // `espacio` se quita antes de validar: vale en todas.
     const isObject = typeof input === 'object' && input !== null && !Array.isArray(input);
@@ -179,20 +179,23 @@ export function createAgentSession(host: AgentHost): AgentSession {
     return { ok: false, code: fault.code, text: wrap(faultValue(fault)).text, show: [], took: { space, rows: fault.extra.options?.length ?? 0 } };
   }
 
+  async function offered(): Promise<OfferedTool[]> {
+    // Cerrada, la lista es la de siempre: no se mira qué libros hay ni qué llevan.
+    if (await shut()) return TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: t.input }));
+    const spaces = await allowed();
+    const modules = new Set((await Promise.all(spaces.map((s) => host.modulesOf(s)))).flat());
+    return TOOLS.filter((t) => usable(t, modules)).map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: spaces.length > 1 ? withSpace(t) : t.input }));
+  }
+
   return {
-    async tools() {
-      // Cerrada, la lista es la de siempre: no se mira qué libros hay ni qué llevan.
-      if (await shut()) return TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: t.input }));
-      const spaces = await allowed();
-      const modules = new Set((await Promise.all(spaces.map((s) => host.modulesOf(s)))).flat());
-      return TOOLS.filter((t) => usable(t, modules)).map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: spaces.length > 1 ? withSpace(t) : t.input }));
-    },
+    tools: offered,
     async call(name, input) {
       let space: Id | null = null;
       try {
         const { value, show } = await run(name, input, (id) => (space = id));
         const { text, rows } = wrap(value, typeof input === 'object' && input !== null && 'continuar' in input);
-        return { ok: true, text, show, took: { space, rows } };
+        // La ficha de una sola cosa no trae lista, y es un dato que sale.
+        return { ok: true, text, show, took: { space, rows: show.some((p) => p.kind === 'entity') ? Math.max(rows, 1) : rows } };
       } catch (error) {
         return failed(error, name, space);
       }

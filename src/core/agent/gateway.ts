@@ -111,12 +111,13 @@ export function createGate(host: GateHost): Gate {
     const deliver = async (tool: string, reply: ToolReply, text = reply.text): Promise<GateAnswer> => {
       if (reply.code === 'bloqueada') return LOCKED;
       const { space, rows } = reply.took;
-      // Un error que no nombra nada del libro no se lleva nada: no hay qué apuntar.
-      if (!reply.ok && !text.includes(OPEN)) {
+      // Solo se deja sin apuntar el error que no llegó a mirar ningún libro ni dice nada de ninguno.
+      if (!reply.ok && space === null && rows === 0 && !text.includes(OPEN)) {
         await host.connections.contact(connection.id, client);
         return shutNow() ? LOCKED : { code: EXIT_OF[reply.code ?? 'fallo'], text };
       }
-      const kept = await host.connections.record(connection.id, { tool, space, rows, face }, { spaces: space === null ? connection.spaces : [space], client });
+      const out = { tool, space, rows, face, ...(reply.ok ? {} : { failed: true as const }) };
+      const kept = await host.connections.record(connection.id, out, { spaces: space === null ? connection.spaces : [space], client });
       // Le quitaron la conexión o el espacio mientras contestaba: se mira otra vez desde el principio.
       if (!kept) return again ? FAILED : pass(request, true);
       if (shutNow()) return LOCKED;
@@ -137,7 +138,8 @@ export function createGate(host: GateHost): Gate {
       }
       case 'call': {
         const tool = TOOLS.find((t) => t.name === ask.tool);
-        if (tool === undefined) return say('no_existe', phrase`No hay ninguna herramienta ${quote(ask.tool, 60)}.`, { opciones: TOOLS.filter((t) => risks.includes(t.risk)).map((t) => t.name) });
+        // Las mismas que su lista: nada de ofrecer lo que sus libros no llevan.
+        if (tool === undefined) return say('no_existe', phrase`No hay ninguna herramienta ${quote(ask.tool, 60)}.`, { opciones: (await session.tools()).filter((t) => risks.includes(t.risk)).map((t) => t.name) });
         if (!risks.includes(tool.risk)) return say('sin_permiso', own('Esta conexión no puede hacer eso. La persona cambia el permiso en Cuadra.'));
         return deliver(tool.name, await session.call(tool.name, ask.input));
       }

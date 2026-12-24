@@ -35,14 +35,19 @@ export interface Connection {
   removedAt: Timestamp | null;
   /** Todo lo que se ha llevado, también lo que ya no cabe en la lista. */
   total: { calls: number; rows: number };
+  /** Cuadra puso su entrada (o la clave de la terminal) donde va: hay algo que reabrir y que quitar. Si no, son líneas que pega la persona. */
+  written: boolean;
 }
 /** Algo que salió. Nada de lo que decía: qué se pidió, de qué espacio y cuántas filas. */
 export interface Outgoing {
   at: Timestamp;
   tool: string;
   space: Id | null;
+  /** Cuántas filas, o fichas, se llevó. 0: solo cifras sueltas, o nada. */
   rows: number;
   face: Face;
+  /** No se pudo dar lo que pidió: salió el porqué, que puede nombrar cosas del libro. */
+  failed?: true;
 }
 
 export interface ConnectionsService {
@@ -55,6 +60,10 @@ export interface ConnectionsService {
   setSpaces(id: Id, spaces: readonly Id[]): Promise<void>;
   /** Corta en el acto: la siguiente llamada con esa clave ya no pasa. */
   remove(id: Id): Promise<void>;
+  /** Cuadra la dejó puesta en el programa o en la terminal. */
+  markWritten(id: Id): Promise<void>;
+  /** Una clave nueva para quien no llegó a pegar la suya: la anterior deja de valer. */
+  renewKey(id: Id): Promise<string>;
   /** De quién es una clave, también si ya se quitó. null: de nadie. */
   resolve(key: string): Promise<Connection | null>;
   /** Llamó, aunque no se llevara nada. */
@@ -107,6 +116,7 @@ function readStored(raw: unknown): Stored | null {
     client: textOr(raw['client']),
     removedAt: textOr(raw['removedAt']),
     total: { calls: count(total['calls']), rows: count(total['rows']) },
+    written: raw['written'] === true,
   };
 }
 
@@ -172,7 +182,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
   };
 
   type Note = {
-    message: 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed' | 'connections.audit.granted' | 'connections.audit.revoked';
+    message: 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed' | 'connections.audit.granted' | 'connections.audit.revoked' | 'connections.audit.renewed';
     name: string;
     changes?: { path: string; old: unknown; new: unknown }[];
   };
@@ -219,7 +229,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     await change('connections.remove', null, async (list) => {
       const c = active(list, id);
       c.removedAt = now().toISOString();
-      had = c.spaces;
+      had = [...c.spaces];
       return { message: 'connections.audit.removed', name: c.name };
     });
     for (const space of had) await take(id, space);
@@ -265,7 +275,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       const key = newKey();
       const stored: Stored = {
         id: deps.ids.next(), program, name: clean, grant, spaces: [], createdAt: now().toISOString(),
-        seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, keyHash: sha256Hex(key),
+        seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, written: false, keyHash: sha256Hex(key),
       };
       let ids: Id[] = [];
       await change('connections.add', null, async (list, tx) => {
@@ -300,6 +310,24 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       });
     },
     remove,
+    async markWritten(id) {
+      await mutate(deps, null, 'connections.written', async ({ tx }) => {
+        const list = await readList(tx);
+        active(list, id).written = true;
+        await write(tx, LIST_KEY, list);
+      });
+      publish();
+    },
+    async renewKey(id) {
+      const key = newKey();
+      await change('connections.renew', null, async (list) => {
+        const c = active(list, id);
+        // La de antes deja de valer, y con ella lo que se supiera de quien la usaba.
+        Object.assign(c, { keyHash: sha256Hex(key), written: false, seenAt: null, client: null });
+        return { message: 'connections.audit.renewed', name: c.name };
+      });
+      return key;
+    },
 
     async resolve(key) {
       if (!KEY_SHAPE.test(key)) return null;

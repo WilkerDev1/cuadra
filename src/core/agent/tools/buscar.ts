@@ -89,7 +89,7 @@ async function detail(desk: Desk, ref: string): Promise<{ value: OutObject; id: 
 const TOOL = 'buscar_movimientos';
 export const buscar = defineTool({
   name: TOOL,
-  title: 'Buscar movimientos',
+  title: 'Movimientos',
   description:
     'La lista de movimientos (cada entrada, salida o transferencia anotada, una por fila) que cumplen lo que pidas, con el total de todos aunque no quepan. Úsala para encontrar un pago o cobro concreto o ver qué hay detrás de una cifra. Sin periodo busca en todo el libro. Con movimiento, da el detalle de uno: partes, impuestos, comprobante, a qué deuda o factura va y qué impide cambiarlo. Para sumas por categoría, persona o mes usa resumir_dinero.',
   input: object({

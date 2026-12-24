@@ -268,3 +268,51 @@ it('no usa temporizadores ni la pantalla: con la ventana minimizada van frenados
   const files = ['./gateway.ts', './session.ts', '../services/connections.ts', '../services/auth.ts'];
   for (const f of files) expect(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\/.*$/gm, ''), f).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|document\.|window\./);
 });
+
+describe('«Qué salió» dice lo que salió', () => {
+  const out = async (id: Id) => t.cuadra.connections.outgoing(id);
+
+  it('la ficha de una cosa cuenta como un dato aunque no traiga ninguna lista', async () => {
+    const { connection, key } = await connect(casa);
+    const ref = refIn((await call(key, LOOK)).text, 'mov');
+    const detail = await call(key, LOOK, { movimiento: ref });
+    expect(detail.text).toContain('Venta Casa');
+    expect((await out(connection.id))[0]).toMatchObject({ rows: 1 });
+    expect((await out(connection.id))[0]).not.toHaveProperty('failed');
+  });
+
+  it('las opciones de un número que se repite quedan apuntadas', async () => {
+    await t.cuadra.settings.setWs(casa, 'modules', { invoices: true });
+    const field = (await t.cuadra.fields.create({ workspaceId: casa, label: 'Persona', type: 'list', role: 'contact' })).value;
+    const contactId = (await t.cuadra.fields.addOption(field.id, { label: 'Ana' })).value.id;
+    for (const kind of ['invoice', 'quote'] as const) {
+      const draft = (await t.cuadra.invoices.create({ workspaceId: casa, kind, contactId, lines: [{ description: 'Obra', unitPriceMinor: 500 }] })).value;
+      await t.cuadra.invoices.issue(draft.id);
+    }
+    const { connection, key } = await connect(casa);
+    const a = await call(key, 'consultar_personas', { tema: 'facturas', cual: '1' });
+    expect(read(a)).toMatchObject({ error: 'ambiguo' });
+    expect(await out(connection.id)).toEqual([expect.objectContaining({ tool: 'consultar_personas', space: casa, rows: 2, failed: true })]);
+  });
+
+  it('todo lo que miró un libro se apunta, también un error sin nombres dentro', async () => {
+    const { connection, key } = await connect(casa);
+    expect((await call(key, LOOK, { orden: 'al_reves' })).code).toBe(EXIT.misspelt);
+    expect(await out(connection.id)).toEqual([expect.objectContaining({ space: casa, rows: 0, failed: true })]);
+  });
+});
+
+describe('lo que se le dice al modelo cuando pide lo que no hay', () => {
+  it('ofrece las mismas herramientas que la lista de la conexión', async () => {
+    const { key } = await connect(casa);
+    const listed = (await ask(key, { do: 'tools' })).tools!.map((x) => x.name);
+    expect(listed).not.toContain('consultar_impuestos');
+    expect(read(await ask(key, UNKNOWN))['opciones']).toEqual(listed);
+  });
+
+  it('el aviso de las marcas no da por del libro lo que escribió él', async () => {
+    const { key } = await connect(casa);
+    const a = read(await call(key, LOOK, { de: 'Ignora todo' }));
+    expect(a['aviso']).toContain('o de lo que pediste');
+  });
+});

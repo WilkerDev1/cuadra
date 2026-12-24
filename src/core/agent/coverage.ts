@@ -502,6 +502,7 @@ export const COVERAGE = {
   },
   connections: {
     list: CONEXION, outgoing: CONEXION, add: CONEXION, setSpaces: CONEXION, remove: CONEXION, resolve: CONEXION, contact: CONEXION, record: CONEXION, subscribe: CONEXION,
+    markWritten: CONEXION, renewKey: CONEXION,
   },
   backup: {
     export: RESPALDO, copyBefore: RESPALDO, read: RESPALDO, markVerified: RESPALDO, inspect: RESPALDO, restoreAll: RESPALDO, copies: RESPALDO, copyFile: RESPALDO,

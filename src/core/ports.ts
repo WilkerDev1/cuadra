@@ -146,6 +146,8 @@ export interface AgentTerminal {
   command: string;
   /** Lo que se escribe al conectarla. */
   files: readonly string[];
+  /** Notas «cuadra» de la persona que ya están en su sitio: no se tocan. */
+  kept: readonly string[];
 }
 /** Por qué no se escribió; el archivo quedó como estaba. */
 export type AgentRefusal = 'unreadable' | 'taken' | 'read_only' | 'changed' | 'by_hand';

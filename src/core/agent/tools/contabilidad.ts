@@ -196,7 +196,7 @@ async function check(desk: Desk, range: Range): Promise<OutObject> {
 
 export const contabilidad = defineTool({
   name: TOOL,
-  title: 'Consultar contabilidad',
+  title: 'Contabilidad',
   description:
     'Los libros contables que Cuadra arma con lo anotado: ganancia o pérdida, balance general, flujo de efectivo, balanza, el mayor de una cuenta contable y qué falta por arreglar en ellos. Úsala para «cuánto gané este año», «cuánto vale el negocio» o lo que pida un contador. Sin periodo, el año fiscal en curso. Para saber cuánto dinero entró, salió o hay en cada cuenta usa resumir_dinero o contexto_del_libro.',
   input: INPUT,

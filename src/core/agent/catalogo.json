@@ -6,7 +6,7 @@
   "tools": [
     {
       "name": "contexto_del_libro",
-      "title": "Contexto del libro",
+      "title": "Cuentas, saldos y categorías",
       "description": "Qué hay en este libro de cuentas: de quién es, su moneda, la fecha de hoy, cada cuenta de dinero (caja, banco, tarjeta) con su saldo (de una tarjeta, además, cuánto se debe, cuándo corta y hasta cuándo se paga), las categorías, los campos propios, qué módulos usa y hasta qué día está cerrado. Llámala primero, una vez por conversación: las demás piden nombres que salen de aquí. Con fecha, da los saldos que había al terminar ese día. No trae movimientos ni lo que deben personas o empresas.",
       "risk": "read",
       "modules": [],
@@ -25,7 +25,7 @@
     },
     {
       "name": "buscar_movimientos",
-      "title": "Buscar movimientos",
+      "title": "Movimientos",
       "description": "La lista de movimientos (cada entrada, salida o transferencia anotada, una por fila) que cumplen lo que pidas, con el total de todos aunque no quepan. Úsala para encontrar un pago o cobro concreto o ver qué hay detrás de una cifra. Sin periodo busca en todo el libro. Con movimiento, da el detalle de uno: partes, impuestos, comprobante, a qué deuda o factura va y qué impide cambiarlo. Para sumas por categoría, persona o mes usa resumir_dinero.",
       "risk": "read",
       "modules": [],
@@ -186,7 +186,7 @@
     },
     {
       "name": "resumir_dinero",
-      "title": "Resumir dinero",
+      "title": "Cuánto entró y salió",
       "description": "Cuánto entró, salió y la diferencia en un periodo que ya pasó o va corriendo, con filtros y repartido por categoría, persona, cuenta, mes u otro campo. Úsala para «en qué se me fue el dinero», «cuánto vendí en mayo», «cuánto le he pagado a alguien». Entrada no es venta: incluye cobros de fiado, aportes y préstamos, y lo fiado entra al cobrarse; para ventas filtra por sus categorías. Puede comparar con el periodo anterior o con el año pasado. Sin periodo, este mes. Las transferencias entre cuentas propias no cuentan. No trae los movimientos uno a uno (buscar_movimientos), lo que está por venir, el presupuesto o las metas (mirar_adelante), ni lo que se debe (consultar_personas).",
       "risk": "read",
       "modules": [],
@@ -354,7 +354,7 @@
     },
     {
       "name": "mirar_adelante",
-      "title": "Mirar adelante",
+      "title": "Lo que viene",
       "description": "Lo que está por venir y lo planeado: próximos pagos y cobros, fijos que se repiten, si el dinero alcanzará, cuánto se puede gastar hasta el próximo cobro, presupuesto, metas de ahorro y suscripciones. Úsala para «qué me toca pagar esta semana», «¿llego a fin de mes?», «cuánto me queda de comida». Lo que ya entró o salió está en resumir_dinero; lo que hay que atender o revisar ahora, en ver_pendientes.",
       "risk": "read",
       "modules": [],
@@ -396,7 +396,7 @@
     },
     {
       "name": "ver_pendientes",
-      "title": "Ver pendientes",
+      "title": "Pendientes y avisos",
       "description": "Lo que alguien tiene que atender o revisar en este libro: cobros y pagos vencidos, fijos sin anotar, cuentas en negativo, posibles duplicados, preguntas del contador, declaraciones que vencen y qué falta para cerrar el mes. Es la misma lista de pendientes que ve la persona. Úsala para «qué tengo pendiente», «hay algo raro», «cuadró la caja», «qué me falta para cerrar mayo». Para la agenda completa de pagos y cobros futuros usa mirar_adelante; para todo lo que debe una persona, consultar_personas.",
       "risk": "read",
       "modules": [],
@@ -425,7 +425,7 @@
     },
     {
       "name": "consultar_personas",
-      "title": "Consultar personas",
+      "title": "Personas, deudas y facturas",
       "description": "Clientes, suplidores, amigos y empresas: quién debe dinero, a quién se le debe, desde cuándo, su ficha, sus facturas y su estado de cuenta. Úsala para «cuánto me debe María», «quién no me ha pagado», «a quién le debo», «está cobrada la factura 12». Para cuánto se le ha vendido o pagado en un periodo usa resumir_dinero con personas.",
       "risk": "read",
       "modules": [],
@@ -498,7 +498,7 @@
     },
     {
       "name": "consultar_impuestos",
-      "title": "Consultar impuestos",
+      "title": "Impuestos",
       "description": "Los impuestos de un negocio en República Dominicana según lo anotado: cuánto ITBIS (el impuesto a las ventas, 18 %) toca pagar un mes y de dónde sale, qué hay que declarar a la DGII (la oficina de impuestos), cuándo vence y si ya se presentó, qué comprobantes están mal y qué tasas se usan. No presenta ni paga nada. Para calcular el impuesto de un monto suelto usa calcular.",
       "risk": "read",
       "modules": [
@@ -533,7 +533,7 @@
     },
     {
       "name": "consultar_contabilidad",
-      "title": "Consultar contabilidad",
+      "title": "Contabilidad",
       "description": "Los libros contables que Cuadra arma con lo anotado: ganancia o pérdida, balance general, flujo de efectivo, balanza, el mayor de una cuenta contable y qué falta por arreglar en ellos. Úsala para «cuánto gané este año», «cuánto vale el negocio» o lo que pida un contador. Sin periodo, el año fiscal en curso. Para saber cuánto dinero entró, salió o hay en cada cuenta usa resumir_dinero o contexto_del_libro.",
       "risk": "read",
       "modules": [
@@ -609,7 +609,7 @@
     },
     {
       "name": "ver_historial",
-      "title": "Ver el historial",
+      "title": "Historial de cambios",
       "description": "Qué cambió en el libro y quién lo hizo: lo anotado, corregido y anulado, con el valor de antes y el de ahora, de lo último a lo primero. Úsala para «qué cambió ayer», «quién cambió este monto», «qué ha hecho la IA». Con de, la historia de una sola cosa. Sin periodo, los últimos 30 días. El periodo aquí es cuándo se hizo el cambio, no la fecha del movimiento. No deshace nada: eso lo hace la persona en Historial.",
       "risk": "read",
       "modules": [],
@@ -681,7 +681,7 @@
     },
     {
       "name": "calcular",
-      "title": "Calcular",
+      "title": "Cálculos",
       "description": "Hace cuentas exactas con dinero y fechas: sumar, restar, porcentajes, repartir sin perder centavos, poner o quitar el ITBIS, el impuesto por transferir y días entre fechas. Úsala siempre que haya que hacer una cuenta con montos: no la hagas de cabeza. No lee movimientos; lo que ya está sumado en el libro pídelo a resumir_dinero.",
       "risk": "read",
       "modules": [],

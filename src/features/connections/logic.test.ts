@@ -3,8 +3,8 @@ import type { AgentProgram, Connection, Outgoing } from '../../core';
 import { ago, byDay, cover, linesOf, SAMPLE_KEY, shortPath, slots, wayOf } from './logic';
 
 const program = (id: string, more: Partial<AgentProgram> = {}): AgentProgram => ({ id, installed: true, file: `/home/ana/.config/${id}.json`, state: 'free', lines: `líneas de ${id}`, ...more });
-const connection = (id: string, of: string): Connection => ({ id, program: of, name: of, grant: 'read', spaces: ['e'], createdAt: '', seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 } });
-const terminal = { state: 'missing', command: 'cuadra', files: ['/home/ana/.local/bin/cuadra'] } as const;
+const connection = (id: string, of: string): Connection => ({ id, program: of, name: of, grant: 'read', spaces: ['e'], createdAt: '', seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, written: false });
+const terminal = { state: 'missing', command: 'cuadra', files: ['/home/ana/.local/bin/cuadra'], kept: [] } as const;
 
 describe('conexiones: lo que se enseña', () => {
   it('la clave se tapa entera, esté donde esté', () => {
