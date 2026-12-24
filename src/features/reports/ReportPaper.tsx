@@ -17,6 +17,10 @@ export interface ReportPaperProps {
   kindLine?: string | undefined;
   /** Reducción a escala para que la hoja de Carta quepa en el escenario (tableta). */
   zoom?: number | null | undefined;
+  /** El código con que se entrega, al pie. */
+  code?: string;
+  /** En una pantalla estrecha cada tabla es una lista: el nombre con su cifra y, debajo, de dónde sale. */
+  narrow?: boolean;
 }
 
 // Las líneas por cuenta traen además su cuenta: solo se miran las cifras.
@@ -76,7 +80,7 @@ export function paperZoom(stageInnerPx: number, rootFontPx = 16): number | null 
   return stageInnerPx / paper;
 }
 
-export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
+export function ReportPaper({ doc, title, kindLine, zoom, code, narrow = false }: ReportPaperProps) {
   const t = useT('reports');
   const titleId = useId();
   const { currency } = doc.meta;
@@ -114,17 +118,17 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
           </>
         ) : (
           <>
-            {showStatement ? <StatementTable doc={doc} currency={currency} t={t} /> : null}
+            {showStatement ? <StatementTable doc={doc} currency={currency} narrow={narrow} t={t} /> : null}
             {showStatement && doc.scheduled !== null ? (
               <MoneyNotes todayMinor={doc.statement.closingMinor} scheduledMinor={doc.scheduled.balanceMinor} currency={currency} notation="parens" />
             ) : null}
             {doc.byField.map(({ field, groups }) => (
-              <GroupsTable key={field.id} label={field.label} groups={groups} currency={currency} t={t} />
+              <GroupsTable key={field.id} label={field.label} groups={groups} currency={currency} narrow={narrow} t={t} />
             ))}
             {hasSection(doc.recipe, 'transfers') && doc.transfers.length > 0 ? (
-              <TransfersTable doc={doc} name={name} t={t} />
+              <TransfersTable doc={doc} name={name} narrow={narrow} t={t} />
             ) : null}
-            {doc.movements === null ? null : <MovementsTable rows={doc.movements} doc={doc} accounts={doc.accounts} t={t} />}
+            {doc.movements === null ? null : <MovementsTable rows={doc.movements} doc={doc} accounts={doc.accounts} narrow={narrow} t={t} />}
             {doc.voided === null || doc.voided.length === 0 ? null : <VoidedTable rows={doc.voided} doc={doc} name={name} t={t} />}
           </>
         )}
@@ -135,12 +139,30 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
             <span className="rep-sign__label">{t('doc.signature')}</span>
           </footer>
         ) : null}
+        {code === undefined ? null : <p className="rep-code num">{t('doc.code', { code })}</p>}
       </div>
     </article>
   );
 }
 
 type T = (k: string, p?: Record<string, string | number>) => string;
+
+interface Line { id: string; name: ReactNode; amount: ReactNode; /** De dónde sale la cifra, o cuándo y dónde fue. */ from?: ReactNode[]; total?: boolean }
+
+/** Una tabla en una pantalla estrecha: el nombre con su cifra y, debajo, lo que la explica. */
+function Lines({ label, lines }: { label: string; lines: Line[] }) {
+  return (
+    <ul className="rep-rows" aria-label={label}>
+      {lines.map((l) => (
+        <li key={l.id} data-total={l.total || undefined}>
+          <span>{l.name}</span>
+          <span>{l.amount}</span>
+          {l.from === undefined || l.from.length === 0 ? null : <small>{l.from.map((x, i) => <span key={i}>{x}</span>)}</small>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
@@ -159,7 +181,7 @@ const Amount = ({ minor, currency, kind, rule, voided }: { minor: number; curren
     size="table"
     symbol={false}
     notation={kind === undefined ? 'parens' : 'columns'}
-    {...(kind === undefined || minor === 0 ? { neutral: true } : { kind })}
+    {...(kind === undefined || kind === 'expense' || minor === 0 ? { neutral: true } : { kind })}
     {...(rule === undefined ? {} : { rule })}
     {...(voided === true ? { voided: true } : {})}
   />
@@ -199,7 +221,7 @@ function BlankStatement({ t }: { t: T }) {
 
 type StatementRow = { id: string; name: string; line: StatementLine; total: boolean };
 
-function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: Currency; t: T }) {
+function StatementTable({ doc, currency, narrow, t }: { doc: ReportDocument; currency: Currency; narrow: boolean; t: T }) {
   const rows: StatementRow[] = doc.byAccount
     .filter((a) => !isZeroLine(a) || a.account.archivedAt === null)
     .map((a) => ({ id: a.account.id, name: a.account.name, line: a, total: false }));
@@ -208,6 +230,22 @@ function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: C
   // «Saldo inicial» junta lo anterior al periodo y los saldos iniciales fechados dentro (línea propia en el núcleo).
   const opening = (l: StatementLine) => l.periodOpeningMinor + l.openingsInPeriodMinor;
   const net = (l: StatementLine) => l.transfersInMinor - l.transfersOutMinor;
+  if (narrow) {
+    const line = (id: string, label: string, l: StatementLine, total: boolean): Line => ({
+      id,
+      name: label,
+      total,
+      amount: <Amount minor={l.closingMinor} currency={currency} {...(total ? { rule: 'double' as const } : {})} />,
+      from: ([['opening', opening(l)], ['in', l.inMinor], ['out', l.outMinor], ['transfers', net(l)]] as const)
+        .filter(([, minor]) => minor !== 0)
+        .map(([key, minor]) => <>{t(`doc.col.${key}`)} <Amount minor={minor} currency={currency} /></>),
+    });
+    return (
+      <Section title={t('doc.statement')}>
+        <Lines label={t('doc.statement')} lines={[...rows.map((r) => line(r.id, r.name, r.line, false)), line('total', t('doc.total'), s, true)]} />
+      </Section>
+    );
+  }
   const col = (key: string, header: string, pick: (l: StatementLine) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
     key,
     header,
@@ -233,10 +271,29 @@ function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: C
 
 // ── Reparto por campo ───────────────────────────────────────────────────────────────────
 
-function GroupsTable({ label, groups, currency, t }: { label: string; groups: SummaryGroup[]; currency: Currency; t: T }) {
+function GroupsTable({ label, groups, currency, narrow, t }: { label: string; groups: SummaryGroup[]; currency: Currency; narrow: boolean; t: T }) {
   const rows = groups.filter((g) => g.count > 0 || g.inMinor !== 0 || g.outMinor !== 0);
   if (rows.length === 0) return null;
   const sum = (pick: (g: SummaryGroup) => number) => rows.reduce((acc, g) => acc + pick(g), 0);
+  const caption = t('doc.byField', { field: lowerFirst(label) });
+  if (narrow) {
+    const line = (id: string, name: ReactNode, g: Pick<SummaryGroup, 'inMinor' | 'outMinor' | 'netMinor'>, total: boolean): Line => ({
+      id,
+      name,
+      total,
+      amount: <Amount minor={g.netMinor} currency={currency} {...(total ? { rule: 'double' as const } : {})} />,
+      // Si solo entró o solo salió, la cifra ya lo dice.
+      from: g.inMinor === 0 || g.outMinor === 0 ? [] : [<>{t('doc.col.in')} <Amount minor={g.inMinor} currency={currency} /></>, <>{t('doc.col.out')} <Amount minor={g.outMinor} currency={currency} /></>],
+    });
+    return (
+      <Section title={caption}>
+        <Lines
+          label={caption}
+          lines={[...rows.map((g) => line(g.key ?? '∅', g.inactive ? `${g.label} ${t('doc.inactive')}` : g.label, g, false)), line('total', t('doc.total'), { inMinor: sum((g) => g.inMinor), outMinor: sum((g) => g.outMinor), netMinor: sum((g) => g.netMinor) }, true)]}
+        />
+      </Section>
+    );
+  }
   const columns: TableColumn<SummaryGroup>[] = [
     {
       key: 'group',
@@ -284,7 +341,6 @@ function GroupsTable({ label, groups, currency, t }: { label: string; groups: Su
       footer: sum((g) => g.count),
     },
   ];
-  const caption = t('doc.byField', { field: lowerFirst(label) });
   return (
     <Section title={caption}>
       <Table variant="summary" caption={caption} columns={columns} rows={rows} rowKey={(g) => g.key ?? '∅'} footer className="rep-table" />
@@ -294,9 +350,19 @@ function GroupsTable({ label, groups, currency, t }: { label: string; groups: Su
 
 // ── Transferencias ──────────────────────────────────────────────────────────────────────
 
-function TransfersTable({ doc, name, t }: { doc: ReportDocument; name: (id: string) => string; t: T }) {
+function TransfersTable({ doc, name, narrow, t }: { doc: ReportDocument; name: (id: string) => string; narrow: boolean; t: T }) {
   // Dos transferencias iguales el mismo día son posibles: la clave es la posición (la lista no se reordena).
   const rows = doc.transfers.map((x, i) => ({ ...x, rowId: String(i) }));
+  if (narrow) {
+    return (
+      <Section title={t('doc.transfers')}>
+        <Lines
+          label={t('doc.transfers')}
+          lines={rows.map((x) => ({ id: x.rowId, name: x.description, amount: <Amount minor={x.amountMinor} currency={doc.meta.currency} />, from: [formatDate(x.date), t('doc.way', { from: name(x.fromAccountId), to: name(x.toAccountId) })] }))}
+        />
+      </Section>
+    );
+  }
   const columns: TableColumn<(typeof rows)[number]>[] = [
     { key: 'date', header: t('doc.col.date'), numeric: true, render: (x) => formatDate(x.date) },
     { key: 'from', header: t('doc.col.from'), render: (x) => name(x.fromAccountId) },
@@ -332,7 +398,7 @@ function conceptOf(r: TransactionRow, accounts: Account[], t: T) {
 /** Filas por encima de las cuales el detalle se parte por mes para que el navegador solo pinte lo visible. */
 const CHUNK_MIN_ROWS = 120;
 
-function MovementsTable({ rows: raw, doc, accounts, t }: { rows: TransactionRow[]; doc: ReportDocument; accounts: Account[]; t: T }) {
+function MovementsTable({ rows: raw, doc, accounts, narrow, t }: { rows: TransactionRow[]; doc: ReportDocument; accounts: Account[]; narrow: boolean; t: T }) {
   const { currency } = doc.meta;
   const rows = useMemo(() => withRunningBalances(raw, doc.byAccount) ?? raw, [raw, doc.byAccount]);
   const hasBalance = rows.some((r) => r.runningMinor !== null);
@@ -340,6 +406,27 @@ function MovementsTable({ rows: raw, doc, accounts, t }: { rows: TransactionRow[
   const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? '';
   const chunks = rows.length >= CHUNK_MIN_ROWS ? chunkByMonth(rows) : null;
   const byMonth = chunks !== null && chunks.length > 1;
+  if (narrow) {
+    return (
+      <Section title={t('doc.movements')}>
+        {rows.length === 0 ? <p>{t('doc.noMovements')}</p> : null}
+        {chunkByMonth(rows).map((c) => (
+          <div key={c.month} className="rep-chunk" style={{ '--rows': c.rows.length * 2 } as CSSProperties}>
+            <h3 className="rep-chunk__title">{monthName(c.month)}</h3>
+            <Lines
+              label={`${t('doc.movements')}, ${monthName(c.month)}`}
+              lines={c.rows.map((r) => ({
+                id: r.id,
+                name: conceptOf(r, accounts, t),
+                amount: r.direction === 'in' ? <Amount minor={r.amountMinor} currency={currency} kind={r.kind === 'transfer' ? 'transfer' : 'income'} /> : <Amount minor={-r.amountMinor} currency={currency} />,
+                from: [formatDayMonth(r.date), ...(multi ? [name(r.accountId)] : []), ...(r.runningMinor === null ? [] : [<>{t('doc.col.balance')} <Amount minor={r.runningMinor} currency={currency} /></>])],
+              }))}
+            />
+          </div>
+        ))}
+      </Section>
+    );
+  }
   const columns: TableColumn<TransactionRow>[] = [
     // Partido por meses, el mes y el año ya están en el título de cada tramo: la fecha va corta.
     { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDayMonth(r.date) : formatDate(r.date)) },
