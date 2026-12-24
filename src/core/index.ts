@@ -700,7 +700,7 @@ export { PLAN_DAYS, ringDays, type Ring } from './notices/rings';
 export type { NoticesService } from './services/notices';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
-export type { CaptureDrafts, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { CaptureDrafts, CaptureSheetDraft, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,

@@ -99,10 +99,28 @@ export interface WorkspaceSettingsMap {
   'contacts.distinct': string[];
 }
 
-/** Uno por forma de anotar: con el teclado del móvil o en la tabla. */
+/** Lo que queda a medias en «Anotar varios». `keypad` y `grid` son de versiones anteriores: al abrirla pasan a la hoja. */
 export interface CaptureDrafts {
+  sheet?: CaptureSheetDraft;
   keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[] };
   grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>> };
+}
+/** La hoja de varios: lo dicho para todas, las filas como se escribieron y qué papel se tenía al lado. */
+export interface CaptureSheetDraft {
+  accountId: Id;
+  date: IsoDate;
+  /** El tipo de lo que no dice si entra o sale. */
+  kind: 'income' | 'expense' | 'transfer';
+  label: string;
+  /** Lo que suma el papel, como se escribió. */
+  paper: string;
+  /** Qué se compara con el papel: todo, solo lo que entró o solo lo que salió. */
+  mode: 'all' | 'in' | 'out';
+  /** Lo que se repite en todas, por campo. */
+  values: Record<Id, string>;
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number }>;
+  /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
+  papers: Array<{ id: string; name: string; text?: string }>;
 }
 export interface CaptureDraftLine {
   minor: Minor;
@@ -203,8 +221,19 @@ const isDraft = (v: unknown, list: 'lines' | 'rows', each: (x: Record<string, un
   const items = v[list];
   return Array.isArray(items) && items.length <= MAX_DRAFT && items.every((x) => isRecord(x) && each(x));
 };
+const isTexts = (v: unknown): boolean => isRecord(v) && Object.values(v).every((x) => typeof x === 'string');
+const isOneOf = (v: unknown, ...options: string[]): boolean => typeof v === 'string' && options.includes(v);
+const isSheetDraft = (v: unknown): boolean =>
+  v === undefined ||
+  (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') &&
+    isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], 'all', 'in', 'out') && isTexts(v['values']) &&
+    Array.isArray(v['rows']) && v['rows'].length <= MAX_DRAFT &&
+    v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line']))) &&
+    Array.isArray(v['papers']) && v['papers'].length <= 50 &&
+    v['papers'].every((p) => isRecord(p) && typeof p['id'] === 'string' && typeof p['name'] === 'string' && (p['text'] === undefined || typeof p['text'] === 'string')));
 const isDrafts = (v: unknown): v is CaptureDrafts =>
   isRecord(v) &&
+  isSheetDraft(v['sheet']) &&
   isDraft(v['keypad'], 'lines', (x) => Money.isValidAmount(x['minor']) && typeof x['description'] === 'string' && isRecord(x['values'])) &&
   isDraft(v['grid'], 'rows', (x) => Object.values(x).every((cell) => typeof cell === 'string'));
 
