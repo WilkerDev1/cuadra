@@ -4,8 +4,23 @@
 .rec-part { display: grid; gap: var(--s-3); min-inline-size: 0; scroll-margin-block-start: calc(var(--sticky-top, 0px) + var(--s-16)); }
 .rec-part__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-block-size: var(--touch); }
 .rec-count { color: var(--c-on-surface-variant); font-weight: var(--w-regular, 400); }
-/* El banco escribe largo y en mayúsculas: en el teléfono hace falta leerlo para saber qué es */
-.rec .ui-row__title { -webkit-line-clamp: 4; }
+/* El banco escribe largo y en mayúsculas, y hace falta leerlo para saber qué es: entero, sin recortes ni guiones inventados */
+:is(.rec, .rec-form) :is(.ui-row__title, .ui-row__meta) { display: block; overflow: visible; white-space: normal; overflow-wrap: anywhere; hyphens: manual; }
+/* En estrecho el concepto se lleva el renglón entero y el monto baja junto a la fecha */
+@container (width < 30rem) {
+  :is(.rec, .rec-form) .ui-row__main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'lead title title' 'lead meta trail'; align-content: center; column-gap: var(--s-3); }
+  :is(.rec, .rec-form) .ui-row__text { display: contents; }
+  :is(.rec, .rec-form) .ui-row__lead { grid-area: lead; }
+  :is(.rec, .rec-form) .ui-row__title { grid-area: title; }
+  :is(.rec, .rec-form) .ui-row__meta { grid-area: meta; }
+  :is(.rec, .rec-form) .ui-row__trail { grid-area: trail; align-self: end; }
+}
+/* Letra muy grande: cada cosa en su renglón, y el icono del sentido deja su sitio (lo dice el signo) */
+@container (width < 15rem) {
+  :is(.rec, .rec-form) .ui-row__main { display: flex; flex-direction: column; align-items: stretch; padding-inline: var(--s-3); }
+  :is(.rec, .rec-form) .ui-row__lead { display: none; }
+  :is(.rec, .rec-form) .ui-row__trail { flex: none; align-items: flex-start; }
+}
 .rec-warn { color: var(--c-warn); }
 .rec-link { color: var(--c-primary); font: var(--type-label-lg); }
 
@@ -21,11 +36,13 @@
 .rec-fact__fix svg { inline-size: 1.125rem; block-size: 1.125rem; }
 @media (hover: hover) { .rec-fact__fix:hover { background: var(--c-forest-high); } }
 .rec-ready { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
-.rec-hero > .ui-hero__main > .ui-hero__meta { margin-block-start: var(--s-2); }
-.rec-why { justify-self: start; }
+.rec-hero > .ui-hero__main > .ui-hero__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin-block-start: var(--s-2); }
+.rec-why__list .ui-btn { white-space: nowrap; }
 .rec-why .ui-btn__icon { transition: rotate var(--motion-spatial-fast); }
 .rec-why.is-open .ui-btn__icon { rotate: 180deg; }
 .rec-hero--done { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+/* Letra muy grande: el sello baja, que al lado pisa la cifra */
+@container page (width < 18rem) { .rec-hero--done { grid-template-columns: minmax(0, 1fr); } }
 .rec-reopen { display: flex; }
 @container hero (width >= 44rem) {
   .rec-hero__side { grid-auto-flow: column; align-items: center; gap: var(--s-8); }
@@ -53,35 +70,32 @@
 .rec-stick__label { font: var(--type-label-lg); color: var(--c-on-forest-variant); }
 
 /* Una línea del banco */
-.rec-line .ui-row__control { flex: none; display: grid; grid-template-columns: 13rem minmax(7rem, auto) auto; justify-items: stretch; }
-/* El aviso es lo que hay que leer antes de anotar: entero */
-.rec-line .ui-row__meta { display: block; overflow: visible; white-space: normal; }
+.rec-line .ui-row__control { flex: none; display: grid; grid-template-columns: clamp(13rem, 24cqi, 17rem) minmax(7rem, auto) auto; justify-items: stretch; }
 .rec-line .ui-row__control > .ui-btn { grid-column: 2; }
 .rec-line .ui-row__control > .ui-menu { grid-column: 3; }
 .rec-cat { grid-column: 1; min-inline-size: 0; }
 /* Se ve que se toca: es lo que más se cambia de una fila */
-.rec-cat .ui-edit__value { inline-size: 100%; min-block-size: 2.5rem; padding-inline: var(--s-4) var(--s-3); border-radius: 1.25rem; --state: var(--state-hover); }
-.rec-cat .ui-edit__text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rec-cat .ui-edit__pencil { display: none; }
+.rec-cat .ui-edit__value { inline-size: 100%; min-block-size: 2.5rem; padding: var(--s-1) var(--s-3) var(--s-1) var(--s-4); border-radius: 1.25rem; --state: var(--state-hover); }
+.rec-cat .ui-edit__text { flex: 1 1 auto; }
 @media (pointer: coarse) { .rec-cat .ui-edit__value { min-block-size: var(--touch); border-radius: 1.5rem; } }
 .rec-cat__open { display: block; min-inline-size: 0; }
 .rec-line[data-selected] .ui-row__control > .ui-btn { background: var(--card); }
 @container (width < 44rem) {
   .rec-line > .ui-row { flex-wrap: wrap; }
   .rec-line .ui-row__main { flex-basis: 100%; }
-  .rec-line .ui-row__control { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) auto auto; padding: 0 var(--s-1) var(--s-2) calc(var(--s-4) + 2.5rem + var(--s-3)); }
+  /* La categoría va al lado del botón si cabe entera; si no, se lleva su renglón */
+  .rec-line .ui-row__control { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; padding: 0 var(--s-1) var(--s-2) calc(var(--s-4) + 2.5rem + var(--s-3)); }
+  .rec-line .ui-row__control > .rec-cat { flex: 1 1 max-content; max-inline-size: 100%; }
   /* Al elegir, la lista de categorías usa el renglón entero */
-  .rec-line .ui-row__control > * { grid-row: 1; }
-  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) { grid-column: 1 / -1; }
-  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) ~ * { visibility: hidden; }
+  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) { flex-basis: 100%; }
+  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) ~ * { display: none; }
   .rec-line .ui-row__control > .ui-btn { min-inline-size: 5.5rem; padding-inline: var(--s-4); }
 }
 /* Letra muy grande: cada cosa en su renglón */
 @container (width < 18rem) {
-  .rec-line .ui-row__control { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s-2); padding-inline-start: var(--s-4); }
-  .rec-line .ui-row__control > .rec-cat { grid-column: 1 / -1; }
-  .rec-line .ui-row__control > .ui-btn { grid-area: 2 / 1; }
-  .rec-line .ui-row__control > .ui-menu { grid-area: 2 / 2; }
+  .rec-line .ui-row__control { row-gap: var(--s-2); padding-inline-start: var(--s-4); }
+  .rec-line .ui-row__control > .rec-cat { flex-basis: 100%; }
+  .rec-line .ui-row__control > .ui-btn { flex: 1 1 auto; }
   .rec-stick__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* Lo resuelto: una sola pieza por tramos, como las listas, y las filas de dentro a todo el ancho */
@@ -105,3 +119,5 @@
 .rec-pair__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-block-size: 3.5rem; }
 .rec-pair__gap { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); font: var(--type-title-sm); color: var(--c-on-surface-variant); }
 .rec-pair__gap[data-even] { color: var(--c-primary); }
+/* Letra muy grande: sin nada elegido, el pie no le quita sitio a la lista */
+@container (width < 15rem) { .rec-form .ui-sheet__save:has([data-idle]) { position: static; } }

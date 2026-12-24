@@ -6,10 +6,11 @@ import { useGo } from '../../../app/registry/navigation';
 import type { StatementLineView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Disclosure, KindBadge, ListItem, LongList, normalizeForSearch, type ListItemProps } from '../../../ui';
+import { AmountText, Disclosure, IconButton, KindBadge, ListItem, LongList, normalizeForSearch, type ListItemProps } from '../../../ui';
 import { setAside } from '../logic/desk';
 import { BookRow } from './BookRow';
 import type { Desk } from './useDesk';
+import { useRowName } from './useRowName';
 
 export function Folds({ desk, editable }: { desk: Desk; editable: boolean }) {
   const t = useT();
@@ -60,6 +61,7 @@ export function PairRow({ desk, line, editable, place }: RowProps) {
   const go = useGo();
   const ws = useWorkspaceId();
   const currency = useCurrency();
+  const name = useRowName(desk.today)(line.description, line.date, line.amountMinor);
   const pair = line.movements.filter((m) => !m.voided);
   const first = pair[0];
   const to = first === undefined ? null : hrefFor({ type: 'movement', id: first.id }, ws);
@@ -75,7 +77,7 @@ export function PairRow({ desk, line, editable, place }: RowProps) {
       {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
       wrap
       {...(place === undefined ? {} : { place })}
-      {...(editable ? { actions: [{ id: 'release', label: t('reconciliation.do.release'), icon: Unlink, onSelect: () => void desk.release(line) }] } : {})}
+      {...(editable ? { control: <IconButton icon={Unlink} label={`${t('reconciliation.do.release')}: ${name}`} onClick={() => void desk.release(line)} /> } : {})}
     />
   );
 }
@@ -84,6 +86,7 @@ export function PairRow({ desk, line, editable, place }: RowProps) {
 export function OutRow({ desk, line, editable, place }: RowProps) {
   const t = useT();
   const currency = useCurrency();
+  const name = useRowName(desk.today)(line.description, line.date, line.amountMinor);
   return (
     <ListItem
       title={line.description}
@@ -92,7 +95,7 @@ export function OutRow({ desk, line, editable, place }: RowProps) {
       trailing={<AmountText minor={line.amountMinor} currency={currency} kind={line.amountMinor < 0 ? 'expense' : 'income'} />}
       wrap
       {...(place === undefined ? {} : { place })}
-      {...(editable ? { actions: [{ id: 'back', label: t('reconciliation.do.bringBack'), icon: Undo2, onSelect: () => void desk.bringBack(line) }] } : {})}
+      {...(editable ? { control: <IconButton icon={Undo2} label={`${t('reconciliation.do.bringBack')}: ${name}`} onClick={() => void desk.bringBack(line)} /> } : {})}
     />
   );
 }

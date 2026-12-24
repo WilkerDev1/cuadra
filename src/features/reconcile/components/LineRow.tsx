@@ -133,6 +133,7 @@ function CategoryCell({ desk, line }: { desk: Desk; line: StatementLineView }) {
         label={category.label}
         value={label}
         placeholder={t('reconciliation.category.add')}
+        picks
         onSave={() => undefined}
         editor={({ cancel }) => (
           <OpenAtOnce>
