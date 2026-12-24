@@ -75,7 +75,10 @@ export function DateField({
 
   useEffect(() => {
     const el = pop.current;
-    if (open === 'pop' && el !== null && !el.matches(':popover-open')) el.showPopover();
+    if (open !== 'pop' || el === null) return;
+    if (!el.matches(':popover-open')) el.showPopover();
+    // El botón del calendario no se lleva el foco al pulsarlo: sin él aquí dentro, Esc cerraría la hoja y no el mes.
+    if (!root.current?.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')?.focus({ preventScroll: true });
   }, [open]);
   // Lo que se dijo de una fecha deja de valer al poner otra.
   useEffect(() => setNote(null), [value]);
