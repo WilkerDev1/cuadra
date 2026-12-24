@@ -30,16 +30,20 @@ export async function lastValuesOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly I
   return groupFieldValues(stored.filter((v) => !(v.role === 'reference' && v.value_text !== null && looksLikeVoucher(v.value_text))));
 }
 
-/** Los conceptos más usados, entradas y salidas por separado. El mismo concepto en los dos sentidos sale dos veces. */
+/**
+ * Los conceptos más usados, entradas y salidas por separado. El mismo concepto en los dos sentidos sale dos veces.
+ *
+ * `tx_concept` los trae ya juntos y sin abrir las filas: solo se abre la del último uso de cada uno de los que se
+ * quedan. En `at` va el orden (día, hora, id) de ese último uso, y SQLite toma `id` de su misma fila.
+ */
 export async function loadHabits(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<Habit[]> {
   const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; last: string }>(
-    `SELECT id, description, uses, kind, account_id, date || recorded_at AS last FROM (
-       SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
-         COUNT(*) OVER (PARTITION BY t.kind, lower(t.description)) AS uses,
-         ROW_NUMBER() OVER (PARTITION BY t.kind, lower(t.description) ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC) AS rn
-       FROM transactions t
+    `SELECT t.id, t.description, g.uses, t.kind, t.account_id, t.date || t.recorded_at AS last FROM (
+       SELECT t.id, COUNT(*) AS uses, MAX(t.date || char(1) || t.recorded_at || char(1) || t.id) AS at
+       FROM transactions t INDEXED BY tx_concept
        WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
-     ) WHERE rn = 1 ORDER BY uses DESC, date DESC, recorded_at DESC, id DESC LIMIT ?`,
+       GROUP BY lower(t.description), t.kind ORDER BY uses DESC, at DESC LIMIT ?
+     ) g CROSS JOIN transactions t ON t.id = g.id ORDER BY g.uses DESC, g.at DESC`,
     [workspaceId, MAX_HABITS],
   );
   const values = await lastValuesOf(tx, rows.map((r) => r.id));
@@ -63,7 +67,8 @@ async function loadBankHabits(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Pr
   return rows.map((r) => ({ description: r.text, named: r.description, uses: 0, kind: r.kind, accountId: r.account_id, lastValues: values.get(r.id) ?? {}, last: r.last }));
 }
 
-export async function loadFillContext(tx: SqlExecutor, workspaceId: Id): Promise<FillContext> {
+/** `taxes: false`: sin los impuestos de siempre, para quien después pregunta solo por lo que va a anotar. */
+export async function loadFillContext(tx: SqlExecutor, workspaceId: Id, opts: { taxes?: boolean } = {}): Promise<FillContext> {
   const fields = await tx.all<FieldRecord>('SELECT * FROM fields WHERE workspace_id = ? ORDER BY sort_order, id', [workspaceId]);
   const options = await tx.all<FieldOptionRecord>(
     'SELECT o.* FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id',
@@ -74,6 +79,6 @@ export async function loadFillContext(tx: SqlExecutor, workspaceId: Id): Promise
     habits: [...(await loadHabits(tx, workspaceId)), ...(await loadBankHabits(tx, workspaceId))],
     fields: fields.map((f) => toField(f, options)),
     accounts: accounts.map((a) => ({ id: a.id, archivedAt: a.archived_at })),
-    taxes: await loadTaxDefaults(tx, new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t])), workspaceId),
+    ...(opts.taxes === false ? {} : { taxes: await loadTaxDefaults(tx, new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t])), workspaceId) }),
   };
 }

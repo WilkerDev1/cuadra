@@ -11,6 +11,7 @@ import fiscal008 from './008_fiscal.sql?raw';
 import fijos009 from './009_fijos.sql?raw';
 import mantenimiento010 from './010_mantenimiento.sql?raw';
 import asistente011 from './011_asistente.sql?raw';
+import rapidez012 from './012_rapidez.sql?raw';
 
 export interface Migration {
   readonly version: number;
@@ -30,6 +31,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 9, name: 'fijos', sql: fijos009 },
   { version: 10, name: 'mantenimiento', sql: mantenimiento010 },
   { version: 11, name: 'asistente', sql: asistente011 },
+  { version: 12, name: 'rapidez', sql: rapidez012 },
 ];
 
 /** Versión de esquema que espera esta compilación de la app. */

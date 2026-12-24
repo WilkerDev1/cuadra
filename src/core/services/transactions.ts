@@ -223,7 +223,7 @@ export interface TransactionsService {
   /** Los 500 conceptos más usados, con lo último que se hizo con cada uno. */
   habits(workspaceId: Id): Promise<Habit[]>;
   /** Todo lo que pide `autofill` para rellenar un movimiento de este espacio. Se lee una vez y vale para cada tecla. */
-  fillContext(workspaceId: Id): Promise<FillContext>;
+  fillContext(workspaceId: Id, opts?: { taxes?: boolean }): Promise<FillContext>;
   /** Interno-público: inserción masiva en UNA transacción SQL y UNA acción de historial.
    *  Lo usan batches, importCsv y demo. */
   createMany(input: CreateManyInput): Promise<Mutation<{ batchId: Id; ids: Id[] }>>;
@@ -1438,7 +1438,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     },
 
     habits: (workspaceId) => readTx(deps, (tx) => loadHabits(tx, workspaceId)),
-    fillContext: (workspaceId) => readTx(deps, (tx) => loadFillContext(tx, workspaceId)),
+    fillContext: (workspaceId, opts) => readTx(deps, (tx) => loadFillContext(tx, workspaceId, opts)),
 
     async createMany(input) {
       return mutate(deps, input.workspaceId, 'transactions.createMany', async (ctx) => {

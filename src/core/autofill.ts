@@ -19,7 +19,7 @@ import { fold } from './quicktext/text';
 import type { Confidence } from './quicktext/types';
 import { matchSchedules, type PendingDate } from './schedule-match';
 import { sharedWords, wordsOf } from './statements/match';
-import { usualTaxes, type TaxDefaults } from './tax-defaults';
+import { usualTaxes, type TaxDefaults, type TaxHint } from './tax-defaults';
 import { normalizeSearch } from './text';
 import type { AgendaItem, AppliesTo, DebtSummary, Field, FieldOption, FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleKind } from './types';
 
@@ -214,12 +214,8 @@ function usualCategory(contactId: Id, category: Field, kind: 'income' | 'expense
 
 // ── Impuestos ────────────────────────────────────────────────────────────────────────
 
-/**
- * Los impuestos de siempre para un movimiento tal como está puesto: su categoría, su persona y su comprobante. Lo mismo
- * para quien lo anota a mano, en lote o trayendo un archivo: nadie los calcula sobre un dato que no se ve.
- */
-export function taxesOf({ fields, taxes }: Pick<FillContext, 'fields' | 'taxes'>, kind: 'income' | 'expense', date: IsoDate | null, values: FieldValues): Id[] {
-  if (taxes === undefined) return [];
+/** Lo que se pregunta de impuestos sobre un movimiento tal como está puesto: su categoría, su persona y su comprobante. */
+export function taxHintOf(fields: readonly Field[], kind: 'income' | 'expense', date: IsoDate | null, values: FieldValues): TaxHint {
   const here = fieldsFor(fields, kind);
   const picked = (role: Field['role']) => {
     const id = here.find((f) => f.role === role && f.type === 'list')?.id;
@@ -228,8 +224,15 @@ export function taxesOf({ fields, taxes }: Pick<FillContext, 'fields' | 'taxes'>
   };
   const reference = here.find((f) => f.role === 'reference')?.id;
   const voucher = reference === undefined ? undefined : values[reference];
-  return usualTaxes(taxes, { direction: kind === 'income' ? 'in' : 'out', date, categoryOptionId: picked('category'), contactId: picked('contact'), voucher: voucher?.type === 'text' ? voucher.value : null });
+  return { direction: kind === 'income' ? 'in' : 'out', date, categoryOptionId: picked('category'), contactId: picked('contact'), voucher: voucher?.type === 'text' ? voucher.value : null };
 }
+
+/**
+ * Los impuestos de siempre de ese movimiento. Lo mismo para quien lo anota a mano, en lote o trayendo un archivo: nadie
+ * los calcula sobre un dato que no se ve.
+ */
+export const taxesOf = ({ fields, taxes }: Pick<FillContext, 'fields' | 'taxes'>, kind: 'income' | 'expense', date: IsoDate | null, values: FieldValues): Id[] =>
+  taxes === undefined ? [] : usualTaxes(taxes, taxHintOf(fields, kind, date, values));
 
 // ── Rellenar ─────────────────────────────────────────────────────────────────────────
 
