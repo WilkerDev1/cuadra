@@ -71,3 +71,17 @@ export function inPlace(now: readonly AttentionLine[], done: readonly AttentionL
   }
   return out;
 }
+
+/** Lo que se ve: lo que sigue pendiente y, en su sitio, lo que se está despidiendo. */
+export interface Shown {
+  lines: readonly AttentionLine[];
+  done: readonly AttentionLine[];
+}
+
+/**
+ * Se va lo que se despedía en `asked`. La animación cambia la lista un momento después de pedirlo: si en ese hueco
+ * llegó otra (se pospuso algo, entró un pago), manda la nueva, y la de antes no trae de vuelta lo que ya no está.
+ */
+export function sendOff(shown: Shown, asked: Shown): Shown {
+  return shown === asked ? { lines: shown.lines.filter((l) => !shown.done.includes(l)), done: [] } : shown;
+}
