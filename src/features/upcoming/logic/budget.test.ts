@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AgendaItem, BudgetMonth, BudgetProposal, BudgetRow, FieldOption } from '../../../core';
-import { aDay, barOf, byNeed, dayMarks, lenders, proposedRows, roughly, shareOf, shortOf, spentFilter, stillDue, toneOf, untouched } from './budget';
+import type { BudgetMonth, BudgetProposal, BudgetRow, FieldOption } from '../../../core';
+import { aDay, barOf, byNeed, dayMarks, lenders, proposedRows, roughly, shareOf, shortOf, spentFilter, toneOf, untouched } from './budget';
 
 const row = (label: string, state: BudgetRow['state'], used: number, committed = 0): BudgetRow => ({ label, state, amountMinor: 1000, usedMinor: used, committedMinor: committed }) as BudgetRow;
 const CAL = { monthStart: 1, weekStart: 1 } as const;
@@ -63,17 +63,6 @@ describe('los días bajo la barra', () => {
     expect(dayMarks({ amountMinor: 1_000, usedMinor: 0, committedMinor: 0, evenMinor: 700 }, 21, 30).map((m) => m.day)).toEqual([1, 8, 15, 21, 30]);
     expect(dayMarks({ amountMinor: 1_000, usedMinor: 0, committedMinor: 0, evenMinor: 1_000 }, 30, 30)).toEqual([{ day: 30, at: 1, today: true }]);
     expect(dayMarks({ amountMinor: 1_000, usedMinor: 0, committedMinor: 0, evenMinor: null }, null, 30)).toEqual([]);
-  });
-});
-
-describe('lo que falta por salir', () => {
-  const b = { field: { id: 'cat' }, out: { rows: [{ optionId: 'luz' }, { optionId: 'casa' }] } } as unknown as BudgetMonth;
-  const of = (id: string, optionId: string) => ({ id, values: { cat: { type: 'list' as const, optionId } } });
-  const due = (scheduleId: string | null, amountMinor: number, more: Partial<AgendaItem> = {}) => ({ source: 'schedule', kind: 'expense', scheduleId, amountMinor, ...more }) as AgendaItem;
-  it('solo lo de las categorías con tope, de más a menos', () => {
-    const items = [due('a', 50), due('b', 900), due('c', 700), due('a', 60, { kind: 'transfer' }), due('a', 70, { kind: 'income' }), due(null, 80, { source: 'debt' })];
-    expect(stillDue(items, [of('a', 'luz'), of('b', 'casa'), of('c', 'cine')], b).map((i) => i.amountMinor)).toEqual([900, 50]);
-    expect(stillDue(items, [of('a', 'luz')], { ...b, field: null })).toEqual([]);
   });
 });
 

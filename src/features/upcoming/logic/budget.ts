@@ -1,5 +1,5 @@
 // Presupuesto: cómo se lee cada categoría y qué movimientos hay detrás de su cifra.
-import { monthRange, paceOf, type AgendaItem, type BudgetMonth, type BudgetProposal, type BudgetRow, type BudgetSide, type FieldOption, type Id, type PeriodRules, type ScheduleView, type TxFilter, type UnbudgetedRow } from '../../../core';
+import { monthRange, paceOf, type BudgetMonth, type BudgetProposal, type BudgetRow, type BudgetSide, type FieldOption, type Id, type PeriodRules, type TxFilter, type UnbudgetedRow } from '../../../core';
 
 /** Qué parte del tope se fue y qué parte ya tiene dueño. */
 export function shareOf(r: Pick<BudgetRow, 'amountMinor' | 'usedMinor' | 'committedMinor'>): { value: number; pending: number } {
@@ -88,20 +88,6 @@ export function aDay(minor: number, minorDigits: number): number {
   if (whole < 1) return Math.max(0, minor);
   const unit = 10 ** (Math.max(0, Math.floor(Math.log10(whole)) - 1) + minorDigits);
   return Math.floor(minor / unit) * unit;
-}
-
-/** Los fijos que faltan por salir del mes en las categorías con tope, de más a menos. Lo anotado con fecha por venir ya es un movimiento. */
-export function stillDue(items: readonly AgendaItem[], schedules: readonly Pick<ScheduleView, 'id' | 'values'>[], b: Pick<BudgetMonth, 'field' | 'out'>): AgendaItem[] {
-  const field = b.field;
-  if (field === null) return [];
-  const capped = new Set(b.out.rows.map((r) => r.optionId));
-  const values = new Map(schedules.map((s) => [s.id, s.values[field.id]]));
-  return items
-    .filter((i) => {
-      const value = i.scheduleId === null ? undefined : values.get(i.scheduleId);
-      return i.source === 'schedule' && i.kind === 'expense' && value?.type === 'list' && capped.has(value.optionId);
-    })
-    .sort((a, z) => z.amountMinor - a.amountMinor);
 }
 
 export interface Lender {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { Cuadra } from '../index';
 import type { FieldValues, Id } from '../types';
-import { paceOf } from './budgets';
+import { paceOf, type BudgetDue } from './budgets';
 import { prng } from './ledger.fixture';
 import { codeOf, countRows } from './movements.testkit';
 
@@ -209,6 +209,59 @@ describe('gastado, comprometido y lo que queda', () => {
     const m = await month();
     const t = await c.queries.totals(ws, { period: { preset: 'this_month' } });
     expect(m.in.usedMinor + m.in.unbudgetedMinor - m.out.usedMinor - m.out.unbudgetedMinor).toBe(t.inMinor - t.outMinor);
+  });
+});
+
+describe('«Por salir»: la cifra y su lista', () => {
+  /** Lo que la lista suma a un lado: lo que va en el otro sentido resta. */
+  const listed = (side: 'in' | 'out', due: readonly BudgetDue[]) => due.reduce((n, d) => n + ((d.kind === 'income') === (side === 'in') ? d.amountMinor : -d.amountMinor), 0);
+  const fixed = (label: string, amountMinor: number, startDate: string, kind: 'income' | 'expense' = 'expense') =>
+    c.schedules.create({ workspaceId: ws, kind, accountId: bank, amountMinor, description: `Fijo ${label} ${amountMinor}`, values: values(label), rule: { freq: 'month', startDate, every: 1 }, mode: 'confirm' });
+
+  it('lista lo anotado con fecha por venir junto a los fijos, de más a menos', async () => {
+    await cap('Comida', 20_000);
+    await spend('Comida', 1_500, '2026-06-20');
+    await spend('Luz', 9_999, '2026-06-20'); // sin tope: ni en la cifra ni en la lista
+    await fixed('Comida', 2_000, '2026-06-28');
+    const { out } = await month();
+    expect(out.due.map((d) => [d.description, d.date, d.amountMinor, d.transactionId === null])).toEqual([
+      ['Fijo Comida 2000', '2026-06-28', 2_000, true],
+      ['Comida 1500', '2026-06-20', 1_500, false],
+    ]);
+    expect(out.committedMinor).toBe(3_500);
+  });
+
+  it('suman lo mismo siempre, con devoluciones, anulados, transferencias, pausas y categorías fusionadas', async () => {
+    const cash = (await c.accounts.create({ workspaceId: ws, name: 'Efectivo', type: 'cash' })).value.id;
+    const next = prng(7);
+    const pick = <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
+    const labels = ['Comida', 'Luz', 'Ventas', 'Varios'] as const;
+    const day = () => `2026-${pick(['06', '07'])}-${String(1 + Math.floor(next() * 28)).padStart(2, '0')}`;
+    await cap('Comida', 10_000);
+    await cap('Ventas', 5_000);
+    await c.budgets.set(ws, { optionId: o['Varios']!, direction: 'out', amountMinor: 500 });
+    await c.budgets.set(ws, { optionId: o['Varios']!, direction: 'in', amountMinor: 500 });
+    for (let i = 0; i < 90; i += 1) {
+      const made = await tx(pick(['income', 'expense'] as const), pick([...labels, null]), 1 + Math.floor(next() * 9_000), day());
+      if (next() < 0.1) await c.transactions.void(made.value.id);
+    }
+    await c.transactions.createTransfer({ fromAccountId: bank, toAccountId: cash, amountMinor: 4_000, date: '2026-06-22', description: 'Retiro', values: values('Comida') });
+    for (let i = 0; i < 12; i += 1) {
+      const made = await fixed(pick(labels), 1 + Math.floor(next() * 3_000), day(), pick(['income', 'expense', 'expense'] as const));
+      if (i % 5 === 0) await c.schedules.pause(made.value.id);
+    }
+    await c.fields.mergeOptions(o['Luz']!, o['Comida']!);
+    let checked = 0;
+    for (const m of ['2026-05', '2026-06', '2026-07']) {
+      const b = await month(m);
+      for (const side of ['out', 'in'] as const) {
+        const { rows, due, committedMinor } = b[side];
+        expect(listed(side, due)).toBe(committedMinor);
+        for (const r of rows) expect(listed(side, due.filter((d) => d.optionId === r.optionId))).toBe(r.committedMinor);
+        checked += due.length;
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
   });
 });
 

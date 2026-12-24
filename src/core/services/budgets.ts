@@ -12,7 +12,7 @@ import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type BudgetLineRecord, type FieldOptionRecord, type FieldRecord } from '../sql/rows';
-import type { Direction, Id, IsoDate, Minor, Mutation } from '../types';
+import type { AgendaItem, Direction, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { agendaItems, loadUpcoming } from './schedules';
@@ -66,11 +66,23 @@ export interface UnbudgetedRow {
   committedMinor: Minor;
 }
 
+/** Una partida de lo comprometido: un fijo sin registrar o un movimiento ya anotado con fecha por venir. */
+export interface BudgetDue
+  extends Pick<AgendaItem, 'key' | 'description' | 'amountMinor' | 'amountIsEstimate' | 'accountId' | 'toAccountId' | 'debtId' | 'contactId' | 'san' | 'scheduleId' | 'transactionId'> {
+  optionId: Id;
+  /** La del movimiento, o la que tocaba el fijo. */
+  date: IsoDate;
+  /** En el sentido contrario al de su lado, resta. */
+  kind: 'income' | 'expense';
+}
+
 export interface BudgetSide {
   /** Suma de los topes, y lo usado, comprometido y restante de esas categorías. */
   amountMinor: Minor;
   usedMinor: Minor;
   committedMinor: Minor;
+  /** Las partidas que suman `committedMinor`, de más a menos. */
+  due: BudgetDue[];
   remainingMinor: Minor;
   /** Cómo acabaría el mes, sumando el de cada una; null si aún no lo dice ninguna. */
   projectedMinor: Minor | null;
@@ -254,30 +266,50 @@ function flowOf(flows: Flows, optionId: Id | null, direction: Direction): Flow {
   return both[direction];
 }
 
-/** Lo que se movió en un rango, en una sentencia. Lo fechado después de hoy va a comprometido. */
-async function loadFlows(tx: SqlExecutor, ws: WorkspaceContext, fieldId: Id | null, range: { from: IsoDate; to: IsoDate }, today: IsoDate): Promise<Flows> {
-  const rows = await tx.all<{ option_id: string | null; direction: Direction; future: number; fixed: number; minor: number; n: number }>(
-    `SELECT v.value_option_id AS option_id, t.direction, t.date > ? AS future,
+/** Lo que aún no ha pasado, partida a partida, con el lado en que se movería. optionId null: sin categoría. */
+type Pending = Omit<BudgetDue, 'optionId' | 'kind'> & { optionId: Id | null; direction: Direction };
+
+/** El único sitio donde crece lo comprometido: así la cifra y su lista salen de las mismas partidas. */
+function commit(flows: Flows, pending: Pending[], item: Pending): void {
+  const flow = flowOf(flows, item.optionId, item.direction);
+  flow.committed = Money.add(flow.committed, item.amountMinor);
+  pending.push(item);
+}
+
+/** Lo que se movió en un rango. Hasta hoy va sumado en una sentencia; lo fechado después, uno a uno a comprometido. */
+async function loadFlows(tx: SqlExecutor, ws: WorkspaceContext, fieldId: Id | null, range: { from: IsoDate; to: IsoDate }, today: IsoDate): Promise<{ flows: Flows; pending: Pending[] }> {
+  const from = `FROM transactions t LEFT JOIN transaction_field_values v ON v.transaction_id = t.id AND v.field_id = ?
+     WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND t.date BETWEEN ? AND ?`;
+  const params = [fieldId ?? '', ws.workspace.id, range.from, range.to, today];
+  const past = await tx.all<{ option_id: string | null; direction: Direction; fixed: number; minor: number; n: number }>(
+    `SELECT v.value_option_id AS option_id, t.direction,
        EXISTS (SELECT 1 FROM schedule_occurrences s WHERE s.transaction_id = t.id) AS fixed, SUM(t.amount_minor) AS minor, COUNT(*) AS n
-     FROM transactions t LEFT JOIN transaction_field_values v ON v.transaction_id = t.id AND v.field_id = ?
-     WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND t.date BETWEEN ? AND ?
-     GROUP BY 1, 2, 3, 4`,
-    [today, fieldId ?? '', ws.workspace.id, range.from, range.to],
+     ${from} AND t.date <= ?
+     GROUP BY 1, 2, 3`,
+    params,
   );
   const flows: Flows = new Map();
-  for (const r of rows) {
+  for (const r of past) {
     const flow = flowOf(flows, r.option_id === null ? null : canonical(ws, r.option_id), r.direction);
     const minor = Number(r.minor);
-    if (Number(r.future) === 1) flow.committed = Money.add(flow.committed, minor);
-    else {
-      flow.used = Money.add(flow.used, minor);
-      if (Number(r.fixed) === 0) {
-        flow.loose = Money.add(flow.loose, minor);
-        flow.looseCount += Number(r.n);
-      }
+    flow.used = Money.add(flow.used, minor);
+    if (Number(r.fixed) === 0) {
+      flow.loose = Money.add(flow.loose, minor);
+      flow.looseCount += Number(r.n);
     }
   }
-  return flows;
+  const ahead = await tx.all<{ id: string; option_id: string | null; direction: Direction; account_id: string; minor: number; date: string; description: string }>(
+    `SELECT t.id, v.value_option_id AS option_id, t.direction, t.account_id, t.amount_minor AS minor, t.date, t.description ${from} AND t.date > ?`,
+    params,
+  );
+  const pending: Pending[] = [];
+  for (const r of ahead) {
+    commit(flows, pending, {
+      key: `t:${r.id}`, optionId: r.option_id === null ? null : canonical(ws, r.option_id), direction: r.direction, date: r.date, description: r.description,
+      amountMinor: Number(r.minor), amountIsEstimate: false, accountId: r.account_id, toAccountId: null, debtId: null, scheduleId: null, transactionId: r.id,
+    });
+  }
+  return { flows, pending };
 }
 
 const minus = (a: Flow, b: Flow): Flow => ({
@@ -318,15 +350,18 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
       const ws = st?.ws ?? (await loadWorkspaceContext(tx, workspaceId));
       const field = categoryField(ws);
       const caps = capsOf(ws, field === null ? [] : await loadLines(tx, workspaceId), key);
-      const flows = await loadFlows(tx, ws, field?.id ?? null, { from, to }, today);
+      const { flows, pending } = await loadFlows(tx, ws, field?.id ?? null, { from, to }, today);
       if (st !== null) {
         const schedules = new Map(st.schedules.map((s) => [s.id, s]));
         for (const it of await agendaItems(tx, st, { from, to })) {
           // Lo anotado con fecha por venir ya está arriba, y una deuda no tiene categoría hasta que se paga.
           if (it.source !== 'schedule' || it.kind === 'transfer' || it.reason === 'paused') continue;
           const value = field === null ? undefined : schedules.get(it.scheduleId!)?.values[field.id];
-          const flow = flowOf(flows, value?.type === 'list' ? canonical(ws, value.optionId) : null, it.kind === 'income' ? 'in' : 'out');
-          flow.committed = Money.add(flow.committed, it.amountMinor);
+          commit(flows, pending, {
+            key: it.key, optionId: value?.type === 'list' ? canonical(ws, value.optionId) : null, direction: it.kind === 'income' ? 'in' : 'out', date: it.dueDate, description: it.description,
+            amountMinor: it.amountMinor, amountIsEstimate: it.amountIsEstimate, accountId: it.accountId, toAccountId: it.toAccountId, debtId: it.debtId,
+            scheduleId: it.scheduleId, transactionId: null, ...(it.contactId === undefined ? {} : { contactId: it.contactId }), ...(it.san === undefined ? {} : { san: it.san }),
+          });
         }
       }
       const current = from <= today && today <= to;
@@ -358,11 +393,16 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
         side.amountMinor = Money.add(side.amountMinor, row.amountMinor);
         side.usedMinor = Money.add(side.usedMinor, row.usedMinor);
         side.committedMinor = Money.add(side.committedMinor, row.committedMinor);
+        // Las de su categoría: las de su lado y, si el otro no tiene cifra propia, las que le restan.
+        for (const { direction: way, optionId: of, ...item } of pending) {
+          if (of === row.optionId && (way === direction || !caps.has(`${way}:${of}`))) side.due.push({ ...item, optionId: of, kind: way === 'in' ? 'income' : 'expense' });
+        }
         side.remainingMinor = Money.add(side.remainingMinor, row.remainingMinor);
       }
       const order = (id: Id): number => ws.options.get(id)?.sort_order ?? 0;
       for (const side of Object.values(sides)) {
         Object.assign(side, sidePace(side.rows));
+        side.due.sort((a, b) => b.amountMinor - a.amountMinor || (a.date < b.date ? -1 : a.date > b.date ? 1 : a.key < b.key ? -1 : 1));
         side.rows.sort((a, b) => order(a.optionId) - order(b.optionId) || (a.optionId < b.optionId ? -1 : 1));
         side.unbudgeted.sort((a, b) => Number(a.optionId === null) - Number(b.optionId === null) || b.usedMinor - a.usedMinor || b.committedMinor - a.committedMinor);
       }
@@ -488,7 +528,7 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
         const used = new Map<Id, Minor[]>();
         for (const m of months) {
           const days = monthRange(m, rules);
-          for (const s of sidesOf(await loadFlows(tx, ws, field.id, days, addDays(days.to, 1)), capsOf(ws, lines, m))) {
+          for (const s of sidesOf((await loadFlows(tx, ws, field.id, days, addDays(days.to, 1))).flows, capsOf(ws, lines, m))) {
             if (s.optionId === null || s.direction !== direction || s.flow.used <= 0) continue;
             used.set(s.optionId, [...(used.get(s.optionId) ?? []), s.flow.used]);
           }
@@ -515,7 +555,7 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
   };
 }
 
-const emptySide = (): BudgetSide => ({ amountMinor: 0, usedMinor: 0, committedMinor: 0, remainingMinor: 0, projectedMinor: null, perDayMinor: null, evenMinor: null, rows: [], unbudgetedMinor: 0, unbudgeted: [] });
+const emptySide = (): BudgetSide => ({ amountMinor: 0, usedMinor: 0, committedMinor: 0, due: [], remainingMinor: 0, projectedMinor: null, perDayMinor: null, evenMinor: null, rows: [], unbudgetedMinor: 0, unbudgeted: [] });
 
 /** El valor de en medio, con los meses en cero incluidos: lo que solo pasó una vez no es de todos los meses. */
 function median(values: Minor[]): Minor {
