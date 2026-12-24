@@ -40,7 +40,7 @@ Archivos: `src/features/import`, `src/core/services/importCsv.ts`, `docs/guia`.
 
 Que se entienda a la primera, se vea quien se vea delante de la pantalla.
 
-- Recorrer la app entera solo con teclado, con lector de pantalla y con la letra al 200 %.
+- Recorrer la app entera solo con teclado y con lector de pantalla.
 - Leer todos los textos en voz alta y quitar lo que sobra. Si una pantalla necesita una explicación, el problema es la pantalla.
 - Mantener la guía al día con la app.
 
