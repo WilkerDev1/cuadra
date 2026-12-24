@@ -44,7 +44,13 @@ export function Balance({ desk, editable, onFix, onFinish, onPart }: BalanceProp
   const bank = stated(v.closingMinor, card);
   const squared = stated(v.reconciledMinor, card);
   const gap = Math.abs(v.differenceMinor);
-  const sign = v.differenceMinor < 0 ? -1 : 1;
+  // Hacia qué lado, frente a lo cuadrado. En una tarjeta menos saldo es más deuda.
+  const side = v.differenceMinor > 0 ? (card ? 'owedLess' : 'more') : card ? 'owedMore' : 'less';
+  const why = canAsk ? (
+    <Button variant="on-forest" size="sm" className={cx('rec-why', open && 'is-open')} icon={ChevronDown} aria-expanded={open} aria-controls={listId} onClick={() => setAsked(!open)}>
+      {t('reconciliation.why')}
+    </Button>
+  ) : null;
 
   return (
     <>
@@ -54,15 +60,16 @@ export function Balance({ desk, editable, onFix, onFinish, onPart }: BalanceProp
           label={t('reconciliation.gap')}
           minor={gap}
           currency={currency}
-          {...(canAsk && v.differenceMinor !== 0
+          {...(v.differenceMinor !== 0
             ? {
                 meta: (
-                  <Button variant="on-forest" size="sm" className={cx('rec-why', open && 'is-open')} icon={ChevronDown} aria-expanded={open} aria-controls={listId} onClick={() => setAsked(!open)}>
-                    {t('reconciliation.why')}
-                  </Button>
+                  <>
+                    <span>{t(`reconciliation.bank.${side}`)}</span>
+                    {why}
+                  </>
                 ),
               }
-            : v.differenceMinor === 0 && !v.ready && v.pendingLines > 0
+            : !v.ready && v.pendingLines > 0
               ? { meta: t('reconciliation.linesLeft', { count: v.pendingLines }) }
               : {})}
         >
@@ -106,7 +113,7 @@ export function Balance({ desk, editable, onFix, onFinish, onPart }: BalanceProp
               ))}
               {parts.map((p) => (
                 <div role="listitem" key={p.code}>
-                  <ListItem title={t(`reconciliation.part.${p.code}`, { count: p.count })} trailing={<AmountText minor={p.amountMinor * sign} currency={currency} neutral />} onOpen={() => onPart(p.code)} chevron wrap />
+                  <ListItem title={t(`reconciliation.part.${p.code}`, { count: p.count })} trailing={<AmountText minor={p.amountMinor} currency={currency} neutral />} onOpen={() => onPart(p.code)} chevron wrap />
                 </div>
               ))}
             </List>

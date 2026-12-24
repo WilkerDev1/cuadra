@@ -25,7 +25,7 @@ export function useChecks(accountId: Id): Check[] | undefined {
   return useMemo(() => (counts === undefined || statements === undefined ? undefined : checksOf(counts, statements)), [counts, statements]);
 }
 
-export function CheckList({ checks, label }: { checks: readonly Check[]; label: string }) {
+export function CheckList({ checks, card = false, label }: { checks: readonly Check[]; card?: boolean; label: string }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -37,6 +37,8 @@ export function CheckList({ checks, label }: { checks: readonly Check[]; label: 
       {checks.map((c) => {
         const kind = c.kind === 'count' ? 'count' : 'reconciliation';
         const to = entityPath(ws, kind, c.id);
+        // En una tarjeta el saldo del banco es deuda: en positivo y dicho, como en la conciliación.
+        const owed = card && c.kind === 'statement' && c.amountMinor < 0;
         return (
           <div role="listitem" key={c.id}>
             <ListItem
@@ -47,9 +49,10 @@ export function CheckList({ checks, label }: { checks: readonly Check[]; label: 
                   {t(c.kind === 'count' ? 'accounts.check.on' : 'accounts.check.through', { date: formatShortDate(c.date, today) })}
                   {' · '}
                   <span className={c.warn ? 'acc-warn' : undefined}>{t(`accounts.check.${c.outcome}`, { amount: money(Math.abs(c.differenceMinor)) })}</span>
+                  {owed ? ` · ${t('reconciliation.done.owed')}` : null}
                 </>
               }
-              trailing={<AmountText minor={c.amountMinor} currency={currency} neutral />}
+              trailing={<AmountText minor={owed ? -c.amountMinor : c.amountMinor} currency={currency} neutral />}
               {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
             />
           </div>

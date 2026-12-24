@@ -168,7 +168,7 @@ function Account({ account }: { account: AccountWithBalance }) {
                     </a>
                   ) : null}
                 </div>
-                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} label={t('accounts.checks.title')} />
+                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} card={type === 'card'} label={t('accounts.checks.title')} />
               </section>
             )}
           </div>

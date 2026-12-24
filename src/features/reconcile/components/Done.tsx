@@ -9,7 +9,7 @@ import { PaperView } from '../../../app/paper/PaperView';
 import { paperWords } from '../../../app/paper/sheet';
 import { useMoment } from '../../../app/moments';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
-import type { StatementView } from '../../../core';
+import { toIsoDate, type StatementView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatShortDate } from '../../../i18n/format';
 import { Button, HeroAmount, LongList, Stamp } from '../../../ui';
@@ -32,6 +32,8 @@ export function Done({ view: v }: { view: StatementView }) {
   const play = useMoment('statement_done', id) === 'play';
   const bank = stated(closingMinor, desk.card);
   const day = formatDate(throughDate);
+  // De una tarjeta se dice que la cifra es deuda. `doneAt` es un instante: su día es el de aquí, no el de UTC.
+  const said = [...(bank.owed ? [t('reconciliation.done.owed')] : []), ...(doneAt === null ? [] : [t('reconciliation.done.at', { date: formatDate(toIsoDate(new Date(doneAt))) })])].join(' · ');
 
   const matched = v.lines.filter((l) => l.state === 'matched');
   const ignored = v.lines.filter((l) => l.state === 'ignored');
@@ -50,7 +52,7 @@ export function Done({ view: v }: { view: StatementView }) {
     <div className="rec">
       <Head title={t('reconciliation.titleDone', { name: v.accountName })} to={accountOf(v)} actions={<ExportButton source={source} />} />
       <Paused desk={desk} />
-      <HeroAmount className="rec-hero rec-hero--done" label={t('reconciliation.done.through', { date: day })} minor={bank.minor} currency={currency} {...(doneAt === null ? {} : { meta: t('reconciliation.done.at', { date: formatDate(doneAt.slice(0, 10)) }) })}>
+      <HeroAmount className="rec-hero rec-hero--done" label={t('reconciliation.done.through', { date: day })} minor={bank.minor} currency={currency} {...(said === '' ? {} : { meta: said })}>
         <Stamp play={play} delay={350} size="4.5rem" />
       </HeroAmount>
       {desk.paused !== null || block === undefined ? null : (
