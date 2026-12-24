@@ -6,6 +6,7 @@ import type { Field, FieldRole } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useAsked } from '../../../app/data/useAsked';
 import { useReversible } from '../../../app/data/useReversible';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
@@ -51,6 +52,8 @@ function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; b
       await cuadra.fields.update(field.id, patch);
       return () => cuadra.fields.update(field.id, before);
     }, toast);
+  const { refetch } = useFields({ includeInactive: true });
+  const listed = useAsked((_: 'showInList', showInList: boolean) => save({ showInList }), refetch);
   const remove = async () => {
     setDeleting(false);
     // Se preguntó antes: borrar lo que nunca se usó no ofrece deshacer.
@@ -88,7 +91,7 @@ function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; b
           value={field.appliesTo}
           onChange={(appliesTo) => void save({ appliesTo })}
         />
-        <SwitchRow title={t('field.showInList')} checked={field.showInList} onChange={(showInList) => void save({ showInList })} />
+        <SwitchRow title={t('field.showInList')} checked={listed.shown('showInList', field.showInList)} onChange={(on) => void listed.ask('showInList', on)} />
         {roles.length === 0 ? null : (
           <ControlRow title={t('field.role')}>
             <Select

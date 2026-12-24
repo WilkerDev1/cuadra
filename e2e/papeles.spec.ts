@@ -31,6 +31,13 @@ async function openNew(page: Page, ws: string) {
   await go(page, `/e/${ws}/nuevo?tipo=salida`);
   await expect(page.locator('[data-receipt]').first()).toBeAttached();
 }
+/** Cierra la hoja sin guardar. Mientras se va, sigue ahí: abrir la siguiente antes cerraría la nueva. */
+async function discard(page: Page) {
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+  await form.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await form.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+  await expect(form).toBeHidden();
+}
 async function addPhoto(page: Page, invoice: Invoice, name = 'factura.png') {
   await page.locator('[data-receipt]').first().setInputFiles({ name, mimeType: 'image/png', buffer: await invoicePhoto(page.context(), invoice) });
 }
@@ -815,8 +822,7 @@ test(`con un aviso bajo la factura, las categorías no quedan debajo de las tecl
   // Con otra cosa ya escrita.
   if (size !== undefined) {
     // En un teléfono bajo caben un aviso y lo demás: este se prueba con la hoja limpia, sin el borrador del primero.
-    await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
-    await page.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+    await discard(page);
   }
   await openNew(page, colmado);
   await keypad(page, '75');
@@ -825,8 +831,7 @@ test(`con un aviso bajo la factura, las categorías no quedan debajo de las tecl
   await settled();
   if (size !== undefined) {
     // Sin ningún aviso, que es lo de cada día: tampoco.
-    await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
-    await page.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+    await discard(page);
     await openNew(page, colmado);
     await addPhoto(page, { voucher: 'E310000000473', total: '1,250.00', date: ago(0) });
     await expect(readFrom(page, 'E310000000473')).toBeVisible();

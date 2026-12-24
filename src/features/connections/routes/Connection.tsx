@@ -4,6 +4,7 @@ import { Navigate, useParams } from 'react-router';
 import { agentLink, hasAgentLink } from '../../../app/data/agentLink';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { usePushToast, useWorkspaces } from '../../../app/data/hooks';
+import { useAsked } from '../../../app/data/useAsked';
 import { useReversible } from '../../../app/data/useReversible';
 import { useGo } from '../../../app/registry/navigation';
 import { SettingGroup, SettingsPage, SwitchRow } from '../../../app/settings';
@@ -64,15 +65,17 @@ function Spaces({ connection: c, live }: { connection: Connection; live: boolean
   const all = useWorkspaces({ includeArchived: true }).data ?? [];
   // Los archivados, solo si los tiene: no se ofrecen, pero se dice que siguen dados.
   const shown = all.filter((w: WorkspaceSummary) => c.spaces.includes(w.id) || (live && w.archivedAt === null));
-  const save = (spaces: readonly string[]) =>
-    void reversible(
+  const { refetch } = useConnections();
+  const asked = useAsked((_: 'spaces', spaces: readonly string[]) =>
+    reversible(
       async () => {
         const before = c.spaces;
         await cuadra.connections.setSpaces(c.id, spaces);
         return () => cuadra.connections.setSpaces(c.id, before);
       },
       { key: 'connections.detail.spacesSaved', params: { name: c.name }, about: `connections:${c.id}` },
-    );
+    ), refetch);
+  const given = asked.shown('spaces', c.spaces);
   if (!live) {
     return (
       <SettingGroup title={t('connections.detail.read')}>
@@ -85,8 +88,8 @@ function Spaces({ connection: c, live }: { connection: Connection; live: boolean
   return (
     <SettingGroup title={t('connections.detail.spaces')}>
       {shown.map((w) => {
-        const on = c.spaces.includes(w.id);
-        const last = on && c.spaces.length === 1;
+        const on = given.includes(w.id);
+        const last = on && given.length === 1;
         return (
           <SwitchRow
             key={w.id}
@@ -95,7 +98,7 @@ function Spaces({ connection: c, live }: { connection: Connection; live: boolean
             className="cx-spacerow"
             checked={on}
             disabled={last}
-            onChange={(next) => save(next ? [...c.spaces, w.id] : c.spaces.filter((id) => id !== w.id))}
+            onChange={(next) => void asked.ask('spaces', next ? [...given, w.id] : given.filter((id) => id !== w.id))}
           />
         );
       })}
