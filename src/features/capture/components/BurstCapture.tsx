@@ -23,7 +23,7 @@ import { defaultBatchLabel, isNotSaved, useSaveBatch } from './useSaveBatch';
 
 type Draft = CaptureDrafts['keypad'];
 
-export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: { initialAccountId: Id; initialKind: EntryKind; draft?: Draft; onDraft: (draft: Draft) => void }) {
+export function BurstCapture({ initialAccountId, initialKind, draft, onDraft, beforeSave }: { initialAccountId: Id; initialKind: EntryKind; draft?: Draft; onDraft: (draft: Draft) => void; beforeSave: () => Promise<void> }) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const today = useToday();
@@ -153,6 +153,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
     const sent = lines;
     const reasons = (errors: ReadonlyArray<{ index: number; error: string }>) => new Map(errors.map((e) => [sent[e.index]!.id, e.error]));
     try {
+      await beforeSave();
       const { value } = await save.mutateAsync({
         workspaceId: ws,
         accountId,
@@ -162,6 +163,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
         rows: toCaptureRows(sent),
         controlTotalMinor: controlMinor,
         acceptControlMismatch: true,
+        draft: { slot: 'keypad', rows: sent.map((_, i) => i) },
       });
       // Solo sale lo que se guardó.
       const saved = new Set(value.savedRowIndexes.map((i) => sent[i]!.id));

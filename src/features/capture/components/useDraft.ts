@@ -8,6 +8,8 @@ export interface DraftBox {
   found: CaptureDrafts;
   /** Lo que hay ahora en una de las dos formas; `undefined`: nada, el lote se guardó o se descartó. */
   keep: <K extends keyof CaptureDrafts>(slot: K, draft: CaptureDrafts[K] | undefined) => void;
+  /** Escribe ya lo último: antes de guardar, para que lo que se quite del borrador sea lo que se manda. */
+  flush: () => Promise<void>;
 }
 
 const WAIT = 400;
@@ -19,6 +21,7 @@ export function useDrafts(ws: Id): DraftBox | null {
   const now = useRef<CaptureDrafts>({});
   const written = useRef('{}');
   const timer = useRef<number | undefined>(undefined);
+  const writing = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let live = true;
@@ -37,19 +40,23 @@ export function useDrafts(ws: Id): DraftBox | null {
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     const text = JSON.stringify(now.current);
-    if (text === written.current) return;
+    if (text === written.current) return writing.current;
     written.current = text;
     // No poder guardar el borrador no estorba a quien está anotando: el lote sigue en pantalla.
-    void settings.setWs(ws, 'capture.draft', now.current).catch(() => undefined);
+    writing.current = settings.setWs(ws, 'capture.draft', now.current).then(
+      () => undefined,
+      () => undefined,
+    );
+    return writing.current;
   }, [settings, ws]);
 
   // Salir de la pantalla, cambiar de app o apagar el teléfono: lo último escrito ya está guardado.
   useEffect(() => {
-    const away = () => document.visibilityState === 'hidden' && flush();
+    const away = () => void (document.visibilityState === 'hidden' && flush());
     document.addEventListener('visibilitychange', away);
     return () => {
       document.removeEventListener('visibilitychange', away);
-      flush();
+      void flush();
     };
   }, [flush]);
 
@@ -60,10 +67,10 @@ export function useDrafts(ws: Id): DraftBox | null {
       else next[slot] = draft;
       now.current = next;
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, WAIT);
+      timer.current = window.setTimeout(() => void flush(), WAIT);
     },
     [flush],
   );
 
-  return found === null ? null : { found, keep };
+  return found === null ? null : { found, keep, flush };
 }

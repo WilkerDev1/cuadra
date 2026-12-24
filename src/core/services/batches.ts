@@ -36,6 +36,8 @@ export interface CaptureInput {
   controlTotalMinor?: Minor | null;
   acceptControlMismatch?: boolean;
   label?: string;
+  /** El borrador de donde salen las filas: lo guardado se quita de él en la misma transacción (`BatchInput.draft`). */
+  draft?: NonNullable<BatchInput['draft']>;
 }
 export type CaptureRowError = { index: number; error: ErrorCode | MoneyParseError };
 export type CaptureResult =

@@ -80,9 +80,9 @@ export function Component() {
           {reading !== null && fromText ? null : (
             <div className={reading === null ? 'cap-part' : 'cap-part cap-part--away'}>
               {compact ? (
-                <BurstCapture initialAccountId={accountId} initialKind={kind} onDraft={keepKeypad} {...(drafts.found.keypad === undefined ? {} : { draft: drafts.found.keypad })} />
+                <BurstCapture initialAccountId={accountId} initialKind={kind} onDraft={keepKeypad} beforeSave={drafts.flush} {...(drafts.found.keypad === undefined ? {} : { draft: drafts.found.keypad })} />
               ) : (
-                <GridCapture initialAccountId={accountId} initialKind={kind} onDraft={keepGrid} {...(drafts.found.grid === undefined ? {} : { draft: drafts.found.grid })} />
+                <GridCapture initialAccountId={accountId} initialKind={kind} onDraft={keepGrid} beforeSave={drafts.flush} {...(drafts.found.grid === undefined ? {} : { draft: drafts.found.grid })} />
               )}
             </div>
           )}
@@ -92,7 +92,7 @@ export function Component() {
   );
 }
 
-function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initialAccountId: Id; initialKind: EntryKind; draft?: Draft; onDraft: (draft: Draft) => void }) {
+function GridCapture({ initialAccountId, initialKind, draft, onDraft, beforeSave }: { initialAccountId: Id; initialKind: EntryKind; draft?: Draft; onDraft: (draft: Draft) => void; beforeSave: () => Promise<void> }) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const today = useToday();
@@ -194,8 +194,12 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
     saving.current = true;
     setConfirm(null);
     const sent = rows;
+    // Dónde está cada fila en el borrador, que no lleva las vacías.
+    let at = 0;
+    const inDraft = sent.map((row) => (isRowBlank(row) ? -1 : at++));
     try {
-      const r = await save.mutateAsync({ ...input, acceptControlMismatch: true });
+      await beforeSave();
+      const r = await save.mutateAsync({ ...input, acceptControlMismatch: true, draft: { slot: 'grid', rows: inDraft } });
       const saved = new Set(r.value.savedRowIndexes.map((i) => sent[i]!.id));
       const rest = keepUnsaved(latest.current, saved, makeId);
       const kept = rest.filter((row) => !isRowBlank(row)).length;
