@@ -2576,6 +2576,11 @@ cuadra.subscribe((e) => {
 
 Configuración del `QueryClient`: `staleTime: Infinity` (los datos solo cambian por eventos propios), `retry: 0` (los errores de dominio no se reintentan), `networkMode: 'always'` (no hay red).
 
+Con esa configuración, una tabla sin declarar o sin avisar deja la pantalla con lo de antes. Las dos cosas se comprueban solas:
+
+- **Lecturas** (`src/test/queryTables.test.ts`): ejecuta todas las consultas contra libros con de todo y compara las tablas del SQL con las declaradas. Cada consulta tiene nombre en `queryDefs.ts` o en el `data.ts` de su feature (un grupo `…Defs`); ninguna se escribe dentro de un componente. Las listas van por temas, y lo que solo mira un criterio del filtro se declara solo con ese criterio puesto (`filteredTables`), para no releer de más.
+- **Escrituras** (`src/test/tablesWritten.ts`, puesto por `setup.ts` en todas las pruebas): cada guardado tiene que avisar (`ctx.touch`) de todas las tablas que cambia.
+
 Hooks compartidos (`src/app/data/hooks.ts`, dueños: shell), los únicos que varias features usan:
 
 ```ts
