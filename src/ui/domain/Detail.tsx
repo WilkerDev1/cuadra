@@ -18,10 +18,10 @@ export interface DetailAction {
 export interface DetailProps {
   /** El distintivo del tipo: `KindBadge iconOnly`, `SpaceMark`, un icono de cuenta. */
   badge?: ReactNode;
-  /** La cara de quien es: `PersonMark size="lg"`. Con ella el nombre va arriba, a su lado, y la cifra debajo. */
+  /** La cara de quien es o de lo que es: `PersonMark size="lg"`, `CategoryMark size="lg"`, `KindBadge size="mark"`. Con ella el nombre va arriba, a su lado, y la cifra debajo. */
   face?: ReactNode;
-  /** «Salida», «Factura», «Persona». */
-  kind: ReactNode;
+  /** «Factura», «Persona». Con `face` va bajo el nombre; si no hay nada que añadir, no se pasa. */
+  kind?: ReactNode;
   /** «n.º 1284», «B0100000043». */
   code?: ReactNode;
   /** El nombre propio: el concepto, la persona. */
@@ -49,11 +49,13 @@ export function Detail({ badge, face, kind, code, title, amount, stamp, meta, ac
     <article className="ui-detail" aria-labelledby={titleId}>
       <header className="ui-detail__head" data-face={face !== undefined || undefined}>
         {face}
-        <p className="ui-detail__kind">
-          {badge}
-          <span>{kind}</span>
-          {code === undefined ? null : <span className="ui-detail__code num">{code}</span>}
-        </p>
+        {kind === undefined ? null : (
+          <p className="ui-detail__kind">
+            {badge}
+            <span>{kind}</span>
+            {code === undefined ? null : <span className="ui-detail__code num">{code}</span>}
+          </p>
+        )}
         {amount === undefined ? null : (
           <div className="ui-detail__amount">
             {amount}
@@ -100,16 +102,21 @@ export interface DetailRow {
   value: ReactNode;
   /** A dónde lleva: la cuenta, la persona, la categoría filtrada (`#/e/…`, de `hrefOf`). */
   href?: string;
+  /** Largo de leer (una nota): con `columns`, la fila entera. */
+  wide?: boolean;
 }
 
-/** Los datos, de dos en dos: etiqueta y valor. Lo que lleva a algún sitio es un enlace en toda la fila. */
-export function DetailData({ rows, label }: { rows: readonly DetailRow[]; label?: string }) {
+/**
+ * Los datos: etiqueta y valor. Lo que lleva a algún sitio es un enlace en toda la fila. `columns`: de dos en dos, cada uno en
+ * su casilla, para una ficha con muchos.
+ */
+export function DetailData({ rows, label, columns = false }: { rows: readonly DetailRow[]; label?: string; columns?: boolean }) {
   const t = useT();
   if (rows.length === 0) return null;
   return (
-    <dl className="ui-detail__data" aria-label={label ?? t('ui.detail.data')} data-editables="">
+    <dl className="ui-detail__data" aria-label={label ?? t('ui.detail.data')} data-editables="" data-columns={columns || undefined}>
       {rows.map((r) => (
-        <div key={r.id} className={cx('ui-detail__row', r.href !== undefined && 'ui-detail__row--link')}>
+        <div key={r.id} className={cx('ui-detail__row', r.href !== undefined && 'ui-detail__row--link')} data-wide={r.wide === true || undefined}>
           <dt>{r.label}</dt>
           <dd>
             {r.href === undefined ? (
@@ -142,10 +149,10 @@ export function DetailSection({ title, action, children }: { title: string; acti
 }
 
 /** Al final y plegado. Su contenido no se pide hasta que se abre. */
-export function DetailHistory({ count, children }: { count?: number; children: ReactNode }) {
+export function DetailHistory({ count, aside, children }: { count?: number; /** En lugar de cuántos cambios: el número con que quedó anotado. */ aside?: string; children: ReactNode }) {
   const t = useT();
   return (
-    <Disclosure label={t('ui.detail.history')} {...(count === undefined ? {} : { aside: t('ui.detail.changes', { n: count }) })}>
+    <Disclosure label={t('ui.detail.history')} {...(aside !== undefined ? { aside } : count === undefined ? {} : { aside: t('ui.detail.changes', { n: count }) })}>
       {children}
     </Disclosure>
   );

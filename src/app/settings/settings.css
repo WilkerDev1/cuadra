@@ -99,6 +99,11 @@
 .ajrow--choice .ajrow__control { flex: 0 1 auto; }
 .ajrow--choice .ui-group { flex-wrap: wrap; }
 
+/* Con dibujos, siempre debajo del nombre */
+.ajrow--picture { padding-block: var(--s-3) var(--s-4); }
+.ajrow--picture .ajrow__control { flex: 1 0 100%; }
+.ajrow--picture .ui-tiles { flex: 0 1 26rem; }
+
 /* Lo que se buscó, señalado al llegar */
 @keyframes ajrow-arrived { from { box-shadow: inset 0 0 0 var(--bw-2) var(--c-primary); } to { box-shadow: inset 0 0 0 var(--bw-2) transparent; } }
 .ajrow[data-arrived] { animation: ajrow-arrived 1.6s var(--ease-effects-slow) 0.6s both; }
@@ -141,3 +146,19 @@
 /* La fila ya es papel de tarjeta: sus campos van un tono más hondo, como en `.ui-card`. */
 .ajfold__detail { --field-bg: light-dark(var(--c-surface-container), var(--c-surface-container-highest)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-1) var(--s-4) var(--s-5); }
 .ajfold__fact { margin: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+
+/* El teléfono en pequeño, para elegir su barra */
+.ajphonebar { display: block; inline-size: 5.5rem; block-size: auto; stroke-linecap: round; stroke-width: 3; fill: none; }
+.ajphonebar__page { fill: var(--page); }
+.ajphonebar__edge { stroke: var(--c-outline-variant); stroke-width: 2; }
+.ajphonebar__card { fill: var(--card); }
+.ajphonebar__bar { fill: var(--c-surface-container); }
+.ajphonebar__soft { fill: var(--c-surface-container-highest); }
+.ajphonebar__ink { fill: var(--c-on-surface-variant); }
+.ajphonebar__own { fill: var(--c-secondary-container); }
+.ajphonebar__add { fill: var(--c-highlight); }
+.ajphonebar__plus { stroke: var(--c-on-highlight); stroke-width: 2; }
+.ajphonebar__name { stroke: var(--c-on-surface); }
+.ajphonebar__title { stroke: var(--c-on-surface); stroke-width: 5; }
+.ajphonebar__line { stroke: var(--c-outline); stroke-width: 2.5; }
+.ajphonebar__under { stroke: var(--c-primary); stroke-width: 2; }

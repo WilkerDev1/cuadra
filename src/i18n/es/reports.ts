@@ -57,7 +57,7 @@ export default {
   'reports.cfg.saveTitle': 'Guardar este informe',
   'reports.cfg.saveBody': 'Se guardan el tipo, el periodo, las cuentas y la agrupación.',
   'reports.cfg.name': 'Nombre',
-  'reports.cfg.nameError': 'Ponle un nombre.',
+  'reports.cfg.nameError': 'Escribe un nombre.',
   'reports.cfg.nameTaken': 'Ya hay un informe con ese nombre.',
   'reports.cfg.saveConfirm': 'Guardar',
 

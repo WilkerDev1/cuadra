@@ -9,7 +9,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Checkbox, DEFAULT_CURRENCY, EmptyState, Field, Input, List, ListItem, PageHeader, Skeleton, Switch } from '../../../ui';
+import { Banner, Button, Checkbox, DEFAULT_CURRENCY, EmptyState, Field, FieldGroup, Input, List, ListItem, PageHeader, Skeleton, Switch } from '../../../ui';
 import { ProposalGroupView } from '../components/Proposals';
 import { useLeftText } from '../components/useLeftText';
 import { useBook, useDraft, useValueCtx, type Book } from '../data';
@@ -114,6 +114,7 @@ function SendForm({ draft }: { draft: ReviewDraft }) {
   const blobOf = (e: ReviewExport) => new Blob([e.text], { type: 'application/json' });
   const send = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const password = passwordRef.current?.value ?? '';
     const gaps = { from: from.trim() === '', password: locked && password.length < 8 };
     setMissing(gaps);
@@ -143,17 +144,41 @@ function SendForm({ draft }: { draft: ReviewDraft }) {
   const canShare = ready !== null && canShareFile(ready.suggestedName, 'application/json');
   return (
     <form className="rev-form rev-send" onSubmit={(e) => void send(e)} aria-label={t('review.return.form')} noValidate>
-      <Field label={t('review.return.from')} error={missing.from === true ? t('review.return.fromMissing') : undefined}>
-        <Input ref={fromRef} name="from" value={from} autoComplete="name" maxLength={80} onChange={(e) => setFrom(e.target.value)} />
-      </Field>
-      {canLock ? <Switch layout="row" label={t('review.return.lock')} checked={locked} onChange={setLocked} /> : null}
-      {locked ? (
-        <Field label={t('review.open.password')} help={t('review.return.passwordHelp')} error={missing.password === true ? t('errors.password_too_short') : undefined}>
-          {/* Se la tiene que decir a otra persona: a la vista se copia sin errores. */}
-          <Input ref={passwordRef} type="text" name="file-password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} defaultValue="" />
+      <FieldGroup>
+        <Field label={t('review.return.from')} error={missing.from === true ? t('review.return.fromMissing') : undefined}>
+          <Input
+            ref={fromRef}
+            name="from"
+            value={from}
+            autoComplete="name"
+            maxLength={80}
+            enterKeyHint="done"
+            onChange={(e) => {
+              setFrom(e.target.value);
+              setMissing((m) => ({ ...m, from: false }));
+            }}
+          />
         </Field>
-      ) : null}
-      {draft.closeThrough === null ? null : <Checkbox label={t('review.return.close', { date: formatDate(draft.closeThrough) })} checked={close} onChange={setClose} />}
+        {canLock ? <Switch layout="row" label={t('review.return.lock')} checked={locked} onChange={setLocked} /> : null}
+        {locked ? (
+          <Field label={t('review.open.password')} help={t('review.return.passwordHelp')} error={missing.password === true ? t('errors.password_too_short') : undefined}>
+            {/* Se la tiene que decir a otra persona: a la vista se copia sin errores. */}
+            <Input
+              ref={passwordRef}
+              type="text"
+              name="file-password"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
+              defaultValue=""
+              onInput={() => setMissing((m) => (m.password === true ? { ...m, password: false } : m))}
+            />
+          </Field>
+        ) : null}
+        {draft.closeThrough === null ? null : <Checkbox label={t('review.return.close', { date: formatDate(draft.closeThrough) })} checked={close} onChange={setClose} />}
+      </FieldGroup>
       <Button type="submit" variant="filled" size="lg" fullWidth loading={busy}>
         {t('review.return.save')}
       </Button>

@@ -8,13 +8,13 @@ import type { DestinationId } from '../registry/types';
 export interface SpaceProfile {
   /** Plantilla con la que nació; `null` si ninguna. */
   templateId: string | null;
-  /** Destinos que van en la barra inferior del móvil, además de «Más». */
+  /** Destinos que van en la barra inferior del móvil; el resto queda detrás del nombre del espacio. */
   navBar: readonly DestinationId[];
   /** Módulos puestos. */
   modules: readonly ModuleId[];
   /** Tarjetas de Inicio visibles y su orden; `null`: las que cada una diga. */
   homeCards: readonly string[] | null;
-  /** Orden de los destinos en el riel, la barra y «Más»; vacío: el de siempre. */
+  /** Orden de los destinos en el riel, la barra y lo que queda detrás del nombre del espacio; vacío: el de siempre. */
   navOrder: readonly DestinationId[];
   /** Cuándo empiezan su mes y su semana. */
   rules: PeriodRules;

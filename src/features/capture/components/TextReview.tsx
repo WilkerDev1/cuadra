@@ -11,7 +11,7 @@ import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { CreateManyDraft, Id, IsoDate, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { AmountText, Button, ButtonGroup, Chip, Dialog, Field, FieldGroup, KIND_ICON, ListItem, formatExpression } from '../../../ui';
+import { AmountText, Button, ButtonGroup, Chip, Dialog, Field, FieldGroup, FieldNote, KIND_ICON, ListItem, formatExpression } from '../../../ui';
 import { captureDefs } from '../data';
 import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
@@ -263,9 +263,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
 
       <div className="cap-actions cap-review__actions">
         {saveError !== null ? (
-          <p className="cap-error" role="alert">
-            {saveError}
-          </p>
+          <FieldNote>{saveError}</FieldNote>
         ) : validCount === 0 ? null : (
           <p className="cap-meta num">{t('review.sums', { in: money(inMinor), out: money(outMinor) })}</p>
         )}

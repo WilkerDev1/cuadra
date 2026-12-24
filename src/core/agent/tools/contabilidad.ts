@@ -2,10 +2,10 @@ import { addDays } from '../../dates';
 import type { CheckCode, CompareWith, Figure, FigureLine, FigureSection } from '../../books/types';
 import type { IsoDate, LedgerClass } from '../../types';
 import { clamp, PERIOD_PROPERTIES, rangeOf, readPeriod, sayRange } from '../filter';
-import { pick } from '../names';
+import { pageOf, pick } from '../names';
 import { count, day, own, quote, quoteOr, rows, wordOf, type OutObject, type Said } from '../out';
 import { integer, object, oneOf, text, type InputOf } from '../schema';
-import { badInput, defineTool, ToolFault, type Desk } from '../tool';
+import { badInput, defineTool, type Desk } from '../tool';
 import { pageThatFits } from './page';
 
 const TOPICS = ['resultado', 'balance', 'flujo_de_efectivo', 'balanza', 'mayor', 'catalogo', 'revision'] as const;
@@ -40,9 +40,9 @@ const INPUT = object({
   ),
   ...PERIOD_PROPERTIES,
   comparar: oneOf(['periodo_anterior', 'año_pasado'], 'Solo con resultado, balance o flujo_de_efectivo.'),
-  cuenta: text('Solo con mayor: código (1.1.1.01), nombre o referencia (con_1) de la cuenta contable.'),
+  cuenta: text('Solo con mayor: código (1.1.1.01), nombre o referencia (con_…) de la cuenta contable.'),
   limite: integer('Solo con mayor: cuántas líneas, de 1 a 50. Por defecto, 30.'),
-  continuar: text('Solo con mayor: la referencia de siguiente_pagina (mas_1) para ver las líneas que siguen. Va sin nada más, salvo limite.'),
+  continuar: text('Solo con mayor: la referencia de siguiente_pagina (mas_…) para ver las líneas que siguen. Va sin nada más, salvo limite.'),
 });
 type Input = InputOf<typeof INPUT>;
 interface Range {
@@ -139,8 +139,7 @@ async function ledger(desk: Desk, range: Range, input: Input): Promise<OutObject
     const byCode = accounts.find((a) => a.code === input.cuenta!.replace(/[⟦⟧]/gu, '').trim());
     ask = { accountId: (byCode ?? pick(desk, 'cuenta_contable', own('cuenta'), accounts, input.cuenta)).id, from: range.from, to: range.to ?? desk.today };
   } else {
-    const page = desk.refs.resume(ws, TOOL, input.continuar);
-    if (page === null) throw new ToolFault('no_existe', own('Esa página no es de este mayor. Pídelo otra vez.'), { field: own('continuar') });
+    const page = pageOf(desk, TOOL, input.continuar, own('Esa página no es de este mayor. Pídelo otra vez.'));
     ask = page.input as unknown as LedgerAsk;
     cursor = page.cursor;
   }
@@ -197,7 +196,7 @@ async function check(desk: Desk, range: Range): Promise<OutObject> {
 
 export const contabilidad = defineTool({
   name: TOOL,
-  title: 'Consultar contabilidad',
+  title: 'Contabilidad',
   description:
     'Los libros contables que Cuadra arma con lo anotado: ganancia o pérdida, balance general, flujo de efectivo, balanza, el mayor de una cuenta contable y qué falta por arreglar en ellos. Úsala para «cuánto gané este año», «cuánto vale el negocio» o lo que pida un contador. Sin periodo, el año fiscal en curso. Para saber cuánto dinero entró, salió o hay en cada cuenta usa resumir_dinero o contexto_del_libro.',
   input: INPUT,

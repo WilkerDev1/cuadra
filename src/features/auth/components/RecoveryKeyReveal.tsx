@@ -2,7 +2,7 @@ import { Copy, Download, Printer } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Button } from '../../../ui';
+import { Button, Checkbox, FieldGroup, FieldNote } from '../../../ui';
 import { buildRecoveryFile, formatRecoveryKey, localIsoDate, recoveryKeyGroups } from '../logic/recoveryFile';
 import { saveTextFile } from '../../../app/data/download';
 
@@ -24,6 +24,9 @@ export function RecoveryKeyReveal({ recoveryKey, profileName, onDone }: Recovery
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [saved, setSaved] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const check = useRef<HTMLInputElement>(null);
+  const noteId = useId();
   const [feedback, setFeedback] = useState<Feedback>(null);
   const formatted = formatRecoveryKey(recoveryKey);
   const groups = recoveryKeyGroups(recoveryKey);
@@ -108,18 +111,34 @@ export function RecoveryKeyReveal({ recoveryKey, profileName, onDone }: Recovery
         {feedback === null ? '' : t(feedback.key)}
       </p>
 
-      <div className="auth-key__confirm">
-        <label className="auth-check">
-          <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.currentTarget.checked)} />
-          <span>
-            <span className="auth-check__label">{t('auth.recovery.confirm')}</span>
-            <span className="auth-check__help">{t('auth.recovery.confirmCheck')}</span>
-          </span>
-        </label>
-        <Button variant="primary" disabled={!saved} disabledReason={t('auth.recovery.mustConfirm')} onClick={onDone}>
+      <form
+        className="auth-key__confirm"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (saved) return onDone();
+          setMissing(true);
+          check.current?.focus();
+        }}
+      >
+        <FieldGroup>
+          <Checkbox
+            ref={check}
+            label={t('auth.recovery.confirm')}
+            checked={saved}
+            aria-invalid={missing || undefined}
+            aria-describedby={missing ? noteId : undefined}
+            onChange={(v) => {
+              setSaved(v);
+              setMissing(false);
+            }}
+          />
+          {missing ? <FieldNote id={noteId}>{t('auth.recovery.mustConfirm')}</FieldNote> : null}
+        </FieldGroup>
+        <Button type="submit" variant="primary" size="lg">
           {t('auth.recovery.done2')}
         </Button>
-      </div>
+      </form>
     </section>
   );
 }

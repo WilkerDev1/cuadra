@@ -113,6 +113,8 @@ const LOOKS: ReadonlyArray<readonly [LucideIcon, Tint, RegExp]> = [
   [ClipboardCheck, 2, /\bservicios?\b/],
   // El cajón de sastre, siempre gris
   [Shapes, 8, /\b(otr[oa]s?\b|varios|miscelane|general(es)?\b|imprevist)/],
+  // Lo que solo dice «local» es donde está el negocio. Al final: con cualquier otra palabra, manda la otra.
+  [DoorOpen, 7, /\blocal\b/],
 ];
 
 /** Todos los que puede llevar una categoría. */

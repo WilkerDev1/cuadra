@@ -47,3 +47,11 @@ export function editDistance(a: string, b: string): number {
   }
   return prev[b.length] ?? 0;
 }
+
+/** Sin caracteres invisibles ni de control, ni las marcas ⟦ ⟧ de lo que escribió alguien; los saltos y espacios, uno solo. */
+export const cleanText = (text: string): string =>
+  text
+    .normalize('NFC')
+    .replace(/[⟦⟧]/gu, '')
+    .replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]+/gu, ' ')
+    .trim();

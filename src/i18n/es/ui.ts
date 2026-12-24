@@ -11,6 +11,8 @@ export default {
   'ui.actions': 'Acciones',
   'ui.info': 'Más información',
   'ui.remove': 'Quitar {name}',
+  'ui.password.show': 'Mostrar contraseña',
+  'ui.password.hide': 'Ocultar contraseña',
   'ui.notifications': 'Avisos',
   'ui.actionsAvailable': 'Acciones disponibles. Pulsa Ctrl Z para deshacer.',
   'ui.unsaved.title': '¿Descartar los cambios?',
@@ -103,7 +105,7 @@ export default {
 
   'ui.keypad.amount': 'Monto',
   'ui.keypad.hint': 'Escribe el monto con el teclado. Acepta suma, resta y multiplicación.',
-  'ui.keypad.zero': 'Escribe un monto',
+  'ui.keypad.zero': 'Escribe un monto.',
   'ui.keypad.error.negative': 'El resultado es negativo',
   'ui.keypad.error.too_large': 'El monto es demasiado grande',
   'ui.keypad.error.invalid': 'La operación no es válida',

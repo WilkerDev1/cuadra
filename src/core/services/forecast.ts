@@ -32,6 +32,8 @@ export interface MonthlyOverview {
   /** Fijos que entran al mes, cada uno prorrateado (ver monthlyEquivalent). */
   inMinor: Minor;
   outMinor: Minor;
+  /** Lo que sale, al año. */
+  outYearlyMinor: Minor;
   /** Lo que queda: entra − sale. */
   netMinor: Minor;
   /** Lo que debo y lo que me deben, en deudas abiertas. */
@@ -146,11 +148,13 @@ export function createForecastService(deps: CoreDeps): ForecastService {
       return readTx(deps, async (tx) => {
         const st = await loadUpcoming(tx, workspaceId, deps.clock.today());
         const items: MonthlyOverview['items'] = [];
+        let outYearlyMinor = 0;
         for (const s of st.schedules) {
           const v = toView(st, s);
           if (v.next === null || s.kind === 'transfer') continue; // en pausa, o sin más fechas
           const debt = s.debtId === null ? undefined : st.debts.get(s.debtId);
           if (debt && debt.chargedMinor > 0 && debt.balanceMinor <= 0) continue; // ya no hay nada que pagar
+          if (s.kind === 'expense') outYearlyMinor = add(outYearlyMinor, v.yearlyMinor);
           items.push({ scheduleId: s.id, kind: s.kind, description: s.description, monthlyMinor: v.monthlyMinor, amountIsEstimate: s.amountIsEstimate });
         }
         items.sort((a, b) => b.monthlyMinor - a.monthlyMinor || (a.scheduleId < b.scheduleId ? -1 : 1));
@@ -162,6 +166,7 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         return {
           inMinor,
           outMinor,
+          outYearlyMinor,
           netMinor: inMinor - outMinor,
           oweMinor: open('owe'),
           owedMinor: open('owed'),

@@ -30,8 +30,8 @@ export function InvoiceHead({ outlook, view = 'all', onView }: { outlook: Invoic
       />
       {paid.count === 0 ? null : (
         <SumBand
-          label={t('invoices.paidYear')} minor={paid.totalMinor} currency={currency} parts={[]}
-          {...(paid.typicalDays === null ? {} : { note: t('invoices.typical', { n: paid.typicalDays }) })}
+          label={t('invoices.paidYear')} swatch={<i className="ppl-wait__swatch" data-is="paid" aria-hidden="true" />} minor={paid.totalMinor} currency={currency} parts={[]}
+          {...(paid.typicalDays === null ? {} : { note: <span className="ppl-wait__usual"><i className="ppl-wait__swatch" data-is="usual" aria-hidden="true" />{t('invoices.typical', { n: paid.typicalDays })}</span> })}
           pressed={view === 'paid' ? 'all' : null}
           {...(press === undefined ? {} : { onPress: () => press('paid') })}
         />
@@ -59,9 +59,8 @@ function WaitLine({ outlook, view }: { outlook: InvoiceOutlook; view: InvoiceVie
             ))}
             {b.waiting.length > STACK ? <small>+{b.waiting.length - STACK}</small> : null}
           </div>
-          <div className="ppl-wait__paid">{b.paid === 0 ? null : <i style={{ blockSize: `${Math.max(25, (b.paid / most) * 100)}%` }} />}</div>
+          <div className="ppl-wait__paid">{b.paid === 0 ? null : <i title={t('invoices.axis.paid', { n: b.paid })} style={{ blockSize: `${Math.max(25, (b.paid / most) * 100)}%` }} />}</div>
           {i % 3 !== 0 ? null : <span className="ppl-wait__day">{i === 0 ? t('invoices.axis.start') : t('invoices.axis', { n: b.from })}</span>}
-          {i === typical ? <span className="ppl-wait__usual">{t('invoices.axis.usual')}</span> : null}
         </div>
       ))}
     </div>

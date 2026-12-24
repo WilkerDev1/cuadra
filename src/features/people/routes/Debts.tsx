@@ -1,130 +1,147 @@
-// Deudas: lo que te deben y lo que debes, cuenta por cuenta. Primero lo vencido.
-import { useState } from 'react';
+// Deudas: cuánto falta para llegar a cero. Las que van en cuotas, sobre la misma línea de meses hasta su última; las demás,
+// recogidas por lado. Quién es cada quien lo cuenta Personas. La tabla del contador es la misma lista (`?vista=tabla`).
 import { useSearchParams } from 'react-router';
-import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { List as ListIcon, Table2 } from 'lucide-react';
+import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useOpenCard } from '../../../app/registry/open';
-import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
-import { useRoom } from '../../../app/state/useRoom';
 import type { DebtSide, DebtStatus } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, cx, EmptyState, FEW, InOut, ListGroup, ListItem, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
+import { formatPeriod } from '../../../i18n/format';
+import { AmountText, Banner, Button, EmptyState, FEW, IconButton, LongList, PageHeader, Pieces, Skeleton, SumBand, SumBands, type ListItemProps, type SumPart } from '../../../ui';
+import { DebtExport, DebtTable } from '../components/DebtTable';
 import { DebtPiece } from '../components/DebtPiece';
-import { StartDebts } from '../components/StartDebts';
-import { debtStanding, debtWhen, dueCell, groupDebts, isRealDebt, overdueMeta } from '../logic/people';
-import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
+import { DebtRest } from '../components/DebtRest';
+import { DebtRow } from '../components/DebtRow';
+import { Fold } from '../components/Fold';
+import { Group } from '../components/Group';
+import { PayMore, usePayMore } from '../components/PayMore';
+import { Road } from '../components/Road';
+import { StartDebts, StartPlans } from '../components/StartDebts';
+import { VIEWS, viewOf, type DebtView } from '../logic/debts';
+import { debtStanding, isRealDebt } from '../logic/people';
+import { sideWord, usePlace } from '../use';
 import '../people.css';
+
+/** «Te deben» y «Debes», siempre en ese orden. */
+const SIDES = ['owed', 'owe'] as const;
 
 export function Component() {
   const t = useT();
-  const { go, open } = usePlace();
+  const { go } = usePlace();
   const ws = useWorkspaceId();
-  const today = useToday();
   const currency = useCurrency();
-  const money = useMoneyFormat();
-  const [room, wide] = useRoom(TABLE_REM);
   const [params, setParams] = useSearchParams();
   const asked = params.get('lado');
   const side: DebtSide | null = asked === 'owed' || asked === 'owe' ? asked : null;
-  const [closed, setClosed] = useState(false);
-  const sums = useCuadraQuery(queryDefs.debtTotals(ws));
-  // De Personas sale lo vencido, que los totales no traen.
-  const people = useCuadraQuery(queryDefs.contacts(ws));
-  const q = useCuadraQuery({ ...queryDefs.debts(ws, { ...(side === null ? {} : { side }), includeSettled: true }), keepPrevious: true });
+  const view = viewOf(params.get('ver'));
+  const table = params.get('vista') === 'tabla';
+  const outlook = useCuadraQuery(queryDefs.debtOutlook(ws));
+  const list = useCuadraQuery(queryDefs.debts(ws, { includeSettled: true }));
   const opened = useOpenCard('deudas');
-  const all = groupDebts(q.data ?? []);
-  const groups = all.filter((g) => closed || g.id !== 'closed');
-  const rows = groups.flatMap((g) => g.items);
-  // Hasta tres abiertas, cada una en su pieza.
-  const live = all.filter((g) => g.id !== 'closed').flatMap((g) => g.items);
-  const few = live.length <= FEW;
-  const keys = useListKeys({ rows: rows.map((d) => d.id), ...(opened === null ? {} : { onMove: (id: string) => go(`deudas/${id}`, true) }) });
-  const filter = (next: DebtSide) => setParams(side === next ? {} : { lado: next }, { replace: true });
+  const plans = (outlook.data?.plans ?? []).filter((p) => (side === null || p.side === side) && view !== 'loose');
+  const more = usePayMore(plans, opened);
 
-  const nothing = q.data !== undefined && side === null && !q.data.some(isRealDebt);
+  const real = (list.data ?? []).filter(isRealDebt);
+  const planned = new Set(outlook.data?.plans.map((p) => p.debtId));
+  const own = real.filter((d) => side === null || d.side === side);
+  const live = own.filter((d) => debtStanding(d) === 'overdue' || debtStanding(d) === 'pending');
+  const loose = view === 'plans' ? [] : live.filter((d) => !planned.has(d.id));
+  const clear = view === null ? own.filter((d) => debtStanding(d) === 'clear') : [];
+  const closed = view === null ? own.filter((d) => d.settledAt !== null) : [];
+  const keys = useListKeys({ rows: [...plans.map((p) => p.debtId), ...[...loose, ...clear, ...closed].map((d) => d.id)], ...(opened === null ? {} : { onMove: (id: string) => go(`deudas/${id}`, true) }) });
+
+  const set = (patch: Record<string, string | null>) =>
+    setParams(
+      (p) => {
+        const out = new URLSearchParams(p);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null) out.delete(k);
+          else out.set(k, v);
+        }
+        return out;
+      },
+      { replace: true },
+    );
+  // Otra vez lo mismo, lo quita.
+  const look = (s: DebtSide, next: DebtView) => (side === s && view === next ? set({ lado: null, ver: null }) : set({ lado: s, ver: next === null ? null : VIEWS[next] }));
+
+  if (outlook.isError || list.isError) return <><PageHeader title={t('debts.title')} /><Banner tone="error" action={<Button onClick={() => void Promise.all([outlook.refetch(), list.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></>;
+  if (outlook.data === undefined || list.data === undefined) return <><PageHeader title={t('debts.title')} /><Skeleton rows={6} /></>;
   // Vacío, lo que se crea va en el sitio y no dos veces.
-  const header = <PageHeader title={t('debts.title')} {...(nothing ? {} : { create: { label: t('debts.new.title'), onSelect: () => go('deudas/nueva') } })} />;
-  if (q.isError || sums.isError || people.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void Promise.all([q.refetch(), sums.refetch(), people.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></>;
-  if (q.data === undefined || sums.data === undefined || people.data === undefined) return <>{header}<Skeleton rows={6} /></>;
-  if (nothing) {
-    return (
-      <div className="ppl">
-        {header}
-        <StartDebts />
-      </div>
-    );
-  }
-  const settled = q.data.filter((d) => d.settledAt !== null && isRealDebt(d)).length;
+  if (real.length === 0) return <div className="ppl"><PageHeader title={t('debts.title')} /><StartDebts /></div>;
 
-  const act = (d: DebtStatus) =>
-    d.settledAt !== null || d.balanceMinor <= 0 ? undefined : (
-      <Button size="sm" aria-label={t(d.side === 'owed' ? 'contacts.collectFrom' : 'contacts.payTo', { name: d.name })} onClick={() => go(`personas/cobrar?deuda=${d.id}`)}>
-        {t(d.side === 'owed' ? 'contacts.collect' : 'contacts.pay')}
-      </Button>
-    );
-  const when = (d: DebtStatus): string => debtWhen(d, today, t, money);
-  const group = (g: (typeof all)[number]) => (
-    <ListGroup key={g.id} label={t(g.id === 'closed' ? 'debts.group.closed' : g.id === 'clear' ? 'debts.zero' : `contacts.group.${g.id}`)}>
-      {g.items.map((d) => (
-        <ListItem
-          key={d.id} rowId={d.id} wrap title={d.name} meta={when(d)} muted={g.id === 'closed'} selected={opened === d.id}
-          trailing={<AmountText minor={d.settledAt === null ? Math.max(d.balanceMinor, 0) : d.chargedMinor} currency={currency} neutral />}
-          trailingMeta={sideWord(d.side)}
-          control={act(d)}
-          {...open(`deudas/${d.id}`)}
-        />
-      ))}
-    </ListGroup>
-  );
-  const columns: TableColumn<DebtStatus>[] = [
-    { key: 'name', header: t('debts.one'), grow: true, render: (d) => <a className="ppl-link truncate" {...linkIn(open(`deudas/${d.id}`))}>{d.name}</a> },
-    { key: 'due', header: t('contacts.col.due'), width: '12rem', render: (d) => <span className={cx(debtStanding(d) === 'overdue' && 'ppl-late')}>{d.settledAt === null && d.balanceMinor > 0 ? dueCell(d.nextDueDate, today, t) : when(d)}</span> },
-    { key: 'charged', header: t('debts.col.charged'), align: 'end', numeric: true, render: (d) => <AmountText minor={d.chargedMinor} currency={currency} size="table" neutral /> },
-    { key: 'paid', header: t('debts.col.paid'), align: 'end', numeric: true, render: (d) => (d.paidMinor === 0 ? '' : <AmountText minor={d.paidMinor} currency={currency} size="table" neutral />) },
-    ...(['owed', 'owe'] as const)
-      .filter((s) => side === null || s === side)
-      .map((s): TableColumn<DebtStatus> => ({ key: s, header: t(`contacts.side.${s}`), align: 'end', numeric: true, render: (d) => (d.side !== s ? '' : <AmountText minor={d.settledAt === null ? Math.max(d.balanceMinor, 0) : 0} currency={currency} size="table" neutral />) })),
-    { key: 'act', header: t('contacts.col.act'), align: 'end', width: '6.5rem', render: (d) => <span onClick={(e) => e.stopPropagation()}>{act(d)}</span> },
-  ];
+  const sums = outlook.data;
+  const sides = SIDES.filter((s) => sums[s].pendingMinor > 0);
+  const anyPlan = sums.plans.length > 0;
+  const open = real.filter((d) => debtStanding(d) === 'overdue' || debtStanding(d) === 'pending');
+  // Con pocas y sin cuotas, cada una en grande con su botón: «lo que toca» sería la misma pieza al lado.
+  const pieces = !anyPlan && loose.length > 0 && loose.length <= FEW;
+  const row = (d: DebtStatus, place?: ListItemProps['place']) => <DebtRow key={d.id} d={d} selected={opened === d.id} {...(place === undefined ? {} : { place })} />;
+  const partsOf = (s: DebtSide): SumPart[] => {
+    const parts = [
+      { id: 'plans', label: t('debts.part.plans'), minor: sums[s].plannedMinor, pieces: [] },
+      { id: 'loose', label: t('debts.part.loose'), minor: sums[s].looseMinor, pieces: [] },
+    ].filter((p) => p.minor > 0);
+    // Si todo es de una clase, la parte sería la cifra otra vez.
+    return parts.length < 2 ? [] : parts;
+  };
+  const total = (s: DebtSide) => <AmountText minor={sums[s].looseMinor} currency={currency} neutral />;
+  const looseOf = (s: DebtSide) => {
+    const items = loose.filter((d) => d.side === s);
+    if (items.length === 0) return null;
+    const title = t(anyPlan ? `debts.loose.${s}` : s === 'owed' ? 'contacts.side.owed.many' : 'contacts.side.owe.many');
+    // Pocas, recogerlas sería esconderlas; y si no hay otra cosa, son la lista.
+    if (!anyPlan || view === 'loose' || loose.length <= FEW || items.length === 1) return <Group key={s} title={title} total={total(s)} items={items} render={row} />;
+    return <Fold key={s} title={title} count={items.length} total={total(s)}><LongList items={items} keyOf={(d) => d.id} label={title} estimate={76}>{row}</LongList></Fold>;
+  };
 
   return (
-    <div className="ppl" ref={room}>
-      {header}
-      {/* Con una sola, los dos totales serían su cifra otra vez. */}
-      {side === null && few && live.length < 2 ? null : (
-        <InOut
-          inLabel={t('contacts.side.owed.many')} outLabel={t('contacts.side.owe.many')}
-          inMinor={sums.data.owedMinor} outMinor={sums.data.oweMinor} currency={currency}
-          pressed={side === 'owed' ? 'in' : side === 'owe' ? 'out' : null}
-          onOpenIn={() => filter('owed')} onOpenOut={() => filter('owe')}
-          {...overdueMeta(people.data.totals, money, t)}
-        />
+    <div className="ppl">
+      <PageHeader
+        title={t('debts.title')}
+        create={{ label: t('debts.new.title'), short: t('debts.new.short'), at: 'title', onSelect: () => go('deudas/nueva') }}
+        actions={<>{table ? <DebtExport debts={own} plans={sums.plans} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => set({ vista: table ? null : 'tabla' })} /></>}
+      />
+      {/* Con una sola, el total es su cifra otra vez. */}
+      {sides.length === 0 || (open.length < 2 && side === null) ? null : (
+        <SumBands>
+          {sides.map((s) => (
+              <SumBand
+                key={s} label={sideWord(s, true)} way={s === 'owed' ? 'in' : 'out'} minor={sums[s].pendingMinor} currency={currency} parts={partsOf(s)}
+                {...(sums[s].until === null ? {} : { note: t('debts.until', { month: formatPeriod(sums[s].until, 'month') }) })}
+                pressed={side === s ? (view ?? 'all') : null} onPress={(part) => look(s, part === 'all' ? null : (part as DebtView))}
+              />
+          ))}
+        </SumBands>
       )}
-      <div ref={keys.ref}>
-        {live.length === 0 && side !== null ? (
-          <EmptyState message={t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed')} action={<Button variant="ghost" onClick={() => filter(side)}>{t('debts.filter.off')}</Button>} />
-        ) : live.length === 0 ? (
-          <EmptyState kind="clear" message={t('debts.clear')} />
-        ) : few ? (
-          <Pieces label={t('debts.title')}>
-            {live.map((d) => <DebtPiece key={d.id} d={d} />)}
-          </Pieces>
-        ) : wide ? (
-          <Table variant="summary" caption={t('debts.title')} columns={columns} rows={rows} rowKey={(d) => d.id} selectedKey={opened} scroll={false} onRowClick={(d) => go(`deudas/${d.id}`)} />
-        ) : (
-          <div role="list" aria-label={t('debts.title')}>{groups.map(group)}</div>
-        )}
-      </div>
-      {settled === 0 ? null : (
-        <Button className="ppl-more" variant="ghost" aria-pressed={closed} onClick={() => setClosed(!closed)}>
-          {closed ? t('debts.closed.hide') : t('debts.closed.show', { n: settled })}
-        </Button>
+      {table ? (
+        SIDES.map((s) => {
+          const items = own.filter((d) => d.side === s);
+          return items.length === 0 ? null : (
+            <section key={s} className="ppl-home">
+              <h2 className="t-title-lg">{sideWord(s, true)}</h2>
+              <DebtTable side={s} debts={items} outlook={sums} selected={opened} />
+            </section>
+          );
+        })
+      ) : (
+        <div ref={keys.ref} className="ppl-debts">
+          {plans.length + loose.length > 0 ? null : side !== null ? (
+            <EmptyState message={t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed')} action={<Button variant="ghost" onClick={() => set({ lado: null, ver: null })}>{t('debts.filter.off')}</Button>} />
+          ) : (
+            <EmptyState kind="clear" message={t('debts.clear')} />
+          )}
+          {plans.length === 0 ? null : <Road plans={plans} preview={more.preview} opened={opened}>{(bar) => <PayMore state={more} among={plans} bar={bar} />}</Road>}
+          {pieces ? <Pieces label={t('debts.title')}>{loose.map((d) => <DebtPiece key={d.id} d={d} />)}</Pieces> : SIDES.map(looseOf)}
+          {clear.length === 0 ? null : <Fold title={t('debts.zero')} count={clear.length}><LongList items={clear} keyOf={(d) => d.id} label={t('debts.zero')} estimate={76}>{row}</LongList></Fold>}
+          {closed.length === 0 ? null : <Fold title={t('debts.group.closed')} count={closed.length}><LongList items={closed} keyOf={(d) => d.id} label={t('debts.group.closed')} estimate={76}>{row}</LongList></Fold>}
+          {side !== null || view !== null ? null : !anyPlan ? <StartPlans /> : open.length <= FEW ? <StartDebts more /> : null}
+        </div>
       )}
-      {/* En piezas, las cerradas no caben en ellas: van debajo, en su lista. */}
-      {few && closed ? <div role="list" aria-label={t('debts.group.closed')}>{all.filter((g) => g.id === 'closed').map(group)}</div> : null}
-      {few && live.length > 0 && side === null ? <StartDebts more /> : null}
+      {table || pieces || live.length === 0 ? null : <DebtRest plans={plans} loose={loose} />}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Checkbox, Chip, Combobox, DateField, Field, FieldInput, InOut, List, ListItem, SheetSave, Skeleton } from '../../../ui';
+import { Banner, Button, ButtonGroup, Checkbox, Chip, Combobox, DateField, Field, FieldGroup, FieldInput, focusFirstInvalid, InOut, List, ListItem, SheetSave, Skeleton } from '../../../ui';
 import { ledgerDefs, useBulkApply, useCurrency, useLookups, type BulkCall } from '../data';
 import { readBulkSearch } from '../logic/bulk';
 import { inline } from '../logic/filterChips';
@@ -72,7 +72,7 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
   const t = useT();
   const ws = useWorkspaceId();
   const currency = useCurrency();
-  const { close } = useSheet();
+  const { back } = useSheet();
   const apply = useBulkApply();
   // Una sola fila se nombra; varias se cuentan.
   const only = 'ids' in select && select.ids.length === 1 ? select.ids[0]! : null;
@@ -96,7 +96,10 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (draft === null) return setMissing(true);
+    if (draft === null) {
+      focusFirstInvalid(e.currentTarget as HTMLFormElement);
+      return setMissing(true);
+    }
     if (busy) return;
     setBusy(true);
     // Quien elige y guarda sin parar llega antes que la cuenta de lo que eligió: se espera a ella.
@@ -105,7 +108,8 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
     const rest = seen.skipped.reduce((n, s) => n + s.count, 0);
     const ok = await apply(select, draft.call, { key: draft.done, params: { ...draft.params, n: seen.changed, rest: rest === 0 ? '' : t('ledger.bulk.left', { n: rest }) } }, { reconciled });
     setBusy(false);
-    if (ok) close();
+    // Desde la ficha de un movimiento se vuelve a ella; desde la lista, a la lista.
+    if (ok) back();
   };
 
   return (
@@ -163,9 +167,11 @@ function NewDate({ draft, onDraft, error }: EditorProps) {
   const today = useToday();
   const change = draft !== null && 'move' in draft.call && draft.call.move.op === 'date' ? draft.call.move.date : '';
   return (
-    <Field label={t('ledger.bulk.newDate')} error={error}>
-      <DateField value={change} today={today} onChange={(date) => onDraft(date === '' ? null : move({ op: 'date', date }, 'ledger.bulk.done.date', { value: formatDate(date) }))} />
-    </Field>
+    <FieldGroup>
+      <Field label={t('ledger.bulk.newDate')} error={error}>
+        <DateField value={change} today={today} onChange={(date) => onDraft(date === '' ? null : move({ op: 'date', date }, 'ledger.bulk.done.date', { value: formatDate(date) }))} />
+      </Field>
+    </FieldGroup>
   );
 }
 
@@ -175,9 +181,11 @@ function NewAccount({ draft, onDraft, error }: EditorProps) {
   const value = draft !== null && 'move' in draft.call && draft.call.move.op === 'account' ? draft.call.move.accountId : null;
   const open = accounts.filter(isOpenAccount);
   return (
-    <Field label={t('ledger.bulk.newAccount')} help={t('ledger.bulk.newNumber')} error={error}>
-      <AccountPicker autoFocus accounts={open} value={value} onChange={(accountId) => onDraft(move({ op: 'account', accountId }, 'ledger.bulk.done.account', { value: open.find((a) => a.id === accountId)?.name ?? '' }))} />
-    </Field>
+    <FieldGroup>
+      <Field label={t('ledger.bulk.newAccount')} help={t('ledger.bulk.newNumber')} error={error}>
+        <AccountPicker autoFocus accounts={open} value={value} onChange={(accountId) => onDraft(move({ op: 'account', accountId }, 'ledger.bulk.done.account', { value: open.find((a) => a.id === accountId)?.name ?? '' }))} />
+      </Field>
+    </FieldGroup>
   );
 }
 
@@ -189,29 +197,27 @@ function NewTaxes({ draft, onDraft, error }: EditorProps) {
   const put = (ids: readonly Id[]) =>
     onDraft(ids.length === 0 ? move({ op: 'taxes', taxIds: [] }, 'ledger.bulk.done.noTaxes') : move({ op: 'taxes', taxIds: ids }, 'ledger.bulk.done.taxes', { value: taxes.filter((x) => ids.includes(x.id)).map((x) => x.name).join(', ') }));
   return (
-    <fieldset className="lg-bulk__set" aria-describedby={error === undefined ? undefined : 'lg-bulk-error'}>
-      <legend>{t('ledger.bulk.newTaxes')}</legend>
-      {taxes.map((x) => (
-        <Chip
-          key={x.id}
-          selected={chosen?.includes(x.id) === true}
-          onClick={() => {
-            const next = chosen ?? [];
-            put(next.includes(x.id) ? next.filter((id) => id !== x.id) : [...next, x.id]);
-          }}
-        >
-          {x.name}
-        </Chip>
-      ))}
-      <Chip selected={chosen?.length === 0} onClick={() => put([])}>
-        {t('ledger.bulk.noTaxes')}
-      </Chip>
-      {error === undefined ? null : (
-        <p id="lg-bulk-error" className="ui-field__error" role="alert">
-          {error}
-        </p>
-      )}
-    </fieldset>
+    <FieldGroup>
+      <Field id="lg-bulk-taxes" label={t('ledger.bulk.newTaxes')} error={error}>
+        <div className="lg-bulk__chips" role="group" aria-label={t('ledger.bulk.newTaxes')} aria-describedby={error === undefined ? undefined : 'lg-bulk-taxes-err'}>
+          {taxes.map((x) => (
+            <Chip
+              key={x.id}
+              selected={chosen?.includes(x.id) === true}
+              onClick={() => {
+                const next = chosen ?? [];
+                put(next.includes(x.id) ? next.filter((id) => id !== x.id) : [...next, x.id]);
+              }}
+            >
+              {x.name}
+            </Chip>
+          ))}
+          <Chip selected={chosen?.length === 0} onClick={() => put([])}>
+            {t('ledger.bulk.noTaxes')}
+          </Chip>
+        </div>
+      </Field>
+    </FieldGroup>
   );
 }
 
@@ -235,45 +241,42 @@ function NewValue({ field, draft, onDraft, error }: EditorProps & { field: Field
   };
   const put = (v: FieldValue | null, name?: string) =>
     onDraft({ call: { set: { [field.id]: v } }, ...(v === null ? { done: 'ledger.bulk.done.empty', params: { field: inline(field.label) } } : { done: 'ledger.bulk.done', params: { value: name ?? say(v) } }) });
-  const empty = (
-    <Chip selected={value === null} onClick={() => (value === null ? onDraft(null) : put(null))}>
-      {t('ledger.bulk.empty')}
-    </Chip>
-  );
-
   if (field.type === 'list')
     return (
-      <Field label={t('ledger.bulk.value')} error={error}>
-        <Combobox
-          autoFocus
-          options={[...field.options.filter((o) => o.active).map((o) => ({ value: o.id, label: o.label, uses: uses.get(o.id) ?? 0 })), { value: EMPTY, label: t('ledger.bulk.empty') }]}
-          value={value === null ? EMPTY : value?.type === 'list' ? value.optionId : null}
-          onChange={(id) => put(id === EMPTY ? null : { type: 'list', optionId: id })}
-          onCreate={async (name) => put({ type: 'list', optionId: await add(name) }, name)}
-        />
-      </Field>
+      <FieldGroup>
+        <Field label={t('ledger.bulk.value')} error={error}>
+          <Combobox
+            autoFocus
+            options={[...field.options.filter((o) => o.active).map((o) => ({ value: o.id, label: o.label, uses: uses.get(o.id) ?? 0 })), { value: EMPTY, label: t('ledger.bulk.empty') }]}
+            value={value === null ? EMPTY : value?.type === 'list' ? value.optionId : null}
+            onChange={(id) => put(id === EMPTY ? null : { type: 'list', optionId: id })}
+            onCreate={async (name) => put({ type: 'list', optionId: await add(name) }, name)}
+          />
+        </Field>
+      </FieldGroup>
     );
   if (field.type === 'bool')
     return (
-      <fieldset className="lg-bulk__set">
-        <legend>{field.label}</legend>
-        {[true, false].map((v) => (
-          <Chip key={String(v)} selected={value?.type === 'bool' && value.value === v} onClick={() => put({ type: 'bool', value: v })}>
-            {t(v ? 'ledger.value.yes' : 'ledger.value.no')}
-          </Chip>
-        ))}
-        {empty}
-        {error === undefined ? null : (
-          <p className="ui-field__error" role="alert">
-            {error}
-          </p>
-        )}
-      </fieldset>
+      <FieldGroup>
+        <Field label={field.label} error={error}>
+          <ButtonGroup<'yes' | 'no' | 'empty' | ''>
+            fullWidth
+            label={field.label}
+            value={value === undefined ? '' : value === null ? 'empty' : value.type === 'bool' && value.value ? 'yes' : 'no'}
+            onChange={(v) => put(v === 'empty' ? null : { type: 'bool', value: v === 'yes' })}
+            options={[
+              { value: 'yes', label: t('ledger.value.yes') },
+              { value: 'no', label: t('ledger.value.no') },
+              { value: 'empty', label: t('ledger.bulk.empty') },
+            ]}
+          />
+        </Field>
+      </FieldGroup>
     );
   return (
-    <div className="lg-bulk__value">
+    <FieldGroup>
       <FieldInput field={field} value={value ?? undefined} today={today} error={error} onChange={(v) => (v === undefined ? onDraft(null) : put(v))} />
-      {empty}
-    </div>
+      <Checkbox label={t('ledger.bulk.empty')} checked={value === null} onChange={(on) => (on ? put(null) : onDraft(null))} />
+    </FieldGroup>
   );
 }

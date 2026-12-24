@@ -154,7 +154,7 @@ export interface FrameChoices {
 export interface Frame {
   destinations: Destination[];
   tabs: Destination[];
-  overflow: Destination[];
+  rest: Destination[];
   cards: HomeCardDef[];
 }
 

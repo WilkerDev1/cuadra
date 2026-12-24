@@ -90,6 +90,10 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
   const [date, setDate] = useState(start.after.date);
   const [description, setDescription] = useState(start.after.description);
   const [notes, setNotes] = useState(initial.notes);
+  /** Con qué se compara para saber si hay algo sin guardar: cambia al anotar y seguir. */
+  const [base, setBase] = useState(initial);
+  /** Cuántas van seguidas: la captura por texto empieza en blanco en cada una. */
+  const [round, setRound] = useState(0);
   const phrase = useRef('');
   /** El lado al que va la cuenta que se toque: de dónde sale casi siempre ya está bien. */
   const [active, setActive] = useState<'from' | 'to'>('to');
@@ -107,8 +111,8 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
 
   const { setDirty } = sheet;
   useEffect(() => {
-    setDirty(expr !== initial.expr || description.trim() !== initial.description || notes.trim() !== initial.notes || date !== initial.date);
-  }, [expr, description, notes, date, initial, setDirty]);
+    setDirty(expr !== base.expr || description.trim() !== base.description || notes.trim() !== base.notes || date !== base.date);
+  }, [expr, description, notes, date, base, setDirty]);
 
   const from = accounts.find((a) => a.id === pair.fromId);
   const to = accounts.find((a) => a.id === pair.toId);
@@ -145,7 +149,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
   });
   const busy = create.isPending || update.isPending;
 
-  const save = async (amount: Minor) => {
+  const save = async (amount: Minor, another = false) => {
     if (saving.current) return;
     setShowErrors(true);
     const errs = validateTransfer(pair, amount);
@@ -179,6 +183,25 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
           description: effectiveDescription,
           ...(notes.trim() === '' ? {} : { notes: notes.trim() }),
         });
+      }
+      if (another) {
+        // Se quedan las cuentas y la fecha; lo demás, en blanco para la siguiente.
+        setBase({ ...initial, expr: '', description: '', notes: '', date });
+        setExpr('');
+        setMinor(null);
+        setDescription('');
+        setNotes('');
+        setShowErrors(false);
+        setReading(null);
+        phrase.current = '';
+        filledBy.current = null;
+        setQuickOpen(false);
+        setRound((n) => n + 1);
+        setPanel(null);
+        setShelf('accounts');
+        setFocusSignal((n) => n + 1);
+        saving.current = false;
+        return;
       }
       setDirty(false);
       sheet.back();
@@ -244,6 +267,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
   };
   const quickView = editing ? null : (
     <QuickText
+      key={round}
       form="transfer"
       keypad={keypad}
       open={quickOpen}
@@ -313,6 +337,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
       setSaveError(null);
     },
     onSubmit: (m: Minor) => void save(m),
+    ...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) }),
     submitLabel: editing ? t('saveChanges') : tGlobal('ui.keypad.submit.transfer'),
     busy,
     focusSignal,

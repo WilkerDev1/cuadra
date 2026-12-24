@@ -4,29 +4,38 @@ import { useSearchParams } from 'react-router';
 import { AccountPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { isOpenAccount } from '../../../core';
+import { isOpenAccount, type AccountWithBalance, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, DateField, Field, Input, SheetSave } from '../../../ui';
-import { GoalMark } from '../components/looks';
-import { useAmountField } from '../components/words';
-import { goalTint } from '../logic/goalLook';
+import { Banner, Button, ctrlEnterSaves, DateField, Field, FieldGroup, focusFirstInvalid, Input, SheetSave, Shelf, Skeleton, TintMark } from '../../../ui';
+import { goalIcon } from '../components/looks';
+import { GOAL_STARTS, goalTint } from '../logic/goalLook';
 import '../upcoming.css';
 
+/** Un monto a medio escribir: `ok` falso es que no se entiende. */
+type Typed = { minor: Minor | null; ok: boolean };
+const EMPTY: Typed = { minor: null, ok: true };
+
+/** Espera a las cuentas: sin la de siempre puesta, un Enter rápido no guardaba ni decía nada. */
 export function Component() {
+  const accounts = useAccounts();
+  if (accounts.isPending) return <Skeleton rows={5} />;
+  // En una tarjeta no hay dinero que apartar.
+  return <Form accounts={(accounts.data ?? []).filter((a) => isOpenAccount(a) && a.type !== 'card')} />;
+}
+
+function Form({ accounts }: { accounts: readonly AccountWithBalance[] }) {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
   const today = useToday();
-  const amount = useAmountField();
   const [params] = useSearchParams();
-  // En una tarjeta no hay dinero que apartar.
-  const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a) && a.type !== 'card');
   const [name, setName] = useState(() => (params.get('cual') ?? '').slice(0, 80));
-  const [target, setTarget] = useState('');
-  const [initial, setInitial] = useState('');
+  const [target, setTarget] = useState<Typed>(EMPTY);
+  const [initial, setInitial] = useState<Typed>(EMPTY);
   const [date, setDate] = useState('');
   const [picked, setAccount] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
@@ -36,21 +45,19 @@ export function Component() {
     undo: (c, g) => c.goals.close(g.id),
     errorToast: false,
   });
-  const [targetMinor, initialMinor] = [amount.readOrZero(target), amount.readOrZero(initial)];
-  const edit = (set: (v: string) => void) => (v: string) => {
+  const touched = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     sheet.setDirty(true);
   };
+  const money = (set: (v: Typed) => void) => (minor: Minor | null, ok: boolean) => touched(set)({ minor, ok });
+  const wrong = (v: Typed) => !v.ok || (v.minor ?? 0) < 0;
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTried(true);
-    if (name.trim() === '' || targetMinor === null || initialMinor === null || accountId === null) {
-      const form = e.currentTarget;
-      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-      return;
-    }
+    if (name.trim() === '' || wrong(target) || wrong(initial) || accountId === null) return focusFirstInvalid(e.currentTarget);
+    const goal = target.minor || null;
     create.mutate(
-      { workspaceId: ws, accountId, name: name.trim(), color: `tint-${goalTint({ name, color: null })}`, targetMinor: targetMinor === 0 ? null : targetMinor, targetDate: date === '' || targetMinor === 0 ? null : date, initialMinor },
+      { workspaceId: ws, accountId, name: name.trim(), color: `tint-${goalTint({ name, color: null })}`, targetMinor: goal, targetDate: date === '' || goal === null ? null : date, initialMinor: initial.minor ?? 0 },
       {
         onSuccess: () => {
           sheet.setDirty(false);
@@ -60,31 +67,38 @@ export function Component() {
     );
   };
   const bad = (on: boolean, key: string) => (tried && on ? { error: t(key) } : {});
+  const usual = GOAL_STARTS.slice(0, 6).map((kind) => {
+    const label = t(`upcoming.goal.common.${kind}`);
+    const tint = goalTint({ name: label, color: null });
+    return { value: label, label, tint: `var(--tint-${tint})`, mark: <TintMark tint={tint} icon={goalIcon(label)} /> };
+  });
   return (
-    <form className="up-form" onSubmit={save} noValidate>
-      <div className="up-who">
-        <GoalMark goal={{ name, color: null }} size="3rem" />
+    <form className="up-form" onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate>
+      <FieldGroup>
         <Field label={t('upcoming.goal.name')} {...bad(name.trim() === '', 'upcoming.goal.bad.name')}>
-          <Input value={name} onChange={(e) => edit(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" />
+          <Input value={name} onChange={(e) => touched(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" autoFocus />
         </Field>
-      </div>
-      <Field label={t('upcoming.goal.target')} aside={t('upcoming.optional')} {...bad(targetMinor === null, 'upcoming.form.bad.amount')}>
-        <Input inputMode="decimal" className="num" prefix={amount.prefix} value={target} onChange={(e) => edit(setTarget)(e.currentTarget.value)} autoComplete="off" />
-      </Field>
-      {targetMinor === null || targetMinor === 0 ? null : (
-        <Field label={t('upcoming.goal.by')} aside={t('upcoming.optional')}>
-          <DateField quick={false} future="ok" value={date} today={today} min={today} onChange={edit(setDate)} />
+        <Shelf label={t('upcoming.form.usual')} items={usual} value={name} onChange={touched(setName)} onClear={() => touched(setName)('')} />
+        <Field lead label={t('upcoming.goal.target')} aside={t('upcoming.optional')} {...bad(wrong(target), 'upcoming.form.bad.amount')}>
+          <MoneyInput value={target.minor} onChange={money(setTarget)} />
         </Field>
-      )}
-      <Field label={t('upcoming.goal.where')}>
-        <AccountPicker accounts={accounts} value={accountId} onChange={edit(setAccount)} create={false} />
-      </Field>
-      <Field label={t('upcoming.goal.initial')} aside={t('upcoming.optional')} {...bad(initialMinor === null, 'upcoming.form.bad.amount')}>
-        <Input inputMode="decimal" className="num" prefix={amount.prefix} value={initial} onChange={(e) => edit(setInitial)(e.currentTarget.value)} autoComplete="off" />
-      </Field>
+        {!target.minor ? null : (
+          <Field label={t('upcoming.goal.by')} aside={t('upcoming.optional')}>
+            <DateField quick={false} future="ok" clearable value={date} today={today} min={today} onChange={touched(setDate)} />
+          </Field>
+        )}
+      </FieldGroup>
+      <FieldGroup>
+        <Field label={t('upcoming.goal.where')} half="wide" {...bad(accountId === null, 'upcoming.form.bad.account')}>
+          <AccountPicker accounts={accounts} value={accountId} onChange={touched(setAccount)} create={accounts.length === 0} />
+        </Field>
+        <Field label={t('upcoming.goal.initial')} aside={t('upcoming.optional')} half="wide" {...bad(wrong(initial), 'upcoming.form.bad.amount')}>
+          <MoneyInput value={initial.minor} onChange={money(setInitial)} />
+        </Field>
+      </FieldGroup>
       {create.error === null ? null : <Banner tone="error">{errorMessage(create.error, t)}</Banner>}
       <SheetSave>
-        <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>{t('upcoming.form.save')}</Button>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>{t('upcoming.goal.create')}</Button>
       </SheetSave>
     </form>
   );

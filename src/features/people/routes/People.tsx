@@ -14,9 +14,9 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import { DUE_WHEN, type ContactSummary, type DueWhen } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, EmptyState, FEW, IconButton, Input, PageHeader, PersonMark, Pieces, Skeleton, SplitButton, WideRow, type ListItemProps } from '../../../ui';
+import { AmountText, Banner, Button, EmptyState, FEW, IconButton, Input, PageHeader, PersonMark, Pieces, Skeleton, WideRow, type ListItemProps, type PageCreate } from '../../../ui';
 import { peopleView, partText, type PeopleFilter, type PersonRow } from '../logic/agenda';
-import { creditTexts, crowdOf, positionOf, remindedText } from '../logic/people';
+import { creditTexts, crowdOf, inPieces, remindedText } from '../logic/people';
 import { Group } from '../components/Group';
 import { PeopleHead } from '../components/PeopleHead';
 import { PeopleExport, PeopleTable } from '../components/PeopleTable';
@@ -51,6 +51,7 @@ export function Component() {
   const card = useOpenCard('personas');
   const debt = useOpenCard('deudas');
   const opened = card ?? debt;
+  const begin = useBegin();
 
   const view = useMemo(() => (found.data === undefined || outlook.data === undefined ? null : peopleView(found.data.items, outlook.data, { side, when }, query)), [found.data, outlook.data, side, when, query]);
   const pending = view?.sections.flatMap((s) => s.rows) ?? [];
@@ -129,9 +130,9 @@ export function Component() {
   const clear = view.clear.length === 0 ? null : <Group title={t('contacts.group.clear')} tiles items={view.clear} render={quiet} />;
 
   if (crowd === 'blank') return <div className="ppl"><PageHeader title={t('contacts.title')} /><StartPeople /></div>;
-  // Quien llega por un lado (desde Inicio: «Debes») ve ese lado, aunque sean pocos: las piezas enseñan los dos.
-  if (crowd === 'few' && side === null && !table) {
-    const inPiece = all.items.filter((c) => positionOf(c) !== null);
+  // Quien llega por un lado (desde Inicio, «Debes») ve ese lado, aunque sean pocos: las piezas enseñan los dos.
+  if (crowd === 'few' && !table && side === null) {
+    const inPiece = inPieces(all.items);
     return (
       <div className="ppl">
         <PageHeader title={t('contacts.title')} />
@@ -150,16 +151,16 @@ export function Component() {
     <div className="ppl">
       <PageHeader
         title={t('contacts.title')}
+        create={begin}
         actions={<>{table ? <PeopleExport list={found.data} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => put({ vista: table ? null : 'tabla' })} /></>}
       />
       {table ? null : <PeopleHead outlook={outlook.data} filter={{ side, when }} onFilter={filter} />}
       {side === null && query === '' && !table ? <Alike /> : null}
-      <div className="ppl-bar ppl-bar--find">
-        {all.items.length < SEARCH_FROM ? null : (
+      {all.items.length < SEARCH_FROM ? null : (
+        <div className="ppl-bar ppl-bar--find">
           <Input type="search" className="ppl-search" aria-label={t('contacts.search')} placeholder={t('contacts.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />
-        )}
-        <Begin />
-      </div>
+        </div>
+      )}
       <div ref={keys.ref}>
         {nobody ? (
           <EmptyState message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} {...(side === null ? {} : { action: <Button onClick={() => filter({ side: null, when: null })}>{t('contacts.all')}</Button> })} />
@@ -180,17 +181,20 @@ export function Component() {
 }
 
 /** Empezar algo con alguien, en un solo sitio: lo de todos los días a la vista y lo demás en su flecha. */
-function Begin() {
+function useBegin(): PageCreate {
   const t = useT();
   const { go } = usePlace();
   const home = useHome();
   const person = { id: 'person', label: t('contacts.new'), icon: UserPlus, onSelect: () => go('personas/nueva') };
   const owe = { id: 'owe', label: t(home ? 'contacts.start.owe' : 'contacts.owe.title'), icon: ShoppingBasket, onSelect: () => go(home ? 'deudas/nueva?lado=owe' : 'personas/fiar?lado=owe') };
-  return (
-    <SplitButton icon={HandCoins} menuLabel={t('contacts.more.people')} items={[owe, person]} onClick={() => go(home ? 'deudas/nueva?lado=owed' : 'personas/fiar')}>
-      {t(home ? 'contacts.lend' : 'contacts.charge')}
-    </SplitButton>
-  );
+  return {
+    label: t(home ? 'contacts.lend' : 'contacts.charge'),
+    icon: HandCoins,
+    at: 'title',
+    onSelect: () => go(home ? 'deudas/nueva?lado=owed' : 'personas/fiar'),
+    more: [owe, person],
+    moreLabel: t('contacts.more.people'),
+  };
 }
 
 /** Dos que parecen la misma persona. Se juntan al tocar y se puede deshacer; decir que no, tampoco pregunta. */

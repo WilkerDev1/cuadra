@@ -27,7 +27,7 @@ export function Component() {
       <SettingGroup {...(start === 1 ? {} : { note: t('settings.periods.calendar') })}>
         <SettingRow id="periods.unit" />
         <ControlRow title={t('settings.periods.start')} anchor="periods.start" className="set-cal__start">
-          <Select aria-label={t('settings.periods.start')} value={String(start)} onChange={(v) => setStart(Number(v))} options={DAYS.map((d) => ({ value: String(d), label: String(d) }))} />
+          <Select columns={7} aria-label={t('settings.periods.start')} value={String(start)} onChange={(v) => setStart(Number(v))} options={DAYS.map((d) => ({ value: String(d), label: String(d) }))} />
         </ControlRow>
         <SettingRow id="periods.week" />
         {books ? <FiscalRow /> : null}

@@ -23,6 +23,10 @@ export function positionOf(c: ContactBalance, side: DebtSide | null = null): Pos
   return c.owedMinor > 0 ? of('owed') : c.oweMinor > 0 ? of('owe') : null;
 }
 
+/** Quién va en su pieza: el que tiene algo pendiente, y delante quien te debe, como en la cabecera. */
+export const inPieces = <T extends ContactBalance>(items: readonly T[]): T[] =>
+  items.filter((c) => positionOf(c) !== null).sort((a, b) => Number(b.owedMinor > 0) - Number(a.owedMinor > 0));
+
 /** Lo pagado de más, dicho: a favor de quien lo pagó. `amount` llega ya escrito. */
 export const creditText = (side: DebtSide, amount: string, t: TFunction): string => t(side === 'owed' ? 'contacts.credit' : 'contacts.credit.mine', { amount });
 
@@ -31,14 +35,6 @@ export const creditTexts = (c: ContactBalance, money: (minor: Minor) => string, 
   ...(c.owedCreditMinor > 0 ? [creditText('owed', money(c.owedCreditMinor), t)] : []),
   ...(c.oweCreditMinor > 0 ? [creditText('owe', money(c.oweCreditMinor), t)] : []),
 ];
-
-/** Bajo «Te deben» y «Debes»: cuánto de eso ya venció. */
-export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, t: TFunction): { inMeta?: string; outMeta?: string } {
-  return {
-    ...(b.owedOverdueMinor > 0 ? { inMeta: t('contacts.overdue', { amount: money(b.owedOverdueMinor) }) } : {}),
-    ...(b.oweOverdueMinor > 0 ? { outMeta: t('contacts.overdue', { amount: money(b.oweOverdueMinor) }) } : {}),
-  };
-}
 
 /**
  * Cuánto hay en Personas: `blank`, nadie con cuenta ni con nada anotado (las fichas que trae la plantilla no cuentan);
@@ -49,12 +45,6 @@ export function crowdOf(everyone: readonly ContactSummary[], unnamed: ContactBal
   const open = everyone.filter((c) => positionOf(c) !== null).length;
   if (open === 0) return !loose && everyone.every((c) => c.movementCount === 0 && c.owedCreditMinor === 0 && c.oweCreditMinor === 0) ? 'blank' : 'many';
   return !loose && open <= few ? 'few' : 'many';
-}
-
-/** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */
-export function dueCell(due: IsoDate | null, today: IsoDate, t: TFunction): string {
-  if (due === null) return '';
-  return due < today ? dueText(due, today, t)! : due === today ? t('ui.date.today') : formatShortDate(due, today);
 }
 
 /** Una línea de la cuenta. Lo que escribió la persona («Arroz y aceite») dice más que «Cargo». */
@@ -86,12 +76,6 @@ export function debtWhen(d: Pick<DebtStatus, 'side' | 'settledAt' | 'settledAs' 
 }
 /** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
 export const isRealDebt = (d: Pick<DebtStatus, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
-
-/** Lo vencido, lo pendiente, lo que ya está en cero y lo cerrado. Dentro, primero lo que vence antes. */
-export function groupDebts(items: readonly DebtStatus[]): { id: DebtGroupId; items: DebtStatus[] }[] {
-  const real = items.filter(isRealDebt);
-  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d) === id) })).filter((g) => g.items.length > 0);
-}
 
 export type PlanEvery = 'week' | 'fortnight' | 'month';
 export const MAX_INSTALLMENTS = 120;

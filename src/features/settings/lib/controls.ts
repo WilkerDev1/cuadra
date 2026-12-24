@@ -1,10 +1,12 @@
 // Los controles sueltos de Ajustes: `[valor, guardar]`. Los pintan su pantalla y el buscador, que es el mismo control.
+import type { ComponentType } from 'react';
 import { allFeatures } from '../../../app/registry/hooks';
 import { usedModules } from '../../../app/registry/modules';
 import type { SettingControl } from '../../../app/registry/types';
 import { useInstallSetting, useSpaceSetting } from '../../../app/settings/space';
 import type { Id, WorkspaceSettingsMap } from '../../../core';
 import type { DevicePrefs } from '../../../app/state/prefs';
+import { currentBreakpoint } from '../../../app/state/breakpoint';
 import { useUiStore, type ThemeChoice } from '../../../app/state/uiStore';
 import { setLocale } from '../../../i18n/format';
 
@@ -17,9 +19,9 @@ export const deviceSwitch = (key: KeysOf<boolean>): SettingControl => ({
 });
 
 /** Elegir una entre pocas, de este aparato. El nombre de cada opción es `settings.<ajuste>.<valor>`. */
-export const deviceChoice = <K extends KeysOf<string>>(key: K, values: readonly (DevicePrefs[K] & string)[]): SettingControl => ({
+export const deviceChoice = <K extends KeysOf<string>>(key: K, values: readonly (DevicePrefs[K] & string)[], pictures?: Partial<Record<DevicePrefs[K] & string, ComponentType>>): SettingControl => ({
   kind: 'choice',
-  options: values.map((value) => ({ value, labelKey: `settings.${key}.${value}` })),
+  options: values.map((value) => ({ value, labelKey: `settings.${key}.${value}`, ...(pictures?.[value] === undefined ? {} : { picture: pictures[value] }) })),
   use: () => [useUiStore((s) => s.prefs[key]), (value) => useUiStore.getState().setPref(key, value as DevicePrefs[K])],
 });
 
@@ -60,6 +62,9 @@ export const hasKeyboard = (): boolean => typeof matchMedia !== 'function' || ma
 
 /** ¿Se toca la pantalla? El teclado de montos propio solo sale entonces. */
 export const hasTouch = (): boolean => typeof matchMedia !== 'function' || matchMedia('(any-pointer: coarse)').matches || matchMedia('(width < 600px)').matches;
+
+/** La barra de abajo solo existe con la ventana de un teléfono: en las demás no se ofrece cambiarla. */
+export const hasPhoneBar = (): boolean => currentBreakpoint() === 'compact';
 
 /** ¿Trae esta versión algún módulo que poner o quitar? */
 export const hasModules = (): boolean => usedModules(allFeatures()).length > 0;

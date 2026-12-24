@@ -73,7 +73,7 @@ export function PeopleTable({ list, whole, selected }: { list: ContactList; whol
   });
   const { totals } = list;
   const columns: TableColumn<Row>[] = [
-    { key: 'name', header: t('contacts.col.name'), grow: true, sortBy: (r) => r.name, render: (r) => <a className="ppl-link truncate" {...linkIn(open(r.path))}>{r.name}</a> },
+    { key: 'name', header: t('contacts.col.name'), grow: true, footer: t('contacts.table.total'), sortBy: (r) => r.name, render: (r) => <a className="ppl-link truncate" {...linkIn(open(r.path))}>{r.name}</a> },
     { key: 'taxId', header: t('contacts.col.taxId'), numeric: true, align: 'start', sortBy: (r) => r.taxId || null, render: (r) => r.taxId },
     { key: 'phone', header: t('contacts.phone'), sortBy: (r) => r.phone || null, render: (r) => r.phone },
     sum('owed', t('contacts.side.owed'), totals.owedMinor),

@@ -94,8 +94,6 @@
   .count-piece__input { flex: 1 1 0; min-inline-size: 0; }
 }
 .count-error { color: var(--c-warn); font: var(--type-body-md); }
-.count-total { font: var(--type-title-lg); }
-.count-other { display: grid; gap: var(--s-4); }
 .count-hero { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .count-clue { background: var(--card); }
 .count-clue__why { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2) var(--s-3); padding: 0 var(--s-4) var(--s-3); }

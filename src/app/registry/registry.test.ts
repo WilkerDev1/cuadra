@@ -90,14 +90,15 @@ describe('registro de features', () => {
 
   describe('barra inferior', () => {
     const bar = (ids: DestinationId[], preferred?: DestinationId[]) => {
-      const { tabs, overflow } = splitBottomBar(ids.map((id) => ({ id })), preferred);
-      return [tabs.map((d) => d.id), overflow.map((d) => d.id)];
+      const { tabs, rest } = splitBottomBar(ids.map((id) => ({ id })), preferred);
+      return [tabs.map((d) => d.id), rest.map((d) => d.id)];
     };
     const all = DESTINATIONS.map((d) => d.id);
-    it('hasta cinco destinos caben todos', () => {
-      expect(bar(['home', 'movements', 'accounts', 'control', 'settings'])).toEqual([['home', 'movements', 'accounts', 'control', 'settings'], []]);
+    it('hasta cuatro destinos caben todos: el quinto sitio es de «Anotar»', () => {
+      expect(bar(['home', 'movements', 'accounts', 'settings'])).toEqual([['home', 'movements', 'accounts', 'settings'], []]);
+      expect(bar(['home', 'movements', 'accounts', 'control', 'settings'])).toEqual([['home', 'movements', 'accounts', 'control'], ['settings']]);
     });
-    it('con más de cinco van los de la plantilla, en el orden del riel, y el resto a «Más»', () => {
+    it('con más van los de la plantilla, en el orden del riel, y el resto detrás del nombre del espacio', () => {
       expect(bar(all)).toEqual([['home', 'movements', 'upcoming', 'analysis'], ['accounts', 'people', 'control', 'settings']]);
       expect(bar(all, ['people', 'home', 'movements', 'upcoming'])).toEqual([['home', 'movements', 'upcoming', 'people'], ['accounts', 'analysis', 'control', 'settings']]);
     });

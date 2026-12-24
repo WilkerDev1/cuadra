@@ -3,7 +3,7 @@ import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useToday } from '../state/day';
 import { useT } from '../../i18n';
 import { formatRelativeDay } from '../../i18n/format';
-import { AmountText, Banner, ButtonGroup, EmptyState, Input, List, ListItem, Sheet, SpaceMark } from '../../ui';
+import { AmountText, Banner, ButtonGroup, EmptyState, Input, List, ListItem, SpaceMark } from '../../ui';
 import { htmlAttrs } from '../../ui/lib';
 import { useOptionalWorkspaceId, useWorkspaces } from '../data/hooks';
 import { hrefOf } from '../registry/links';
@@ -13,11 +13,8 @@ import { filterAndSortWorkspaces, type SwitcherSort } from './switcher';
 /** Con menos espacios que estos, buscar y ordenar estorban más de lo que ayudan. */
 const TOOLS_FROM = 7;
 
-/**
- * Cambio de espacio. El disparador enseña el espacio abierto; la lista sale como hoja en el móvil (`sheet`) y como
- * panel pegado al disparador en el riel (`popover`).
- */
-export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation: 'sheet' | 'popover'; wsId?: string }) {
+/** Cambio de espacio en el riel: el disparador enseña el abierto y la lista sale pegada a él. En el teléfono, `SpaceDoor`. */
+export function WorkspaceSwitcher({ wsId: given }: { wsId?: string }) {
   const t = useT();
   const go = useGo();
   const routeId = useOptionalWorkspaceId();
@@ -25,7 +22,6 @@ export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation:
   const list = useWorkspaces();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SwitcherSort>('recent');
-  const [sheetOpen, setSheetOpen] = useState(false);
   const popRef = useRef<HTMLDivElement>(null);
   const popId = useId();
   const anchor = `--ws${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -35,7 +31,6 @@ export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation:
   const today = useToday();
 
   const close = () => {
-    setSheetOpen(false);
     setQuery('');
     if (popRef.current?.matches(':popover-open') === true) popRef.current.hidePopover();
   };
@@ -104,9 +99,9 @@ export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation:
       aria-label={triggerLabel}
       title={triggerLabel}
       style={{ anchorName: anchor } as CSSProperties}
-      {...(presentation === 'popover' ? { popoverTarget: popId } : { onClick: () => setSheetOpen(true) })}
+      popoverTarget={popId}
     >
-      <SpaceMark id={current?.id ?? ''} name={current?.name ?? ''} color={current?.color ?? null} size={presentation === 'sheet' ? '2.25rem' : '2.5rem'} />
+      <SpaceMark id={current?.id ?? ''} name={current?.name ?? ''} color={current?.color ?? null} size="2.5rem" />
       {current === undefined && loading ? (
         <span className="ws-trigger__name ws-trigger__name--loading" aria-hidden />
       ) : (
@@ -116,16 +111,6 @@ export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation:
     </button>
   );
 
-  if (presentation === 'sheet') {
-    return (
-      <>
-        {trigger}
-        <Sheet open={sheetOpen} onClose={close} title={t('common.switcher.title')} variant="bottom" height="tall">
-          {body}
-        </Sheet>
-      </>
-    );
-  }
   return (
     <>
       {trigger}

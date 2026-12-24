@@ -36,15 +36,15 @@ function useRegistry<T>(key: string, make: (visible: FeatureModule[]) => T, wsId
 
 // Todos toman el espacio de la ruta o el que se les diga.
 
-/** Los destinos con sus secciones, en el orden del espacio (riel, barra inferior, pestañas y «Más»). */
+/** Los destinos con sus secciones, en el orden del espacio (riel, barra inferior y pestañas). */
 export function useDestinations(wsId?: string): Destination[] {
   const { navOrder } = useSpaceProfile(wsId);
   const order = navOrder.join();
   return useRegistry(`destinations|${order}`, (visible) => orderDestinations(selectDestinations(visible), navOrder), wsId);
 }
 
-/** Los destinos de la barra inferior y los que quedan en «Más», según el espacio o su plantilla. */
-export function useBottomBar(wsId?: string): { tabs: Destination[]; overflow: Destination[] } {
+/** Los destinos de la barra del teléfono y los que quedan detrás del nombre del espacio, según él o su plantilla. */
+export function useBottomBar(wsId?: string): { tabs: Destination[]; rest: Destination[] } {
   const destinations = useDestinations(wsId);
   const { navBar } = useSpaceProfile(wsId);
   return useMemo(() => splitBottomBar(destinations, navBar), [destinations, navBar]);

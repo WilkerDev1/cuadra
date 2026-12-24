@@ -241,8 +241,11 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
         }}
         onKeyDown={onPhysicalKey}
         onPaste={(e) => {
+          const text = e.clipboardData.getData('text');
+          // Un archivo copiado no es un monto: que lo coja quien sepa, sin vaciar lo escrito.
+          if (text === '' && e.clipboardData.files.length > 0) return;
           e.preventDefault();
-          update(pastedAmountExpr(e.clipboardData.getData('text'), loc, digits));
+          update(pastedAmountExpr(text, loc, digits));
         }}
       />
       <span id={hintId} className="visually-hidden">

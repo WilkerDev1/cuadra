@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { chooseItem, keypad, sheet } from './helpers';
+import { chooseItem, fillDate, keypad, sheet } from './helpers';
 
 /** Escribe el monto donde toque, en el teclado propio del móvil o en el campo, y lo guarda. */
 async function put(page: Page, mobile: boolean, form: Locator, value: string, button: string) {
@@ -297,6 +297,59 @@ test('Facturas: tocar lo vencido deja justo eso, y la tabla las trae todas', asy
   await expect(main.getByRole('table')).toContainText('Agroindustrias del Cibao');
 });
 
+test('Deudas: cuándo llega a cero, qué pasa si se pone más, y la tabla con las cerradas', async ({ page, colmado: _, mobile }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  await go(page, `/e/${ws}/deudas`);
+  const main = page.getByRole('main');
+  const plans = main.getByRole('list', { name: 'En cuotas' });
+  await expect(plans.getByRole('listitem')).toHaveCount(1);
+  await expect(plans).toContainText(/Cuota \d+ de \d+/);
+  await expect(plans).toContainText(/En cero en \p{L}+ \d{4}/u);
+
+  // Con el teclado: cada paso, una fecha más cercana. No se guarda nada.
+  const slider = main.getByRole('slider', { name: 'Si pones más en cada cuota' });
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Lo de siempre');
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', /^\+RD\$.*a más tardar, \d+ cuotas menos$/);
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Lo de siempre');
+
+  // Lo que no va en cuotas está recogido, y lo que se abre suma lo que dice su título.
+  const fold = main.locator('summary', { hasText: 'Debes, sin cuotas' });
+  const total = minorOf((await fold.innerText()).match(/RD\$[\d,.\s]+/)![0]);
+  await fold.click();
+  const rows = main.getByRole('list', { name: 'Debes, sin cuotas' }).locator('[data-row] .ui-amount');
+  await expect(rows.first()).toBeVisible();
+  expect((await rows.allInnerTexts()).reduce((sum, x) => sum + minorOf(x), 0)).toBe(total);
+
+  // Tocar la cifra deja ese lado; otra vez lo devuelve.
+  const owed = main.getByRole('button', { name: /^Te deben/ }).first();
+  await owed.click();
+  await expect(page).toHaveURL(/lado=owed/);
+  await expect(plans).toHaveCount(0);
+  await owed.click();
+  await expect(plans).toHaveCount(1);
+
+  // La ficha abre encima o al lado; sola, lleva su camino.
+  await plans.getByRole('link').first().click();
+  await expect(sheet(page, mobile, 'Deuda')).toBeVisible();
+  await expect(card(page).getByRole('slider')).toHaveCount(mobile ? 1 : 0);
+
+  await go(page, `/e/${ws}/deudas?vista=tabla`);
+  const debt = main.getByRole('table', { name: 'Debes' }).getByRole('row').filter({ hasText: 'Préstamo del carro' });
+  await expect(debt).toContainText(/\p{L}+ \d{4}/u);
+  // Era menos lo abonado es lo que queda, también en el total; y ese total es la cifra de arriba.
+  for (const row of [debt, main.getByRole('table', { name: 'Debes' }).getByRole('row').filter({ hasText: 'Total' })]) {
+    const [was, paid, left] = (await row.locator('.ui-amount').allInnerTexts()).map(minorOf);
+    expect(was! - paid!).toBe(left);
+  }
+  const owe = main.getByRole('button', { name: /^Debes/ }).first().locator('.ui-amount');
+  await expect(main.getByRole('table', { name: 'Debes' }).getByRole('row').filter({ hasText: 'Total' })).toContainText((await owe.innerText()).replace(/^RD\$|\s/g, ''));
+});
+
 test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, colmado: _, mobile }) => {
   await go(page, '/');
   await page.getByRole('main').getByText('Mis finanzas').first().click();
@@ -311,5 +364,53 @@ test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, co
   await main.getByRole('link', { name: 'San de la oficina' }).click();
   const san = sheet(page, mobile, 'San');
   await expect(san.getByText('Ronda 5 de 10').first()).toBeVisible();
-  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // Sola en el teléfono, la ficha lleva a quién le falta; al lado de la pieza no lo repite y cuenta quién cobró ya.
+  await expect((mobile ? san : main).getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveCount(mobile ? 1 : 0);
+  await expect(san.getByRole('list', { name: 'Ya cobraron' }).getByRole('link')).toHaveCount(4);
+});
+
+test('«Te deben» va antes que «Debes»: en la cabecera de Deudas, en la tabla y al anotar una', async ({ page, colmado: _ }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  const main = page.getByRole('main');
+  await go(page, `/e/${ws}/deudas`);
+  await expect(main.getByRole('button', { name: /^(Te deben|Debes)/ })).toHaveText([/^Te deben/, /^Debes/]);
+  await go(page, `/e/${ws}/deudas?vista=tabla`);
+  await expect(main.getByRole('heading', { level: 2, name: /^(Te deben|Debes)$/ })).toHaveText(['Te deben', 'Debes']);
+  await go(page, `/e/${ws}/deudas/nueva`);
+  await expect(page.getByRole('radio', { name: /^(Me deben|Debo)$/ })).toHaveCount(2);
+  await expect(page.getByRole('radio', { name: /^(Me deben|Debo)$/ }).first()).toHaveAccessibleName('Me deben');
+});
+
+test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo trae', async ({ page, colmado, mobile }) => {
+  test.skip(mobile, 'en el teléfono no hay panel al lado: la lista ya empieza por «Vencido»');
+  // El ejemplo trae un solo vencido, que ya va arriba: se anota otro, de ayer.
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owed&que=${encodeURIComponent('Lo de la nevera')}`);
+  const form = sheet(page, mobile, 'Nueva deuda');
+  await form.getByRole('textbox', { name: 'Monto' }).fill('500');
+  await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), 'ayer');
+  await fillDate(form.getByRole('textbox', { name: 'Vence', exact: true }), 'ayer');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/deudas\/(?!nueva)[^/?]+$/);
+
+  for (const route of ['personas', 'deudas']) {
+    await go(page, `/e/${colmado}/${route}`);
+    const panel = page.locator('.ppl-today');
+    const late = panel.getByRole('region', { name: 'Vencido' });
+    await expect(late).toContainText('Lo de la nevera');
+    await expect(late.locator('time:not([data-late])')).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
+  }
+
+  // Las facturas, en el estudio: dos vencidas, la primera arriba y la otra con su nombre.
+  await go(page, '/');
+  await page.getByRole('main').getByText('Estudio Creativo Brisa, SRL', { exact: true }).first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await go(page, `/e/${wsFromUrl(page)}/facturas`);
+  const panel = page.locator('.ppl-today');
+  await expect(panel.getByRole('region', { name: 'Vencido' }).locator('time[data-late]')).toHaveCount(1);
+  await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
 });

@@ -43,10 +43,10 @@ describe('registro real', () => {
     expect(landing).toMatchObject({ home: '', movements: 'movimientos', analysis: 'resumen', accounts: 'cuentas', settings: 'ajustes' });
     expect(Object.keys(landing)).toContain('control');
   });
-  it('la barra inferior empieza por Inicio y Movimientos y nunca pasa de cinco sitios', () => {
-    const { tabs, overflow } = splitBottomBar(selectDestinations(real));
+  it('la barra inferior empieza por Inicio y Movimientos y son cuatro sitios', () => {
+    const { tabs, rest } = splitBottomBar(selectDestinations(real));
     expect(tabs.slice(0, 2).map((d) => d.id)).toEqual(['home', 'movements']);
-    expect(tabs.length + (overflow.length > 0 ? 1 : 0)).toBeLessThanOrEqual(5);
+    expect([tabs.length, rest.length]).toEqual([4, selectDestinations(real).length - 4]);
   });
   it('los atajos g + letra llevan a su destino', () => {
     const go = Object.fromEntries(selectNav(real).flatMap((n) => (n.goKey === undefined ? [] : [[n.goKey, n.to]])));

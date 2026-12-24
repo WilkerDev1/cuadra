@@ -46,7 +46,7 @@ describe('crear', () => {
       workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 1_800_000, description: '  Alquiler  ', notes: ' n ', values: { [category.id]: { type: 'list', optionId: category.options['Alquiler']! } }, rule: monthly('2026-06-30'),
     });
     expect(m.value).toMatchObject({
-      description: 'Alquiler', notes: 'n', mode: 'confirm', status: 'active', overdueCount: 0, monthlyMinor: 1_800_000, issue: null,
+      description: 'Alquiler', notes: 'n', mode: 'confirm', status: 'active', overdueCount: 0, monthlyMinor: 1_800_000, yearlyMinor: 21_600_000, issue: null,
       rule: { freq: 'month', every: 1, days: [30], weekend: 'keep', startDate: '2026-06-30', endDate: null, maxTimes: null },
       next: { dueDate: '2026-06-30', date: '2026-06-30' },
       values: { [category.id]: { type: 'list', optionId: category.options['Alquiler'] } },

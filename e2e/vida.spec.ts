@@ -43,7 +43,7 @@ test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ p
   await page.getByRole('button', { name: 'Nueva suscripción' }).focus();
   await page.keyboard.press('Enter');
   // Es el formulario de cualquier fijo, con la suscripción ya marcada.
-  await expect(page.getByRole('switch', { name: 'Es una suscripción' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Es una suscripción' })).toBeChecked();
   await page.getByRole('textbox', { name: 'Nombre' }).fill('Diario E2E');
   await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('400');
   await page.keyboard.press('Enter');
@@ -51,7 +51,7 @@ test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ p
   await expect(row).toBeVisible();
 
   await row.click();
-  await page.getByRole('button', { name: 'Ya la cancelé' }).click();
+  await page.getByRole('button', { name: 'Ya la cancelé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'La sigo pagando' })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/por-venir\/suscripciones$/);
@@ -77,7 +77,8 @@ test('san: poner la cuota baja el banco y sube lo que te deben', async ({ page, 
   await expect(page.getByRole('checkbox', { name: /Yohanna/ })).not.toBeChecked();
   await page.getByRole('checkbox', { name: /Yohanna/ }).check();
   await page.goBack();
-  await expect(san.getByRole('link', { name: /Junior/ })).toContainText('2 de 10');
+  // Quién ha dado se ve de vuelta: en la ficha o en su pieza, según el ancho.
+  await expect(page.getByRole('main').getByRole('button', { name: 'Yohanna' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }) => {

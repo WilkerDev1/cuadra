@@ -1,4 +1,1 @@
 .share { display: grid; gap: var(--s-5); }
-.share__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s-2); }
-.share__add { justify-self: start; }
-.share__mine { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); font: var(--type-title-md); }

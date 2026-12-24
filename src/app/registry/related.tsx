@@ -44,6 +44,7 @@ export function Related({ wsId, items, currency }: RelatedProps) {
           return (
             <div role="listitem" key={`${item.kind}:${item.id}`} className="ui-related">
               <ListItem
+                wrap
                 icon={entityIcon(item.kind)}
                 title={item.label}
                 meta={relatedMeta(item, t)}

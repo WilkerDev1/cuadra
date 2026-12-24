@@ -115,7 +115,8 @@ export function AmountStep() {
               aria-label={t('onboarding.setup.day')}
               value={day ?? String(oneDay)}
               onChange={setDay}
-              options={Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: i === 30 ? t('onboarding.setup.lastDay') : t('onboarding.setup.dayN', { n: i + 1 }) }))}
+              columns={7}
+              options={Array.from({ length: 31 }, (_, i) => (i === 30 ? { value: '31', label: t('onboarding.setup.lastDay'), span: 5 } : { value: String(i + 1), label: t('onboarding.setup.dayN', { n: i + 1 }), short: String(i + 1) }))}
             />
           )}
         </AmountKeypad>

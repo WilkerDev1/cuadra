@@ -93,8 +93,9 @@ function Pending({ s }: { s: ScheduleDetail }) {
   const limit = addDays(today, AHEAD);
   const far = [asked, s.next?.date].reduce<IsoDate>((max, d) => (d != null && d > max ? d : max), limit);
   const dates = useCuadraQuery({ ...queryDefs.agenda(ws, { from: today, to: far }), enabled: s.status !== 'ended' && s.status !== 'finished' });
-  const noted = useCuadraQuery(queryDefs.noted(ws)).data;
-  if (dates.data === undefined) return null;
+  const noted = useCuadraQuery(queryDefs.noted(ws));
+  // Sin saber si ya se anotó, un Enter rápido pagaría dos veces.
+  if (dates.data === undefined || noted.isPending) return null;
   const mine = dates.data.filter((i) => i.scheduleId === s.id);
   const item = mine.find((i) => i.dueDate === asked) ?? mine[0];
   if (item === undefined) return null;
@@ -102,7 +103,7 @@ function Pending({ s }: { s: ScheduleDetail }) {
   const key = refKey({ scheduleId: s.id, dueDate: item.dueDate });
   return (
     <div className="up-block">
-      <DueBlock key={key} item={item} asked={asked !== null} noted={noted?.find((n) => refKey(n) === key)} />
+      <DueBlock key={key} item={item} asked={asked !== null} noted={noted.data?.find((n) => refKey(n) === key)} />
       {rest.length === 0 ? null : (
         <List label={t('upcoming.due.others')}>
           {rest.map((i) => {

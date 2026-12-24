@@ -36,6 +36,8 @@ export interface DateFieldProps {
   posting?: boolean;
   /** Se puede dejar sin fecha, y el calendario lo ofrece. */
   clearable?: boolean;
+  /** Vacía dice «Sin fecha» también con el foco puesto: al editar en el sitio, que nace enfocado. */
+  keepNone?: boolean;
   id?: string;
   min?: string | undefined;
   max?: string | undefined;
@@ -53,7 +55,7 @@ export interface DateFieldProps {
 const NEAR_DAYS = 60;
 
 export function DateField({
-  value, onChange, today, quick = true, future: ahead = 'warn', posting = false, clearable = false, id, min, max, invalid, disabled = false, autoFocus = false, size = 'field', 'aria-label': name, 'aria-describedby': describedBy,
+  value, onChange, today, quick = true, future: ahead = 'warn', posting = false, clearable = false, keepNone = false, id, min, max, invalid, disabled = false, autoFocus = false, size = 'field', 'aria-label': name, 'aria-describedby': describedBy,
 }: DateFieldProps) {
   const t = useT();
   const field = useFieldControl();
@@ -75,7 +77,10 @@ export function DateField({
 
   useEffect(() => {
     const el = pop.current;
-    if (open === 'pop' && el !== null && !el.matches(':popover-open')) el.showPopover();
+    if (open !== 'pop' || el === null) return;
+    if (!el.matches(':popover-open')) el.showPopover();
+    // El botón del calendario no se lleva el foco al pulsarlo: sin él aquí dentro, Esc cerraría la hoja y no el mes.
+    if (!root.current?.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')?.focus({ preventScroll: true });
   }, [open]);
   // Lo que se dijo de una fecha deja de valer al poner otra.
   useEffect(() => setNote(null), [value]);
@@ -166,6 +171,7 @@ export function DateField({
         <span className="ui-input" data-bare={field === null ? undefined : ''}>
           <DateText
             optional={clearable}
+            keepNone={keepNone}
             ref={input}
             value={value}
             picks={picks}
@@ -303,6 +309,7 @@ interface DateTextProps {
   compact?: boolean;
   /** Se puede quedar sin fecha: vacía lo dice, en lugar de pedir un día. */
   optional?: boolean;
+  keepNone?: boolean;
   /** `false`: no vale, y se queda la de antes. */
   onTake: (iso: IsoDate) => boolean;
   onEmpty: () => void;
@@ -313,7 +320,7 @@ interface DateTextProps {
 }
 
 /** El texto de la fecha: en reposo se lee, al entrar se escribe. */
-function DateText({ ref, value, picks, today, control, name, disabled, readOnly, autoFocus, compact = false, optional = false, onTake, onEmpty, onUnread, onClick, onDown, onDone }: DateTextProps) {
+function DateText({ ref, value, picks, today, control, name, disabled, readOnly, autoFocus, compact = false, optional = false, keepNone = false, onTake, onEmpty, onUnread, onClick, onDown, onDone }: DateTextProps) {
   const t = useT();
   /** Lo que se está escribiendo; `null`: en reposo. */
   const [typed, setTyped] = useState<string | null>(null);
@@ -348,7 +355,7 @@ function DateText({ ref, value, picks, today, control, name, disabled, readOnly,
       autoCorrect="off"
       spellCheck={false}
       enterKeyHint="done"
-      placeholder={t(typed === null ? (optional ? 'ui.date.none' : 'ui.date.choose') : 'ui.date.placeholder')}
+      placeholder={t(optional && (typed === null || keepNone) ? 'ui.date.none' : typed === null ? 'ui.date.choose' : 'ui.date.placeholder')}
       aria-label={name}
       disabled={disabled}
       readOnly={readOnly}

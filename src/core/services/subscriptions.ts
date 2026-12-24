@@ -6,9 +6,10 @@
 // - Cancelarla termina el fijo y lo dice en el historial. Cuadra no cancela nada con nadie.
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
+import { Money } from '../money';
 import { equivalents, monthlyEquivalent, yearlyEquivalent, type RuleOccurrence } from '../schedule-rule';
 import { matchService, type Service } from '../service-catalog';
-import { chargesAfterCancel, duplicateKinds, priceChange, trialState, type Charge, type PriceChange } from '../subscriptions';
+import { askUse, chargesAfterCancel, duplicateKinds, priceChange, trialState, type Charge, type PriceChange } from '../subscriptions';
 import { insertSql, recordValues, selectColumns, type SubscriptionRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
 import type { SqlExecutor } from '../ports';
@@ -19,6 +20,7 @@ import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { localDay, requireSchedule, skipIdleDates } from './schedule-store';
 import { baseDescription, groupsSince, suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
 import { insertSchedule, loadUpcoming, toView, type CreateScheduleInput, type UpcomingState } from './schedules';
+import { readWsSetting, writeWsSetting } from './settings';
 import { assertDate, loadWorkspaceContext } from './validation';
 
 /** trial: aún no se cobra. finished: la regla se acabó sola (unas cuotas). */
@@ -50,6 +52,14 @@ export interface SubscriptionView {
   sameKindIds: Id[];
   /** Los que se conocen, del más viejo al más nuevo. */
   charges: SubscriptionCharge[];
+  /** Lo que se lleva pagado entre todos ellos. */
+  paidMinor: Minor;
+  /** Han pasado dos cobros sin que se anote ninguno: el último, este. */
+  silentSince: IsoDate | null;
+  /** El día en que se dijo «la sigo usando». */
+  keptOn: IsoDate | null;
+  /** Toca preguntar si la sigue usando. */
+  askUse: boolean;
 }
 export interface SubscriptionsOverview {
   /** En marcha, a prueba o en pausa: las de más peso primero. */
@@ -71,8 +81,8 @@ export interface SubscriptionsService {
   /** Lo que parece una suscripción en lo anotado y aún no se lleva. `accept` con su `key`, o `dismiss`. */
   suggest(workspaceId: Id): Promise<ScheduleSuggestion[]>;
   accept(workspaceId: Id, key: string): Promise<Mutation<SubscriptionView>>;
-  /** No volver a proponerla. */
-  dismiss(workspaceId: Id, key: string): Promise<void>;
+  /** No volver a proponerla. `on: false` la vuelve a proponer. */
+  dismiss(workspaceId: Id, key: string, on?: boolean): Promise<void>;
   create(input: CreateSubscriptionInput): Promise<Mutation<SubscriptionView>>;
   /** Un fijo de salida que ya existía pasa a verse también como suscripción. */
   mark(scheduleId: Id): Promise<Mutation<SubscriptionView>>;
@@ -81,10 +91,14 @@ export interface SubscriptionsService {
   setTrial(scheduleId: Id, endsOn: IsoDate | null): Promise<Mutation<SubscriptionView>>;
   /** Termina el fijo y apunta la fecha (hoy o antes). */
   cancel(scheduleId: Id, opts?: { on?: IsoDate }): Promise<Mutation<SubscriptionView>>;
+  /** «La sigo usando»: no se vuelve a preguntar en medio año. `on: null` lo deshace. */
+  keep(scheduleId: Id, on?: IsoDate | null): Promise<void>;
   /** Otra vez en marcha. Lo que cayó mientras tanto no se reclama. */
   resume(scheduleId: Id): Promise<Mutation<SubscriptionView>>;
 }
 
+/** Tantos cobros sin verse y ya no parece un olvido de un día. */
+const SILENT_AFTER = 2;
 const HISTORY_DAYS = 800;
 const MAX_DISMISSED = 200;
 
@@ -124,6 +138,7 @@ async function loadViews(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Prom
   const st = await loadUpcoming(tx, workspaceId, today, { includeEnded: true });
   const mine = st.schedules.filter((s) => marks.has(s.id));
   const charges = await loadCharges(tx, st, mine);
+  const kept = await readWsSetting(tx, workspaceId, 'subscriptions.kept');
   const views = mine.map((s): SubscriptionView => {
     const mark = marks.get(s.id)!;
     const view = toView(st, s);
@@ -151,6 +166,10 @@ async function loadViews(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Prom
       chargedAfter: cancelledOn === null ? [] : chargesAfterCancel(own, cancelledOn),
       sameKindIds: [],
       charges: own,
+      paidMinor: own.reduce((sum, c) => Money.add(sum, c.amountMinor), 0),
+      silentSince: status === 'active' && view.overdueCount >= SILENT_AFTER ? (own.at(-1)?.date ?? null) : null,
+      keptOn: kept[s.id] ?? null,
+      askUse: status === 'active' && askUse({ charges: own, keptOn: kept[s.id] ?? null }, today),
     };
   });
   const running = views.filter((v) => v.status === 'active' || v.status === 'trial');
@@ -205,6 +224,13 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
     return viewOf(ctx.tx, schedule.workspaceId, schedule.id);
   }
 
+  const writeKept = async (ctx: UowCtx, workspaceId: Id, scheduleId: Id, on: IsoDate | null): Promise<void> => {
+    // Solo las que siguen llevándose: una quitada no guarda su respuesta.
+    const marks = await loadMarks(ctx.tx, workspaceId);
+    const rest = Object.entries(await readWsSetting(ctx.tx, workspaceId, 'subscriptions.kept')).filter(([id]) => id !== scheduleId && marks.has(id));
+    await writeWsSetting(ctx, workspaceId, 'subscriptions.kept', Object.fromEntries([...rest, ...(on === null ? [] : [[scheduleId, on] as const])]));
+  };
+
   const dismissed = async (tx: SqlExecutor, workspaceId: Id): Promise<string[]> => {
     const row = await tx.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = ? AND key = 'subscriptions.dismissed'", [workspaceId]);
     return row === undefined ? [] : (JSON.parse(row.value) as string[]);
@@ -237,18 +263,21 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
         const found = (await suggestIn(ctx.tx, workspaceId)).find((s) => s.key === key);
         if (found === undefined) throw new DomainError('not_found', { entity: 'suggestion', key });
         const { kind: _k, toAccountId: _t, debtId: _d, ...draft } = found.draft;
-        return insertNew(ctx, draft);
+        const { scheduleId } = await insertNew(ctx, draft);
+        // Decir que se sigue pagando ya contesta si se usa: no se vuelve a preguntar en un rato.
+        await writeKept(ctx, workspaceId, scheduleId, today());
+        return viewOf(ctx.tx, workspaceId, scheduleId);
       }),
 
-    async dismiss(workspaceId, key) {
+    async dismiss(workspaceId, key, on = true) {
       await mutate(deps, workspaceId, 'subscriptions.dismiss', async (ctx) => {
         await loadWorkspaceContext(ctx.tx, workspaceId);
         const now = await dismissed(ctx.tx, workspaceId);
-        if (now.includes(key)) return;
+        if (now.includes(key) === on) return;
         await ctx.tx.run(
           `INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, 'subscriptions.dismissed', ?, ?)
            ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-          [workspaceId, JSON.stringify([...now, key].slice(-MAX_DISMISSED)), ctx.clock.now().toISOString()],
+          [workspaceId, JSON.stringify(on ? [...now, key].slice(-MAX_DISMISSED) : now.filter((k) => k !== key)), ctx.clock.now().toISOString()],
         );
         ctx.touch('settings');
       });
@@ -314,6 +343,15 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
           });
         }
         return viewOf(ctx.tx, workspaceId, scheduleId);
+      });
+    },
+
+    async keep(scheduleId, on = today()) {
+      if (on !== null) assertDate(on, { field: 'on' });
+      const workspaceId = await workspaceOf(scheduleId);
+      await mutate(deps, workspaceId, 'subscriptions.keep', async (ctx) => {
+        await markOf(ctx.tx, workspaceId, scheduleId);
+        await writeKept(ctx, workspaceId, scheduleId, on);
       });
     },
 

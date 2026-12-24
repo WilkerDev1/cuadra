@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { useCurrency, useMoneyFormat, useMoneyParse, useSpaceClock, useWorkspaceId } from '../../../app/data/hooks';
+import { useMoneyFormat, useSpaceClock, useWorkspaceId } from '../../../app/data/hooks';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
-import { Money } from '../../../core';
+import type { Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Field, Input, Skeleton } from '../../../ui';
+import { Button, ctrlEnterSaves, Field, FieldGroup, focusFirstInvalid, SheetSave, Skeleton } from '../../../ui';
 import { smallQuery, thisMonth } from '../components/SmallSpend';
 import '../insights.css';
 
@@ -14,33 +15,43 @@ export function Component() {
   return q.data === undefined ? <Skeleton rows={3} /> : <CapForm now={q.data.capMinor} auto={q.data.autoCapMinor} own={q.data.capIsOwn} />;
 }
 
-function CapForm({ now, auto, own }: { now: number | null; auto: number | null; own: boolean }) {
+function CapForm({ now, auto, own }: { now: Minor | null; auto: Minor | null; own: boolean }) {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
   const money = useMoneyFormat();
-  const parse = useMoneyParse();
-  const currency = useCurrency();
-  const [text, setText] = useState(now === null ? '' : Money.toDecimalString(now, currency.minorDigits).replace(/\.0+$/, ''));
-  const [bad, setBad] = useState(false);
-  const save = useCuadraMutation(async (c, cap: number | null) => {
-    await c.smallSpend.setCap(ws, cap);
-    return { value: cap ?? auto, warnings: [], auditActionId: null };
-  }, { successToast: (cap) => ({ key: 'insights.small.cap.saved', params: { amount: money(cap ?? 0) } }) });
-  const done = { onSuccess: () => sheet.close() };
+  const [cap, setCap] = useState(now);
+  const [tried, setTried] = useState(false);
+  const save = useCuadraMutation(async (c, value: Minor | null) => {
+    await c.smallSpend.setCap(ws, value);
+    return { value: value ?? auto, warnings: [], auditActionId: null };
+  }, { successToast: (value) => ({ key: 'insights.small.cap.saved', params: { amount: money(value ?? 0) } }) });
+  const done = {
+    onSuccess: () => {
+      sheet.setDirty(false);
+      sheet.close();
+    },
+  };
+  const good = cap !== null && cap > 0;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const r = parse(text);
-    if (r.ok && r.value > 0) save.mutate(r.value, done);
-    else setBad(true);
+    setTried(true);
+    if (!good) return focusFirstInvalid(e.currentTarget as HTMLFormElement);
+    if (!save.isPending) save.mutate(cap, done);
   };
   return (
-    <form className="hormiga" onSubmit={submit}>
-      <Field label={t('insights.small.cap.label')} {...(bad ? { error: t('insights.small.cap.bad') } : {})}>
-        <Input inputMode="decimal" prefix={currency.symbol ?? currency.code} value={text} autoComplete="off" onChange={(e) => { setText(e.target.value); setBad(false); }} />
-      </Field>
-      {own && auto !== null ? <Button variant="ghost" onClick={() => save.mutate(null, done)}>{t('insights.small.cap.auto', { amount: money(auto) })}</Button> : null}
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>{t('insights.small.cap.save')}</Button>
+    <form className="hormiga-cap" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
+      <FieldGroup>
+        <Field id="small-cap" lead label={t('insights.small.cap.label')} {...(tried && !good ? { error: t('insights.small.cap.bad') } : {})}>
+          <MoneyInput value={cap} onChange={(minor) => { setCap(minor); sheet.setDirty(true); }} autoFocus onFocus={(e) => e.currentTarget.select()} />
+        </Field>
+      </FieldGroup>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>
+          {good ? t('insights.small.cap.saveUpTo', { amount: money(cap) }) : t('insights.small.cap.save')}
+        </Button>
+        {own && auto !== null ? <Button variant="ghost" fullWidth onClick={() => save.mutate(null, done)}>{t('insights.small.cap.auto', { amount: money(auto) })}</Button> : null}
+      </SheetSave>
     </form>
   );
 }

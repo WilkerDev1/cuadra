@@ -20,7 +20,7 @@ import { pairGap } from '../statements/pair';
 import { matchStatement, type MatchLine, type MatchMovement, type MatchReason, type NearMatch } from '../statements/match';
 import { proposeForLines, readable, type DebtCandidate, type LineProposal, type MovementFill, type PendingCandidate, type TransferCandidate } from '../statements/propose';
 import { readStatement, type StatementSource } from '../statements/read';
-import type { ParsedLine, ParsedStatement, StatementLayout, StatementNote, StatementTable } from '../statements/types';
+import type { BalanceCheck, ParsedLine, ParsedStatement, StatementLayout, StatementNote, StatementTable } from '../statements/types';
 import type { TaxInput } from '../tax-math';
 import { textConditions } from '../sql/text-filter';
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
@@ -77,6 +77,8 @@ export interface StatementPreview {
   reconciled: Array<{ at: number; line: ParsedLine }>;
   skipped: ParsedStatement['skipped'];
   notes: StatementNote[];
+  /** Solo de un PDF: si sus saldos cuadran con sus líneas y, si no, por cuánto y dónde. */
+  check: BalanceCheck | null;
   /** Solo si venía en columnas: para enseñarla y corregir `layout`. */
   table: StatementTable | null;
   /** Se leyó como la última vez en esta cuenta. */
@@ -572,7 +574,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
   let remembered = false;
   const preview: StatementPreview = {
     accounts: [], index: 0, fromDate: null, throughDate: null, throughDeclared: false, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
-    skipped: [], notes: [], table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
+    skipped: [], notes: [], check: null, table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
   };
   if (input.source !== undefined) {
     const read = (layout?: Partial<StatementLayout>) => readStatement(input.source!, { currency, today, layout });
@@ -632,6 +634,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
     preview.closingMinor = closingMinor ?? (preview.openingMinor === null ? null : preview.openingMinor + sumOf(fresh));
     preview.skipped = parsed.skipped;
     preview.notes = parsed.notes;
+    preview.check = parsed.check === null || !preview.flipped ? parsed.check : { ...parsed.check, differenceMinor: -parsed.check.differenceMinor || 0 };
     preview.table = parsed.table;
     preview.remembered = remembered;
   } else {

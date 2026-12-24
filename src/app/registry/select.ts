@@ -95,19 +95,19 @@ export function selectLockScreen(features: readonly FeatureModule[]): LockScreen
 }
 
 /**
- * Barra inferior móvil: hasta cinco sitios. Si no caben todos van cuatro y «Más» con el resto. Cuáles son esos cuatro lo
- * dice el espacio (`preferred`); el hueco de uno sin pantallas lo toma el siguiente destino, y Ajustes el último. Inicio va
- * siempre. Los que salen conservan el orden de `destinations`, para que la barra y el riel digan lo mismo.
+ * Barra inferior del teléfono: cuatro sitios (el quinto es de «Anotar»). El resto (`rest`) está detrás del nombre del
+ * espacio. Cuáles son esos cuatro lo dice el espacio (`preferred`); el hueco de uno sin pantallas lo toma el siguiente
+ * destino, y Ajustes el último. Inicio va siempre. Los que salen conservan el orden de `destinations`, para que la barra y
+ * el riel digan lo mismo.
  */
-export const BOTTOM_BAR_MAX = 5;
+export const BAR_PLACES = 4;
 export function splitBottomBar<T extends { id: DestinationId }>(
   destinations: readonly T[],
   preferred: readonly DestinationId[] = DEFAULT_NAV_BAR,
-): { tabs: T[]; overflow: T[] } {
-  if (destinations.length <= BOTTOM_BAR_MAX) return { tabs: [...destinations], overflow: [] };
+): { tabs: T[]; rest: T[] } {
   const rank = (d: T): number => (d.id === 'home' ? -1 : preferred.includes(d.id) ? 0 : d.id === 'settings' ? 2 : 1);
-  const chosen = new Set([...destinations].sort((a, b) => rank(a) - rank(b)).slice(0, BOTTOM_BAR_MAX - 1));
-  return { tabs: destinations.filter((d) => chosen.has(d)), overflow: destinations.filter((d) => !chosen.has(d)) };
+  const chosen = new Set([...destinations].sort((a, b) => rank(a) - rank(b)).slice(0, BAR_PLACES));
+  return { tabs: destinations.filter((d) => chosen.has(d)), rest: destinations.filter((d) => !chosen.has(d)) };
 }
 
 /** Atajo de una letra de «Anotar» (e/s/t/r…). Insensible a mayúsculas. */

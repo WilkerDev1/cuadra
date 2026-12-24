@@ -56,9 +56,10 @@ test('asiento: dice cuánto falta, no se guarda descuadrado, se completa, se rev
   const entry = sheet(page, mobile, 'Asiento de ajuste');
   await expect(entry.getByRole('heading', { name: 'Depreciación de la nevera' })).toBeVisible();
   await entry.getByRole('button', { name: 'Revertir' }).click();
-  await expect(balance).toContainText('Cuadra en RD$1,250.50');
-  await expect(form.getByRole('group', { name: 'Línea 1' }).getByRole('textbox', { name: 'Haber' })).toHaveValue(/1,?250\.50/);
-  await form.getByRole('button', { name: 'Guardar asiento' }).click();
+  const reverse = sheet(page, mobile, 'Revertir asiento');
+  await expect(reverse.locator('#adj-balance')).toContainText('Cuadra en RD$1,250.50');
+  await expect(reverse.getByRole('group', { name: 'Línea 1' }).getByRole('textbox', { name: 'Haber' })).toHaveValue(/1,?250\.50/);
+  await reverse.getByRole('button', { name: 'Guardar asiento' }).click();
   await expect(entry.getByRole('heading', { name: /Reverso del asiento/ })).toBeVisible();
 
   await entry.getByRole('button', { name: 'Más acciones' }).click();

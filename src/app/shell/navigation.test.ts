@@ -33,7 +33,7 @@ describe('locate', () => {
     expect(at('/respaldo')).toEqual(['settings', null]);
     expect(at('/e/w/ajustes/campos')).toEqual(['settings', null]);
   });
-  it('«Más» y lo desconocido no son ningún destino', () => {
+  it('lo desconocido no es ningún destino', () => {
     expect(at('/e/w/mas')).toBeNull();
   });
 });

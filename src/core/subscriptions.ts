@@ -1,6 +1,6 @@
 // Lo que una suscripción cuenta y nadie avisa: que subió, que se acaba la prueba, que se cobró después de cancelarla o
 // que hay dos de lo mismo. Módulo puro; de dónde salen los cobros lo sabe services/subscriptions.
-import { addDays, diffDays } from './dates';
+import { addDays, addMonths, diffDays } from './dates';
 import type { ServiceKind } from './service-catalog';
 import type { Id, IsoDate, Minor } from './types';
 
@@ -44,6 +44,18 @@ export function trialState(endsOn: IsoDate | null, today: IsoDate): { state: 'ac
   if (endsOn === null) return null;
   const daysLeft = diffDays(today, endsOn);
   return daysLeft < 0 ? { state: 'over', daysLeft: 0 } : { state: 'active', daysLeft };
+}
+
+/** Con tres cobros, o dos con un año en medio, ya hay costumbre de la que preguntar; contestada, no se insiste en medio año. */
+const USE_AFTER = 3;
+const USE_AGAIN_MONTHS = 6;
+const YEAR_DAYS = 330;
+/** Si toca preguntar si la sigue usando. Cuadra ve lo que se paga, no lo que se usa: eso solo lo sabe la persona. */
+export function askUse(s: { charges: readonly Charge[]; keptOn: IsoDate | null }, today: IsoDate): boolean {
+  const [first, last] = [s.charges[0], s.charges.at(-1)];
+  if (first === undefined || last === undefined) return false;
+  if (s.charges.length < USE_AFTER && diffDays(first.date, last.date) < YEAR_DAYS) return false;
+  return s.keptOn === null || addMonths(s.keptOn, USE_AGAIN_MONTHS) <= today;
 }
 
 /** Un cobro del mismo día o de los dos siguientes ya iba en camino cuando se canceló. */

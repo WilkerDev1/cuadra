@@ -71,6 +71,9 @@ function snapshot(): Breakpoint {
   return current;
 }
 
+/** Lo mismo, fuera de un componente. */
+export const currentBreakpoint = snapshot;
+
 /** Ancho actual del shell como clase. En pruebas de nodo (sin DOM) es siempre `compact`. */
 export function useBreakpoint(): Breakpoint {
   return useSyncExternalStore(subscribe, snapshot, () => 'compact');

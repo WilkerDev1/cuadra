@@ -7,13 +7,12 @@ import type { FeatureModule, FeatureRoute, RouteHandle } from './registry/types'
 import { AppShell } from './shell/AppShell';
 import { LentShell } from './shell/LentShell';
 import { LoadingScreen } from './shell/LoadingScreen';
-import { MorePage } from './shell/MorePage';
 import { NotFound } from './shell/NotFound';
 import { PageFailed } from './shell/PageFailed';
 import { RootShell } from './shell/RootShell';
 import { WorkspaceStatus } from './shell/WorkspaceStatus';
 import { leaveFile } from './state/openedFile';
-import { collectShared, looksLikeList, SHARE_PATH, trimSharedText, type ShareFailure } from './state/sharedText';
+import { collectShared, looksLikeList, sharedPath, SHARE_PATH, trimSharedText, type ShareFailure } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
 
 /** Falló el propio marco: no hay navegación que conservar. */
@@ -30,14 +29,13 @@ function toRoute(route: FeatureRoute): RouteObject {
     ready = (await route.lazy()).Component;
     return { Component: ready };
   };
-  const { titleKey, sheetHeight, fab, behind, keepsDraft } = route;
+  const { titleKey, sheetHeight, behind, keepsDraft } = route;
   const handle: RouteHandle = {
     presentation: route.presentation ?? 'page',
     // El mismo componente siempre: si cambiara de «por cargar» a «cargado», la página se volvería a montar.
     screen: () => (screen ??= ready ?? lazy(async () => ({ default: (await load()).Component }))),
     ...(titleKey === undefined ? {} : { titleKey }),
     ...(sheetHeight === undefined ? {} : { sheetHeight }),
-    ...(fab === undefined ? {} : { fab }),
     ...(behind === undefined ? {} : { behind }),
     ...(keepsDraft === undefined ? {} : { keepsDraft }),
   };
@@ -87,7 +85,7 @@ function SharedRedirect() {
         const { file, more } = shared.file;
         leaveFile(file);
         if (more > 0) pushToast({ message: 'common.shared.first', params: { name: file.name } });
-        return setTo(last !== null ? `${home}/importar` : /\.(json|cuadra|zip)$/i.test(file.name) ? '/respaldo' : '/');
+        return setTo(sharedPath(last, file));
       }
       const list = looksLikeList(shared.text);
       if (!list) trimSharedText();
@@ -110,14 +108,8 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
   const workspaceRoutes = all.filter((r) => r.scope === 'workspace').map(toRoute);
   const claimsRoot = all.some((r) => r.scope === 'root' && r.path === '');
   const claimsWorkspaceIndex = all.some((r) => r.scope === 'workspace' && r.path === '');
-  // «Más» es del shell (la página móvil con lo que no cabe en la barra inferior): ninguna feature la define.
-  const more: RouteObject = {
-    path: 'mas',
-    element: <MorePage />,
-    handle: { presentation: 'page', titleKey: 'common.more.title', screen: () => MorePage } satisfies RouteHandle,
-  };
   const status: RouteObject = { index: true, element: <WorkspaceStatus />, handle: { presentation: 'page', screen: () => WorkspaceStatus } satisfies RouteHandle };
-  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [more, ...workspaceRoutes, lost] : [status, more, ...workspaceRoutes, lost];
+  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [...workspaceRoutes, lost] : [status, ...workspaceRoutes, lost];
   const workspace: RouteObject = { path: '/e/:wsId', children: workspaceChildren };
   return [
     {

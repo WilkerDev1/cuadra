@@ -45,24 +45,11 @@ export function SettingsList({ current, compact }: { current?: string | undefine
   );
 }
 
-/** Un grupo de la lista fuera de Ajustes: «Más» lleva Traer datos y Respaldo a dos toques. */
-export function SettingsGroupList({ id, wsId }: { id: SettingsGroupId; wsId: Id | undefined }) {
+/** Un grupo de la lista fuera de Ajustes: la puerta del teléfono lleva Traer datos y Respaldo a dos toques. */
+export function useSettingsGroup(id: SettingsGroupId, wsId: Id | undefined): readonly SettingsSectionDef[] {
   const wsSections = useSettingsSections('workspace', wsId);
   const rootSections = useSettingsSections('root', wsId);
-  const group = useMemo(() => groupSections([...wsSections, ...rootSections], wsId !== undefined).find((g) => g.id === id), [wsSections, rootSections, wsId, id]);
-  if (group === undefined) return null;
-  return (
-    <div className="ajlist">
-      <section className="ajgroup">
-        <GroupTitle id={id} space={undefined} />
-        <List>
-          {group.sections.map((s) => (
-            <SectionRow key={`${s.scope}:${s.id}`} section={s} wsId={wsId} current={false} compact />
-          ))}
-        </List>
-      </section>
-    </div>
-  );
+  return useMemo(() => groupSections([...wsSections, ...rootSections], wsId !== undefined).find((g) => g.id === id)?.sections ?? [], [wsSections, rootSections, wsId, id]);
 }
 
 /** De quién son estos ajustes: el espacio, con su nombre y su color, o la app. */

@@ -26,6 +26,7 @@ export interface EntryState {
   accountId: Id | null;
   /** Expresión canónica del monto (`1500+350`). */
   expr: string;
+  /** `''`: falta. Solo pasa con una factura de consumo leída de su foto, que no la trae. */
   date: IsoDate;
   description: string;
   notes: string;
@@ -125,7 +126,7 @@ export function resolveDescription(description: string, values: FieldValues, fie
 // ── Validación y borradores ───────────────────────────────────────────────────────────
 
 /** `field:<id>`: un campo que el espacio exige y está vacío. */
-export type EntryError = 'amount' | 'account' | `field:${string}`;
+export type EntryError = 'amount' | 'account' | 'date' | `field:${string}`;
 
 /** Con el aparato prestado no se elige persona: la lista de clientes y de quién debe es de quien lo presta. */
 export const lentFields = <F extends Pick<Field, 'role'>>(fields: readonly F[]): F[] => fields.filter((f) => f.role !== 'contact');
@@ -139,13 +140,14 @@ export function validateEntry(state: EntryState, minor: Minor | null, fields: re
   const errors: EntryError[] = [];
   if (minor === null || minor <= 0) errors.push('amount');
   if (state.accountId === null) errors.push('account');
+  if (state.date === '') errors.push('date');
   for (const f of missingFields(state.values, fields, required)) errors.push(`field:${f.id}`);
   return errors;
 }
 
-/** Borrador para `transactions.create` / `check`. `null` si falta cuenta o monto. `word`: el concepto cuando no hay otro. */
+/** Borrador para `transactions.create` / `check`. `null` si falta cuenta, fecha o monto. `word`: el concepto cuando no hay otro. */
 export function buildTxDraft(state: EntryState, minor: Minor | null, fields: readonly Field[], word = ''): TxDraft | null {
-  if (state.accountId === null || minor === null || minor <= 0) return null;
+  if (state.accountId === null || state.date === '' || minor === null || minor <= 0) return null;
   const notes = state.notes.trim();
   const values = keepSchemaValues(state.values, fields);
   return {

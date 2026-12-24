@@ -7,7 +7,7 @@ import { SheetContext, type SheetApi } from '../registry/sheet';
 import { entryKey, type Trail } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { elementScroller, find, locate, placeOf, remember, returnTo } from './placeMemory';
-import { useDocumentTitle } from './useRouteEffects';
+import { focusTitle, useDocumentTitle } from './useRouteEffects';
 import { openAfterLeaving } from './leaveTo';
 
 interface Meta {
@@ -169,8 +169,12 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
         el.focus({ preventScroll: true });
         return;
       }
+      if (main.current === null) return;
       const place = pageKey.current === null ? undefined : placeOf(pageKey.current);
-      if (place?.focus != null && main.current !== null) find(main.current, place.focus)?.focus({ preventScroll: true });
+      const row = place?.focus != null ? find(main.current, place.focus) : null;
+      // Si ya no está lo que la abrió, al título: nunca se queda en ninguna parte.
+      if (row === null || row === undefined) focusTitle(main.current);
+      else row.focus({ preventScroll: true });
     },
     [main],
   );

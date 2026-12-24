@@ -4,8 +4,8 @@ import { expect } from 'vitest';
 import type { ChangeEvent, TableName } from '../core/events';
 import type { SqlDriver, SqlExecutor, SqlStep } from '../core/ports';
 
-/** Contadores internos que ninguna pantalla enseña (el siguiente número de una cuenta) y el modo mantenimiento. */
-const INTERNAL: readonly RegExp[] = [/^\s*UPDATE accounts SET next_seq = next_seq \+ 1\b/, /'sys\.maintenance'/];
+/** Contadores internos que ninguna pantalla enseña (el siguiente número de una cuenta), el modo mantenimiento y lo que tiene su propio aviso. */
+const INTERNAL: readonly RegExp[] = [/^\s*UPDATE accounts SET next_seq = next_seq \+ 1\b/, /'sys\.maintenance'/, /avisa connections\.subscribe/];
 const WRITE = /\b(?:INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+[A-Z]+)?)\s+([a-z_]+)/g;
 /** Lo primero que hace `mutate` (integrity/seal.ts, clearForeignMarks): así se le distingue de una lectura. */
 const MUTATION = 'SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM sys_unsealed)';

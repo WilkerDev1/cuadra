@@ -5,8 +5,7 @@ export default {
   'auth.notice.scope': 'La contraseña protege el acceso y cifra tus respaldos. Los datos guardados en este dispositivo no se cifran.',
   'auth.notice.oldBackups':
     'Si cambias la contraseña, los respaldos anteriores se siguen abriendo con la contraseña con la que se hicieron.',
-  'auth.notice.noRecovery':
-    'Si olvidas la contraseña y pierdes la clave de recuperación, no hay forma de entrar. La clave de recuperación te deja poner una contraseña nueva, pero los respaldos cifrados solo se abren con la contraseña con la que se hicieron.',
+  'auth.notice.noRecovery': 'Sin la contraseña ni la clave de recuperación no hay forma de entrar.',
   'auth.notice.cryptoUnavailable':
     'Este navegador no permite cifrar aquí. Abre Cuadra desde una dirección segura (https) o la aplicación de escritorio.',
 
@@ -17,11 +16,10 @@ export default {
   'auth.lock.checking': 'Comprobando…',
   'auth.lock.forgot': 'Olvidé la contraseña',
   'auth.lock.wrong': 'Contraseña incorrecta.',
+  'auth.lock.passwordRequired': 'Escribe la contraseña.',
   'auth.lock.attemptsLeft': '{count, plural, one {Te queda # intento} other {Te quedan # intentos}} antes de tener que esperar.',
   'auth.lock.wait': 'Demasiados intentos. Vuelve a intentarlo en {time}.',
   'auth.lock.lockNow': 'Bloquear ahora',
-  'auth.lock.showPassword': 'Mostrar contraseña',
-  'auth.lock.hidePassword': 'Ocultar contraseña',
 
   // ── Alta ──
   'auth.setup.title': 'Proteger con contraseña',
@@ -35,14 +33,11 @@ export default {
 
   // ── Clave de recuperación ──
   'auth.recovery.title': 'Guarda tu clave de recuperación',
-  'auth.recovery.body':
-    'Si olvidas la contraseña, esta clave te deja entrar y poner una nueva. Solo se muestra ahora: anótala en papel o guárdala en tu gestor de contraseñas.',
+  'auth.recovery.body': 'Con ella entras si olvidas la contraseña. Solo se muestra ahora.',
   'auth.recovery.copy': 'Copiar clave',
   'auth.recovery.copied': 'Clave copiada.',
   'auth.recovery.download': 'Guardar en un archivo',
   'auth.recovery.confirm': 'Ya la guardé',
-  'auth.recovery.confirmCheck': 'Entiendo que no se puede volver a mostrar.',
-  'auth.recovery.useTitle': 'Entrar con la clave de recuperación',
   'auth.recovery.keyLabel': 'Clave de recuperación',
   'auth.recovery.keyHint': 'Seis grupos de cuatro letras y números. Da igual si usas mayúsculas, espacios o guiones.',
   'auth.recovery.newPasswordLabel': 'Contraseña nueva',
@@ -107,6 +102,7 @@ export default {
   'auth.lent.empty': 'Nada anotado todavía',
   'auth.lent.noted': '{n, plural, one {# anotado} other {# anotados}}',
   'auth.lent.return': 'Devolver',
+  'auth.lent.pinRequired': 'Escribe el PIN.',
   'auth.lent.usePassword': 'Usar la contraseña',
   'auth.lent.usePin': 'Usar el PIN',
   'auth.lent.forgot': 'Olvidé el PIN',
@@ -117,11 +113,6 @@ export default {
   'auth.lock.waitShort': 'Espera {time}',
   'auth.lock.waitReason': 'Demasiados intentos seguidos.',
   'auth.recovery.keyRequired': 'Escribe la clave de recuperación.',
-  'auth.paper.date': 'Fecha',
-  'auth.paper.concept': 'Concepto',
-  'auth.paper.in': 'Entra',
-  'auth.paper.out': 'Sale',
-  'auth.paper.balance': 'Saldo',
   'auth.recovery.checksum': 'Algún carácter no cuadra. Revisa la clave grupo por grupo.',
   'auth.recovery.wrongKey': 'Esa clave de recuperación no es la de este equipo.',
   'auth.recovery.keyComplete': 'Clave completa.',
@@ -129,7 +120,7 @@ export default {
   'auth.recovery.copyFailed': 'No se pudo copiar. Selecciónala y cópiala a mano.',
   'auth.recovery.downloaded': 'Archivo guardado.',
   'auth.recovery.downloadFailed': 'No se pudo guardar el archivo. Copia la clave o anótala en papel.',
-  'auth.recovery.mustConfirm': 'Marca la casilla para seguir.',
+  'auth.recovery.mustConfirm': 'Guarda la clave y marca la casilla.',
   'auth.recovery.done2': 'Listo',
   'auth.recovery.created': 'Clave nueva creada. La anterior ya no sirve.',
   'auth.recovery.keyAria': 'Clave de recuperación: {key}',
@@ -143,7 +134,6 @@ export default {
   'auth.meter.min': '{count} caracteres: el mínimo. Más larga es mejor.',
   'auth.meter.good': '{count} caracteres: buena longitud.',
   'auth.meter.long': '{count} caracteres: difícil de adivinar.',
-  'auth.meter.note': 'Solo mide la longitud.',
   'auth.meter.level.short': 'Contraseña corta',
   'auth.meter.level.min': 'Longitud mínima',
   'auth.meter.level.good': 'Buena longitud',

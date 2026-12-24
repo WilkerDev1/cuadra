@@ -1,20 +1,34 @@
-// Sobre la lista: elegir varios y, en la tabla, qué columnas se ven.
+// Sobre la lista: en qué orden va, qué columnas se ven en la tabla y elegir varios.
 import { useId, type CSSProperties } from 'react';
-import { CheckCheck, Columns3 } from 'lucide-react';
+import { ArrowDownUp, Check, CheckCheck, Columns3 } from 'lucide-react';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import type { Selection } from '../../../app/state/useSelection';
 import { useT } from '../../../i18n';
-import { Button, Switch } from '../../../ui';
+import { Button, Menu, Switch } from '../../../ui';
 import { useLookups } from '../data';
+import { ORDERS, type Order } from '../logic/order';
 
-export function ListTools({ selection, columns }: { selection: Selection; columns: boolean }) {
+export function ListTools({ selection, columns, compact, order, onOrder }: { selection: Selection; columns: boolean; /** En el teléfono, elegir varios está en el ⋯ de la pantalla. */ compact: boolean; order: Order; onOrder: ((order: Order) => void) | undefined }) {
   const t = useT();
   return (
     <div className="lg-tools">
+      {onOrder === undefined ? null : (
+        <Menu
+          label={t('ledger.order.now', { order: t(`ledger.order.${order}`) })}
+          items={(Object.keys(ORDERS) as Order[]).map((id) => ({ id, label: t(`ledger.order.${id}`), ...(id === order ? { icon: Check } : {}), onSelect: () => onOrder(id) }))}
+          trigger={(p) => (
+            <Button variant="ghost" size="sm" icon={ArrowDownUp} {...p}>
+              {compact ? null : t(`ledger.order.${order}`)}
+            </Button>
+          )}
+        />
+      )}
       {columns ? <Columns /> : null}
-      <Button variant="ghost" size="sm" icon={CheckCheck} aria-pressed={selection.active} onClick={selection.active ? selection.clear : selection.start}>
-        {t('ledger.pick')}
-      </Button>
+      {compact ? null : (
+        <Button variant="ghost" size="sm" icon={CheckCheck} aria-pressed={selection.active} onClick={selection.active ? selection.clear : selection.start}>
+          {t('ledger.pick')}
+        </Button>
+      )}
     </div>
   );
 }

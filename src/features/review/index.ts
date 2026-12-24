@@ -6,8 +6,8 @@ export const feature: FeatureModule = {
   id: 'review',
   routes: [
     { path: 'abrir', scope: 'root', titleKey: 'review.open.title', lazy: () => import('./routes/OpenFile') },
-    { path: 'devolver', scope: 'workspace', titleKey: 'review.return.title', fab: false, lazy: () => import('./routes/Return') },
-    { path: 'preguntas', scope: 'workspace', titleKey: 'review.questions.title', fab: false, lazy: () => import('./routes/Questions') },
+    { path: 'devolver', scope: 'workspace', titleKey: 'review.return.title', lazy: () => import('./routes/Return') },
+    { path: 'preguntas', scope: 'workspace', titleKey: 'review.questions.title', lazy: () => import('./routes/Questions') },
     { path: 'preguntar', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', behind: 'movimientos', titleKey: 'review.ask.title', lazy: () => import('./routes/Ask') },
   ],
   nav: [{ id: 'questions', destination: 'control', to: 'preguntas', labelKey: 'review.questions.title', icon: MessageCircleQuestion, order: 40, goKey: 'p' }],

@@ -1,5 +1,4 @@
 // Asiento de ajuste. Mientras se escribe se ve cuánto falta y en qué lado; sin cuadrar no se guarda.
-import { Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -9,10 +8,10 @@ import { hrefFor } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { addDays, Money, type AdjustmentInput, type Minor } from '../../../core';
+import { Money, type AdjustmentInput, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate, formatMonthName, getLocale } from '../../../i18n/format';
-import { Banner, Button, DateField, Field, IconButton, Input, SheetSave, Skeleton, Stamp } from '../../../ui';
+import { formatMonthName, getLocale } from '../../../i18n/format';
+import { Banner, Button, ctrlEnterSaves, DateField, EditableRows, Field, FieldGroup, FieldNote, Input, SheetSave, Skeleton, Stamp, Textarea } from '../../../ui';
 import { useAdjust } from '../actions';
 import { AccountPicker, postable } from '../components/AccountPicker';
 import { booksDefs, useBook } from '../data';
@@ -32,6 +31,11 @@ export function Component() {
   const as = search.get('como') === 'revertir' ? 'reverse' : 'repeat';
   const write = useWrite();
   const template = search.get('plantilla');
+  // Desde un asiento, el título dice lo que se le está haciendo.
+  const { setTitle } = useSheet();
+  useEffect(() => {
+    if (from !== null) setTitle(t(as === 'reverse' ? 'books.adjust.reverseTitle' : 'books.adjust.repeatTitle'));
+  }, [from, as, setTitle, t]);
   const catalog = useBook(booksDefs.catalog(ws)).data;
   // Una plantilla necesita las cuentas antes de poder escribirlas.
   const ready = !isTemplate(template) || catalog !== undefined;
@@ -69,19 +73,26 @@ function Form({ start }: { start: Draft }) {
   const today = useToday();
   const money = useMoneyFormat();
   const parse = useMoneyParse();
+  const currency = useCurrency();
   const write = useWrite();
-  const [draft, setDraft] = useState(start);
-  const [tried, setTried] = useState(false);
   const nextKey = useRef(Math.max(...start.lines.map((l) => l.key)) + 1);
+  // Siempre queda un renglón en blanco al final: escribir en él es añadir una línea.
+  const withBlank = (lines: DraftLine[]) => {
+    const last = lines.at(-1);
+    return last !== undefined && isBlank(last) && lines.length > 1 ? lines : [...lines, emptyLine(nextKey.current++)];
+  };
+  const [draft, setDraft] = useState(() => ({ ...start, lines: withBlank(start.lines) }));
+  const [tried, setTried] = useState(false);
   const accounts = postable(useBook(booksDefs.catalog(ws)).data);
-  const closed = useBook(booksDefs.closed(ws)).data ?? null;
   const save = useAdjust();
 
   const check = checkDraft(draft, (text) => { const r = parse(text); return r.ok ? r.value : null; });
-  const change = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); sheet.setDirty(true); };
-  const setLine = (key: number, patch: Partial<DraftLine>) => { setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) })); sheet.setDirty(true); };
+  const change = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch, lines: withBlank(patch.lines ?? d.lines) })); sheet.setDirty(true); };
+  const setLine = (key: number, patch: Partial<DraftLine>) => change({ lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   const err = (at: DraftProblem['at'], text: string, line?: number) => (tried && check.problems.some((p) => p.at === at && p.line === line) ? { error: t(text) } : {});
   const written = check.debitMinor > 0 || check.creditMinor > 0;
+  const rows = draft.lines.map((line, i) => ({ id: String(line.key), name: t('books.adjust.line', { n: i + 1 }), line }));
+  const blank = rows.at(-1)!;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -96,39 +107,49 @@ function Form({ start }: { start: Draft }) {
       { onSuccess: (r) => { sheet.setDirty(false); go(hrefFor({ type: 'journal', id: r.value.id }, ws), { replace: true }); } },
     );
   };
+  const amount = (value: string, patch: (text: string) => Partial<DraftLine>, key: number) => (
+    <Input value={value} inputMode="decimal" autoComplete="off" prefix={currency.symbol ?? currency.code} onChange={(e) => setLine(key, patch(e.currentTarget.value))} />
+  );
 
   return (
-    <form className="lb-form" onSubmit={submit}>
-      <Field id="adj-memo" label={t('books.adjust.memo')} {...err('memo', 'books.adjust.memoEmpty')}>
-        <Input value={draft.memo} maxLength={200} autoComplete="off" placeholder={t('books.adjust.memoPlaceholder')} onChange={(e) => change({ memo: e.target.value })} />
-      </Field>
-      <Field id="adj-date" label={t('books.adjust.date')} {...(closed === null ? {} : { help: t('books.adjust.closed', { date: formatDate(closed.throughDate) }) })} {...err('date', 'books.adjust.dateEmpty')}>
-        <DateField quick={false} value={draft.date} today={today} min={closed === null ? undefined : addDays(closed.throughDate, 1)} onChange={(date) => change({ date })} />
-      </Field>
-      <ol className="lb-lines">
-        {draft.lines.map((l, i) => (
-          <li key={l.key}>
-            <fieldset>
-              <legend className="visually-hidden">{t('books.adjust.line', { n: i + 1 })}</legend>
-              <Field id={`adj-account-${l.key}`} className="lb-lines__account" label={t('books.col.account')} {...err('account', 'books.adjust.accountEmpty', l.key)}>
-                <AccountPicker accounts={accounts} value={l.accountId} placeholder={t('books.fix.placeholder')} onChange={(accountId) => setLine(l.key, { accountId })} />
-              </Field>
-              {draft.lines.length > 2 ? (
-                <IconButton className="lb-lines__drop" icon={X} label={t('books.adjust.drop', { n: i + 1 })} onClick={() => change({ lines: draft.lines.filter((x) => x.key !== l.key) })} />
-              ) : null}
-              <Field id={`adj-amount-${l.key}`} label={t('books.col.debit')} {...err('amount', 'books.adjust.amountBad', l.key)}>
-                <Input className="num" inputMode="decimal" autoComplete="off" value={l.debit} onChange={(e) => setLine(l.key, { debit: e.target.value, ...(e.target.value === '' ? {} : { credit: '' }) })} />
-              </Field>
-              <Field label={t('books.col.credit')}>
-                <Input className="num" inputMode="decimal" autoComplete="off" value={l.credit} onChange={(e) => setLine(l.key, { credit: e.target.value, ...(e.target.value === '' ? {} : { debit: '' }) })} />
-              </Field>
-            </fieldset>
-          </li>
-        ))}
-      </ol>
-      <Button variant="ghost" icon={Plus} onClick={() => change({ lines: [...draft.lines, emptyLine(nextKey.current++)] })}>
-        {t('books.adjust.addLine')}
-      </Button>
+    <form className="lb-form" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
+      <FieldGroup>
+        <Field id="adj-memo" label={t('books.adjust.memo')} {...err('memo', 'books.adjust.memoEmpty')}>
+          {/* Dos renglones si hace falta: el de un reverso no cabe en uno. Es un solo párrafo, así que Enter guarda. */}
+          <Textarea
+            rows={1}
+            value={draft.memo}
+            maxLength={200}
+            autoComplete="off"
+            autoFocus={start.memo === ''}
+            placeholder={t('books.adjust.memoPlaceholder')}
+            onChange={(e) => change({ memo: e.target.value.replace(/[\r\n]+/g, ' ') })}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
+          />
+        </Field>
+        <Field id="adj-date" label={t('books.adjust.date')} {...err('date', 'books.adjust.dateEmpty')}>
+          <DateField posting value={draft.date} today={today} onChange={(date) => change({ date })} />
+        </Field>
+      </FieldGroup>
+      <EditableRows label={t('books.adjust.lines')} rows={rows.slice(0, -1)} blank={blank} sortable={false} min={1} className="lb-entry" onChange={(next) => change({ lines: [...next.map((r) => r.line), blank.line] })}>
+        {({ line: l, name }) => (
+          <div className="lb-entry-line" role="group" aria-label={name}>
+            <Field id={`adj-account-${l.key}`} className="lb-entry-line__account" label={t('books.col.account')} aside={accounts.find((a) => a.id === l.accountId)?.code} {...err('account', 'books.adjust.accountEmpty', l.key)}>
+              <AccountPicker codeApart accounts={accounts} value={l.accountId} placeholder={t('books.fix.placeholder')} onChange={(accountId) => setLine(l.key, { accountId })} />
+            </Field>
+            <Field id={`adj-amount-${l.key}`} label={t('books.col.debit')} {...err('amount', 'books.adjust.amountBad', l.key)}>
+              {amount(l.debit, (debit) => ({ debit, ...(debit === '' ? {} : { credit: '' }) }), l.key)}
+            </Field>
+            <Field label={t('books.col.credit')}>
+              {amount(l.credit, (credit) => ({ credit, ...(credit === '' ? {} : { debit: '' }) }), l.key)}
+            </Field>
+          </div>
+        )}
+      </EditableRows>
       {save.error === null ? null : <Banner tone="error">{errorMessage(save.error, t)}</Banner>}
       <SheetSave>
         <div id="adj-balance" tabIndex={-1} className="lb-balance" role="status">
@@ -143,7 +164,7 @@ function Form({ start }: { start: Draft }) {
               <strong>{t('books.adjust.even', { amount: money(check.debitMinor) })}</strong>
             </>
           ) : tried && draft.lines.every(isBlank) ? (
-            <strong>{t('books.adjust.linesEmpty')}</strong>
+            <FieldNote>{t('books.adjust.linesEmpty')}</FieldNote>
           ) : null}
         </div>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>

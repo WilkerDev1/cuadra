@@ -2,7 +2,7 @@
 import type { ForecastView, IsoDate } from '../../../core';
 import { useCurrency } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
-import { Projection, ProjectionTable, type ProjectionMark } from '../../../ui';
+import { Projection, type ProjectionMark } from '../../../ui';
 import { useWords } from './words';
 
 export function Balance({ view, before, selected, onSelect, height, marks }: { view: ForecastView; before?: ForecastView | undefined; selected?: IsoDate | null; onSelect?: (d: IsoDate | null) => void; height?: number; marks?: readonly ProjectionMark[] }) {
@@ -24,12 +24,6 @@ export function Balance({ view, before, selected, onSelect, height, marks }: { v
       {...(height === undefined ? {} : { height })}
     />
   );
-}
-
-export function BalanceTable({ view, before }: { view: ForecastView; before?: ForecastView | undefined }) {
-  const t = useT();
-  const words = useWords();
-  return <ProjectionTable title={t('upcoming.chart', { date: words.short(view.to) })} points={view.points} lowest={view.lowest} before={before?.points} currency={useCurrency()} />;
 }
 
 /** Qué quiere decir el punto más bajo: que no alcanza, que habría que tocar lo apartado o, si va bien, cuándo es. */

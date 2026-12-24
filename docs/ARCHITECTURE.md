@@ -31,7 +31,7 @@
                 │   node/  node:sqlite (solo pruebas)                      │
                 │   tauri/ invoke → rusqlite (escritorio y Android)       │
                 └──────────────────────────────────────────────────────────┘
-  Rust          src-tauri: cáscara fina, 8 comandos db_* + guardar
+  Rust          src-tauri: cáscara fina, 8 comandos db_* + guardar + el puente con otras IA (3.21)
 ```
 
 Un solo dialecto SQL (SQLite ≥ 3.45, en la práctica 3.54.1 en WASM y en Node 26). El núcleo escribe ese SQL una vez y los tres adaptadores lo ejecutan sin traducir.
@@ -84,7 +84,7 @@ cuadra/
     │   ├── gate.ts              # el driver de fuera: si `compose` se cuelga, lo que esperaba turno no se hace (3.18)
     │   ├── undo.ts              # la inversa de cada acción del historial, y deshacer un grupo (3.18)
     │   ├── author.ts            # con quién se hizo: lo que va en `audit_log.meta`
-    │   ├── agent/               # las herramientas del asistente (3.19)
+    │   ├── agent/               # las herramientas del asistente (3.19) y la puerta de las IA de fuera (3.21)
     │   │   ├── coverage.ts      # qué se hace con cada método de Cuadra; no compila si falta uno
     │   │   ├── session.ts       # quien las corre: valida, recorta y convierte los fallos en algo corregible
     │   │   ├── out.ts, schema.ts, refs.ts, filter.ts   # lo que sale, lo que entra, las referencias y el filtro
@@ -1587,6 +1587,8 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - Un espacio importado llega con sus fijos automáticos en pausa (aviso `schedules_paused`): una copia que anota sola se aparta del libro original. Restaurar un respaldo entero no los toca.
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
 - `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). `dismiss` recuerda la `key` de lo que se descartó.
+- Cada fijo trae `monthlyMinor` y `yearlyMinor`, y el resumen del mes, `outMinor` y `outYearlyMinor`: lo que pesa, sea cual sea su regla. Quien pinta no multiplica por doce.
+- `subscriptions.keep` guarda en `keptOn` que se miró y se sigue usando; con la fecha de antes, lo deshace. `accept` también lo guarda: quien acaba de decir que la paga no necesita otra pregunta. `subscriptions.dismiss(ws, key, false)` vuelve a ofrecer lo descartado.
 - `forecast.get({ trying })` proyecta un fijo cambiado (regla o monto) sin guardarlo, con la misma `patchRule` que usa `update`: lo que se prueba es lo que sale.
 - `forecast.get` da de cada cosa cuánto mueve el saldo (`netMinor`: lo que solo cambia de cuenta, cero) y `crowded`, el día de más adelante en que se junta más de lo que sale: dos cosas o más y al menos un cuarto del tramo.
 - `schedules.settled(ws, { from, to })` es lo ya resuelto, de lo último a lo primero: fechas de fijos, abonos y pagos de tarjeta. Cada cosa de la agenda dice de quién es (`contactId`) o que es de un san.
@@ -1638,6 +1640,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno. El worker que los arma (6) lleva además su propia copia del núcleo y del pegamento de SQLite, unos 1,6 MB más de precache.
 - `main.tsx` registra el service worker siempre: unos segundos después de abrir el libro (para no competir por la red con la primera pantalla) o al momento si no se abre. Y el precache ya no lleva la galería ni la fuente vietnamita (112 entradas).
 - Al compilar se añade un meta CSP con `wasm-unsafe-eval` y `connect-src 'self' ipc: http://ipc.localhost` para Tauri.
+- **Los lectores no van en el precache.** El de QR y el de PDF, con sus dos hilos y sus dos decodificadores, pesan 3,2 MB (1,1 MB comprimidos) y hay quien no los usa nunca. Se guardan en la caché `cuadra-lectores` la primera vez que se abre la pantalla que los necesita (Nuevo, los dos, si el libro admite facturas; Traer, el de PDF), en un rato libre y sin gastar datos si el aparato pide ahorrarlos (`app/data/readers.ts`). Desde ahí funcionan sin conexión. Quien nunca abrió esa pantalla con conexión lee un aviso que lo dice. En la app nativa van en el ejecutable.
 
 ### 3.10 Integridad del libro y control (0.2)
 
@@ -1941,13 +1944,38 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | `file_gap` | El archivo no suma lo que dice: su saldo inicial más sus líneas no da el final |
 | `unmarked` | A mano: lo que falta por marcar |
 
-**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. OFX, CAMT, QIF y MT940 no tienen columnas: de ese `layout` solo cuenta `signs`, y se refiere a lo que la vista previa ya enseñó, con la tarjeta al derecho. Un archivo puede traer varias cuentas (`accounts`, `index`).
+**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, PDF, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. OFX, CAMT, QIF y MT940 no tienen columnas: de ese `layout` solo cuenta `signs`, y se refiere a lo que la vista previa ya enseñó, con la tarjeta al derecho. Un archivo puede traer varias cuentas (`accounts`, `index`).
 
 - El signo sale del monto, de las columnas de débito y crédito, de una columna de tipo, de cómo se mueve el saldo o, si no hay nada más, de las palabras. En ese último caso avisa `signs_guessed`.
 - Una línea con el mismo identificador del banco se quita (`repeated_dropped`). Dos iguales sin nada que las distinga se dejan (`repeated_kept`): pueden ser dos compras.
 - Una fila que no se entiende no para la lectura: sale en `skipped`, con su texto y su motivo.
 - Topes: 12 MB, 20 000 líneas y 40 000 filas. Todo lo que no se puede leer es `statement_file_invalid` con `details.reason` (lista en `limits.ts`), y cada motivo tiene su texto. XML y SGML se leen con un lector propio, sin entidades externas.
-- No se leen PDF, imágenes ni Excel antiguo (`.xls`): el error dice qué hacer.
+- No se leen fotos ni Excel antiguo (`.xls`): el error dice qué hacer.
+
+**PDF.** Para un extracto, pdf.js solo saca los trozos de texto con su sitio en la página (`src/app/data/pdf.ts`, en un worker propio). El núcleo (`statements/pdf.ts`) arma con ellos la tabla: junta los trozos en renglones, corta las columnas por los huecos y por la cabecera, repite el corte en cada página y quita encabezados y pies. Esa tabla entra por el mismo lector que un CSV, así que Traer y Conciliar la reciben sin saber de dónde vino.
+
+- **Cuadre:** se comparan el saldo con que empieza, las líneas y el saldo que imprime cada renglón. La vista previa lo dice en `check`: cuánto falta (`differenceMinor`), dónde se rompe (`page`, `at`), cuántos saltos no dan aunque se compensen entre sí (`broken`) y cuántas líneas quedaron sin un saldo que las compruebe (`unchecked`). El sello solo sale con todo en cero.
+- **Saldos y totales con fecha** no entran como movimientos. Un total fechado solo se salta si repite la suma de lo anterior; un «Total» a secas, que puede ser un comercio, pide además dos líneas antes.
+- **Monedas:** con la moneda escrita en cada cifra, las de otra van en tabla aparte, como con una columna «Moneda».
+- **El año de una fecha corta** sale de la fecha de corte o del periodo; una fecha muy futura de un pie no cuenta. Lo que aun así quede por delante de hoy se señala en la pantalla.
+- **Tarjeta:** si el encabezado lo delata (dos señales o más), la tabla sale con `card`, y Traer pide la cuenta de la tarjeta antes de dejar traer.
+- **Contraseña:** sale como `password`, o `wrong_password` si no abre. Se pide en la pantalla, se usa para abrir y no se guarda.
+- **Escaneado:** un PDF sin texto es `scanned`. No hay lectura de imágenes; se ofrece anotarlo con la foto.
+- **Límites:** el texto tiene que venir en el PDF como texto. Las fuentes sin tabla de caracteres, propias de documentos en chino o japonés, no se leen: no se incluyen los mapas de pdf.js.
+- Los estados de prueba los fabrica `scripts/gen-estados.ts`, con ocho diseños inventados y dos formas de escribir el texto (por renglones y por columnas).
+
+**Una factura electrónica en PDF.** La que manda el proveedor lleva su QR dibujado dentro, y entra por Nuevo, por Traer o compartida. Con el QR se trata como la foto de una factura: el mismo `parseEcfUrl`, el mismo relleno, la misma pieza y el mismo aviso de repetida. Lo decide `app/record/pdfPaper.ts` en este orden, de lo barato a lo caro:
+
+1. El texto, sin fuentes ni hilo de dibujo. De un papel de más de dos hojas no hace falta ninguno.
+2. `mightBeEcf` (`core/fiscal/do/ecf/paper.ts`): una o dos hojas que nombran un e-CF, la dirección de la DGII o su título, o que casi no traen texto (escaneada, o con el texto de lado). Cinco renglones con fecha y monto son un estado de cuenta aunque lleven un QR al pie.
+3. Solo entonces se dibujan las hojas y se busca el QR en el dibujo. Un extracto de 60 páginas se queda en el primer paso.
+
+- **Lo que el QR no trae.** `readPaperFacts` saca del texto el nombre del emisor (o del comprador, si la factura es mía), el ITBIS, la propina y la fecha de una factura de consumo. Solo si el texto nombra el comprobante del QR, las partes dan su total y no hay dos cifras ni dos nombres que elegir. Lo dudoso queda vacío y marcado. El nombre no crea ninguna ficha: se empareja con una que ya esté o se ofrece crearla de un toque. El ITBIS entra con los montos del papel mientras el monto y las tasas sean los suyos; si alguien los cambia, se vuelve a calcular.
+- **El papel queda adjunto** tal cual, y se ve como una foto: sus dos hojas, o la primera de un papel más largo (`pdfPicture`). La imagen no se guarda; se dibuja al mirarlo.
+- **Hilos.** pdf.js abre el archivo en un worker y dibuja en otro (`pdf.renderer.worker.ts`, sobre `OffscreenCanvas`); el QR se lee en el de `zxing-wasm`. Las imágenes de un escáner (CCITT, JBIG2 y JPEG 2000) necesitan `jbig2.wasm` y `openjpeg.wasm`, que salen de la propia app: sin ellos la hoja se dibuja en blanco.
+- **En Traer**, una factura no pasa a las columnas: si no hay nada más a medias, abre Nuevo con el archivo; si lo hay, lo dice y ofrece anotarla. La contraseña escrita una vez vale para las dos pantallas y no se guarda.
+- **Límites:** dos facturas distintas en un PDF se dicen y no se adivina. Un PDF que ni es factura ni extracto queda adjunto sin aviso. Puesto a un movimiento ya guardado, pone el comprobante como la foto, sin tocar impuestos ni ficha. La firma no se comprueba y no se consulta a la DGII.
+- Las facturas de prueba, inventadas, las fabrica `scripts/gen-facturas.ts`: con contraseña, escaneada como un fax, girada, de lado, de dos en un archivo, por partes y con cifras que no cuadran.
 
 Los archivos de `__fixtures__/` son inventados. Siguen la forma de los formatos, no la de un banco concreto: con un archivo real puede hacer falta corregir las columnas.
 
@@ -2039,7 +2067,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 export interface BudgetsService {
   month(workspaceId: Id, month?: string): Promise<BudgetMonth>;                       // el mes entero, ya calculado
   set(workspaceId: Id, input: { optionId: Id; amountMinor: Minor; direction?: Direction; fromMonth?: string }): Promise<Mutation<void>>;
-  setMany(workspaceId: Id, input: { fromMonth?: string; items: BudgetItemInput[] }): Promise<Mutation<void>>;
+  setMany(workspaceId: Id, input: { fromMonth?: string; once?: boolean; items: BudgetItemInput[] }): Promise<Mutation<void>>;
   propose(workspaceId: Id, opts: { from: 'last_month' | 'last_month_used' | 'median'; month?: string }): Promise<BudgetProposal>;
 }
 export interface GoalsService {
@@ -2072,9 +2100,9 @@ export interface SplitsService {                                 // dentro de cu
 // Puro, para el formulario: shareOut(total, pesos) reparte sin perder un centavo; splitBalance(total, montos) dice lo que falta.
 ```
 
-**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir.
+**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir. `due` trae esas partidas, y la cifra sale de sumarlas: la lista «Por salir» no puede decir otra cosa.
 
-- Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores.
+- Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores. Con `once` rige un solo mes: el siguiente vuelve al de antes, salvo que ya tuviera el suyo.
 - Una devolución (una entrada en una categoría de gasto) resta de lo usado. Transferencias, saldos iniciales y anulados no cuentan.
 - Lo que se movió sin tope sale en `unbudgeted`, de mayor a menor. Sin categoría, las entradas no compensan salidas.
 - Una categoría desactivada conserva su tope hasta que se quite. La fusionada suma el suyo al del destino, mes a mes. Se resuelve al leer: fusionar no mueve líneas de `budget_lines`.
@@ -2128,6 +2156,8 @@ Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias
 
 `prepareAttachment(file)` (`src/app/data/photo.ts`) deja listo en el dispositivo lo que se elige o se fotografía. Una foto se vuelve a dibujar siempre: sale derecha, sin metadatos ni ubicación, con 2000 px de lado mayor, en WebP o, donde no se pueda escribir, en JPEG. Un recibo largo conserva 1000 px de ancho, porque a 2000 de alto no se leería. HEIC entra si el navegador lo lee. Un PDF va tal cual, **con sus metadatos**.
 
+**El QR de una factura.** Puede venir en una foto o en el PDF del proveedor (3.12). Antes de encoger la foto se busca su QR en el original, porque a 2000 px puede no leerse. `readQr` (`src/app/data/qr.ts`) usa `zxing-wasm` en un worker y toma el `.wasm` de la propia app; una prueba vigila que no salga ninguna petición más. `app/record/ecfPhoto.ts` se queda con el código que es de una e-CF y pregunta a `taxes` si ese comprobante ya está en el libro. Dos facturas distintas en una foto se dicen y no se adivina. En Nuevo, `fillInvoice` rellena solo lo que no se había tocado: lo que el QR no trae queda vacío y marcado, y lo que pone la costumbre lo dice. Sin el RNC propio no se sabe de qué lado está el papel: vale el tipo que la persona eligió y, si no eligió, es una compra (`paperFits`). Puesto en el otro sentido no da su número, su contacto ni sus impuestos. Antes de llenar nada se dice si ya está anotada (no entra hasta pedirlo, y su número no se repite; lo anulado no cuenta, `LIVE_LINK`) o si su fecha cae en un mes cerrado (la fecha no se toca). Si se guarda mientras todavía se busca el QR, se le pone al acabar. En una ficha ya guardada, la foto solo pone el comprobante si el monto coincide (en una compra dividida, el total del recibo) y no hay otro número escrito, y se puede deshacer; si no, pregunta. No se consulta a la DGII ni se lee una foto sin QR.
+
 Un BLOB cruza los tres adaptadores como `Uint8Array`. En Tauri viaja en base64 dentro de `{ "$blob": … }`: como lista de números, `serde_json` gastaba 32 bytes por cada byte.
 
 **Respaldo con muchas fotos.** Desde el formato 2 las fotos pasan de una en una (3.7) y la memoria no crece con ellas. Con 500 fotos de 300 KB, exportar pide 310 MB de pico y restaurar 330 MB; antes, exportar pedía 1,9 GB. Las medidas están en [RENDIMIENTO.md](RENDIMIENTO.md).
@@ -2152,6 +2182,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | Cifra | De dónde sale |
 |---|---|
 | «Te deben» y «Debes» | `debts.totals`. La lista de contactos y la antigüedad dan la misma (prueba de propiedad) |
+| Cuándo queda en cero una deuda en cuotas, por cuál va y qué pasa si se pone más | `debts.outlook` (`debt-path.ts`). Sus totales son los de `debts.totals` |
 | Lo vencido y lo próximo que vence | `duesOf` (`debt-store.ts`): cada factura con su fecha y lo demás con la de la deuda. La usan `contacts.list`, `debts.list` y `debts.get` |
 | Lo cobrado y lo que falta de una factura | `settleLedger` (`invoice-math.ts`): el reparto de los abonos activos de su deuda. No se guarda |
 | En qué está una factura | `invoiceState` |
@@ -2177,6 +2208,7 @@ export interface ContactsService {
 ```
 
 - `outlook` y `habits` son `src/core/people.ts`, puro, sobre lo mismo que ya suman `debts` y `duesOf`: los totales de `outlook` son los de `debts.totals`. Una deuda sin contacto sale con su nombre, y la que va a plazos se parte: la próxima cuota va en el tramo de su día y el resto en `quotas` («Cuotas siguientes»). «Sin fecha» es solo lo que no tiene ninguna. Con menos de cuatro pagos no hay ritmo: sería una casualidad. Lo fiado cuenta como compra el día que se fió, no otra vez al pagarse.
+- `debts.outlook` es `src/core/debt-path.ts`, puro. La fecha final sale de las fechas del fijo que paga la deuda y de lo que baja cada cuota. El interés de cada una es el de en medio de las tres últimas pagadas, y se deja fijo: como en un préstamo va bajando, la fecha es «a más tardar». Si no hay base, `end` es null y `why` dice por qué: `paused` (el fijo está en pausa), `several` (la pagan varios), `unpaid` (no se ha pagado ninguna y el fijo no dice cuántas son), `short` (las cuotas acordadas no alcanzan), `interest` (la cuota no llega a bajarla) o `far` (más de 600). Si el fijo tiene un número de cuotas y alcanzan, manda lo acordado. `payoffWith(plan, extra, hoy)` contesta «con tanto más, cuándo»; `extraScale` da null donde no se puede contestar sin suponer.
 - El RNC y la cédula se reconocen por su largo (9 y 11 dígitos) y se comprueba el último. Si no cuadra, `tax_id_invalid` con `reason: 'digit'`; repetir con `acceptTaxId: true` lo guarda, porque hay documentos reales que no cumplen. El largo no se perdona. La regla de la cédula (Luhn) es la que se usa en la práctica: no se encontró un documento oficial que la publique.
 - El estado de cuenta, sin `from`, empieza donde la cuenta estuvo en cero por última vez, que es lo que explica lo que se debe hoy. `from: null` lo da entero.
 - Juntar dos fichas y desactivar una son operaciones del campo (`fields.mergeOptions`, `fields.deactivateOption`). Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Desactivar a alguien con saldo avisa (`contact_has_balance`). Una factura emitida sigue apuntando a quien se le emitió, y al leer se sigue la fusión.
@@ -2356,7 +2388,7 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 **Antes de poner tipos.** `newReceipts` cuenta los movimientos que pasarían a pedir comprobante, con el mismo filtro que después los marca.
 
-**e-CF.** `readEcf` no guarda nada. La firma no se comprueba nunca (`signature: 'not_checked'`). Del enlace solo salen el total y un ITBIS calculado, que queda en `extra.estimated` hasta que se confirme o llegue el XML: entonces `saveEcf` completa el mismo comprobante. Anotar y poner el papel son dos acciones del historial.
+**e-CF.** `readEcf` no guarda nada. La firma no se comprueba nunca (`signature: 'not_checked'`). Del enlace solo salen el total y un ITBIS calculado, que queda en `extra.estimated` hasta que se confirme o llegue el XML: entonces `saveEcf` completa el mismo comprobante. Anotar y poner el papel son dos acciones del historial. `extra.issuerTaxId` guarda quién lo emitió: así se reconoce la repetida aunque la ficha elegida lleve otro RNC.
 
 **Numeración.** Un rango por tipo (`addSequence`). La factura toma B01 si el cliente tiene RNC y B02 si no; la nota de crédito, B04, solo si la factura llevaba comprobante de papel. Escribir un número a mano también mueve el rango. Sin rangos se factura como siempre. Si los hay y ninguno sirve, `fiscal_sequence_unavailable`. Los números perdidos se anulan con `voidUnused` y van al 608; los que ya están en una factura se saltan y se devuelven, con la factura de cada uno.
 
@@ -2474,7 +2506,8 @@ await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, sh
 - **Bloqueada o prestada no sale nada.** La sesión mira `auth.status()` en cada llamada, antes de tocar un libro; quien la monta no puede olvidarlo.
 - **`coverage.ts` decide cada método** de cada servicio: lo lee tal herramienta, lo escribirá tal otra, lo hace la persona en su pantalla, o queda fuera y por qué. Un método nuevo sin decidir no compila. De ahí sale `ReadCuadra`, que en ejecución tampoco tiene más que lo de leer.
 - **Lo que escribió una persona es un dato.** Sale entre `⟦ ⟧`, y la respuesta avisa de que no se obedece. No depende de acordarse: `out.ts` no deja compilar un texto ni un número sin procedencia. El dinero va como «1250.00 DOP», nunca en centavos.
-- **Referencias, no ids.** `mov_3` vale en su libro y en su sesión, y un id de verdad no existe. Cada sesión numera desde 1: una referencia traída de otra conversación no existe solo si esta aún no dio ese número, así que quien guarde un hilo ha de guardar también su sesión (pendiente antes de escribir). `spaces()` se pregunta en cada llamada: quitar un libro vale desde la siguiente.
+- **Referencias, no ids.** `mov_k7qm_3` vale en su libro y en su sesión, y un id de verdad no existe. Lo de en medio es la marca de la sesión. Todas numeran desde 1: sin marca, el 3 de otra conversación señalaría aquí otro movimiento. La da quien abre la sesión (`newMark()`), nueva cada vez, también al volver a abrir la app; las pruebas ponen una fija. Con otra marca, o sin ella, la respuesta es que es de otra conversación y que se busque otra vez: no se mira si existe ni se dice. Vale igual para las páginas (`mas_…`). Son cuatro letras o cifras que no se confunden al copiar, 614 656 marcas; con dos coincidiría una de cada 784. Un hilo guardado no necesita guardar nada más: al seguirlo, vuelve a buscar.
+- **`spaces()` se pregunta en cada llamada:** quitar un libro vale desde la siguiente.
 - **Topes.** De entrada, 200 letras por texto, 200 elementos por lista y fechas de 1900 a 2999 (antes o después, en un periodo, es «sin principio» o «sin fin»). De salida, 50 filas y 20 000 caracteres. Lo que no cabe se dice, con el total de todo lo encontrado; las listas largas siguen con `continuar`.
 - **Los errores se pueden corregir.** Dicen qué campo, qué se esperaba y qué hay. Un fallo del programa solo dice que falló y va a `onFault`.
 - **Archivado:** se lee y se dice. **Módulo apagado:** la herramienta no se ofrece y, si se pide, dice dónde se enciende.
@@ -2507,6 +2540,41 @@ La base aparte (`data/wasm/scratch.ts`) es el mismo anfitrión (`createWorkerHos
 `leaveMaintenance` comprueba lo que los disparadores no miraron: claves foráneas y la coherencia del libro (`seq` sin huecos y `next_seq`, transferencias de dos lados, mismo espacio, tipos de los campos, fechas reales, techo de volumen). Un guardado de la persona no usa este modo para ir más rápido.
 
 **Cómo se adopta un libro** (`demo.install`). El libro se arma en otra base con los mismos servicios y las mismas reglas (`demo.build`) y llega como imagen de SQLite (web) o como filas (node). Entra en **una sola transacción**, también cuando la base está vacía: `ATTACH` de la imagen (o `insertRows`), modo de mantenimiento, copia tabla a tabla con su orden en la lista de espacios, `leaveMaintenance`, el respaldo verificado y lo que queda por traer (`sys.demo.pending`). Entra entero o no entra. Nunca se cambia el archivo de la base por el de la imagen: un corte a medias dejaría a la persona sin libro, y lo que viniera dentro no pasaría por las comprobaciones. Si llega una imagen a un motor que no sabe adjuntarla, es un error, no un libro vacío.
+
+### 3.21 Conexiones con otras IA (0.2)
+
+Un programa de fuera (Claude, ChatGPT, Antigravity, Claude Code, T3 Code o un agente con terminal) pregunta por el libro abierto en la app de escritorio y recibe lo mismo que daría 3.19. Solo lee. En Android y en el navegador no existe: `hasAgentLink()` es falso y la sección de Ajustes no sale.
+
+```
+programa de IA ─stdio─▶ cuadra mcp ┐                                   ┌ clave → conexión → permiso
+terminal ─────────────▶ cuadra ver ┴─ enlace local ─▶ cuadra-app ─canal─▶ gateway.ts ─▶ sesión de 3.19 ─▶ apuntar ─▶ contestar
+```
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| El ayudante `cuadra` | `src-tauri/puente` | Las dos caras. No abre el libro ni sabe de herramientas: pide el catálogo a la app y, si está cerrada, usa el `catalogo.json` con que se compiló |
+| El enlace | `puente/src/{client,server,place}.rs` | Una línea JSON de ida y una de vuelta. Socket Unix en `<datos>/puente/` (carpeta 0700, socket 0600, mismo usuario comprobado en los dos lados) o tubería de Windows que rechaza a otros equipos. Sin puerto TCP. Un pedido es de 64 KiB como mucho, porque se lee antes de saber de quién es; se atienden 32 a la vez y quien no recoge su respuesta se suelta a los 10 s |
+| La cáscara | `src-tauri/src/bridge.rs` | Pasa la línea a la página, espera y escribe en los archivos de los programas |
+| La puerta | `core/agent/gateway.ts` | Decide todo: es la única que mira la clave, el permiso y los espacios, y la única tabla de códigos de salida |
+| Las conexiones | `core/services/connections.ts` | Quién puede leer, qué espacios y qué salió |
+
+- **Nada sale sin apuntarse.** El orden no se cambia: contestar por dentro, apuntarlo, volver a mirar el bloqueo, entregar. Si no se puede apuntar, o entre medias se quitó la conexión o el espacio, no sale. Se apunta todo lo que miró un libro, también un error (puede ofrecer nombres): solo queda fuera el que no llegó a mirar ninguno ni nombra nada. La ficha de una sola cosa cuenta como un dato.
+- **Los espacios de una conexión.** Al conectar solo queda marcado uno que se ve, y uno archivado no se acepta. Eliminar un espacio para siempre, o restaurar un respaldo sin él, lo quita de las conexiones en la misma transacción. Cada lectura que se da o se quita queda en el Historial de ese espacio, en el mismo guardado que el permiso (uno por espacio, I-10; se quita antes de dar), además de la entrada del aparato.
+- **Una sesión por conexión** mientras la app está abierta: sus referencias valen de una llamada a otra y por las dos caras, y no en otra conexión ni al volver a abrir la app.
+- **El bloqueo lo mira la sesión en cada llamada** (3.19), no la puerta ni al conectar. La puerta lo dice con palabras que la otra IA entiende, siempre las mismas y sin el nombre de un espacio, y lo mira una vez más después de apuntar, por si se bloqueó mientras contestaba. Un espacio que no está permitido no se distingue de uno que no existe.
+- **Una clave por conexión.** Se enseña al conectar y después solo queda su huella (SHA-256). Quitarla la deja apuntada con su fecha: el programa recibe «se quitó» y no reintenta. La conexión recuerda si Cuadra la dejó puesta (`written`): solo entonces pide reabrir el programa y, al quitarla, toca su archivo. Si las líneas eran para pegar, cerrar sin copiarlas se pregunta y, mientras no haya llamado, «Dar líneas nuevas» cambia la clave. Va en `settings` con `scope_id = ''` y claves `sys.connections*`: es del aparato, no viaja en un respaldo ni la toca una restauración.
+- **«Qué salió»** guarda la herramienta, el espacio, cuántas filas o fichas, si no se pudo dar y cuándo, nunca lo que decía: las últimas 300 por conexión y el total de siempre. Los nombres que enseña son los títulos del catálogo.
+- **El permiso es un tipo** (`GRANTS`), y `GRANT_RISKS` dice qué riesgo de herramienta cabe en cada uno. Hoy solo hay `read`.
+- **Sin temporizadores ni pintado** en el camino de la respuesta: con la ventana minimizada el sistema los frena. Los tiempos los lleva la cáscara: 10 s para que la página diga que lo tiene (si no, está dormida) y 45 s para contestar.
+- **La app no escucha hasta que hace falta:** solo si alguna vez hubo una conexión, o al hacer la primera.
+
+**La terminal.** `estado`, `ver [herramienta]`, `abrir <pantalla>` (por su dirección, su título o el nombre de la barra) y `ayuda [comando]`, en palabras o con `--json`. En una terminal las marcas ⟦ ⟧ se leen como « » y las líneas largas se parten; por una tubería, que es como lee un programa, van tal cual. La clave sale de `CUADRA_CLAVE` o de `<datos>/puente/terminal.clave` (0600). Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 cerrada · 4 bloqueada o prestada · 5 sin permiso · 6 propuesta · 7 no existe · 8 cambió; 6 y 8 son de escribir y hoy no salen.
+
+**Los archivos de los programas.** `programs.rs` sabe dónde guarda cada uno su configuración, en JSON o en TOML, y escribe solo la entrada `cuadra`: deja una copia del anterior al lado, lo escribe aparte y lo cambia de una vez. Conserva lo demás byte a byte (en TOML, un archivo con finales de línea de Windows vuelve con ellos). Si el archivo no se entiende, es un enlace a algo que no está, ya tiene otra entrada `cuadra`, no se deja escribir o cambió mientras tanto, no se toca, y la hoja enseña las líneas para copiarlas. A Claude Code y T3 Code se les da siempre el texto: su configuración es suya.
+
+**Los binarios.** El paquete lleva dos: `cuadra-app` (la ventana) y `cuadra` (el ayudante). En AppImage la ruta cambia en cada arranque y en Windows un programa abierto impediría actualizar: ahí se usa una copia en `<datos>/puente/bin`, que se pone al día al arrancar. «Conectar la terminal» deja un enlace en `~/.local/bin` y una skill corta para los agentes, que no nombra herramientas: manda a `cuadra ver`. La skill dice la orden que de verdad quedó (la ruta entera si `cuadra` es de otro) y lleva una marca con la huella de su texto: sin ella, cambiada a mano o a través de un enlace, es de la persona y no se pisa ni se borra. Al arrancar se pone al día.
+
+**Pruebas.** `gateway.test.ts` y `connections.test.ts` (núcleo), `wire.test.ts`, `agentLink.test.ts` y `app/agents.test.ts` (la app), `puente/tests/` (archivos raros, enlace y las dos caras con un cliente de `rmcp`) y `e2e/conexiones.spec.ts`, que hace de cáscara con un SQLite de verdad (`e2e/escritorio.ts`).
 
 ## 4. Invariantes y pruebas (tests-first)
 
@@ -2940,7 +3008,7 @@ Navegación (derivada del registro, sin listas fijas en el shell):
 
 **Volver.** Cada entrada del historial guarda qué pantalla queda debajo de la hoja y cuántos pasos se han dado dentro. ‹ y el Atrás del sistema vuelven un paso; × los deshace todos. Al volver, la lista recupera su dirección con el filtro, su desplazamiento y el foco en la fila de la que se salió. Sin historial (enlace directo), detrás va `behind` o la portada del destino.
 
-View Transitions al navegar donde `document.startViewTransition` exista. El shell también resuelve: pantalla de arranque, `TabLockScreen` ("Cuadra está abierta en otra pestaña · Usar aquí"), `UpdatePrompt` del service worker (`registerType: 'prompt'`), `BootError` (sin OPFS ni IndexedDB → modo solo memoria con banner rojo "los datos no se guardarán").
+View Transitions al navegar donde `document.startViewTransition` exista. La app nativa de Linux sin composición acelerada (por una variable de entorno o porque no hay GL) la borra al abrir (`src-tauri/src/lib.rs`): ahí WebKitGTK aborta la página al usarla. El shell también resuelve: pantalla de arranque, `TabLockScreen` ("Cuadra está abierta en otra pestaña · Usar aquí"), `UpdatePrompt` del service worker (`registerType: 'prompt'`), `BootError` (sin OPFS ni IndexedDB → modo solo memoria con banner rojo "los datos no se guardarán").
 
 ### 5.4 i18n y formato regional
 
@@ -2974,7 +3042,7 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 - **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
 - **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
 
-**Compartir desde Android.** El manifest declara `share_target` por POST a `./compartir`, con archivos y texto. Lo atiende `public/compartir-sw.js`, que el service worker generado carga con `importScripts`: guarda lo que llega en la caché `cuadra-compartido` y redirige a `?compartido=1`. `receiveSharedText` corre antes de pintar nada, limpia la dirección y abre `#/compartir`, que espera al desbloqueo, recoge lo guardado y lo borra. Un archivo o una lista van a Traer datos; una frase, a «Nuevo». Si nadie lo recoge, se borra en el siguiente arranque. Se sigue leyendo `?titulo=&texto=`, que es lo que mandan las instalaciones de antes hasta que el navegador renueva el manifest. Límite: si alguien borra los datos del sitio y comparte antes de volver a abrir Cuadra, no hay service worker y el navegador manda el POST al alojamiento, que responde con un error y no guarda nada.
+**Compartir desde Android.** El manifest declara `share_target` por POST a `./compartir`, con archivos y texto. Lo atiende `public/compartir-sw.js`, que el service worker generado carga con `importScripts`: guarda lo que llega en la caché `cuadra-compartido` y redirige a `?compartido=1`. `receiveSharedText` corre antes de pintar nada, limpia la dirección y abre `#/compartir`, que espera al desbloqueo, recoge lo guardado y lo borra. Una foto va a «Nuevo», y se busca en ella el QR de la factura; un PDF, cualquier otro archivo o una lista, a Traer datos, que manda a «Nuevo» el PDF que es una factura; una frase, a «Nuevo». Si nadie lo recoge, se borra en el siguiente arranque. Se sigue leyendo `?titulo=&texto=`, que es lo que mandan las instalaciones de antes hasta que el navegador renueva el manifest. Límite: si alguien borra los datos del sitio y comparte antes de volver a abrir Cuadra, no hay service worker y el navegador manda el POST al alojamiento, que responde con un error y no guarda nada.
 
 Qué se garantiza y qué no:
 
@@ -3021,12 +3089,12 @@ Reglas comunes: semilla fija `20261126`; ancla = `clock.today()` (los datos siem
 
 Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado en la tabla de captura), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
 
-**Entrar sin esperar.** Anotar un libro guardado a guardado son miles de idas y vueltas a la base, y cada una es un `postMessage` en la web. Con `CuadraDeps.demoBuilder` (`src/app/demo`), cada libro se anota con los mismos servicios en una base SQLite en memoria, dentro de un worker de usar y tirar (`build`), y vuelve como imagen de SQLite. El núcleo la mete en el libro de la persona en UNA transacción, con sus ids, su cadena y sus sellos (3.20). No es un guardado de `mutate`: ese ya ocurrió, acción por acción, donde se armó. El libro que entra es el mismo que anotado aquí, tabla por tabla (`demo-book.test.ts`, `demo-builder.test.ts`, `demo-install.test.ts`). En la base desechable, además, los lotes entran en bloque (`demo-bulk.ts`) y sin los índices secundarios.
+**Entrar sin esperar.** Anotar un libro guardado a guardado son miles de idas y vueltas a la base, y cada una es un `postMessage` en la web. Con `CuadraDeps.demoBuilder` (`src/app/demo`), cada libro se anota con los mismos servicios en una base SQLite en memoria, dentro de un worker de usar y tirar (`build`), y vuelve como imagen de SQLite, que la web y la app nativa adjuntan (7.3). El núcleo la mete en el libro de la persona en UNA transacción, con sus ids, su cadena y sus sellos (3.20). No es un guardado de `mutate`: ese ya ocurrió, acción por acción, donde se armó. El libro que entra es el mismo que anotado aquí, tabla por tabla (`demo-book.test.ts`, `demo-builder.test.ts`, `demo-install.test.ts`). En la base desechable, además, los lotes entran en bloque (`demo-bulk.ts`) y sin los índices secundarios.
 
 - Se entra con el primero (`onBook`). Los demás llegan detrás, de uno en uno, y la lista de espacios les guarda el sitio (`demo.pending`).
 - Lo que falta se anota en el ajuste `sys.demo.pending` dentro de la misma transacción que mete cada libro. Cerrar a medias no deja ninguno a medio llenar: al abrir, `resume` trae los que faltan. No sale en los respaldos y restaurar uno lo borra.
 - Si el worker no arranca, falla o calla 45 s antes del primer libro, se anota aquí, como siempre. Si falla con uno de los siguientes, se dejan de esperar.
-- La app nativa no tiene constructor: su CSP no deja workers ni `wasm` (`tauri.conf.json`) y allí se anota guardado a guardado. Darle uno pide `'wasm-unsafe-eval'` en `script-src` y `'self'` en `worker-src`.
+- La app nativa arma igual: su CSP deja solo los workers propios (`worker-src 'self'`) y `wasm` (`'wasm-unsafe-eval'` en `script-src`), y la imagen se adjunta con `db_image_*` (7.3).
 
 `demo.perf.test.ts` cuenta las idas a la base de un guardado normal, de anotar un libro y de instalar los cuatro.
 
@@ -3161,7 +3229,7 @@ Documentación (README, LICENSES con atribuciones), GitHub Pages (`base: './'`),
 
 ### 7.3 Qué va en Tauri (escritorio y Android)
 
-Solo lo que el navegador del sistema no da: SQLite nativo, el diálogo «Guardar como» y lo propio de cada plataforma. Qué está probado y cómo se compila: [PLATAFORMAS.md](PLATAFORMAS.md).
+Solo lo que el navegador del sistema no da: SQLite nativo, el diálogo «Guardar como», el puente con otras IA y lo propio de cada plataforma. El binario de la ventana es `cuadra-app`; `cuadra` es el ayudante (3.21). Qué está probado y cómo se compila: [PLATAFORMAS.md](PLATAFORMAS.md).
 
 ```
 src-tauri/
@@ -3171,18 +3239,23 @@ src-tauri/
 ├── build.rs                 # declara los comandos: cada uno necesita permiso
 ├── capabilities/            # default (db_*, save_*), desktop (tema de la ventana), android (Atrás y salir)
 ├── icons/android-src/       # capas del icono adaptable; `pnpm tauri icon` genera los mipmap
+├── puente/                  # crate cuadra-puente: el ayudante, el enlace y los archivos de los programas (3.21)
 ├── gen/android/             # proyecto de Gradle, versionado (manifest, MainActivity.kt, firma)
 └── src/
     ├── main.rs              # llama a cuadra_lib::run()
     ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
-    └── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
+    ├── bridge.rs            # el lado de la app del puente con otras IA (3.21); solo escritorio
+    ├── bin/cuadra.rs        # el ayudante: llama a cuadra_puente
+    ├── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
+    ├── image.rs             # la imagen de un libro armado aparte: temporal, comprobación y ATTACH
+    └── save.rs              # el archivo que se está guardando
 ```
 
 Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 | Comando | Firma | Nota |
 |---|---|---|
-| `db_open` | `() -> DbInfo { sqlite_version, path }` | abre o reutiliza la conexión; si el webview se recargó a mitad de una transacción, la deshace |
+| `db_open` | `() -> DbInfo { sqlite_version, path, binary_ipc }` | abre o reutiliza la conexión; si el webview se recargó a mitad de una transacción, la deshace y suelta la imagen adjunta. Al abrir de nuevas borra las que dejara una app muerta a medias |
 | `db_all` | `(sql, params?) -> Vec<JsonRow>` | parámetros JSON (posicionales o con nombre) → `rusqlite::types::Value`; BLOB en ida y vuelta |
 | `db_run` | `(sql, params?) -> { changes }` | |
 | `db_run_many` | `(sql, rows) -> { changes }` | sentencia preparada reutilizada, atómica |
@@ -3190,15 +3263,21 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 | `db_exec` | `(sql)` | migraciones, `BEGIN IMMEDIATE`, `COMMIT`, `ROLLBACK` |
 | `db_export` | `() -> bytes` | `VACUUM INTO` a un temporal y lectura (respuesta binaria cruda) |
 | `db_close` | `()` | checkpoint del WAL y cierre |
+| `db_image_begin` | `()` | temporal nuevo en la caché privada (nombre aleatorio, 0600); suelta el anterior |
+| `db_image_chunk` | cuerpo: bytes, o `{ data: base64 }` | un trozo más de la imagen, en orden |
+| `db_image_attach` | `(alias, len)` | comprueba largo, cabecera, versión del esquema y `quick_check`, y la adjunta de solo lectura |
+| `db_image_detach` | `()` | desadjunta y borra |
 | `save_begin` | `(name) -> destino \| null` | «Guardar como» nativo; null si se cancela |
 | `save_chunk` | cuerpo: bytes | un trozo más, en orden |
 | `save_end` / `save_cancel` | `()` | deja el archivo en su sitio, o abandona el temporal |
 
-**La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
+**La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`, y `db_image_attach` solo para su `ATTACH`, con una ruta que elige Rust). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
+
+**La imagen de un libro** (`withAttachedImage` del puerto, como en la web). El núcleo copia las tablas con `INSERT … SELECT` en una transacción, así que instalar un ejemplo son unas pocas idas y no una por cada montón de filas. La imagen se adjunta `immutable=1`: solo se escribe en el libro, porque con WAL una transacción sobre dos archivos no es atómica entre ellos. En Unix el temporal se borra en cuanto SQLite lo tiene abierto. El escritorio manda sus bytes crudos; en Android el puente no lleva cuerpos binarios (Tauri los convierte en una lista JSON de casi cuatro letras por byte), así que van en base64 y a trozos de 512 KB.
 
 **Guardar y abrir.** En escritorio se escribe en un temporal y se renombra, así un disco lleno no estropea el respaldo anterior. En Android el selector del sistema entrega un `content://` y Rust escribe a través de `tauri-plugin-fs` (sin permisos de archivos para el webview). Abrir usa el `<input type="file">` de siempre: los dos webviews muestran el selector nativo.
 
-**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, workers, marcos ni código en línea. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
+**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, marcos ni código en línea. Admite hilos propios (`worker-src 'self'`) y compilar WebAssembly (`'wasm-unsafe-eval'`), que es lo que piden los lectores de PDF y de QR y el que arma el ejemplo; nada de `unsafe-eval` ni de `blob:`. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
 
 Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
 

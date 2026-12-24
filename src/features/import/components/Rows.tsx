@@ -6,8 +6,9 @@ import { useToday } from '../../../app/state/day';
 import { canBring, valueOf, type AccountWithBalance, type Currency, type Field, type ImportPreviewRow, type IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatShortDate } from '../../../i18n/format';
-import { AmountText, ListItem, maskedAmount, MovementRow, useAmountsHidden } from '../../../ui';
+import { AmountText, ListItem, maskedAmount, MovementRow, useAmountsHidden, type ListItemProps } from '../../../ui';
 import { byDay, shownCell } from '../logic';
+import type { ForeignMoney } from '../source';
 
 export interface RowsProps {
   rows: readonly ImportPreviewRow[];
@@ -19,10 +20,12 @@ export interface RowsProps {
   accountId: string;
   onOpen: (row: ImportPreviewRow) => void;
   onInclude: (row: ImportPreviewRow, on: boolean) => void;
+  /** Las filas en las que el saldo del papel deja de salir. */
+  broken?: ReadonlySet<number>;
 }
 
 /** Las filas como quedarán en el libro. Solo se pintan las que se ven: veinte mil no pesan más que veinte. */
-export function Rows({ rows, include, fields, accounts, currency, accountId, onOpen, onInclude }: RowsProps) {
+export function Rows({ rows, include, fields, accounts, currency, accountId, onOpen, onInclude, broken }: RowsProps) {
   const t = useT();
   const today = useToday();
   const mask = useAmountsHidden() ? maskedAmount(currency) : null;
@@ -68,6 +71,7 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
     const why = listFields.map((f) => r.filled?.values[f.id]?.why).find((w) => w === 'expected' || w === 'alike');
     return [
       // Se dice con palabras: el color solo no basta.
+      ...(broken?.has(r.index) === true ? [t('import.broken')] : []),
       ...out,
       ...said,
       ...(r.draft.accountId === accountId ? [] : [nameOf(r.draft.accountId) ?? '']),
@@ -95,7 +99,9 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
           : [];
         return (
           <div key={vi.key} {...at} data-out={(!inside && row.status !== 'error') || undefined}>
-            {row.draft === null ? (
+            {foreignOf(row) !== undefined ? (
+              <ForeignRow row={row} money={foreignOf(row)!} why={metaOf(row)} today={today} onOpen={() => onOpen(row)} place={place} />
+            ) : row.draft === null ? (
               <ListItem title={row.raw.filter((x) => x.trim() !== '').map((x) => shownCell(x, mask)).join(' · ')} meta={metaOf(row).join(' · ')} onOpen={() => onOpen(row)} place={place} />
             ) : (
               <MovementRow
@@ -114,6 +120,21 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
         );
       })}
     </div>
+  );
+}
+
+const foreignOf = (row: ImportPreviewRow): ForeignMoney | undefined => ('money' in row ? (row.money as ForeignMoney | undefined) : undefined);
+
+/** Lo de otra moneda: con su fecha como aquí y su cifra entera, en la suya. */
+function ForeignRow({ row, money, why, today, onOpen, place }: { row: ImportPreviewRow; money: ForeignMoney; why: string[]; today: IsoDate; onOpen: () => void; place: NonNullable<ListItemProps['place']> }) {
+  return (
+    <ListItem
+      title={row.raw[1] ?? ''}
+      meta={[formatShortDate(money.date, today), ...why].join(' · ')}
+      trailing={<AmountText minor={Math.abs(money.minor)} kind={money.minor < 0 ? 'expense' : 'income'} currency={{ code: money.currency, minorDigits: 2, symbol: money.currency === 'USD' ? 'US$' : money.currency }} size="row" />}
+      onOpen={onOpen}
+      place={place}
+    />
   );
 }
 

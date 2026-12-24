@@ -1,5 +1,6 @@
 // Elegir una de varias. La lista cuelga del campo; en el móvil, si es larga, es una hoja. A partir de ocho se puede buscar.
-// Con dos o tres opciones cortas no hace falta: `ButtonGroup` las enseña todas.
+// Con dos o tres opciones cortas no hace falta: `ButtonGroup` las enseña todas. Lo que se cuenta (un día del mes) va en
+// rejilla (`columns`), como un calendario, y sin buscador.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import { useT } from '../../i18n';
@@ -25,11 +26,13 @@ export interface SelectProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   invalid?: boolean;
   /** `chip`: en una fila de filtros, sin `Field` y con `aria-label`. Vacío enseña `placeholder`; elegido, se entinta. */
   size?: 'field' | 'chip';
+  /** Rejilla de tantas columnas (un día del mes): cada opción es una casilla con su `short`. */
+  columns?: number;
   /** La lista la pone quien lo usa (un panel aparte, que sabe más: saldos, crear): el campo solo la abre y la cierra. */
   panel?: { open: boolean; toggle: () => void };
 }
 
-export function Select({ options, value, onChange, onCreate, placeholder, invalid, size = 'field', panel, disabled = false, className, id, 'aria-describedby': describedBy, 'aria-label': name, ...rest }: SelectProps) {
+export function Select({ options, value, onChange, onCreate, placeholder, invalid, size = 'field', columns, panel, disabled = false, className, id, 'aria-describedby': describedBy, 'aria-label': name, ...rest }: SelectProps) {
   const t = useT();
   const field = useFieldControl();
   const control = useControlProps(id, describedBy, invalid);
@@ -46,7 +49,7 @@ export function Select({ options, value, onChange, onCreate, placeholder, invali
   const locked = disabled || field?.locked === true;
 
   const usable: SelectOption[] = [...(placeholder === undefined ? [] : [{ value: '', label: placeholder }]), ...options.filter((o) => o.inactive !== true)];
-  const searchable = usable.length >= SEARCH_FROM;
+  const searchable = columns === undefined && usable.length >= SEARCH_FROM;
   const { rows, initial } = rankOptions(usable, query, { create: false, value });
   const total = rows.length + (onCreate === undefined ? 0 : 1);
   const active = moved === null ? initial : Math.min(moved, total - 1);
@@ -88,7 +91,7 @@ export function Select({ options, value, onChange, onCreate, placeholder, invali
     const now = performance.now();
     const text = now - typeahead.current.at < 700 ? typeahead.current.text + letter : letter;
     typeahead.current = { text, at: now };
-    const at = rows.findIndex((o) => normalizeForSearch(o.label).startsWith(normalizeForSearch(text)));
+    const at = rows.findIndex((o) => normalizeForSearch(o.short ?? o.label).startsWith(normalizeForSearch(text)));
     if (at >= 0) setMoved(at);
   };
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
@@ -101,7 +104,12 @@ export function Select({ options, value, onChange, onCreate, placeholder, invali
       if (letter) jump(e.key);
       return;
     }
-    const to = { ArrowDown: active + 1, ArrowUp: active - 1, PageDown: Math.min(active + 8, total - 1), PageUp: Math.max(active - 8, 0), ...(searchable ? {} : { Home: 0, End: total - 1 }) }[e.key];
+    // En rejilla las flechas se mueven como en un calendario y no dan la vuelta.
+    const moves =
+      columns === undefined
+        ? { ArrowDown: active + 1, ArrowUp: active - 1, PageDown: Math.min(active + 8, total - 1), PageUp: Math.max(active - 8, 0) }
+        : { ArrowRight: Math.min(active + 1, total - 1), ArrowLeft: Math.max(active - 1, 0), ArrowDown: Math.min(active + columns, total - 1), ArrowUp: active >= columns ? active - columns : active };
+    const to = ({ ...moves, ...(searchable ? {} : { Home: 0, End: total - 1 }) } as Partial<Record<string, number>>)[e.key];
     if (to !== undefined) {
       e.preventDefault();
       if (total > 0) setMoved((to + total) % total);
@@ -142,10 +150,31 @@ export function Select({ options, value, onChange, onCreate, placeholder, invali
         </OutsideField>
       ) : null}
       {/* El foco se queda donde estaba al tocar una fila. */}
-      <div id={listId} role="listbox" tabIndex={open === 'sheet' ? 0 : -1} aria-label={name ?? t('ui.select.list')} aria-activedescendant={activeId} className="ui-options__list" onMouseDown={(e) => e.preventDefault()}>
+      <div
+        id={listId}
+        role="listbox"
+        tabIndex={open === 'sheet' ? 0 : -1}
+        aria-label={name ?? t('ui.select.list')}
+        aria-activedescendant={activeId}
+        className="ui-options__list"
+        data-grid={columns === undefined ? undefined : ''}
+        style={columns === undefined ? undefined : ({ '--cols': columns } as CSSProperties)}
+        onMouseDown={(e) => e.preventDefault()}
+      >
         {rows.map((o, i) => (
-          <div key={o.value} id={optionId(i)} role="option" aria-selected={o.value === value} data-active={i === active || undefined} data-empty={o.value === '' || undefined} className="ui-opt" onClick={() => choose(i)}>
-            <OptionBody option={o} />
+          <div
+            key={o.value}
+            id={optionId(i)}
+            role="option"
+            aria-selected={o.value === value}
+            aria-label={columns === undefined ? undefined : o.label}
+            data-active={i === active || undefined}
+            data-empty={o.value === '' || undefined}
+            className={cx('ui-opt', columns !== undefined && 'ui-opt--cell')}
+            style={o.span === undefined || columns === undefined ? undefined : { gridColumn: `span ${o.span}` }}
+            onClick={() => choose(i)}
+          >
+            {columns === undefined ? <OptionBody option={o} /> : (o.short ?? o.label)}
           </div>
         ))}
         {onCreate === undefined ? null : (

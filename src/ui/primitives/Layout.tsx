@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { CircleAlert, Info, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { ActionsInBar, useBarItems } from './barItems';
+import { BarMenu } from './BarMenu';
 import { PageCreateButton, type PageCreate } from './PageCreate';
 import { LoadingIndicator } from './Progress';
 
@@ -107,11 +109,13 @@ export function Skeleton({ delay = 300, label, rows = 3 }: SkeletonProps) {
 export interface PageHeaderProps {
   /** Nombre de la pantalla: el mismo del destino o de la sección. */
   title: ReactNode;
+  /** El mismo nombre como menú: lo que se está viendo y lo que se puede ver en su lugar (las vistas guardadas). En el teléfono va en la fila del título, que la pinta el marco. */
+  titleMenu?: ReactNode;
   /** Dato corto bajo el título («12 cuentas»). Nunca una explicación. */
   meta?: ReactNode;
-  /** Lo que se crea aquí. En ancho flota abajo a la derecha; en el teléfono, con su icono en la barra de arriba. */
+  /** Lo que se crea aquí. En ancho flota abajo a la derecha o, con `at: 'title'`, va en la línea del título; en el teléfono, con su nombre corto al final de la fila del título. */
   create?: PageCreate;
-  /** Botones a la derecha, dos como mucho; el resto a un `Menu`. En el teléfono van en la barra de arriba, solo con su icono. */
+  /** Botones a la derecha, dos como mucho; el resto a un `Menu`. En el teléfono van en la cabecera, solo con su icono; exportar y los menús ⋯ se juntan en uno. */
   actions?: ReactNode;
   /** Lo que cambia lo que se ve, no una acción: el mes, el alcance. En el teléfono se queda en la página. */
   tools?: ReactNode;
@@ -124,39 +128,45 @@ export interface PageHeaderProps {
 
 /**
  * Dónde pone el marco los botones de la pantalla: en la fila de las pestañas, que hacen de título, o, en el teléfono, en
- * la barra de arriba (`bar`), para que nada se interponga entre el título y lo que se vino a ver. Sin pestañas, `at` es
- * `null` y se quedan junto al título. `create` es la esquina de abajo a la derecha, que en el teléfono es de «Anotar».
+ * la cabecera (`bar`), para que nada se interponga entre el título y lo que se vino a ver. Sin pestañas, `at` es `null` y
+ * se quedan junto al título. `create` es el sitio de lo que se crea: la esquina de abajo a la derecha o, en el teléfono,
+ * al final de la fila del título, siempre el mismo. `title` es el nombre que pinta el marco del teléfono, para quien lo
+ * trae como menú (`titleMenu`).
  */
-export const PageActionsSlot = createContext<{ at: HTMLElement | null; bar: boolean; create: HTMLElement | null } | null>(null);
-/** `true` para lo que se pinta en la barra del teléfono: ahí solo caben iconos. */
-export const ActionsInBar = createContext(false);
+export const PageActionsSlot = createContext<{ at: HTMLElement | null; bar: boolean; create: HTMLElement | null; title: HTMLElement | null } | null>(null);
 
 /** Cabecera de toda pantalla. Pone el único `h1`. */
-export function PageHeader({ title, meta, create, actions, tools, lead, level = 1, className }: PageHeaderProps) {
+export function PageHeader({ title, titleMenu, meta, create, actions, tools, lead, level = 1, className }: PageHeaderProps) {
   const Heading = level === 1 ? 'h1' : 'h2';
   const frame = useContext(PageActionsSlot);
   const slot = level === 1 ? frame : null;
   const bar = slot?.bar === true;
-  const row = [tools, bar ? null : actions, create !== undefined && slot === null ? <PageCreateButton create={create} at="row" /> : null].filter((part) => part != null);
+  const above = bar && titleMenu !== undefined ? slot.title : null;
+  const items = useBarItems();
+  const floats = slot !== null && create?.at !== 'title';
+  // En el teléfono, una pantalla de dentro (un campo de Ajustes) lleva su propio título: ahí va también lo que crea.
+  const own = create === undefined ? null : bar ? (slot.create === null ? <PageCreateButton create={create} at="bar" /> : null) : floats ? null : <PageCreateButton create={create} at="row" />;
+  const row = [tools, bar ? null : actions, own].filter((part) => part != null);
   const beside = row.length === 0 ? null : <div className="ui-pagehead__actions">{row.map((part, i) => <Fragment key={i}>{part}</Fragment>)}</div>;
   return (
     <header className={cx('ui-pagehead', className)}>
       {lead}
       <Heading className="ui-pagehead__title" tabIndex={-1}>
-        {title}
+        {above === null ? (titleMenu ?? title) : title}
         {meta === undefined ? null : <span className="ui-pagehead__meta">{meta}</span>}
       </Heading>
+      {above === null ? null : createPortal(titleMenu, above)}
       {bar || slot === null || slot.at === null ? beside : createPortal(beside, slot.at)}
       {bar && slot.at !== null
         ? createPortal(
-            <ActionsInBar value={true}>
-              {create === undefined ? null : <PageCreateButton create={create} at="bar" />}
+            <ActionsInBar value={items}>
               {actions}
+              <BarMenu from={items} />
             </ActionsInBar>,
             slot.at,
           )
         : null}
-      {!bar && slot?.create != null && create !== undefined ? createPortal(<PageCreateButton create={create} at="float" />, slot.create) : null}
+      {(bar || floats) && slot != null && slot.create !== null && create !== undefined ? createPortal(<PageCreateButton create={create} at={bar ? 'bar' : 'float'} />, slot.create) : null}
     </header>
   );
 }

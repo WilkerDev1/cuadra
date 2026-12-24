@@ -31,6 +31,7 @@ export type FaultCode =
   | 'ambiguo'
   | 'modulo_apagado'
   | 'libro_no_disponible'
+  | 'bloqueada'
   | 'no_se_puede'
   | 'fallo';
 /** Un error que el modelo puede corregir solo: qué dato, qué se esperaba y qué hay parecido. */
