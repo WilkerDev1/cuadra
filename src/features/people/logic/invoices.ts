@@ -28,7 +28,7 @@ export function groupInvoice(i: Pick<InvoiceSummary, 'kind' | 'state'>): Invoice
 export function groupInvoices(items: readonly InvoiceSummary[]): { id: InvoiceGroupId; items: InvoiceSummary[] }[] {
   return ORDER.map((id) => {
     const own = items.filter((i) => groupInvoice(i) === id);
-    if (id === 'overdue' || id === 'waiting') own.sort((a, b) => (a.dueDate ?? '~').localeCompare(b.dueDate ?? '~'));
+    if (id === 'overdue' || id === 'waiting') own.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
     return { id, items: own };
   }).filter((g) => g.items.length > 0);
 }
