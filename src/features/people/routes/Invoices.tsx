@@ -1,108 +1,127 @@
-// Facturas y cotizaciones. Arriba, lo que falta por cobrar de lo facturado; debajo, los papeles.
-import { useDeferredValue, useState } from 'react';
+// Facturas: lo que falta por cobrar, cuánto lleva esperando cada papel y los papeles. Primero lo que hay que hacer; en ancho,
+// con su ficha al lado o, sin ninguna elegida, la que toca cobrar. La tabla del contador es la misma lista (`?vista=tabla`).
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { FileText, Search } from 'lucide-react';
-import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { FileText, List as ListIcon, ReceiptText, Search, Table2 } from 'lucide-react';
+import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useToday } from '../../../app/state/day';
+import { useOpenCard } from '../../../app/registry/open';
 import { useListKeys } from '../../../app/state/useListKeys';
-import { useRoom } from '../../../app/state/useRoom';
-import type { InvoiceFilter, InvoiceSummary } from '../../../core';
+import type { InvoiceSummary, Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, ButtonGroup, Chip, cx, EmptyState, HeroAmount, Input, PageHeader, Skeleton, SplitButton, Table, type TableColumn } from '../../../ui';
-import { InvoiceList, invoicePath } from '../components/InvoiceList';
-import { StateWord } from '../components/StateWord';
-import { invoiceTitle } from '../paper/invoicePaper';
-import { linkIn, TABLE_REM, usePlace } from '../use';
+import { AmountText, Banner, Button, ButtonGroup, Chip, EmptyState, FEW, IconButton, Input, PageHeader, Pieces, Skeleton, SplitButton } from '../../../ui';
+import { Group } from '../components/Group';
+import { InvoiceHead } from '../components/InvoiceHead';
+import { InvoicePiece, StartInvoices } from '../components/InvoicePiece';
+import { InvoiceRest } from '../components/InvoiceRest';
+import { InvoiceRow, invoicePath } from '../components/InvoiceRow';
+import { InvoiceExport, InvoiceTable } from '../components/InvoiceTable';
+import { filterOf, groupInvoices, INVOICE_VIEWS, viewOf, type InvoiceView } from '../logic/invoices';
+import { usePlace } from '../use';
 import '../people.css';
 
-const VIEWS = { all: { kinds: ['invoice', 'credit_note'] }, pending: { kinds: ['invoice'], states: ['open', 'partial', 'overdue'] }, quotes: { kinds: ['quote'] } } as const satisfies Record<string, InvoiceFilter>;
-type View = keyof typeof VIEWS;
-const PAGE = 100;
 /** Con menos, se ven todas de un vistazo. */
 const SEARCH_FROM = 9;
 
 export function Component() {
   const t = useT();
-  const { go, open } = usePlace();
+  const { go } = usePlace();
   const ws = useWorkspaceId();
-  const today = useToday();
-  const money = useMoneyFormat();
   const currency = useCurrency();
-  const [room, wide] = useRoom(TABLE_REM);
   const [params, setParams] = useSearchParams();
   const person = params.get('persona');
-  const view: View = params.get('ver') === 'pendientes' ? 'pending' : params.get('ver') === 'cotizaciones' ? 'quotes' : 'all';
+  const view = viewOf(params.get('ver'));
+  const quotes = view === 'quotes';
+  const table = params.get('vista') === 'tabla';
   const [text, setText] = useState('');
-  const [limit, setLimit] = useState(PAGE);
   const query = useDeferredValue(text.trim());
   const own = person === null ? {} : { contactId: person };
-  const all = useCuadraQuery(queryDefs.invoices(ws, { ...own, limit: 1 }));
-  const q = useCuadraQuery({ ...queryDefs.invoices(ws, { ...own, ...VIEWS[view], limit, ...(query === '' ? {} : { text: query }) }), keepPrevious: true });
+  const outlook = useCuadraQuery(queryDefs.invoiceOutlook(ws, own));
+  const since = outlook.data?.paid.since ?? null;
+  // Lo primero, de todo: con pocas van en su pieza y sin ninguna se empieza.
+  const all = useCuadraQuery(queryDefs.invoices(ws, { ...own, limit: FEW }));
+  const q = useCuadraQuery({ ...queryDefs.invoices(ws, { ...own, ...filterOf(view, since), ...(query === '' ? {} : { text: query }) }), keepPrevious: true });
   const contact = useCuadraQuery({ ...queryDefs.contact(ws, person ?? ''), enabled: person !== null }).data;
-  const keys = useListKeys({ rows: q.data?.items.map((i) => i.id) ?? [] });
-  const set = (patch: { ver?: string | null; persona?: null }) =>
+  const opened = useOpenCard('facturas');
+  const groups = useMemo(() => groupInvoices(q.data?.items ?? []), [q.data]);
+  const rows = new Map(groups.flatMap((g) => g.items).map((i) => [i.id, i]));
+  const keys = useListKeys({ rows: [...rows.keys()], ...(opened === null ? {} : { onMove: (id: string) => go(invoicePath(rows.get(id)!), true) }) });
+
+  const set = (patch: Record<string, string | null>) =>
     setParams(
       (p) => {
         const out = new URLSearchParams(p);
-        for (const [k, v] of Object.entries(patch)) if (v === null || v === undefined) out.delete(k);
-        else out.set(k, v);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null) out.delete(k);
+          else out.set(k, v);
+        }
         return out;
       },
       { replace: true },
     );
-  const withPerson = person === null ? '' : `persona=${person}`;
-  const start = (more: string) => go(`facturas/nueva${more === '' && withPerson === '' ? '' : `?${[more, withPerson].filter((x) => x !== '').join('&')}`}`);
-  const quote = { id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => start('tipo=cotizacion') };
-  const create = { label: t('invoices.create'), icon: FileText, onSelect: () => start(''), more: [quote], moreLabel: t('invoices.new.more') };
-  const header = <PageHeader title={t('invoices.title')} create={create} />;
-  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></>;
-  if (q.data === undefined || all.data === undefined) return <>{header}<Skeleton rows={6} /></>;
-  if (all.data.count === 0 && person === null) {
+  const look = (next: InvoiceView) => set({ ver: INVOICE_VIEWS[next] });
+  const failed = [all, q, outlook].filter((x) => x.isError);
+  if (failed.length > 0) return <><PageHeader title={t('invoices.title')} /><Banner tone="error" action={<Button onClick={() => void Promise.all(failed.map((x) => x.refetch()))}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></>;
+  if (q.data === undefined || all.data === undefined || outlook.data === undefined) return <><PageHeader title={t('invoices.title')} /><Skeleton rows={6} /></>;
+  // En blanco, lo que se crea va en el sitio y no dos veces: sin botón en la barra.
+  if (all.data.count === 0 && person === null) return <div className="ppl"><PageHeader title={t('invoices.title')} /><StartInvoices /></div>;
+  if (all.data.count <= FEW && person === null && view === 'all' && !table) {
+    const papers = all.data.items;
     return (
       <div className="ppl">
         <PageHeader title={t('invoices.title')} />
-        {/* Vacío, lo que se crea va en el sitio y no dos veces: sin botón en la cabecera. */}
-        <EmptyState message={t('invoices.empty')} action={<SplitButton variant="filled" icon={FileText} onClick={() => start('')} menuLabel={t('invoices.new.more')} items={[quote]}>{t('invoices.first')}</SplitButton>} />
+        {/* Con una sola, lo que falta es ella. */}
+        {papers.length < 2 || outlook.data.pendingMinor === 0 ? null : <InvoiceHead outlook={outlook.data} />}
+        <Pieces label={t('invoices.title')}>{papers.map((i) => <InvoicePiece key={i.id} i={i} alone={papers.length === 1} />)}</Pieces>
+        <Begin person={null} />
       </div>
     );
   }
-  const { items, count } = q.data;
-  const { pendingMinor, overdueMinor } = all.data.totals;
-  const columns: TableColumn<InvoiceSummary>[] = [
-    { key: 'number', header: t('invoices.paper.number'), width: '11rem', render: (i) => <a className="ppl-link truncate" {...linkIn(open(invoicePath(i)))}>{invoiceTitle(i, t)}</a> },
-    { key: 'who', header: t('invoices.customer'), grow: true, render: (i) => <span className="truncate">{i.contact?.name ?? t('invoices.noCustomer')}</span> },
-    { key: 'date', header: t('contacts.date'), width: '7rem', render: (i) => formatShortDate(i.issueDate, today) },
-    { key: 'due', header: t('contacts.col.due'), width: '7rem', render: (i) => (i.dueDate === null ? '' : <span className={cx(i.state === 'overdue' && 'ppl-late')}>{formatShortDate(i.dueDate, today)}</span>) },
-    { key: 'state', header: t('invoices.col.state'), width: '9rem', render: (i) => <StateWord state={i.state} kind={i.kind} /> },
-    { key: 'total', header: t('invoices.paper.total'), align: 'end', numeric: true, render: (i) => <AmountText minor={i.totalMinor} currency={currency} size="table" neutral voided={i.state === 'voided'} /> },
-    ...(view === 'quotes' ? [] : [{ key: 'left', header: t('invoices.paper.pending'), align: 'end' as const, numeric: true, render: (i: InvoiceSummary) => (i.pendingMinor > 0 ? <AmountText minor={i.pendingMinor} currency={currency} size="table" neutral /> : '') }]),
-  ];
+  const { items, count, totals } = q.data;
+  /** Lo que suma el grupo que se pidió: la cifra de la cabecera. */
+  const sum: Partial<Record<InvoiceView, Minor>> = { overdue: totals.pendingMinor, onTime: totals.pendingMinor, paid: totals.billedMinor };
+  const row = (i: InvoiceSummary, place?: Parameters<typeof InvoiceRow>[0]['place']) => <InvoiceRow key={i.id} i={i} selected={opened === i.id} {...(place === undefined ? {} : { place })} />;
   return (
-    <div className="ppl" ref={room}>
-      {header}
-      <HeroAmount label={t('invoices.pending')} minor={pendingMinor} currency={currency} {...(overdueMinor > 0 ? { meta: t('contacts.overdue', { amount: money(overdueMinor) }) } : {})} />
-      <div className="ppl-bar">
-        <ButtonGroup
-          label={t('invoices.view')} value={view}
-          options={(['all', 'pending', 'quotes'] as const).map((v) => ({ value: v, label: t(`invoices.view.${v}`) }))}
-          onChange={(v) => set({ ver: v === 'pending' ? 'pendientes' : v === 'quotes' ? 'cotizaciones' : null })}
-        />
+    <div className="ppl">
+      <PageHeader
+        title={t('invoices.title')}
+        actions={<>{table ? <InvoiceExport items={items} quotes={quotes} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => set({ vista: table ? null : 'tabla' })} /></>}
+      />
+      {quotes || table || outlook.data.waiting.length + outlook.data.paid.count === 0 ? null : <InvoiceHead outlook={outlook.data} view={view} onView={look} />}
+      <div className="ppl-bar ppl-bar--find">
+        <ButtonGroup label={t('invoices.view')} value={quotes ? 'quotes' : 'all'} options={(['all', 'quotes'] as const).map((v) => ({ value: v, label: t(`invoices.view.${v}`) }))} onChange={look} />
         {person === null ? null : <Chip variant="filter" value={contact?.name ?? '…'} onRemove={() => set({ persona: null })}>{t('invoices.customer')}</Chip>}
-        {all.data.count < SEARCH_FROM ? null : <Input type="search" className="ppl-search" aria-label={t('invoices.search')} placeholder={t('invoices.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => { setText(e.currentTarget.value); setLimit(PAGE); }} />}
+        {all.data.count < SEARCH_FROM ? null : <Input type="search" className="ppl-search" aria-label={t('invoices.search')} placeholder={t('invoices.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />}
+        <Begin person={person} quotes={quotes} />
       </div>
       <div ref={keys.ref}>
-        {items.length === 0 ? (
-          <EmptyState variant="no-results" rows={2} message={query === '' ? t(`invoices.none.${view}`) : t('invoices.none.search', { text: query })} />
-        ) : wide ? (
-          <Table variant="summary" caption={t('invoices.title')} columns={columns} rows={items} rowKey={(i) => i.id} isVoided={(i) => i.state === 'voided'} scroll={false} onRowClick={(i) => go(invoicePath(i))} />
+        {count === 0 ? (
+          <EmptyState message={query === '' ? t(`invoices.none.${view}`) : t('invoices.none.search', { text: query })} {...(view === 'all' || quotes ? {} : { action: <Button onClick={() => look('all')}>{t('invoices.all')}</Button> })} />
+        ) : table ? (
+          <InvoiceTable items={items} totals={totals} quotes={quotes} selected={opened} />
         ) : (
-          <InvoiceList items={items} currency={currency} label={t('invoices.title')} />
+          groups.map((g) => (
+            <Group key={g.id} title={t(`invoices.group.${g.id}`)} items={g.items} render={row} {...(query !== '' || sum[view] === undefined ? {} : { total: <AmountText minor={sum[view]} currency={currency} size="table" neutral /> })} />
+          ))
         )}
       </div>
-      {items.length >= count ? null : <Button className="ppl-more" variant="ghost" onClick={() => setLimit(limit + PAGE)}>{t('invoices.moreRows', { n: count - items.length })}</Button>}
+      {table ? null : <InvoiceRest outlook={outlook.data} />}
     </div>
   );
+}
+
+/** Hacer un papel, en un solo sitio: lo que se está mirando a la vista y lo otro en su flecha. */
+function Begin({ person, quotes = false }: { person: string | null; quotes?: boolean }) {
+  const t = useT();
+  const { go } = usePlace();
+  const start = (quote: boolean) => {
+    const q = new URLSearchParams({ ...(quote ? { tipo: 'cotizacion' } : {}), ...(person === null ? {} : { persona: person }) }).toString();
+    go(`facturas/nueva${q === '' ? '' : `?${q}`}`);
+  };
+  const [main, other] = [
+    { id: 'invoice', label: t('invoices.create'), icon: ReceiptText, onSelect: () => start(false) },
+    { id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => start(true) },
+  ].sort((a) => ((a.id === 'quote') === quotes ? -1 : 1)) as [{ id: string; label: string; icon: typeof FileText; onSelect: () => void }, { id: string; label: string; icon: typeof FileText; onSelect: () => void }];
+  return <SplitButton className="ppl-begin" icon={main.icon} menuLabel={t('invoices.new.more')} items={[other]} onClick={main.onSelect}>{main.label}</SplitButton>;
 }

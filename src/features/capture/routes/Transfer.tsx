@@ -9,6 +9,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
 import { LoadError, Loading, NoAccounts, OtherWorkspace } from '../components/States';
 import { TransferForm } from '../components/TransferForm';
+import { captureDefs } from '../data';
 import { useCurrency, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { clearInbox, peekInbox } from '../logic/inbox';
@@ -29,12 +30,7 @@ function Transfer() {
   const fromTx = search.get('desde');
   const [delivered] = useState(() => peekInbox(ws, 'transfer'));
   useEffect(() => clearInbox(delivered), [delivered]);
-  const dup = useCuadraQuery({
-    key: ['capture.duplicate', ws, fromTx ?? ''],
-    tables: ['transactions', 'transaction_field_values', 'fields', 'field_options'],
-    fn: (c) => c.transactions.duplicate(fromTx ?? ''),
-    enabled: fromTx !== null,
-  });
+  const dup = useCuadraQuery({ ...captureDefs.duplicate(ws, fromTx ?? ''), enabled: fromTx !== null });
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
   if (accounts.isPending || defaults.isPending || (fromTx !== null && dup.isPending)) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { useAccounts, useCurrency, useFields, useMoneyFormat, useMoneyParse, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useGo } from '../../../app/registry/navigation';
@@ -8,7 +9,7 @@ import { MAX_SAN_NUMBERS, sanPot, sanTurns, type CreateSanInput } from '../../..
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { Banner, Button, ButtonGroup, Chip, Combobox, DateField, Field, Input, Select, Switch, SheetSave } from '../../../ui';
-import { passedRounds, ruleOf, type SanEvery } from '../logic';
+import { askOf, passedRounds, ruleOf, type SanEvery } from '../logic';
 import '../sans.css';
 
 type Wrong = 'name' | 'quota' | 'count' | 'mine';
@@ -24,13 +25,15 @@ export function Component() {
   const currency = useCurrency();
   const accounts = (useAccounts().data ?? []).filter((a) => a.type !== 'card');
   const contacts = useFields().data?.find((f) => f.role === 'contact');
-  const [name, setName] = useState('');
+  const [params] = useSearchParams();
+  const [ask] = useState(() => askOf(params));
+  const [name, setName] = useState(ask.name);
   const [quota, setQuota] = useState('');
   const [every, setEvery] = useState<SanEvery>('fortnight');
   const [count, setCount] = useState('10');
-  const [mine, setMine] = useState<number[]>([]);
+  const [mine, setMine] = useState<number[]>(ask.number === null ? [] : [ask.number]);
   const [startDate, setStart] = useState(today);
-  const [organizer, setOrganizer] = useState(false);
+  const [organizer, setOrganizer] = useState(ask.organizer);
   const [holderId, setHolder] = useState<string | null>(null);
   const [allPut, setAllPut] = useState(true);
   const [accountId, setAccountId] = useState<string | null>(null);

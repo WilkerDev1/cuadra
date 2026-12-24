@@ -27,6 +27,14 @@ describe('lo que se ofrece', () => {
     expect(actionsFor(hit({ contactKind: 'supplier', usual: 'expense' }), 'w')[0]!.to).toBe('/e/w/nuevo?persona=x&tipo=salida');
   });
 
+  it('cada botón de una persona se llama como en su ficha', () => {
+    const labels = (over: Partial<FoundHit>) => actionsFor(hit(over), 'w').map((a) => a.label);
+    expect(labels({ contactKind: 'customer', side: 'owed' })).toEqual(['contacts.collect', 'contacts.charge']);
+    expect(labels({ contactKind: 'supplier' })).toEqual(['contacts.owe.do']);
+    expect(labels({ side: 'owe' })).toEqual(['contacts.pay', 'contacts.owe.do']);
+    expect(labels({ usual: 'expense' })).toEqual(['common.fab.label', 'contacts.owe.do.long']);
+  });
+
   it('en una tarjeta, pagar va delante y lleva el monto; sin deuda, solo anotar', () => {
     const card = { kind: 'account', accountType: 'card' } as const;
     expect(offered(card, { owed: 250_050 })).toEqual(['payCard', 'record']);

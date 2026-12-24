@@ -3,12 +3,16 @@
 
 /** Minúsculas, sin marcas diacríticas (ñ → n), espacios colapsados y recortados. */
 export function normalizeSearch(input: string): string {
-  return input
-    .normalize('NFD')
-    .replace(/\p{M}+/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  // Camino rápido para cadenas ASCII puras (evita normalize('NFD') y regex Unicode en cada movimiento).
+  let ascii = true;
+  for (let i = 0; i < input.length; i++) {
+    if (input.charCodeAt(i) > 0x7f) {
+      ascii = false;
+      break;
+    }
+  }
+  const base = ascii ? input.toLowerCase() : input.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+  return base.replace(/\s+/g, ' ').trim();
 }
 
 /** Valor de transactions.search_text: descripción + notas normalizadas. */

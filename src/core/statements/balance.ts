@@ -9,6 +9,8 @@ export interface BalanceInput {
   beforeMinor: Minor;
   /** Lo marcado en esta sin línea del banco. */
   marked: ReadonlyArray<{ id: Id; amountMinor: Minor }>;
+  /** Suma ya calculada de `marked` activos (cuando solo se cargaron candidatos a pista). */
+  markedMinor?: Minor;
   lines: ReadonlyArray<{ id: Id; amountMinor: Minor; state: LineState; matchedMinor: Minor }>;
   /** Los que se podrían marcar. */
   free: ReadonlyArray<{ id: Id; amountMinor: Minor }>;
@@ -50,7 +52,7 @@ const sum = (list: ReadonlyArray<{ amountMinor: Minor }>): Minor => list.reduce(
 export function balanceOf(input: BalanceInput): StatementBalance {
   const { lines, marked, closingMinor } = input;
   const matched = lines.reduce((t, l) => t + l.matchedMinor, 0);
-  const manual = sum(marked);
+  const manual = input.markedMinor ?? sum(marked);
   const reconciledMinor = input.beforeMinor + matched + manual;
   const differenceMinor = closingMinor - reconciledMinor;
   const parts: DifferencePart[] = [];

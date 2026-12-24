@@ -1,7 +1,10 @@
 // Fachada del núcleo (ARCHITECTURE.md 3.1): la única entrada que usa la UI. Une los servicios sobre un
 // SqlDriver inyectado; no sabe qué adaptador hay debajo.
+import { createCompose, type Bound, type Compose } from './compose';
+import { createUndo, type UndoService } from './undo';
 import { systemClock } from './dates';
 import { createEventBus, type ChangeEvent } from './events';
+import { gateDriver } from './gate';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
@@ -20,7 +23,7 @@ import { createClientsService, type ClientsService } from './services/clients';
 import { createCardsService, type CardsService } from './services/cards';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
-import { createDemoService, type DemoService } from './services/demo';
+import { createDemoService, type DemoBuilder, type DemoService } from './services/demo';
 import { createFieldsService, type FieldsService } from './services/fields';
 import { createForecastService, type ForecastService } from './services/forecast';
 import { createGoalsService, type GoalsService } from './services/goals';
@@ -68,6 +71,11 @@ export interface CuadraDeps {
   schemaVersion?: number;
   /** Versión de la app que se escribe en los respaldos (la cáscara pasa la de package.json). */
   appVersion?: string;
+  /**
+   * Arma un libro de ejemplo aparte (en un worker) para meterlo de una vez. Sin él, «Ver un ejemplo» los anota aquí,
+   * guardado a guardado, y no vuelve hasta tener los cuatro.
+   */
+  demoBuilder?: DemoBuilder;
   /**
    * Dónde se guardan las copias que Cuadra hace sola antes de reemplazar el libro. Sin él, en memoria: se pierden al
    * cerrar.
@@ -166,32 +174,23 @@ export interface Cuadra {
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
   readonly usage: UsageService;
+  /** Varias operaciones como una sola, y ensayarla antes de guardar (compose.ts). */
+  readonly compose: Compose<Services>;
+  /** Deshacer lo que dice el historial: un cambio a varias cosas, o entero lo que se aceptó junto (undo.ts). */
+  readonly undo: UndoService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
 }
 
-export function createCuadra(deps: CuadraDeps): Cuadra {
-  const clock = deps.clock ?? systemClock;
-  const ids = deps.ids ?? defaultIdGen;
-  const events = createEventBus();
-  const core: CoreDeps = {
-    driver: deps.driver,
-    clock,
-    ids,
-    events,
-    audit: createAuditWriter({ clock, ids }),
-    locale: deps.locale ?? 'es-DO',
-  };
-  const iterations = deps.pbkdf2Iterations;
+/** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, respaldos) y lo que siembra o sustituye uno entero. */
+export type Services = Omit<Cuadra, 'auth' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
+export type ComposedCuadra = Bound<Services>;
+
+/** Los servicios sobre un driver: el de verdad, o el atado a la transacción de `compose`. */
+function createServices(core: CoreDeps): Services {
   const reports = createReportsService(core);
   const books = createBooksService(core, reports);
-  const backup = createBackupService(core, {
-    ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
-    ...(deps.copies === undefined ? {} : { copies: deps.copies }),
-    ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
-    ...(iterations === undefined ? {} : { encryption: { iterations } }),
-  });
   const templates = createTemplatesService(core);
   const signals = createSignalsService(core);
   const queries = createQueriesService(core);
@@ -211,14 +210,10 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
-    auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
     settings: createSettingsService(core),
     templates,
-    backup,
     questions: createQuestionsService(core),
-    reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     importCsv: createImportCsvService(core),
-    demo: createDemoService(core),
     schedules: createSchedulesService(core),
     subscriptions: createSubscriptionsService(core),
     profile: createProfileService(core, templates),
@@ -251,6 +246,39 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     notices: createNoticesService(core),
     books,
     usage: createUsageService(core),
+  };
+}
+
+export function createCuadra(deps: CuadraDeps): Cuadra {
+  const clock = deps.clock ?? systemClock;
+  const ids = deps.ids ?? defaultIdGen;
+  const events = createEventBus();
+  const driver = gateDriver(deps.driver);
+  const core: CoreDeps = {
+    driver,
+    onStuck: () => driver.dropWaiting(),
+    clock,
+    ids,
+    events,
+    audit: createAuditWriter({ clock, ids }),
+    locale: deps.locale ?? 'es-DO',
+    ...(deps.demoBuilder === undefined ? {} : { demoBuilder: deps.demoBuilder }),
+  };
+  const iterations = deps.pbkdf2Iterations;
+  const backup = createBackupService(core, {
+    ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
+    ...(deps.copies === undefined ? {} : { copies: deps.copies }),
+    ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
+    ...(iterations === undefined ? {} : { encryption: { iterations } }),
+  });
+  return {
+    ...createServices(core),
+    auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
+    backup,
+    reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
+    demo: createDemoService(core),
+    compose: createCompose(core, createServices),
+    undo: createUndo(core, createServices),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -261,6 +289,8 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
 export type * from './types';
 export type { Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
+export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
+export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
 export { err, ok, type Result } from './result';
 export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type MoneyParseOptions } from './money';
 export {
@@ -401,6 +431,7 @@ export {
   type TaxRejection,
   type TaxRule,
   type TaxRules,
+  printedTaxes,
 } from './tax-math';
 export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
 export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
@@ -418,7 +449,9 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paidSince, type InvoiceOutlook, type WaitingInvoice } from './invoice-outlook';
 export { paperOf, type PaperInput } from './invoice-paper';
+export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';
 export {
   afterCharge,
   matchesContact,
@@ -564,14 +597,14 @@ export type {
   TaxRange,
   TaxVoucher,
 } from './services/taxes';
-export type { VouchersService } from './services/vouchers';
+export type { Companion, Companions, VouchersService } from './services/vouchers';
 export type { CategoryType, FileInput, FileProblem, FiscalFile, FiscalFilePreview, FiscalPack, FiscalService } from './services/fiscal';
 export type {
-  BridgeReason, BridgeStep, CarriedCredit, Filing, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, WithheldLine, WithheldSide,
+  BridgeReason, BridgeStep, CarriedCredit, FigureChange, Filing, FiscalDocument, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, RepeatedCopy, WithheldLine, WithheldSide,
 } from './services/fiscal-month';
 export type { EcfCandidate, EcfReading, SaveEcfInput } from './services/fiscal-ecf';
-export type { FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
-export type { FiscalSequence, NewSequence } from './services/fiscal-sequences';
+export type { FiscalOutlook, FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
+export type { FiscalSequence, NewSequence, VoidedUnused } from './services/fiscal-sequences';
 export type { FilingForm, FilingProblem, FilingProblemCode } from './fiscal/do/exports/common';
 export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
@@ -580,8 +613,10 @@ export type { SheetBox } from './fiscal/do/sheets/sheet';
 export type { EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
-export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
-export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
+export { boxName } from './export/fiscal-labels';
+export type { VoucherTarget } from './services/voucher-store';
+export type { DemoBook, DemoBuilder, DemoBuildRequest, DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
+export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema, OptionUse } from './services/fields';
 export { OPTION_USE_TABLES } from './services/option-links';
@@ -646,6 +681,7 @@ export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementForm
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';
+export { OBLIGATION_KEYS } from './fiscal/do/obligations';
 export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
 export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
 export type { MovementRef } from './review/types';
@@ -763,16 +799,21 @@ export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
 export type { SmallMovement, SmallSpendView } from './services/small-spend';
 export { isOpenAccount } from './accounts';
-export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export { invalidSanField, MAX_SAN_NUMBERS, roundOf, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';
+export { isOfferedWith } from './fiscal/tax-set';
+export { abroadConcept, electronicExempts, type AbroadConcept } from './fiscal/do/withholding';
+export { COUNTRY_CODES, countryNumeric } from './fiscal/do/exports/countries';
+export { SERVICE_DETAILS } from './fiscal/do/exports/f609';
+export { suggestIncomeType, outsideFormats, suggestPurchaseType } from './fiscal/do/category-types';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';
 export { afterSharing } from './payday';
 export type { AllocationInput, AllocationView, Arrival } from './services/allocation';
 export type { TryingChange } from './services/forecast';
-export type { NotedDate } from './services/schedules';
+export type { NotedDate, SettledItem } from './services/schedules';
 export type { GoalsOverview } from './services/goals';
 export { evenShares, sharesOf } from './share-bill';

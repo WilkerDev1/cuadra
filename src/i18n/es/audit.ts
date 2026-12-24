@@ -177,6 +177,7 @@ export default {
   'audit.quote.issue': 'Se emitió la cotización n.º {number} a «{name}»',
   'audit.quote.void': 'Se anuló la cotización n.º {number} de «{name}»: {reason}',
   'audit.contact.create': 'Se añadió a «{name}»',
+  'audit.contact.retire': 'Se retiró a «{name}»',
   'audit.contact.edit': 'Se cambiaron los datos de «{name}»',
   'audit.credit.create': 'Se empezó una nota de crédito para «{name}»',
   'audit.credit.edit': 'Se cambió el borrador de nota de crédito de «{name}»',
@@ -202,7 +203,9 @@ export default {
   'audit.fiscal.sequence': 'Se registraron los comprobantes del {from} al {to}',
   'audit.fiscal.sequence_close': 'Se dejó de usar un rango de comprobantes {prefix}',
   'audit.fiscal.unused': '{count, plural, one {Se anuló # comprobante sin usar} other {Se anularon # comprobantes sin usar}}, del {from} al {to}',
+  'audit.fiscal.card': 'Se anotó el ITBIS que retuvo la tarjeta en {month}',
   'audit.filing.file': 'Se marcó como presentado: {obligation} de {period}',
+  'audit.filing.restore': 'Volvió la marca de presentado de {obligation} de {period}',
   'audit.filing.void': 'Se quitó la marca de presentado de {obligation} de {period}: {reason}',
 
   // ── Verificación ──

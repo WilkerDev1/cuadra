@@ -1,0 +1,292 @@
+/* Impuestos (DESIGN §7). Solo tokens; los cortes, sobre `page` y sobre la hoja. */
+.tx { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.tx[data-loading] > :not(.ui-pagehead) { opacity: 0.6; transition: opacity var(--motion-effects); }
+.tx-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+.tx-warn { color: var(--c-warn); font-weight: var(--w-medium); }
+.tx-block { display: block; }
+.tx-note { font: var(--type-body-sm); color: var(--c-on-surface-variant); text-wrap: pretty; }
+.tx-cap::first-letter { text-transform: uppercase; }
+/* El nombre es lo que se reconoce: antes dos líneas que cortado. */
+.tx-row :is(.ui-row__title, .ui-row__meta):is(.truncate, .ui-row__two) { white-space: normal; overflow-wrap: break-word; hyphens: manual; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+.tx-row .ui-row__meta:has(.tx-block) { display: block; hyphens: manual; }
+.tx-row--again :is(.ui-row__title, .ui-row__trail) { opacity: 0.72; }
+.tx-again { display: block; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+/* En la tabla el nombre se corta con puntos; lo que se dice de la línea, no. */
+.ui-table :is(.tx-again, .tx-warn) { white-space: normal; }
+.tx-closed { display: flex; align-items: center; gap: var(--s-2); font: var(--type-label-lg); }
+.tx-closed svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.tx-closed a { color: inherit; }
+.tx-types { display: contents; }
+.tx-used { display: grid; }
+/* Los títulos no se parten con guion: «compro-bante» se lee peor que en dos líneas. */
+.tx :is(.ui-pagehead__title, .ui-row__title), .tx-fix :is(h3, .ui-row__title), .tx-steps .ui-row__title { hyphens: manual; }
+.tx-field { display: contents; }
+
+/* ---------- La cifra y de dónde sale ---------- */
+.tx-hero .ui-hero__meta { display: grid; gap: var(--s-1); }
+.tx-hero [data-late] { justify-self: start; padding: var(--s-1) var(--s-3); border-radius: var(--shape-full); background: var(--c-warn-container); color: var(--c-on-warn-container); font-weight: var(--w-medium); }
+.tx-hero__done { display: flex; align-items: center; gap: var(--s-2); }
+.tx-sum { display: grid; gap: var(--seg-gap); margin: 0; padding: 0; list-style: none; }
+.tx-sum a {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto var(--icon-tip); align-items: center; gap: var(--s-2);
+  min-block-size: var(--touch); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-4);
+  border-radius: var(--seg-inner); background: var(--c-forest-high); color: var(--c-on-forest); font: var(--type-body-md); text-decoration: none;
+}
+.tx-sum li:first-child a { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
+.tx-sum li:last-child a { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
+.tx-sum a:hover span:first-child { text-decoration: underline; text-underline-offset: 0.2em; }
+.tx-sum svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); color: var(--c-on-forest-variant); }
+/* En el teléfono la cuenta va de dos en dos: lo que falta por arreglar tiene que asomar sin mover la página. */
+@container page (width < 37.5rem) {
+  .tx-sum { grid-template-columns: 1fr 1fr; }
+  .tx-sum a { grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--s-2) var(--s-3); block-size: 100%; align-content: start; font: var(--type-body-sm); color: var(--c-on-forest-variant); }
+  .tx-sum a > .ui-amount { justify-self: start; align-items: flex-start; font: var(--type-title-sm); color: var(--c-on-forest); }
+  .tx-sum svg { display: none; }
+  .tx-sum li { --r: var(--seg-inner); }
+  .tx-sum li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .tx-sum li a { border-radius: var(--seg-inner); }
+  .tx-sum li:first-child a { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-inner); }
+  .tx-sum li:nth-child(2) a { border-start-end-radius: var(--seg-outer); }
+  .tx-sum li:last-child a { border-end-end-radius: var(--seg-outer); border-end-start-radius: var(--seg-inner); }
+  .tx-sum li:nth-last-child(2):nth-child(odd) a, .tx-sum li:last-child:nth-child(odd) a { border-end-start-radius: var(--seg-outer); }
+}
+@container page (width >= 48rem) {
+  .tx-hero { grid-template-columns: minmax(0, 1fr) minmax(18rem, 25rem); align-items: center; gap: var(--s-8); }
+}
+.tx-next { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-5); }
+.tx-next .tx-leaf { --leaf: 6rem; background: var(--c-highlight); color: var(--c-on-highlight); }
+.tx-next__name { font: var(--type-headline-md); color: inherit; text-decoration: none; }
+.tx-next__name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* ---------- Sin datos: la pregunta y las fechas ---------- */
+@container page (width >= 64rem) { .tx-start .ui-starts { grid-auto-rows: 14rem; } }
+@container page (width < 37.5rem) { .tx-start .ui-starts { grid-auto-rows: minmax(8.5rem, 1fr); } }
+.tx-cal { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.tx-cal li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-4); align-items: center; padding: var(--s-4); border-radius: var(--shape-xl); background: var(--card); font: var(--type-body-lg); }
+
+/* ---------- Dos partes: la agenda y lo demás ---------- */
+.tx-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
+.tx-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.tx-side:empty { display: none; }
+@container page (width < 64rem) { .tx-two { display: flex; flex-direction: column; align-items: stretch; } .tx-side { display: contents; } .tx-fixcard, .tx-ok { order: -1; } }
+@container page (width >= 64rem) { .tx-two { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-8); } }
+
+.tx-fixcard { display: grid; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--c-warn-container); color: var(--c-on-warn-container); }
+.tx-fixcard h2 { display: flex; align-items: center; gap: var(--s-2); color: inherit; }
+.tx-fixcard h2 svg { flex: none; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+.tx-fixcard > .ui-btn { max-inline-size: 26rem; }
+/* Cada línea se toca: la lista llega a los bordes de la tarjeta y hereda su tinta. */
+.tx-fixcard .ui-list { margin-inline: calc(var(--s-3) * -1); }
+.tx-fixcard .ui-row { background-color: color-mix(in srgb, var(--c-on-warn-container) 7%, transparent); color: inherit; }
+.tx-fixcard :is(.ui-row__meta, .ui-row__go, .ui-amount) { color: inherit; }
+.tx-fixcard__more { margin-block-start: calc(var(--s-3) * -1); font: var(--type-label-lg); }
+.tx-unsure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
+.tx-unsure p { flex: 1 1 12rem; text-wrap: pretty; }
+.tx-ok, .tx-alldone { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
+.tx-ok { font: var(--type-title-md); }
+
+.tx-hero .ui-hero__meta, .tx-next .ui-hero__meta { text-wrap: pretty; }
+.tx-dues { display: grid; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
+.tx-due { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; }
+.tx-due__what { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.tx-due__when { font: var(--type-label-lg); color: var(--c-on-surface-variant); padding-block-start: var(--s-1); text-wrap: pretty; }
+.tx-due[data-late] .tx-due__when { color: var(--c-warn); font-weight: var(--w-strong); }
+/* Hoja de calendario: el mes arriba, como un tejado, y el día en grande. */
+.tx-leaf {
+  --leaf: 3.5rem;
+  display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; inline-size: var(--leaf); block-size: var(--leaf);
+  border-radius: calc(var(--leaf) * 0.28); background: var(--c-secondary-container); color: var(--c-on-secondary-container);
+  font-size: calc(var(--leaf) * 0.24); line-height: 1.1; font-weight: var(--w-strong);
+}
+.tx-leaf b { font-size: calc(var(--leaf) * 0.46); line-height: 1; font-weight: var(--w-bold); }
+.tx-leaf[data-late] { background: var(--c-warn-container); color: var(--c-on-warn-container); }
+@container page (width >= 64rem) { .tx-due .tx-leaf { --leaf: 4.25rem; } .tx-due { gap: var(--s-4); } }
+
+/* ---------- Arreglar ---------- */
+.tx-fix, .tx-step, .tx-behind { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+.tx-step > h3 { font: var(--type-headline-sm); letter-spacing: var(--track-headline); text-wrap: balance; }
+.tx-fix__at { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+@keyframes tx-step-in { from { opacity: 0; translate: var(--s-6) 0; } }
+.tx-fix > .tx-step { animation: tx-step-in var(--motion-spatial) backwards; }
+@media (prefers-reduced-motion: reduce) { @keyframes tx-step-in { from { opacity: 0; } } }
+.tx-paper { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-1) var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg-inc); background: var(--c-surface-container-high); }
+.tx-paper__what { font: var(--type-title-md); overflow-wrap: anywhere; }
+.tx-paper__meta { grid-column: 1 / -1; font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: anywhere; }
+.tx-do { display: grid; gap: var(--s-2); inline-size: 100%; }
+.tx-do__more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); }
+.tx-do__more > :only-child { margin-inline: auto; }
+.tx-pick { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.tx-pick > legend { margin-block-end: var(--s-2); padding: 0; font: var(--type-title-md); }
+.tx-pick .ui-choice { min-block-size: var(--touch); }
+.tx-pick .ui-choice__text { flex: 1; min-inline-size: 0; }
+.tx-pick__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); }
+.tx-voucher { display: grid; justify-items: start; gap: var(--s-2); }
+.tx-voucher > .ui-fields { inline-size: 100%; }
+.tx-ecf { display: grid; gap: var(--s-1); inline-size: 100%; padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg-inc); background: var(--c-in-container); color: var(--c-on-in-container); }
+.tx-ecf__who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); font: var(--type-title-md); }
+.tx-ecf .tx-note { color: inherit; }
+.tx-ecf .tx-warn { color: inherit; font-weight: var(--w-strong); }
+.tx-range { font: var(--type-title-lg); overflow-wrap: anywhere; }
+.tx-finished { display: grid; justify-items: center; gap: var(--s-5); padding-block-start: var(--s-10); text-align: center; }
+.tx-finished > .ui-sheet__save { inline-size: 100%; }
+
+/* ---------- Detrás de una cifra ---------- */
+.tx-behind__sum { display: grid; gap: var(--s-1); container-type: inline-size; }
+.tx-behind__sum .ui-amount { justify-self: start; align-items: flex-start; }
+.tx-behind__sum p { color: var(--c-on-surface-variant); }
+.tx-behind__of { font: var(--type-title-sm); color: var(--c-on-surface-variant); margin-block-end: calc(var(--s-3) * -1); }
+
+/* ---------- Un formulario: el papel y los pasos ---------- */
+.tx-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
+.tx-doc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); --hl-bg: var(--card); }
+.tx-doc .ui-list { margin-inline: calc(var(--s-4) * -1); }
+.tx-doc .ui-list .ui-row { background: transparent; }
+.tx-doc__head { display: grid; gap: var(--s-2); }
+.tx-doc__head h2 { font: var(--type-title-lg); }
+.tx-doc__head p { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); color: var(--c-on-surface-variant); }
+.tx-doc__none { padding-block: var(--s-6); font: var(--type-title-lg); text-wrap: balance; }
+.tx-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--s-4) var(--s-5); margin: 0; padding-block: var(--s-4); border-block: var(--bw) solid var(--c-outline-variant); }
+.tx-totals dt { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.tx-totals dd { margin: 0; font: var(--type-title-md); }
+.tx-raw { margin: 0; padding: var(--s-4); overflow: auto; border-radius: var(--shape-md); background: var(--c-surface-container-high); font-size: 0.75rem; line-height: 1.6; }
+.tx-doc td small { display: block; font: var(--type-body-sm); }
+.tx-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.tx-steps > .ui-btn { justify-self: start; }
+.tx-steps--done { background: var(--c-in-container); color: var(--c-on-in-container); }
+.tx-steps .tx-note { color: inherit; }
+.tx-steps__due { font: var(--type-title-md); }
+.tx-steps__due[data-late], .tx-changed { padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-warn-container); color: var(--c-on-warn-container); }
+.tx-changed { display: grid; gap: var(--s-2); }
+.tx-changed p:has(svg), .tx-steps__title { display: flex; gap: var(--s-2); }
+.tx-changed p svg, .tx-steps__title svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); margin-block-start: 0.125rem; }
+.tx-changed ul { margin: 0; padding: 0; list-style: none; }
+.tx-hero__differs { display: block; align-content: center; min-block-size: var(--touch); justify-self: start; color: inherit; font-weight: var(--w-medium); }
+.tx-hero__differs svg { display: inline-block; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-inline-start: var(--s-1); vertical-align: text-bottom; }
+.tx-today { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); margin-block-start: calc(var(--s-3) * -1); padding-inline: var(--s-4); }
+.tx-steps > ol { display: grid; gap: var(--s-5); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.tx-steps > ol > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); counter-increment: step; }
+.tx-steps > ol > li::before { content: counter(step); display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%; background: var(--c-on-secondary-container); color: var(--c-secondary-container); font: var(--type-label-lg-em); }
+.tx-steps > ol > li > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
+.tx-steps > ol .ui-btn { justify-self: start; }
+.tx-steps > ol .ui-btn--full { justify-self: stretch; }
+.tx-steps__title { font: var(--type-title-md); padding-block-start: 0.125rem; text-wrap: pretty; }
+.tx-file { font: var(--type-body-sm); overflow-wrap: anywhere; }
+@container page (width >= 64rem) {
+  .tx-form { grid-template-columns: minmax(0, 1fr) 21rem; gap: var(--s-6); }
+  .tx-form > .tx-steps { grid-column: 2; grid-row: 1 / span 3; position: sticky; inset-block-start: calc(var(--sticky-top, 0px) + var(--s-4)); }
+  .tx-form > .tx-doc { grid-column: 1; }
+  .tx-doc { padding: var(--s-8); }
+  .tx-doc .ui-list { margin-inline: 0; }
+}
+
+/* Casillas: número, nombre, lo que va escrito y copiar. La última columna mide lo que el botón, lo tenga o no: las
+   cifras quedan en una sola línea, se escriban o las calcule el formulario. */
+.tx-how { font: var(--type-body-md); font-weight: var(--w-medium); text-wrap: pretty; }
+.tx-boxpart { display: grid; gap: var(--s-1); }
+.tx-boxpart h3 { font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.tx-boxes { display: grid; margin: 0; padding: 0; list-style: none; }
+.tx-boxes li { display: flex; align-items: center; gap: var(--s-2) var(--s-3); min-block-size: var(--touch); border-block-end: var(--bw) solid var(--c-outline-variant); }
+.tx-boxes li:last-child { border-block-end: 0; }
+.tx-boxes li.tx-box { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto var(--touch); row-gap: 0; align-content: center; }
+.tx-box > .tx-box__n { grid-area: 1 / 1; font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.tx-box__name { flex: 1; min-inline-size: 0; display: block; align-content: center; min-block-size: var(--touch); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.tx-box > .tx-box__name { grid-area: 1 / 2; }
+.tx-end { white-space: nowrap; }
+a.tx-box__name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.tx-box__name svg { display: inline-block; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-inline-start: var(--s-1); vertical-align: text-bottom; color: var(--c-on-surface-variant); }
+.tx-box > .tx-box__meta { grid-area: 2 / 2; margin-block-start: calc(var(--s-2) * -1); padding-block-end: var(--s-2); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.tx-boxes li[data-total] { font: var(--type-title-md); }
+.tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-area: 1 / 3; justify-self: end; }
+/* Lo que hay que escribir pesa; lo demás está para comprobar: sale solo en el formulario o va en cero. */
+.tx-boxes :is(.tx-box, .tx-cols li) > .ui-amount { color: var(--c-on-surface-variant); font-weight: var(--w-regular); }
+.tx-boxes li[data-write] > :is(.ui-amount, .tx-box__percent) { color: var(--c-on-surface); font: var(--type-title-md); }
+.tx-box > .tx-copy { grid-area: 1 / 4; }
+/* Las columnas del pagado van una debajo de otra, nunca en una tabla que haya que arrastrar. */
+.tx-box:has(.tx-cols) > .tx-box__name { grid-column: 2 / -1; min-block-size: 2rem; }
+.tx-cols { grid-area: 2 / 2 / auto / -1; display: grid; margin: 0; padding: 0; list-style: none; }
+.tx-boxes .tx-cols li { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--touch); border-block-end: 0; color: var(--c-on-surface-variant); }
+.tx-cols li > .ui-amount { grid-column: 2; }
+.tx-cols li > .tx-copy { grid-column: 3; }
+/* En estrecho, la cifra baja debajo de su nombre: los nombres de la DGII son largos y no se cortan. */
+@container page (width < 37.5rem) {
+  .tx-boxes li.tx-box { grid-template-columns: 2.25rem minmax(0, 1fr) var(--touch); column-gap: var(--s-2); padding-block: var(--s-2); }
+  .tx-box > .tx-box__n { align-self: start; line-height: 1.5rem; }
+  .tx-box > .tx-box__name { min-block-size: 1.5rem; }
+  .tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-area: 2 / 2; justify-self: start; }
+  .tx-box > .tx-box__meta { grid-area: 3 / 2; margin: 0; padding: 0; }
+  .tx-box > .tx-copy { grid-area: 1 / 3 / span 3; align-self: center; }
+  .tx-boxes .tx-cols li { grid-template-columns: minmax(0, 1fr) var(--touch); gap: 0 var(--s-2); }
+  .tx-cols li > span:first-child { grid-area: 1 / 1; align-self: end; font: var(--type-body-sm); }
+  .tx-cols li > .ui-amount { grid-area: 2 / 1; justify-self: start; align-self: start; }
+  .tx-cols li > .tx-copy { grid-area: 1 / 2 / span 2; }
+}
+.tx-copy { flex: none; }
+.tx-copy[data-done] { color: var(--c-in); }
+.tx-all { justify-self: start; }
+.tx-closings { justify-self: start; }
+
+/* ---------- Los datos ---------- */
+/* Cuatro respuestas no caben en una línea del teléfono. */
+.tx-step .ui-field .ui-group { flex-wrap: wrap; }
+.tx-outlook { display: grid; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg-inc); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.tx-outlook ul { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.tx-outlook li { padding: var(--s-1) var(--s-3); border-radius: var(--shape-sm); background: var(--c-surface-container-lowest); color: var(--c-on-surface); font: var(--type-label-lg); }
+.tx-outlook .tx-note { color: inherit; }
+.tx-long { flex-wrap: wrap; }
+.tx-long .ajrow__text { flex: 999 1 9rem; }
+.tx-long .ajrow__control { flex: 1 1 12.5rem; }
+.tx-long .ajrow__control > * { inline-size: 100%; min-inline-size: 0; }
+.tx-propose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-title-md); }
+.tx-propose p { flex: 1 1 14rem; }
+.tx-type .ajrow__text { flex: 1 1 0; }
+.tx-type .ajrow__control { flex: 0 0 46%; max-inline-size: 22rem; }
+.tx-type .ajrow__control > *, .tx-type .ui-select { inline-size: 100%; min-inline-size: 0; }
+.tx-type [data-empty] { color: var(--c-on-surface-variant); }
+
+/* ---------- Mis comprobantes ---------- */
+.tx-seqs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.tx-seq { display: grid; gap: var(--s-2); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
+.tx-seq[data-tone='warn'] { background: var(--c-warn-container); color: var(--c-on-warn-container); }
+.tx-seq[data-tone='off'] { background: var(--c-surface-container-high); }
+.tx-seq__head { display: flex; align-items: start; justify-content: space-between; gap: var(--s-2); }
+.tx-seq__head > :last-child:not(h3) { margin: calc(var(--s-3) * -1) calc(var(--s-3) * -1) calc(var(--s-3) * -1) 0; }
+.tx-seq__head h3 { font: var(--type-title-md); }
+.tx-seq__head .num { color: inherit; opacity: 0.75; white-space: nowrap; }
+.tx-seq__left { font: var(--type-body-lg); }
+.tx-seq__left strong { font: var(--type-headline-lg-em); }
+.tx-seq__meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); font: var(--type-body-sm); }
+.tx-seqnone { display: grid; justify-items: start; align-content: center; gap: var(--s-4); min-block-size: 18rem; padding: var(--s-6); border-radius: var(--shape-xl); background: var(--tint-7-container); }
+.tx-seqnone > svg { inline-size: 3rem; block-size: 3rem; color: var(--tint-7); }
+.tx-seqnone p { max-inline-size: 26rem; text-wrap: balance; }
+
+/* ---------- Letra al 200 % o un teléfono muy estrecho ---------- */
+/* Con la letra doblada, el rem de la consulta también se dobla: aquí entra un móvil. Todo pasa a una
+   columna y los botones parten su texto en vez de ensanchar la página. */
+@container page (width < 21rem) {
+  .tx-due, .tx-steps > ol > li, .tx-sum, .tx-cal li { grid-template-columns: minmax(0, 1fr); }
+  .tx-due .tx-leaf, .tx-cal .tx-leaf { justify-self: start; }
+  .tx-fixcard, .tx-doc, .tx-steps, .tx-paper { padding: var(--s-3); }
+  .tx-doc .ui-list { margin-inline: 0; }
+  .tx-fixcard .ui-list { margin-inline: 0; }
+  .tx-paper { grid-template-columns: minmax(0, 1fr); }
+  /* Con menos relleno, «presentado» no se parte por la mitad. */
+  .tx-steps .ui-btn { white-space: normal; max-inline-size: 100%; padding-inline: var(--s-2); }
+  .tx-steps .ui-btn__label { min-inline-size: 0; overflow-wrap: anywhere; }
+  .tx-withheld { grid-template-columns: minmax(0, 1fr); }
+  .tx-sum .ui-amount { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .tx-doc :is(h2, h3, p) { overflow-wrap: anywhere; }
+  /* La cifra necesita el ancho entero: copiar baja a su propia línea y no la pisa. */
+  .tx-boxes li.tx-box, .tx-boxes .tx-cols li { grid-template-columns: minmax(0, 1fr); }
+  .tx-box > .tx-box__n { grid-area: 1 / 1; }
+  .tx-box > .tx-box__name, .tx-box:has(.tx-cols) > .tx-box__name { grid-area: 2 / 1; }
+  .tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-area: 3 / 1; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .tx-box > .tx-copy { grid-area: 4 / 1; justify-self: start; }
+  .tx-box > .tx-box__meta { grid-area: 5 / 1; }
+  .tx-cols { grid-area: 3 / 1; }
+  .tx-cols li > .ui-amount { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .tx-cols li > .tx-copy { grid-area: 3 / 1; justify-self: start; }
+  /* El número del comprobante y la fecha no se cortan: son con lo que se reconoce. */
+  .tx-row :is(.ui-row__title, .ui-row__meta):is(.truncate, .ui-row__two) { -webkit-line-clamp: none; line-clamp: none; }
+  .tx-alldone { flex-wrap: wrap; }
+  .tx-alldone strong { min-inline-size: 0; overflow-wrap: anywhere; }
+}

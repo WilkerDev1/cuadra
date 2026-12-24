@@ -1,5 +1,5 @@
 import { forwardRef, useId, useImperativeHandle, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { Delete, Plus } from 'lucide-react';
+import { Delete } from 'lucide-react';
 import type { Currency, Minor, TxKind } from '../../core/types';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
@@ -20,6 +20,7 @@ export interface AmountKeypadHandle {
 export interface AmountKeypadProps {
   /** `amount` Nuevo movimiento; `opening` saldos iniciales (sin «+ otro»). */
   variant?: 'amount' | 'opening';
+  /** Decide el signo y su color. Sin él, un monto sin dirección (un cobro, un saldo). */
   kind?: TxKind;
   currency: Currency;
   locale?: string;
@@ -30,14 +31,16 @@ export interface AmountKeypadProps {
   proposed?: boolean;
   /** Guardar con el monto resultante (> 0). */
   onSubmit: (minor: Minor) => void;
-  /** «+ otro»: guarda y deja la hoja abierta (Ráfaga). Si falta, la tecla no aparece. */
+  /** «Anotar y otro»: guarda y deja la hoja abierta. Si falta, no aparece. */
   onAnother?: (minor: Minor) => void;
   /** Texto del botón principal; por defecto «Anotar salida»/«Anotar entrada»/«Transferir». */
   submitLabel?: string;
   /** Mostrar el visor de monto encima de las teclas (por defecto sí). */
   showDisplay?: boolean;
-  /** Palabra del tipo a la izquierda del visor. */
-  showKindWord?: boolean;
+  /** A la izquierda del visor: otra forma de empezar, lo que ya va anotado en esta tanda. */
+  beside?: ReactNode;
+  /** En el sitio de «Anotar y otro»: volver a las teclas mientras un panel ocupa su hueco. */
+  aside?: ReactNode;
   /** Contenido entre el visor y las teclas (concepto, chips de contexto…). */
   children?: ReactNode;
   /** Usar el teclado del sistema (`inputmode="decimal"`) en lugar del propio (Ajustes, accesibilidad). */
@@ -59,7 +62,7 @@ type KeyDef = { key: KeypadKey; text: ReactNode; aria: string; kind?: 'op' | 'de
 export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(function AmountKeypad(
   {
     variant = 'amount',
-    kind = 'expense',
+    kind,
     currency,
     locale,
     expression,
@@ -69,7 +72,8 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     onAnother,
     submitLabel,
     showDisplay = true,
-    showKindWord = true,
+    beside,
+    aside,
     children,
     systemKeyboard = false,
     hideKeys,
@@ -154,6 +158,8 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     pointerFired.current = true;
     haptic('key');
     press(key);
+    // Las teclas son del monto: si se estaba escribiendo otra cosa, el teclado del sistema se va.
+    if (document.activeElement instanceof HTMLInputElement && document.activeElement !== inputRef.current) inputRef.current?.focus({ preventScroll: true });
     if (key === 'backspace') {
       holdTimer.current = window.setTimeout(() => {
         haptic('hold');
@@ -190,34 +196,34 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     { key: '.', text: decimal, aria: t('ui.keypad.key.dot') },
     { key: '-', text: '−', aria: t('ui.keypad.key.minus'), kind: 'op' },
   ];
-  const label2 = submitLabel ?? t(`ui.keypad.submit.${kind}`);
+  const label2 = submitLabel ?? t(`ui.keypad.submit.${kind ?? 'expense'}`);
   const showAnother = variant === 'amount' && onAnother !== undefined;
   const msgText = failure === 'negative' || failure === 'too_large' ? t(`ui.keypad.error.${failure}`) : zeroMsg ? t(failure === 'invalid' ? 'ui.keypad.error.invalid' : 'ui.keypad.zero') : '';
   const hasOps = /[+\-*]/.test(expr);
 
   return (
     <div
-      className={cx('ui-keypad', `ui-keypad--${variant}`, `ui-keypad--${kind}`)}
-      style={{ '--kind-tone': KIND_TONE[kind] } as CSSProperties}
+      className={cx('ui-keypad', `ui-keypad--${variant}`, kind !== undefined && `ui-keypad--${kind}`)}
+      style={{ '--kind-tone': KIND_TONE[kind ?? 'opening'] } as CSSProperties}
       data-kbd={byKeyboard || undefined}
       onKeyDownCapture={() => setByKeyboard(true)}
       onPointerDownCapture={() => setByKeyboard(false)}
     >
       {showDisplay ? (
-        <output className="ui-keypad__display" role="status" aria-live="polite" htmlFor={inputId}>
-          <span className="ui-keypad__expr num" aria-hidden={!hasOps}>
-            {hasOps ? formatExpression(expr, loc) : ' '}
-          </span>
-          <span className="ui-keypad__row">
-            {showKindWord ? <span className="ui-keypad__kind">{t(`ui.kind.${kind}`)}</span> : null}
-            <span key={shake} className={cx('ui-keypad__value', shake > 0 && 'is-shaking')}>
-              <AmountText minor={minor} size="hero" reveal highlight={minor > 0} currency={currency} locale={loc} neutral />
+        <div className="ui-keypad__display" data-empty={expr === '' || undefined}>
+          {beside === undefined || beside === null ? null : <div className="ui-keypad__beside">{beside}</div>}
+          <output className="ui-keypad__out" role="status" aria-live="polite" htmlFor={inputId}>
+            <span className="ui-keypad__expr num" aria-hidden={!hasOps}>
+              {hasOps ? formatExpression(expr, loc) : ' '}
             </span>
-          </span>
-          <span id={msgId} className="ui-keypad__msg" data-visible={msgText !== '' || undefined}>
-            {msgText}
-          </span>
-        </output>
+            <span key={shake} className={cx('ui-keypad__value', shake > 0 && 'is-shaking')}>
+              <AmountText minor={minor} {...(kind === undefined || kind === 'opening' ? { neutral: true } : { kind })} size="hero" reveal highlight={minor > 0} currency={currency} locale={loc} />
+            </span>
+            <span id={msgId} className="ui-keypad__msg" data-visible={msgText !== '' || undefined}>
+              {msgText}
+            </span>
+          </output>
+        </div>
       ) : null}
       <input
         ref={inputRef}
@@ -270,13 +276,13 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
           ))}
         </div>
       )}
-      <div className={cx('ui-keypad__actions', !showAnother && 'is-single')}>
-        {showAnother ? (
-          <button type="button" className="ui-btn ui-btn--secondary ui-btn--key" aria-label={t('ui.keypad.anotherLabel')} onClick={() => submit(true)} disabled={busy}>
-            <Plus aria-hidden="true" className="ui-btn__icon" />
-            <span className="ui-btn__label">{t('ui.keypad.another').replace('+ ', '')}</span>
-          </button>
-        ) : null}
+      <div className={cx('ui-keypad__actions', !showAnother && aside === undefined && 'is-single')}>
+        {aside ??
+          (showAnother ? (
+            <button type="button" className="ui-btn ui-btn--secondary ui-btn--key" onClick={() => submit(true)} disabled={busy}>
+              <span className="ui-btn__label">{t('ui.keypad.another')}</span>
+            </button>
+          ) : null)}
         <button type="button" className="ui-btn ui-btn--primary ui-btn--key" onClick={() => submit(false)} disabled={busy} aria-busy={busy || undefined}>
           <span className="ui-btn__label">{label2}</span>
         </button>

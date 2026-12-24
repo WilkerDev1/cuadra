@@ -61,6 +61,8 @@ export interface WorkspaceSettingsMap {
   'modules.offered': Record<string, Timestamp>;
   /** Suscripciones propuestas a las que se dijo que no (ScheduleSuggestion.key). */
   'subscriptions.dismissed': string[];
+  /** ITBIS que la tarjeta retuvo cada mes ('YYYY-MM'), como lo dice la Oficina Virtual: casilla 27 del Anexo A del IT-1. */
+  'taxes.cardWithheld': Record<string, Minor>;
   /** Fijos propuestos a los que se dijo que no (ScheduleSuggestion.key). */
   'schedules.dismissed': string[];
   /** Cómo se repartió la última vez, para proponerlo la siguiente. */
@@ -245,6 +247,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
   'schedules.dismissed': { fallback: [], valid: isStringArray },
+  'taxes.cardWithheld': { fallback: {}, valid: (v): v is Record<string, Minor> => isAmounts(v) },
   'allocation.last': {
     fallback: { transactionId: null, goals: {}, savings: {} },
     valid: (v): v is AllocationMemory => typeof v === 'object' && v !== null && 'goals' in v && 'savings' in v && 'transactionId' in v && isNullableString(v.transactionId) && isAmounts(v.goals) && isAmounts(v.savings),

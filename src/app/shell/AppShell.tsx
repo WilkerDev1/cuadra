@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { PageActionsSlot } from '../../ui';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
 import { SpaceDateRules } from '../data/SpaceDateRules';
-import { useDestinations, useSettingsSections } from '../registry/hooks';
+import { useDestinations, useQuickActions, useSettingsSections } from '../registry/hooks';
 import { InspectorContext } from '../registry/inspector';
 import { entryKey, trailOf } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
@@ -91,7 +91,8 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const inMore = pagePath === `/e/${wsId}/mas`;
   const railOpen = useRailOpen(breakpoint);
   // En Ajustes y en «Más» no se anota nada: el botón solo taparía la lista.
-  const showFab = pageHandle?.fab !== false && !missing && !inMore && place?.destination !== 'settings';
+  const canRecord = useQuickActions().length > 0;
+  const showFab = pageHandle?.fab !== false && !missing && !inMore && place?.destination !== 'settings' && canRecord;
 
   useRouteEffects(main, { page, covered: isSheet, titleKey: missing ? 'common.wsMissing.title' : pageHandle?.titleKey });
 

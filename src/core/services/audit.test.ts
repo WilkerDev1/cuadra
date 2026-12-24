@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { Transaction } from '../types';
 import type { Id } from '../types';
+import { createEventBus } from '../events';
 import { mutate, type CoreDeps } from '../uow';
-import { createAuditWriter, diffTransaction } from './audit';
+import { createAuditWriter, diffTransaction, type AuditFilter } from './audit';
 import { codeOf, seedAccount, seedWorkspace } from './movements.testkit';
 
 let t: TestCuadra;
@@ -88,10 +89,30 @@ describe('AuditService', () => {
     expect(await codeOf(t.cuadra.audit.list(ws, { from: '2026-02-30' }))).toBe('invalid_date');
   });
 
+  it('count dice cuántas daría list, con cualquier filtro, sin leerlas', async () => {
+    t.clock.setToday('2026-06-01');
+    const first = await sale(1);
+    t.clock.setToday('2026-06-05');
+    for (let i = 0; i < 4; i++) await sale(10 + i);
+    await t.cuadra.transactions.void(first.value.id);
+    const other = await seedAccount(t, ws, { name: 'Banco' });
+    await t.cuadra.compose({ via: 'assistant', client: 'Prueba', model: null }, (c) => c.transactions.create({ accountId: other, kind: 'income', amountMinor: 5, date: '2026-06-05', description: 'Venta' }), { workspaceId: ws, mode: 'commit', expect: null });
+    const group = (await t.cuadra.audit.list(ws, { assisted: true })).items[0]!.group!;
+    const filters: Array<[AuditFilter, number]> = [
+      [{}, 7], [{ to: '2026-06-04' }, 1], [{ from: '2026-06-05' }, 6], [{ actions: ['void'] }, 1], [{ accountId: cash }, 6],
+      [{ entityType: 'transaction' }, 7], [{ entityTypes: ['transaction', 'account'], from: '2026-06-02' }, 6], [{ assisted: true }, 1], [{ group }, 1],
+    ];
+    for (const [filter, n] of filters) {
+      expect(await t.cuadra.audit.count(ws, filter), JSON.stringify(filter)).toBe(n);
+      expect((await t.cuadra.audit.list(ws, { ...filter, limit: 100 })).items, JSON.stringify(filter)).toHaveLength(n);
+    }
+    expect(await codeOf(t.cuadra.audit.count(ws, { from: '2026-02-30' }))).toBe('invalid_date');
+  });
+
   it('forEntity encuentra la acción por su entidad y por las entidades de sus líneas', async () => {
     const deps: CoreDeps = {
       driver: t.driver, clock: t.clock, ids: t.ids,
-      events: { subscribe: () => () => undefined, emit: () => undefined, size: 0 },
+      events: createEventBus(),
       audit: createAuditWriter({ clock: t.clock, ids: t.ids }), locale: 'es-DO',
     };
     const m = await mutate(deps, ws, 'fields.mergeOptions', async (ctx) => {

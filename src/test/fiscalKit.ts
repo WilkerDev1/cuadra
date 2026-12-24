@@ -29,7 +29,7 @@ export interface Entry {
 }
 
 const RATE: Readonly<Record<string, readonly [of: 'net' | 'vat', bp: number]>> = {
-  itbis_18: ['net', 1800], itbis_16: ['net', 1600], ret_itbis_30: ['vat', 3000], ret_itbis_100: ['vat', 10_000], ret_isr_10: ['net', 1000], ret_isr_2: ['net', 200], ret_isr_15: ['net', 1500], ret_isr_3: ['net', 300],
+  itbis_18: ['net', 1800], itbis_16: ['net', 1600], ret_itbis_30: ['vat', 3000], ret_itbis_100: ['vat', 10_000], ret_isr_10: ['net', 1000], ret_isr_2: ['net', 200], ret_isr_15: ['net', 1500], ret_isr_3: ['net', 300], ret_isr_27: ['net', 2700], ret_isr_5: ['net', 500],
 };
 
 export async function fiscalKit(o: { today?: IsoDate; seed?: number; profile?: FiscalProfileInput | null } = {}): Promise<FiscalKit> {

@@ -10,17 +10,18 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import { isMonthDone, type ClientRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatPeriod, formatShortDate } from '../../../i18n/format';
-import { ButtonGroup, EmptyState, List, ListItem, Menu, SpaceMark, Table, type MenuItem } from '../../../ui';
+import { Button, ButtonGroup, EmptyState, List, ListItem, Menu, SpaceMark, Table, type MenuItem } from '../../../ui';
 import { pendingParts, type PendingPart } from '../portfolio';
 
 export interface PortfolioProps {
   rows: readonly ClientRow[];
   month: string;
   query: string;
+  onClear: () => void;
   menuFor: (workspaceId: string) => readonly MenuItem[];
 }
 
-export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
+export function Portfolio({ rows, month, query, onClear, menuFor }: PortfolioProps) {
   const t = useT();
   const go = useGo();
   const today = useToday();
@@ -47,6 +48,8 @@ export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
   const step = (r: ClientRow) => t(`workspaces.step.${r.step}`);
 
   const keys = useListKeys({ rows: shown.map((r) => r.workspaceId) });
+  // Con todos al día, lo siguiente que vence: el de fecha más cercana.
+  const soonest = rows.filter((r) => r.next !== null && r.next.dueDate >= today).sort((a, b) => a.next!.dueDate.localeCompare(b.next!.dueDate))[0];
   const mark = (r: ClientRow) => <SpaceMark id={r.workspaceId} name={r.name} color={r.color} size="2rem" />;
 
   return (
@@ -65,8 +68,17 @@ export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
           onChange={setShow}
         />
       </div>
-      {shown.length === 0 ? (
-        <EmptyState variant="no-results" rows={2} message={t(query.trim() === '' ? 'workspaces.clients.done' : 'workspaces.noMatch')} />
+      {shown.length === 0 && query.trim() !== '' ? (
+        <EmptyState message={t('workspaces.noMatch')} action={<Button onClick={onClear}>{t('workspaces.search.clear')}</Button>} />
+      ) : shown.length === 0 ? (
+        <EmptyState kind="clear" message={t('workspaces.clients.done')}>
+          {soonest === undefined ? null : (
+            <p className="wsp-next">
+              <Link to={to(soonest)} viewTransition>{soonest.name}</Link>
+              <span>{next(soonest)}</span>
+            </p>
+          )}
+        </EmptyState>
       ) : wide ? (
         <div ref={keys.ref} className="wsp-clients__table">
           <Table

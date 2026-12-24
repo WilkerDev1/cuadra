@@ -167,6 +167,8 @@ export type HomeLayout = 'narrow' | 'wide';
 export interface HomeCardProps {
   workspaceId: Id;
   layout: HomeLayout;
+  /** El libro empieza: `blank`, sin un movimiento; `young`, con unos pocos. Solo le importa a lo que está de paso. */
+  stage?: 'blank' | 'young';
 }
 
 export interface HomeCardDef {

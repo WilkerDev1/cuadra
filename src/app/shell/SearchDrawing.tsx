@@ -1,10 +1,10 @@
 // Lo marcado, dibujado con sus propios datos: un dibujo por clase, sin texto que lo explique. Llega después que la lista y
 // en un hueco que ya tenía sitio; si no hay nada que dibujar, la ficha se queda más baja.
 import type { CSSProperties, ReactNode } from 'react';
-import { addDays, type Currency, type Id, type IsoDate, type TxKind } from '../../core';
+import { addDays, roundOf, type Currency, type Id, type IsoDate, type TxKind } from '../../core';
 import { useT } from '../../i18n';
 import { formatShortDate, getLocale, shortMonth } from '../../i18n/format';
-import { AmountText, Columns, cx, Meter, Trend, useAmountString } from '../../ui';
+import { AmountText, cx, Meter, MonthBars, Trend, useAmountString } from '../../ui';
 import { queryDefs } from '../data/queryDefs';
 import type { FoundHit, FoundKind } from '../data/search';
 import { useCuadraQuery } from '../data/useCuadraQuery';
@@ -63,20 +63,22 @@ function Fixed({ hit, wsId, none, currency }: DrawingProps) {
   return <Times {...{ hit, currency, none }} times={own ?? timesLike(named!, hit.title, null)} />;
 }
 
-function Times({ hit, times, marked, tone, currency, none }: { hit: FoundHit; times: readonly Time[] | null; marked?: Id; tone?: 'in' | 'out'; currency: Currency; none: ReactNode }) {
+function Times({ hit, times, marked, tone, currency, none }: { hit: FoundHit; times: readonly Time[] | null; marked?: Id; tone?: 'in' | 'out' | 'neutral'; currency: Currency; none: ReactNode }) {
   const t = useT();
   const today = useToday();
   if (times === null) return <Slot none={none}>{null}</Slot>;
   const labels = columnLabels(times.map((x) => x.date));
+  const colour = tone ?? hit.amount?.tone ?? 'neutral';
   return (
     <Slot>
-      <Columns
+      <MonthBars
+        glance
         title={t('common.search.draw.times', { name: hit.title })}
-        data={times.map((x, i) => ({ id: x.id, ...labels[i]!, name: formatShortDate(x.date, today), minor: x.amountMinor }))}
+        months={times.map((x, i) => ({ id: x.id, label: formatShortDate(x.date, today), tick: labels[i]!.label, ...(labels[i]!.under === undefined ? {} : { under: labels[i]!.under }), minor: x.amountMinor }))}
         currency={currency}
-        marked={marked ?? times.at(-1)!.id}
+        {...(marked === undefined ? {} : { marked })}
         said={marked !== undefined}
-        tone={tone ?? hit.amount?.tone ?? 'neutral'}
+        {...(colour === 'neutral' ? {} : { tone: colour })}
       />
     </Slot>
   );
@@ -93,11 +95,11 @@ function Category({ hit, wsId, currency, none }: DrawingProps) {
   if (by === null) return <Slot none={none}>{null}</Slot>;
   return (
     <Slot>
-      <Columns
+      <MonthBars
+        glance
         title={t('common.search.draw.months', { name: hit.title })}
-        data={by.months.map((m) => ({ id: m.key, label: shortMonth(m.key), name: shortMonth(m.key), minor: m.minor }))}
+        months={by.months.map((m) => ({ id: m.key, label: shortMonth(m.key), tick: shortMonth(m.key), minor: m.minor }))}
         currency={currency}
-        marked={by.months.at(-1)!.key}
         tone={by.tone}
       />
     </Slot>
@@ -135,7 +137,8 @@ function Person(props: DrawingProps) {
 function Visits({ hit, wsId, currency, none }: DrawingProps) {
   const latest = useCuadraQuery(queryDefs.contact(wsId, hit.id)).data?.movements.latest;
   if (latest === undefined) return <Slot />;
-  return <Times {...{ hit, currency, none }} times={around(latest, null)} tone={latest.some((m) => m.direction === 'out') ? 'out' : 'in'} />;
+  // Lo de una persona va con su color, como en su ficha: no con el de lo que entra o sale.
+  return <Times {...{ hit, currency, none }} times={around(latest, null)} tone="neutral" />;
 }
 
 function Balance({ hit, path, step = false, currency, none }: { hit: FoundHit; path: Path | null; step?: boolean; currency: Currency; none: ReactNode }) {
@@ -189,7 +192,7 @@ function San({ hit, wsId, none }: DrawingProps) {
   const next = san.state?.nextMine ?? null;
   return (
     <Slot low>
-      <span className="search__rounds" role="img" aria-label={t('sans.roundOf', { n: san.state?.round ?? san.turns.filter((r) => r.date <= today).length, total: san.terms.numbers })}>
+      <span className="search__rounds" role="img" aria-label={t('sans.roundOf', { n: roundOf(san), total: san.terms.numbers })}>
         {san.turns.map((r) => (
           <span key={r.number} className={cx(r.date < today && 'is-past', r.mine && 'is-mine')} />
         ))}

@@ -35,20 +35,37 @@ function useWords(p: KnownPayday) {
   };
 }
 
-export function PaydaySlab({ payday, balanceMinor, currency }: { payday: KnownPayday; balanceMinor: Minor; currency: Currency }) {
+interface PaydayFigureProps {
+  payday: KnownPayday;
+  balanceMinor: Minor;
+  currency: Currency;
+  /** Si nombra a su sección. */
+  id?: string;
+}
+
+export function PaydaySlab(props: PaydayFigureProps) {
+  const t = useT();
+  return (
+    <section className="home-mslab" aria-label={t('home.payday.title')}>
+      <PaydayFigure {...props} />
+    </section>
+  );
+}
+
+export function PaydayFigure({ payday, balanceMinor, currency, id }: PaydayFigureProps) {
   const t = useT();
   const money = useMoneyFormat();
   const w = useWords(payday);
   return (
-    <section className="home-mslab" aria-label={t('home.payday.title')}>
-      <p className="home-slab__label">{w.label}</p>
+    <>
+      <p id={id} className="home-slab__label">{w.label}</p>
       <AmountText minor={w.minor} size="hero" highlight animate onForest neutral currency={currency} />
       <p className="home-mslab__meta">{w.pace}</p>
       <Link to={`/e/${useWorkspaceId()}/hasta-cobrar`} className="home-mslab__more" preventScrollReset>
         {t('home.payday.balance', { amount: money(balanceMinor) })}
         <ChevronRight aria-hidden="true" />
       </Link>
-    </section>
+    </>
   );
 }
 

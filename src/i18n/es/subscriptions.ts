@@ -5,6 +5,7 @@ export default {
   'subscriptions.month': 'Suscripciones al mes',
   'subscriptions.year': '{amount} al año',
   'subscriptions.empty': '¿Cuáles pagas?',
+  'subscriptions.none': 'Ninguna suscripción',
   'subscriptions.more': '¿Cuáles más pagas?',
   'subscriptions.error': 'No se pudieron leer las suscripciones.',
   'subscriptions.retry': 'Reintentar',

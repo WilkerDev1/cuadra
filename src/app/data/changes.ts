@@ -64,6 +64,7 @@ export const PATHS: Record<string, Say> = {
   other_taxes_minor: money,
   tip_minor: money,
   vat_to_cost_minor: money,
+  proportional_minor: money,
   amount_is_estimate: yesNo,
   date: day,
   target_date: day,
@@ -117,7 +118,7 @@ export const labelKey = (path: string): string => LABELS[path] ?? `auditlog.path
  */
 export const SILENT: ReadonlySet<string> = new Set([
   '*', 'closed_at', 'deleted_at', 'voided_at', 'voided', 'paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'active', 'merged_into_id', 'debt_id', 'color', 'icon', 'sort', 'sort_order',
-  'recipe', 'line', 'lines', 'cursor', 'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax', 'entry:', 'voucher:', 'occurrence:', 'sequence:',
+  'recipe', 'line', 'lines', 'cursor', 'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax', 'details', 'entry:', 'voucher:', 'occurrence:', 'sequence:',
 ]);
 
 /** La ficha de una persona, con los mismos nombres que en su pantalla. Lo que no está (qué tipo de documento es) no se enseña. */
@@ -252,6 +253,17 @@ export function entryText(e: AuditEntry, ctx: ChangeContext): string {
   if (OWN.test(e.message)) return label;
   const message = ctx.t(e.message, textParams(e.params, ctx));
   return message === e.message || message.startsWith('⟦') ? label : message;
+}
+
+/**
+ * «Con Claude», si lo hizo un asistente; si entró por la terminal o por el teléfono, también se dice. Lo que la persona
+ * anota en la app no lleva firma: es su libro.
+ */
+export function withWhom(e: Pick<AuditEntry, 'author'>, t: ChangeContext['t']): string | null {
+  if (e.author === undefined) return null;
+  const { via, client: name } = e.author;
+  if (via === 'cli' || via === 'android') return name === '' ? t(`auditlog.with.${via}`) : t(`auditlog.with.${via}.named`, { name });
+  return name === '' ? t('auditlog.with.unnamed') : t('auditlog.with', { name });
 }
 
 /** De la primera a la última. Dos del mismo instante salen como se escribieron: el alta delante. */

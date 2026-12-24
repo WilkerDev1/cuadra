@@ -15,6 +15,7 @@ import {
   pickAccount,
   resolveDescription,
   staleValues,
+  onShelf,
   topOptions,
   missingFields,
   validateEntry,
@@ -327,6 +328,17 @@ describe('borrador de movimiento', () => {
   it('categorías más usadas y relleno', () => {
     const top = topOptions(CATEGORY.options.slice(0, 3), [{ key: 'o3', count: 9 }, { key: null, count: 50 }, { key: 'zz', count: 4 }, { key: 'o2', count: 2 }], 3);
     expect(top.map((o) => o.id)).toEqual(['o3', 'o2', 'o1']);
+  });
+  it('en el estante la elegida siempre se ve, y las demás no cambian de sitio', () => {
+    const options = CATEGORY.options.slice(0, 3);
+    const counts = [{ key: 'o3', count: 9 }, { key: 'o2', count: 2 }];
+    const ids = (chosen: string | null, n: number) => onShelf(options, counts, chosen, n).map((o) => o.id);
+    expect(ids(null, 2)).toEqual(['o3', 'o2']);
+    expect(ids('o2', 2)).toEqual(['o3', 'o2']);
+    expect(ids('o1', 2)).toEqual(['o3', 'o1']);
+    // Una que ya no está no deja un hueco.
+    expect(ids('ya-no-existe', 2)).toEqual(['o3', 'o2']);
+    expect(ids('o1', 5)).toEqual(['o3', 'o2', 'o1']);
   });
 });
 

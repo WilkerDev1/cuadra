@@ -347,9 +347,18 @@ export type EntityRef =
   /** Una categoría se abre como filtro de Movimientos, y el filtro necesita su campo. */
   | { type: 'category'; id: Id; fieldId: Id }
   | { type: 'schedule'; id: Id; dueDate?: IsoDate }
+  /** El mes en que se informa un comprobante: su id es `AAAA-MM`. */
+  | { type: 'tax_month'; id: string }
   /** El id de una señal es su clave. */
   | { type: 'signal'; id: string };
 
+/** Quien actúa en nombre de la persona y por dónde entró: el asistente de la app, un programa conectado, la terminal o el teléfono. */
+export interface Actor {
+  via: 'assistant' | 'mcp' | 'cli' | 'android';
+  /** El programa, tal como se presenta: «Claude». */
+  client: string;
+  model: string | null;
+}
 export interface AuditEntry {
   id: Id;
   workspaceId: Id | null;
@@ -362,6 +371,11 @@ export interface AuditEntry {
   message: string;
   params: Record<string, unknown> | null;
   changes: Array<{ entityId: Id | null; path: string; old: unknown; new: unknown }>;
+  /** Quién la hizo, si no fue la persona con sus manos. */
+  author?: Actor;
+  /** Lo que se aceptó junto (compose.ts) comparte grupo, y lo que lo deshace dice cuál. */
+  group?: Id;
+  undoes?: Id;
   /** Solo en el historial general: otra acción ya la deshizo, entera o en parte. */
   reverted?: 'all' | 'part';
 }
@@ -499,6 +513,10 @@ export interface AgendaItem {
   toAccountId: Id | null;
   scheduleId: Id | null;
   debtId: Id | null;
+  /** De quién es, si su deuda es de un contacto. */
+  contactId?: Id;
+  /** Es de un san: lo que se pone o la mano que se cobra. */
+  san?: true;
   /** source 'invoice': lo que falta de esa factura. */
   invoice?: { id: Id; number: number };
   transactionId: Id | null;
@@ -574,6 +592,14 @@ export interface Forecast {
   items: AgendaItem[];
   /** Entra o sale algún monto estimado: la cifra es aproximada. */
   approximate: boolean;
+  /** Después de hoy, el día en que se junta más de lo que sale. `null` si ninguno pesa. */
+  crowded: CrowdedDay | null;
+}
+export interface CrowdedDay {
+  date: IsoDate;
+  outMinor: Minor;
+  /** Cuántas cosas salen. */
+  count: number;
 }
 
 // ── Control (0.2): cadena, cierres, arqueo y señales ─────────────────────────────────
@@ -807,8 +833,10 @@ export interface VoucherExtra {
   costReason?: 'exempt' | 'building' | 'other';
   /** Parte del ITBIS sujeta a proporcionalidad. */
   proportionalMinor?: Minor;
+  /** En un papel unido, lo apartado por ser de algo anulado: vuelve al restaurarlo (voucher-store.ts). Solo lo escribe el núcleo. */
+  aside?: Partial<Record<'goodsMinor' | 'servicesMinor' | 'selectiveMinor' | 'otherTaxesMinor' | 'tipMinor' | 'vatToCostMinor' | 'proportionalMinor', Minor>>;
   /** Pago al exterior (609). */
-  foreign?: { country: string; serviceDetail: number | null; related: boolean };
+  foreign?: { country: string; serviceDetail: number | null; related: boolean; /** Para el IR-17. Sin ello, sale del detalle del servicio. */ concept?: 'royalties' | 'digital' | 'other'; /** Para el 609. Sin ello, una empresa. */ person?: 'natural' | 'company' };
   /** Lo que no venía en el comprobante y se calculó. Mientras esté, es un borrador por confirmar. */
   estimated?: Array<'vat' | 'split'>;
 }

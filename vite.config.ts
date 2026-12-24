@@ -1,5 +1,7 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type HtmlTagDescriptor, type IndexHtmlTransformContext, type Plugin } from 'vite';
+import { defineConfig, runnerImport, type HtmlTagDescriptor, type IndexHtmlTransformContext, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
@@ -46,6 +48,15 @@ function firstScreenChunks(bundle: NonNullable<IndexHtmlTransformContext['bundle
 }
 
 /**
+ * Las hojas de estilo, al final de <body>: así la marca de `.boot` (con su estilo en el propio HTML) se pinta sin
+ * esperarlas, en vez de una página en blanco mientras bajan. La app no se monta sin ellas: `src/main.tsx`.
+ */
+function stylesLast(html: string): string {
+  const links = html.match(/[ \t]*<link rel="stylesheet"[^>]*>\n?/g) ?? [];
+  return links.reduce((out, link) => out.replace(link, ''), html).replace('</body>', `${links.join('')}  </body>`);
+}
+
+/**
  * Arranque sin cascada: el worker de SQLite y su .wasm se piden desde el HTML, a la vez que el bloque principal, en
  * lugar de esperar a que este se ejecute y cree el worker. Y la CSP de arriba.
  */
@@ -59,12 +70,13 @@ function bootHints(): Plugin {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(_html, ctx) {
+      handler(source, ctx) {
+        const html = stylesLast(source);
         const tags: HtmlTagDescriptor[] = [
           { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
         ];
         // En la app nativa SQLite es el de Rust: ni worker ni wasm.
-        if (NATIVE) return tags;
+        if (NATIVE) return { html, tags };
         const files = Object.keys(ctx.bundle ?? {});
         const wasm = files.find((f) => /(^|\/)sqlite3-[\w-]+\.wasm$/.test(f));
         const worker = files.find((f) => /(^|\/)db\.worker-[\w-]+\.js$/.test(f));
@@ -78,8 +90,32 @@ function bootHints(): Plugin {
         for (const file of firstScreenChunks(ctx.bundle ?? {})) {
           tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: base + file, crossorigin: '' }, injectTo: 'head' });
         }
-        return tags;
+        return { html, tags };
       },
+    },
+  };
+}
+
+/**
+ * Las herramientas del asistente en un archivo, para quien no puede importarlas (el puente nativo y la documentación). Va
+ * en el repositorio y solo se escribe si cambió; `catalog.test.ts` falla si se quedó atrás.
+ */
+function agentCatalog(): Plugin {
+  const file = fileURLToPath(new URL('./src/core/agent/catalogo.json', import.meta.url));
+  return {
+    name: 'cuadra-agent-catalog',
+    apply: 'build',
+    async buildStart() {
+      // Con el motor de Vite: el núcleo usa `import.meta.glob`, que en este archivo no existe.
+      const { module } = await runnerImport<{ renderCatalog: () => string }>(fileURLToPath(new URL('./src/core/agent/catalog.ts', import.meta.url)));
+      const next = module.renderCatalog();
+      let now = '';
+      try {
+        now = readFileSync(file, 'utf8');
+      } catch {
+        // Todavía no existe.
+      }
+      if (now !== next) writeFileSync(file, next);
     },
   };
 }
@@ -91,6 +127,7 @@ export default defineConfig({
   plugins: [
     react(),
     bootHints(),
+    agentCatalog(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,

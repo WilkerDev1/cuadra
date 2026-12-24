@@ -144,6 +144,49 @@ describe('lo suyo', () => {
     expect((await failure(C().get('x')))?.code).toBe('not_found');
   });
 
+  it('retirar a quien se acaba de crear: ni se ofrece ni guarda su RNC, y se puede crear otra vez', async () => {
+    const ana = await add('Ana', { taxId: '131-24679-6', phone: '809' });
+    await t.cuadra.fields.retireOption(ana.id);
+    await t.cuadra.fields.retireOption(ana.id);
+    expect(await C().get(ana.id)).toMatchObject({ active: false, taxId: null, phone: '809' });
+    const [last, ...before] = (await t.cuadra.audit.list(ws, {})).items;
+    expect(last).toMatchObject({ message: 'audit.contact.retire', params: { name: 'Ana' } });
+    expect(last!.changes.map((c) => c.path)).toEqual(['active', 'contact:tax_id', 'contact:tax_id_kind']);
+    expect(before).toHaveLength(1);
+    const again = await add('Ana', { taxId: '131-24679-6' });
+    expect(again.id).not.toBe(ana.id);
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+  });
+
+  it('retirar a quien ya se usa no se puede hasta que lo suyo se anule', async () => {
+    const ana = await add('Ana');
+    const field = (await t.cuadra.fields.list(ws))[0]!.id;
+    const uses: Array<() => Promise<() => Promise<unknown>>> = [
+      async () => {
+        const { id } = (await t.cuadra.transactions.create({ accountId: caja, kind: 'expense', amountMinor: 100, date: '2026-06-10', description: 'x', values: { [field]: { type: 'list', optionId: ana.id } } })).value;
+        return () => t.cuadra.transactions.void(id);
+      },
+      async () => {
+        const { debt, entry } = (await fiar(ana.id, 500)).value;
+        return async () => {
+          await t.cuadra.debts.voidEntry(entry.id);
+          await t.cuadra.debts.settle(debt.id, 'paid');
+        };
+      },
+      async () => {
+        const { id } = (await t.cuadra.invoices.create({ workspaceId: ws, contactId: ana.id, lines: [{ description: 'Trabajo', unitPriceMinor: 100 }] })).value;
+        return () => t.cuadra.invoices.discard(id);
+      },
+    ];
+    for (const use of uses) {
+      const undo = await use();
+      expect(await failure(t.cuadra.fields.retireOption(ana.id))).toEqual({ code: 'option_in_use', optionId: ana.id, count: 1 });
+      await undo();
+    }
+    await t.cuadra.fields.retireOption(ana.id);
+    expect((await C().list(ws)).items).toEqual([]);
+  });
+
   it('desactivar a quien debe avisa, y sigue en la lista hasta que pague', async () => {
     const [ana, luis] = [await add('Ana'), await add('Luis')];
     await fiar(ana.id, 500);
@@ -333,4 +376,53 @@ Gracias`);
     }
     expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
   }, 30_000);
+});
+
+describe('qué falta, cuándo y de quién', () => {
+  it('suma lo mismo que la lista y que las deudas, y dice de quién es cada parte', async () => {
+    const ana = await add('Ana');
+    const luis = await add('Luis');
+    await invoice(ana.id, 10_000, { issueDate: '2026-05-01', dueDate: '2026-06-01' });
+    await invoice(ana.id, 4_000, { issueDate: '2026-06-01', dueDate: '2026-06-20' });
+    await fiar(luis.id, 2_500);
+    await fiar(luis.id, 9_000, '2026-06-10', 'owe');
+    const o = await C().outlook(ws);
+    expect(o.owed.parts.map((p) => [p.name, p.when, p.amountMinor])).toEqual([['Ana', 'overdue', 10_000], ['Ana', 'soon', 4_000], ['Luis', 'undated', 2_500]]);
+    const { totals } = await C().list(ws);
+    expect([o.owed.totalMinor, o.owed.when.overdue, o.owe.totalMinor]).toEqual([totals.owedMinor, totals.owedOverdueMinor, totals.oweMinor]);
+  });
+
+  it('una deuda de nadie sale con su nombre y su próxima cuota', async () => {
+    const debt = (await t.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Nevera', initial: { amountMinor: 50_000, date: '2026-06-01' } })).value;
+    await t.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: caja, amountMinor: 5_000, description: 'Cuota', debtId: debt.id, rule: { freq: 'month', every: 1, days: null, startDate: '2026-07-01', endDate: null, maxTimes: null, weekend: 'keep' } });
+    expect((await C().outlook(ws)).owe.parts).toMatchObject([{ who: debt.id, contactId: null, name: 'Nevera', when: 'later', amountMinor: 5_000, dueDate: '2026-07-01', installment: { amountMinor: 5_000 } }, { who: debt.id, when: 'quotas', amountMinor: 45_000, dueDate: null }]);
+  });
+});
+
+describe('la costumbre de una persona', () => {
+  it('lo fiado es una compra, cobrarlo no es otra, y lo vendido de contado se suma', async () => {
+    const ana = await add('Ana');
+    const field = (await t.cuadra.fields.list(ws)).find((f) => f.role === 'contact')!;
+    const debtId = (await fiar(ana.id, 3_000, '2026-05-01')).value.debt.id;
+    await t.cuadra.debts.addPayment(debtId, { amountMinor: 3_000, date: '2026-05-20', accountId: caja });
+    await t.cuadra.transactions.create({ accountId: caja, kind: 'income', amountMinor: 700, date: '2026-06-01', description: 'Pan', values: { [field.id]: { type: 'list', optionId: ana.id } } });
+    const h = await C().habits(ana.id);
+    expect(h).toMatchObject({ way: 'in', yearMinor: 3_700, rhythm: null });
+    expect(h.months.slice(-2).map((m) => m.amountMinor)).toEqual([3_000, 700]);
+  });
+
+  it('dice con cuántos días de atraso paga sus facturas', async () => {
+    const ana = await add('Ana');
+    for (const [dueDate, paid] of [['2026-03-01', '2026-03-11'], ['2026-04-01', '2026-04-13'], ['2026-05-01', '2026-05-11']] as const) {
+      const { id } = await invoice(ana.id, 1_000, { issueDate: '2026-02-01', dueDate });
+      await t.cuadra.invoices.collect(id, { accountId: caja, date: paid });
+    }
+    expect((await C().habits(ana.id)).delay).toEqual({ way: 'in', days: 10, times: 3 });
+  });
+
+  it('de quien no hay nada, nada; de quien no existe, un error', async () => {
+    const ana = await add('Ana');
+    expect(await C().habits(ana.id)).toMatchObject({ way: null, rhythm: null, usual: [] });
+    expect((await failure(C().habits('no')))?.code).toBe('not_found');
+  });
 });

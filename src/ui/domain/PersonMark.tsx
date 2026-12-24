@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { cx } from '../lib';
 import { personInitials } from './personInitials';
-import type { Tint } from '../primitives/StartTiles';
+import type { Tint } from '../primitives/Tint';
 import { hashString } from './spaceTint';
 
 /** El color de una persona: el mismo en su inicial y en su pieza. */

@@ -60,7 +60,7 @@ describe('funciones', () => {
     cash: ['last'],
     closings: ['preview'],
     demo: ['plan'],
-    fiscal: ['addSequence', 'categories', 'closeSequence', 'consumers', 'export', 'file', 'filings', 'ir17', 'month', 'pack', 'preview', 'profile', 'profileHistory', 'readEcf', 'saveEcf', 'saveProfile', 'sequences', 'setCategory', 'unfile', 'voidUnused'],
+    fiscal: ['profileHistory'],
     goals: ['propose', 'putMany', 'reorder'],
     integrity: ['issueCode', 'verify', 'verifyCode'],
     invoices: ['aging', 'applyPayment'],
@@ -72,16 +72,17 @@ describe('funciones', () => {
     sans: ['totals', 'update'],
     schedules: ['linkCandidates', 'skipMany'],
     signals: ['list', 'review', 'unreview'],
-    taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'enable', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
+    taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
     templates: ['applyWithKeys', 'get'],
     transactions: ['habits'],
     views: ['get'],
-    vouchers: ['attach', 'get', 'link', 'list', 'unlink', 'update', 'void'],
     workspaces: ['create', 'reorder'],
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
+    audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
+    fields: ['retireOption'],
     settings: ['all'],
   };
 

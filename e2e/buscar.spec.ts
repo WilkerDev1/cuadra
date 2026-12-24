@@ -146,9 +146,9 @@ test('la ficha dibuja lo marcado sin mover la lista, y la hoja mide lo que lleva
   await box(page).fill('alquiler del local');
   const times = page.getByRole('figure', { name: 'Alquiler del local, las últimas veces' });
   await expect(times.getByRole('listitem').nth(3)).toContainText('RD$35,000.00');
-  await expect(times.locator('.ui-columns__amount')).toHaveCount(1);
+  await expect(times.locator('.ui-monthbars__amount')).toHaveCount(1);
   await times.getByRole('listitem').first().hover();
-  await expect(times.getByRole('listitem').first().locator('.ui-columns__amount')).toBeVisible();
+  await expect(times.getByRole('listitem').first().locator('.ui-monthbars__amount')).toBeVisible();
 
   // Tocar donde la hoja no llega también es tocar fuera.
   await box(page).fill('iglesia');

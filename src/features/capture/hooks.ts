@@ -2,13 +2,15 @@
 // Todo el acceso a datos va por `useCuadraQuery` / hooks de app/data sobre los servicios del núcleo.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
-import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
+import { queryDefs } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useAuth, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useToday } from '../../app/state/day';
+import { useUiStore } from '../../app/state/uiStore';
 import { parseQuickText, type Currency, type DescriptionSuggestion, type FillContext, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
+import { captureDefs } from './data';
 import { hideBalances } from './logic/entry';
 import { conceptsToLookUp, mergeSuggestions, type Reading } from './logic/quick';
 
@@ -35,6 +37,14 @@ export function useDebounced<T>(value: T, ms = 300): T {
   return shown.value;
 }
 
+/** Al empezar el siguiente, el aviso del anterior ya se vio: se quita de encima del monto. Lo que falló se queda. */
+export function useClearToasts(): () => void {
+  const dismiss = useUiStore((s) => s.dismissToast);
+  return useCallback(() => {
+    for (const toast of useUiStore.getState().toasts) if (toast.tone !== 'warn') dismiss(toast.id);
+  }, [dismiss]);
+}
+
 export function useCurrency(): Currency {
   return useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
 }
@@ -51,13 +61,7 @@ export function useSignedAmount(): (minor: Minor, kind?: TxKind) => string {
 export function useSoftWarnings(draft: TxDraft | TransferDraft | null, editingId?: Id): Warning[] {
   const ws = useWorkspaceId();
   const debounced = useDebounced(draft, 350);
-  const q = useCuadraQuery({
-    key: ['capture.check', ws, debounced, editingId ?? null],
-    tables: ['transactions', 'transaction_field_values', 'accounts'],
-    fn: (c) => c.transactions.check(ws, debounced!, editingId === undefined ? {} : { editingId }),
-    enabled: debounced !== null,
-    keepPrevious: true,
-  });
+  const q = useCuadraQuery({ ...captureDefs.check(ws, debounced, editingId), enabled: debounced !== null, keepPrevious: true });
   const lent = useAuth().lent !== null;
   if (draft === null || debounced === null) return [];
   return lent ? hideBalances(q.data ?? []) : (q.data ?? []);
@@ -69,46 +73,56 @@ export function useSuggestions(prefix: string, kind: 'income' | 'expense'): Desc
   const debounced = useDebounced(prefix.trim(), 150);
   // Con el aparato prestado no sale: los conceptos de antes llevan nombres y deudas de quien lo presta.
   const lent = useAuth().lent !== null;
-  const q = useCuadraQuery({
-    key: ['capture.suggest', ws, debounced, kind],
-    tables: ['transactions', 'transaction_field_values'],
-    fn: (c) => c.transactions.suggestDescriptions(ws, debounced, { kind, limit: 8 }),
-    enabled: !lent,
-    keepPrevious: true,
-  });
+  const q = useCuadraQuery({ ...captureDefs.suggest(ws, debounced, kind), enabled: !lent, keepPrevious: true });
   return lent ? NO_SUGGESTIONS : (q.data ?? NO_SUGGESTIONS);
 }
 
 const NO_SUGGESTIONS: DescriptionSuggestion[] = [];
 
 /** Las costumbres del espacio, para rellenar solo. Se leen una vez y se consultan en cada tecla. */
-export function useFillContext(enabled: boolean): FillContext | undefined {
+export function useFillContext(enabled: boolean): { ctx: FillContext | undefined; pending: boolean } {
   const ws = useWorkspaceId();
   // Prestado no se propone nada: lo habitual cuenta a quién se le paga y qué se suele hacer.
   const on = useAuth().lent === null && enabled;
-  const { data } = useCuadraQuery({ key: ['capture.fill', ws], tables: [...TX_TABLES, 'taxes', 'option_taxes'], fn: (c) => c.transactions.fillContext(ws), enabled: on, keepPrevious: true });
-  return on ? data : undefined;
+  const q = useCuadraQuery({ ...captureDefs.fill(ws), enabled: on, keepPrevious: true });
+  return { ctx: on ? q.data : undefined, pending: on && q.isPending };
 }
 
 const NONE: readonly Id[] = [];
 /** Los campos sin los que este espacio no guarda un movimiento nuevo (Ajustes › Al anotar). */
-export function useRequiredFields(): readonly Id[] {
-  return useCuadraQuery(queryDefs.captureDefaults(useWorkspaceId())).data?.required ?? NONE;
+export function useRequiredFields(): { required: readonly Id[]; pending: boolean } {
+  const q = useCuadraQuery(queryDefs.captureDefaults(useWorkspaceId()));
+  return { required: q.data?.required ?? NONE, pending: q.isPending };
+}
+
+// ── Guardar deprisa ───────────────────────────────────────────────────────────────────
+
+/**
+ * Guardar antes de que llegue lo que hace falta (cuentas, campos, lo habitual): la petición se apunta y se cumple al
+ * llegar, con lo que haya escrito entonces. Mientras tanto `waiting`, para que el botón lo diga.
+ */
+export function useWhenReady<A extends unknown[]>(ready: boolean, run: (...args: A) => void): { ask: (...args: A) => void; waiting: boolean } {
+  const [queued, setQueued] = useState<A | null>(null);
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    if (!ready || queued === null) return;
+    setQueued(null);
+    latest.current(...queued);
+  }, [ready, queued]);
+  return {
+    ask: (...args) => {
+      if (ready) latest.current(...args);
+      else setQueued(args);
+    },
+    waiting: queued !== null,
+  };
 }
 
 /** Cuántos movimientos usan cada opción de la categoría en los últimos 12 meses (para los chips frecuentes). */
 export function useOptionCounts(fieldId: Id | undefined, kind: 'income' | 'expense'): Array<{ key: string | null; count: number }> {
   const ws = useWorkspaceId();
-  const q = useCuadraQuery({
-    key: ['capture.optionCounts', ws, fieldId ?? null, kind],
-    tables: ['transactions', 'transaction_field_values', 'field_options'],
-    fn: (c) =>
-      c.queries.summarize(ws, {
-        filter: { period: { preset: 'last_12_months' }, kinds: [kind] },
-        groupBy: { by: 'field', fieldId: fieldId! },
-      }),
-    enabled: fieldId !== undefined,
-  });
+  const q = useCuadraQuery({ ...captureDefs.optionCounts(ws, fieldId, kind), enabled: fieldId !== undefined });
   return q.data?.groups ?? [];
 }
 

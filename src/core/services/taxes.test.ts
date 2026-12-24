@@ -46,11 +46,11 @@ describe('juego de impuestos', () => {
   it('activar crea lo que falta, una sola vez, y las tasas viejas nacen terminadas', async () => {
     const again = await t.cuadra.taxes.enable(ws);
     expect(again.auditActionId).toBeNull();
-    expect(again.value.map((x) => x.key)).toEqual(['itbis_18', 'itbis_16', 'itbis_exento', 'ret_itbis_30', 'ret_itbis_100', 'ret_isr_10', 'ret_isr_2']);
+    expect(again.value.map((x) => x.key)).toEqual(['itbis_18', 'itbis_16', 'itbis_exento', 'ret_itbis_30', 'ret_itbis_100', 'ret_isr_10', 'ret_isr_2', 'ret_isr_27', 'ret_isr_5']);
     expect(tax['ret_isr_10']).toMatchObject({ active: true, from: null, to: '2026-06-30' });
     expect(tax['ret_isr_15']).toMatchObject({ active: true, from: '2026-07-01', to: null });
     // Hoy es 15 de junio: en julio ya se ofrece la nueva.
-    expect((await t.cuadra.taxes.list(ws, { date: '2026-07-01' })).map((x) => x.key).slice(-2)).toEqual(['ret_isr_15', 'ret_isr_3']);
+    expect((await t.cuadra.taxes.list(ws, { date: '2026-07-01' })).map((x) => x.key).slice(-4)).toEqual(['ret_isr_15', 'ret_isr_3', 'ret_isr_27', 'ret_isr_5']);
   });
 
   it('cambiar la tasa crea otra fila y termina la anterior desde esa fecha', async () => {

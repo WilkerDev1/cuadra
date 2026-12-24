@@ -152,3 +152,7 @@ export function sanBoard(t: SanTerms, paid: ReadonlyArray<{ round: number; numbe
   });
   return { potMinor: sanPot(t), rounds, late };
 }
+
+/** En qué ronda va: la mía si juego; si solo lo organizo, la que toca. Lo dicen igual Sanes y Buscar. */
+export const roundOf = (san: { terms: Pick<SanTerms, 'numbers'>; state: Pick<SanState, 'round'> | null; board: SanBoard | null }): number =>
+  san.state?.round ?? san.board?.rounds.find((r) => r.state === 'next')?.number ?? san.terms.numbers;

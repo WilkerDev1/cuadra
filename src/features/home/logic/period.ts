@@ -60,6 +60,9 @@ export function periodFilter(sel: PeriodSel, today: IsoDate, rules: PeriodRules 
   return preset === null ? periodRange(sel, today, rules) : { preset };
 }
 
+/** Los últimos movimientos que se piden, como poco. */
+export const RECENT = 9;
+
 /** Opciones de `queries.dashboard` para el escritorio. */
 export function desktopOptions(sel: PeriodSel, today: IsoDate, extra: Pick<DashboardOptions, 'breakdown' | 'measure'> = {}, rules: PeriodRules = CALENDAR): DashboardOptions {
   return {
@@ -67,7 +70,7 @@ export function desktopOptions(sel: PeriodSel, today: IsoDate, extra: Pick<Dashb
     months: 12,
     seriesUnit: 'week',
     topLimit: 5,
-    recentLimit: 9,
+    recentLimit: RECENT,
     ...extra,
   };
 }

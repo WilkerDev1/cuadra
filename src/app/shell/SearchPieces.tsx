@@ -5,9 +5,8 @@ import type { Currency, EntityRef, Id } from '../../core';
 import { useT } from '../../i18n';
 import { formatCount } from '../../i18n/format';
 import { AmountText, Button, cx, KindBadge, List, ListItem, PersonMark, personTint, SpaceMark, tintVars, TintMark, type AmountSize, type Tint } from '../../ui';
-import { dueNow } from '../data/answers';
 import { FixedAmount } from '../data/FixedAmount';
-import { queryDefs, UPCOMING_TABLES } from '../data/queryDefs';
+import { queryDefs } from '../data/queryDefs';
 import type { FoundHit, FoundKind } from '../data/search';
 import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useRelations } from '../record/relations';
@@ -174,7 +173,7 @@ function MovementActions(props: ActionsProps) {
 function ScheduleActions(props: ActionsProps) {
   const { hit, wsId } = props;
   const today = useToday();
-  const due = useCuadraQuery({ key: ['search.due', wsId, hit.id, today], tables: UPCOMING_TABLES, fn: (c) => dueNow(c, wsId, hit.id, today) });
+  const due = useCuadraQuery(queryDefs.searchDue(wsId, hit.id, today));
   if (due.isPending) return waiting;
   return <Buttons {...props} actions={actionsFor(hit, wsId, { due: (due.data ?? null) !== null })} />;
 }

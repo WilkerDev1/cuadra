@@ -25,7 +25,9 @@ test('guardar espacio como plantilla y crear desde ella', async ({ page, colmado
   await page.getByRole('link', { name: 'Abrir espacio' }).or(page.getByRole('button', { name: 'Abrir espacio' })).first().click();
   await expect(page.getByRole('heading', { level: 1, name: /Sucursal E2E/ })).toBeVisible();
   // Libro en blanco con las mismas cuentas y campos.
-  await expect(page.getByText('Tu libro está en blanco').first()).toBeVisible();
+  const blank = page.getByRole('region', { name: '¿Cuánto tienes?' });
+  await expect(blank.getByRole('button', { name: /Tarjeta de crédito/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Últimos movimientos' })).toHaveCount(0);
   const ws = /#\/e\/([^/?]+)/.exec(page.url())?.[1] ?? '';
   await go(page, `/e/${ws}/cuentas`);
   await expect(page.getByRole('main').getByText('Tarjeta de crédito').first()).toBeVisible();

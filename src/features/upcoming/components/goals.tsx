@@ -1,11 +1,11 @@
 // Un apartado: en su pieza, con su icono y su color, o en una línea dentro de otra lista.
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import type { GoalView } from '../../../core';
+import type { GoalView, Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, Meter, tintVars } from '../../../ui';
+import { AmountText, Button, Meter, Piece } from '../../../ui';
 import { progressOf } from '../logic/goal';
 import { goalTint } from '../logic/goalLook';
 import { GoalMark } from './looks';
@@ -30,7 +30,7 @@ export function useGoalWords(): (g: GoalView) => string {
 }
 
 /** La pieza de su pantalla: cuánto lleva, cuánto falta y para cuándo. Toda ella abre su ficha; «Apartar», su monto. */
-export function GoalCard({ g }: { g: GoalView }) {
+export function GoalCard({ g, availableMinor }: { g: GoalView; /** Solo cuando va sola: no hay otra cifra que lo diga. */ availableMinor?: Minor }) {
   const t = useT();
   const go = useGo();
   const words = useWords();
@@ -38,31 +38,23 @@ export function GoalCard({ g }: { g: GoalView }) {
   const currency = useCurrency();
   const to = hrefFor({ type: 'goal', id: g.id }, useWorkspaceId());
   const share = progressOf(g);
-  const open = (e: MouseEvent) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
-    e.preventDefault();
-    go(to);
-  };
   return (
-    <li className="up-goal" data-state={g.state} style={tintVars(goalTint(g))}>
-      <div className="up-goal__head">
-        <GoalMark goal={g} size="3.5rem" />
-        <div className="up-goal__what">
-          <a className="up-goal__name" href={hrefOf(to)} onClick={open}>{g.name}</a>
-          <span className="up-goal__sum">
-            <AmountText minor={g.savedMinor} currency={currency} size="m" neutral />
-            {g.targetMinor === null ? null : <span>{t('upcoming.goal.of', { amount: words.money(g.targetMinor) })}</span>}
-          </span>
-        </div>
-      </div>
+    <Piece
+      state={g.state}
+      tint={goalTint(g)}
+      mark={<GoalMark goal={g} />}
+      name={g.name}
+      href={hrefOf(to)}
+      onOpen={() => go(to)}
+      amount={<AmountText minor={g.savedMinor} currency={currency} size="m" neutral />}
+      {...(g.targetMinor === null ? {} : { of: t('upcoming.goal.of', { amount: words.money(g.targetMinor) }) })}
+      {...(availableMinor === undefined ? {} : { facts: [{ id: 'available', label: t('upcoming.goal.availableNow'), value: words.money(availableMinor) }] })}
+      meta={parts(g)}
+      warn={g.state === 'overdue'}
+      actions={g.state === 'completed' ? null : <Button size="sm" variant="secondary" onClick={() => go(`${to}?mover=apartar`)} aria-label={t('upcoming.goal.putIn', { name: g.name })}>{t('upcoming.goal.put')}</Button>}
+    >
       {share === null ? null : <Meter value={share} />}
-      <div className="up-goal__foot">
-        <p className={g.state === 'overdue' ? 'up-warn' : undefined}>
-          {parts(g).map((part) => <span key={part}>{part}</span>)}
-        </p>
-        {g.state === 'completed' ? null : <Button size="sm" variant="secondary" onClick={() => go(`${to}?mover=apartar`)} aria-label={t('upcoming.goal.putIn', { name: g.name })}>{t('upcoming.goal.put')}</Button>}
-      </div>
-    </li>
+    </Piece>
   );
 }
 

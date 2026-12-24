@@ -1,7 +1,8 @@
-// Por venir → Presupuesto: lo que queda del mes, y cada categoría contra su tope. El tope se cambia en la fila.
+// Por venir → Presupuesto: lo que queda del mes, y cada categoría contra su tope. Hasta tres van en piezas; desde cuatro,
+// en filas, y el tope se cambia en la fila. Sin ninguno, se pregunta por las categorías de este libro.
 import { useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CategoryIcon } from '../../../app/data/categories';
 import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
@@ -14,8 +15,10 @@ import { useToday } from '../../../app/state/day';
 import { monthKey, shiftMonth, type BudgetMonth, type BudgetProposal, type BudgetRow, type Id, type UnbudgetedRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName } from '../../../i18n/format';
-import { AmountText, Banner, Button, EditableValue, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
+import { AmountText, Banner, Button, EditableValue, EmptyState, FEW, HeroAmount, List, ListItem, MonthStepper, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
 import { BudgetLine, Cap, CapFigure } from '../components/budget';
+import { BudgetPiece, MoreBudget, StartBudget } from '../components/budgetPieces';
+import { CapSheet, type Asked } from '../components/CapSheet';
 import { useAmountField, useWords } from '../components/words';
 import { byNeed, proposedRows, spentFilter, untouched } from '../logic/budget';
 import '../upcoming.css';
@@ -39,6 +42,7 @@ export function Component() {
   const q = useCuadraQuery({ ...queryDefs.budget(ws, month), keepPrevious: true });
   const go = useGo();
   const options = useFieldOptions(q.data?.field?.id);
+  const [capAsked, setAsked] = useState<Asked | null>(null);
   const name = formatMonthName(Number(month.slice(5)));
   const step = (n: number) => {
     const next = shiftMonth(month, n);
@@ -49,11 +53,7 @@ export function Component() {
     <PageHeader
       title={t('upcoming.budget')}
       tools={
-        <span className="up-month">
-          <IconButton icon={ChevronLeft} label={t('upcoming.month.prev')} onClick={() => step(-1)} />
-          <span aria-live="polite">{month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`}</span>
-          <IconButton icon={ChevronRight} label={t('upcoming.month.next')} disabled={month >= shiftMonth(current, MONTHS_AHEAD)} onClick={() => step(1)} />
-        </span>
+        <MonthStepper label={month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`} onStep={step} nextDisabled={month >= shiftMonth(current, MONTHS_AHEAD)} />
       }
     />
   );
@@ -69,10 +69,13 @@ export function Component() {
   const none = out.rows.length + b.in.rows.length === 0;
   // Sin topes, la cifra es lo gastado: por ahí se empieza, y debajo, cómo quedaría con topes.
   const spent = none && out.unbudgetedMinor !== 0;
+  const caps = [...byNeed(out.rows), ...byNeed(b.in.rows)];
+  const few = !none && caps.length <= FEW;
   return (
     <div className="up">
       {header}
-      {out.rows.length === 0 ? null : (
+      {/* Con un solo tope, lo que queda ya lo dice su pieza. */}
+      {out.rows.length === 0 || (few && out.rows.length === 1) ? null : (
         <HeroAmount
           label={t(month < current ? 'upcoming.budget.was' : 'upcoming.budget.remaining')}
           minor={out.remainingMinor}
@@ -81,10 +84,23 @@ export function Component() {
         />
       )}
       {spent ? <HeroAmount label={t(month < current ? 'upcoming.budget.spentWas' : 'upcoming.budget.spent')} minor={out.unbudgetedMinor} currency={currency} /> : null}
-      {none ? <Start b={b} loose={loose} rest={rest} /> : null}
-      <Rows b={b} rows={byNeed(out.rows)} label={t('upcoming.budget.caps')} />
-      <Rows b={b} rows={byNeed(b.in.rows)} label={t('upcoming.budget.goals')} />
-      {none ? null : <Loose b={b} rows={loose} rest={rest} />}
+      {none ? <NoCaps b={b} loose={loose} rest={rest} past={month < current} onAsk={setAsked} /> : null}
+      {few ? (
+        <>
+          <Pieces label={t('upcoming.budget.caps')}>
+            {caps.map((r) => <BudgetPiece key={r.optionId} b={b} r={r} alone={caps.length === 1} onAsk={setAsked} />)}
+          </Pieces>
+          <Loose b={b} rows={loose} />
+          <MoreBudget b={b} rest={rest} onAsk={setAsked} />
+        </>
+      ) : (
+        <>
+          <Rows b={b} rows={byNeed(out.rows)} label={t('upcoming.budget.caps')} />
+          <Rows b={b} rows={byNeed(b.in.rows)} label={t('upcoming.budget.goals')} />
+          {none ? null : <Loose b={b} rows={loose} rest={rest} />}
+        </>
+      )}
+      <CapSheet month={b.month} asked={capAsked} onClose={() => setAsked(null)} />
     </div>
   );
 }
@@ -118,6 +134,7 @@ function Rows({ b, rows, label, cap: other }: { b: BudgetMonth; rows: readonly B
             <ListItem
               key={r.optionId}
               className="up-under up-row"
+              lead={<CategoryIcon id={r.optionId} />}
               title={r.label}
               trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
               muted={!r.active}
@@ -138,7 +155,7 @@ function Rows({ b, rows, label, cap: other }: { b: BudgetMonth; rows: readonly B
       </section>
     );
   const columns: TableColumn<BudgetRow>[] = [
-    { key: 'name', header: b.field?.label ?? '', width: '16rem', render: (r) => <a href={open(r.optionId).href}>{r.label}</a> },
+    { key: 'name', header: b.field?.label ?? '', width: '16rem', render: (r) => <span className="up-cat"><CategoryIcon id={r.optionId} size="sm" /><a href={open(r.optionId).href}>{r.label}</a></span> },
     { key: 'gauge', header: t('upcoming.budget.how'), grow: true, render: (r) => (r.amountMinor === 0 ? null : <BudgetLine r={r} />) },
     { key: 'used', header: t(rows[0]!.direction === 'in' ? 'upcoming.budget.col.in' : 'upcoming.budget.col.used'), align: 'end', numeric: true, width: '9rem', render: (r) => <AmountText minor={r.usedMinor} currency={currency} size="table" neutral /> },
     { key: 'committed', header: t('upcoming.budget.col.committed'), align: 'end', numeric: true, width: '9rem', render: (r) => (r.committedMinor === 0 ? '' : <AmountText minor={r.committedMinor} currency={currency} size="table" neutral />) },
@@ -174,11 +191,12 @@ function Loose({ b, rows, rest = [], readOnly = false }: { b: BudgetMonth; rows:
           const cap = fixed ? {} : { control: <span className="up-cap"><Cap month={b.month} optionId={r.optionId!} name={r.label ?? ''} minor={0} direction="out" /></span> };
           const said = r.label ?? t('upcoming.budget.none');
           // Sin gasto no hay movimientos que abrir ni cifra que decir.
-          if (r.usedMinor === 0) return <ListItem key={r.optionId} className="up-row" title={said} {...cap} />;
+          if (r.usedMinor === 0) return <ListItem key={r.optionId} className="up-row" lead={<CategoryIcon id={r.optionId} />} title={said} {...cap} />;
           return (
             <ListItem
               key={r.optionId ?? 'none'}
               className={readOnly ? 'up-row' : 'up-under up-row'}
+              {...(r.optionId === null ? {} : { lead: <CategoryIcon id={r.optionId} /> })}
               title={said}
               muted={!r.active}
               trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
@@ -197,15 +215,17 @@ function Loose({ b, rows, rest = [], readOnly = false }: { b: BudgetMonth; rows:
   );
 }
 
-/** Sin topes: los que salen de lo que se gasta un mes normal, para retocarlos y ponerlos de una vez. */
-function Start({ b, loose, rest }: { b: BudgetMonth; loose: readonly UnbudgetedRow[]; rest: readonly UnbudgetedRow[] }) {
+/** Sin topes: los que salen de lo que se gasta un mes normal, para retocarlos y ponerlos de una vez; sin historia, las categorías. */
+function NoCaps({ b, loose, rest, past, onAsk }: { b: BudgetMonth; loose: readonly UnbudgetedRow[]; rest: readonly UnbudgetedRow[]; past: boolean; onAsk: (asked: Asked) => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const q = useCuadraQuery(queryDefs.budgetProposal(ws, b.month));
   if (q.data === undefined) return <Skeleton rows={6} />;
   const items = q.data.items.slice(0, PROPOSED);
   if (items.length > 0) return <Proposal key={b.month} b={b} items={items} from={q.data.monthsUsed} loose={loose} />;
-  return loose.length + rest.length === 0 ? <EmptyState message={t('upcoming.budget.empty')} /> : <Loose b={b} rows={loose} rest={rest} />;
+  if (loose.length + rest.length === 0) return <EmptyState message={t('upcoming.budget.empty')} />;
+  // A un mes pasado no se le estrenan topes: se enseña en qué se fue.
+  return past ? <Loose b={b} rows={loose} /> : <StartBudget b={b} loose={loose} rest={rest} onAsk={onAsk} />;
 }
 
 function Proposal({ b, items, from, loose }: { b: BudgetMonth; items: BudgetProposal['items']; from: number; loose: readonly UnbudgetedRow[] }) {

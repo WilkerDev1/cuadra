@@ -1,7 +1,7 @@
 // El contrato del buscador con su pantalla: aquí se pregunta al núcleo y se deja cada resultado listo para pintar (qué
 // dice, a dónde lleva, con qué marca). La pantalla pinta; no consulta.
 import { useEffect, useMemo, useState } from 'react';
-import { withoutPiece, type AccountType, type ContactKind, type Currency, type DebtSide, type Id, type IsoDate, type Minor, type QueryPiece, type SearchHit, type SearchKind, type SearchResults, type TableName, type TxKind } from '../../core';
+import { withoutPiece, type AccountType, type ContactKind, type Currency, type DebtSide, type Id, type IsoDate, type Minor, type QueryPiece, type SearchHit, type SearchKind, type SearchResults, type TxKind } from '../../core';
 import { fold } from '../../core/quicktext/text';
 import { t } from '../../i18n';
 import { formatShortDate } from '../../i18n/format';
@@ -13,6 +13,7 @@ import { hrefFor, resolveTo } from '../registry/links';
 import { thingMark, type ThingMark } from '../registry/marks';
 import { useToday } from '../state/day';
 import { useOptionalWorkspaceId, useWorkspace } from './hooks';
+import { queryDefs } from './queryDefs';
 import { useRecent } from './recent';
 import { pieceLabel } from './searchWords';
 import { movementsHref } from './txFilterUrl';
@@ -219,13 +220,6 @@ export function toFound(results: SearchResults, ctx: FoundContext): Found {
   };
 }
 
-/** Todo lo que puede cambiar un resultado. */
-export const SEARCH_TABLES: TableName[] = [
-  'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'fields', 'field_options', 'contacts', 'batches', 'invoices', 'invoice_lines', 'invoice_payments',
-  'debts', 'debt_entries', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'subscriptions', 'goals', 'goal_moves', 'sans', 'san_members', 'san_payments',
-  'saved_views', 'statements', 'statement_items', 'vouchers', 'voucher_links', 'workspaces', 'settings',
-];
-
 /** Lo que no se ofrece: los módulos apagados y lo que todavía no tiene pantalla. */
 function useSkippedKinds(wsId: Id | undefined): SearchKind[] {
   const modules = useModules(wsId);
@@ -260,9 +254,7 @@ export function useSearch(query: string, only?: FoundKind): { found: Found | und
   // último. Así las teclas no hacen cola detrás de respuestas que ya nadie quiere.
   const [asked, setAsked] = useState(text);
   const request = useCuadraQuery({
-    key: ['search', wsId, asked, only ?? null, skip],
-    tables: SEARCH_TABLES,
-    fn: (c) => c.search.find(wsId!, { text: asked, ...(only === undefined ? {} : { only: only as SearchKind }), skip }),
+    ...queryDefs.search(wsId, { text: asked, ...(only === undefined ? {} : { only: only as SearchKind }), skip }),
     enabled: wsId !== undefined && asked !== '',
     keepPrevious: true,
   });
@@ -283,14 +275,8 @@ export function useSearchStart(): { recent: readonly FoundHit[]; frequent: reado
   const wsId = ctx?.wsId;
   const skip = useSkippedKinds(wsId);
   const refs = useRecent(wsId).filter((r) => !skip.includes(r.kind));
-  const recent = useCuadraQuery({
-    key: ['search.recent', wsId, refs],
-    tables: SEARCH_TABLES,
-    fn: (c) => c.search.lookup(wsId!, refs),
-    enabled: wsId !== undefined && refs.length > 0,
-    keepPrevious: true,
-  }).data;
-  const frequent = useCuadraQuery({ key: ['search.frequent', wsId], tables: SEARCH_TABLES, fn: (c) => c.search.frequent(wsId!), enabled: wsId !== undefined }).data;
+  const recent = useCuadraQuery({ ...queryDefs.searchRecent(wsId, refs), enabled: wsId !== undefined && refs.length > 0, keepPrevious: true }).data;
+  const frequent = useCuadraQuery({ ...queryDefs.searchFrequent(wsId), enabled: wsId !== undefined }).data;
   return useMemo(() => {
     if (ctx === null) return { recent: [], frequent: [] };
     const shown = (hits: readonly SearchHit[] | undefined) => present((hits ?? []).filter((h) => !skip.includes(h.kind)), ctx, []);

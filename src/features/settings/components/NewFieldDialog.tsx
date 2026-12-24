@@ -2,7 +2,7 @@
 // técnico: se elige viendo el campo, con el nombre que se le acaba de poner. Lo demás se afina en su pantalla.
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Calendar, ChevronDown } from 'lucide-react';
-import type { Field, FieldType } from '../../../core';
+import type { Field, FieldRole, FieldType } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
@@ -12,7 +12,15 @@ import { Banner, Button, Field as FormField, FieldGroup, Input, Sheet, TextList 
 import { FIELD_TYPES, findDuplicateLabel } from '../lib/fieldRules';
 import { useRun } from '../lib/useRun';
 
-export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClose: () => void; fields: readonly Field[] }) {
+/** Lo que ya se sabe del campo antes de abrir: el que se tocó en la pantalla. */
+export interface FieldStart {
+  label: string;
+  type: FieldType;
+  /** Para qué lo usa la app: «Quién» llena Personas. */
+  role?: FieldRole | undefined;
+}
+
+export function NewFieldDialog({ open, onClose, fields, initial }: { open: boolean; onClose: () => void; fields: readonly Field[]; initial?: FieldStart | undefined }) {
   const t = useT('settings');
   const [dirty, setDirty] = useState(false);
   // Cada vez que se abre, en blanco. No al cerrar: se vería vaciarse mientras se va.
@@ -24,19 +32,19 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
   };
   return (
     <Sheet open={open} onClose={close} title={t('new.title')} dirty={dirty}>
-      <NewField key={turn.n} onClose={close} onDirty={() => setDirty(true)} fields={fields} />
+      <NewField key={turn.n} onClose={close} onDirty={() => setDirty(true)} fields={fields} initial={initial} />
     </Sheet>
   );
 }
 
-function NewField({ onClose, onDirty, fields }: { onClose: () => void; onDirty: () => void; fields: readonly Field[] }) {
+function NewField({ onClose, onDirty, fields, initial }: { onClose: () => void; onDirty: () => void; fields: readonly Field[]; initial?: FieldStart | undefined }) {
   const t = useT('settings');
   const wsId = useWorkspaceId();
   const go = useGo();
   const name = useRef<HTMLInputElement>(null);
   const { run, error, busy } = useRun();
-  const [label, setLabel] = useState('');
-  const [type, setType] = useState<FieldType>('list');
+  const [label, setLabel] = useState(initial?.label ?? '');
+  const [type, setType] = useState<FieldType>(initial?.type ?? 'list');
   const [options, setOptions] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
 
@@ -44,6 +52,8 @@ function NewField({ onClose, onDirty, fields }: { onClose: () => void; onDirty: 
   const duplicate = findDuplicateLabel(label, fields);
   const nameError = duplicate ? t('new.duplicate') : submitted && missing ? t('new.nameRequired') : undefined;
 
+  // Con otro tipo ya no es el campo que se propuso: queda como uno cualquiera.
+  const role = type === initial?.type ? initial.role : undefined;
   const create = async () => {
     setSubmitted(true);
     if (missing || duplicate) {
@@ -51,7 +61,7 @@ function NewField({ onClose, onDirty, fields }: { onClose: () => void; onDirty: 
       return;
     }
     const r = await run(
-      (c) => c.fields.create({ workspaceId: wsId, label: label.trim(), type, ...(type === 'list' && options.length > 0 ? { options: options.map((o) => ({ label: o })) } : {}) }),
+      (c) => c.fields.create({ workspaceId: wsId, label: label.trim(), type, ...(role === undefined ? {} : { role }), ...(type === 'list' && options.length > 0 ? { options: options.map((o) => ({ label: o })) } : {}) }),
       (m) => ({ key: 'settings.new.created', params: { label: m.value.label } }),
     );
     if (!r.ok) return;

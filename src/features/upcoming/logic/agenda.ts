@@ -5,9 +5,9 @@ import { addDays, type Id, type IsoDate, type OccurrenceRef, type PaydayView, ty
 export { blockOf };
 
 export type GroupId = 'overdue' | 'today' | 'before' | 'after';
-export interface AgendaGroup {
+export interface AgendaGroup<T extends ScheduleAgendaItem = ScheduleAgendaItem> {
   id: GroupId;
-  items: ScheduleAgendaItem[];
+  items: T[];
 }
 
 const WEEK_DAYS = 7;
@@ -15,17 +15,18 @@ const WEEK_DAYS = 7;
 /** Dónde se parte la lista: el día de cobro o, sin ingreso fijo por delante, una semana. */
 export const splitDay = (payday: Pick<PaydayView, 'next'> | undefined, today: IsoDate): IsoDate => payday?.next?.date ?? addDays(today, WEEK_DAYS);
 
-export function groupAgenda(items: readonly ScheduleAgendaItem[], split: IsoDate): AgendaGroup[] {
-  const groups: Record<GroupId, ScheduleAgendaItem[]> = { overdue: [], today: [], before: [], after: [] };
+export function groupAgenda<T extends ScheduleAgendaItem>(items: readonly T[], split: IsoDate): AgendaGroup<T>[] {
+  const groups: Record<GroupId, T[]> = { overdue: [], today: [], before: [], after: [] };
   for (const i of items) groups[i.state === 'overdue' ? 'overdue' : i.state === 'today' ? 'today' : i.date < split ? 'before' : 'after'].push(i);
   return (['overdue', 'today', 'before', 'after'] as const).flatMap((id) => (groups[id].length === 0 ? [] : [{ id, items: groups[id] }]));
 }
 
-export type Answer = 'post' | 'ask' | 'pay_card' | null;
+export type Answer = 'post' | 'ask' | 'pay_card' | 'collect' | null;
 
-/** Qué hace su botón. `ask`: el monto cambia cada vez, así que primero se escribe. */
+/** Qué hace su botón. `ask`: el monto cambia cada vez, así que primero se escribe. `collect`: cobrarle o pagarle a alguien. */
 export function answerOf(item: ScheduleAgendaItem): Answer {
   if (item.source === 'card') return 'pay_card';
+  if (item.source === 'debt' || item.source === 'invoice') return 'collect';
   if (item.source !== 'schedule' || item.scheduleId === null || blockOf(item) !== null) return null;
   return item.amountIsEstimate ? 'ask' : 'post';
 }

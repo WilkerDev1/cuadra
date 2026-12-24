@@ -22,6 +22,11 @@ export interface QueryDef<T> {
   fn: (c: Cuadra) => Promise<T>;
 }
 
+/** La de una lista que se pide por páginas (`useInfiniteQuery`): `cursor` es la página que toca. */
+export interface PagedQueryDef<T> extends QueryDef<T> {
+  fn: (c: Cuadra, cursor?: string) => Promise<T>;
+}
+
 export function useCuadraQuery<T, R = T>(opts: CuadraQueryOptions<T, R>): UseQueryResult<R, DomainError> {
   const cuadra = useCuadra();
   return useQuery<T, DomainError, R>({

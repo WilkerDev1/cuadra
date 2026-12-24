@@ -18,18 +18,29 @@ import type { IsoDate, PeriodPreset, Timestamp } from './types';
 export type { IsoDate, PeriodPreset, Timestamp } from './types';
 export type PeriodUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
-const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** ¿Es una fecha 'YYYY-MM-DD' que existe en el calendario? */
 export function isIsoDate(value: unknown): value is IsoDate {
-  if (typeof value !== 'string') return false;
-  const m = ISO_RE.exec(value);
-  if (!m) return false;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
+  if (typeof value !== 'string' || value.length !== 10) return false;
+  if (value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return false;
+  const d0 = value.charCodeAt(0) - 48;
+  const d1 = value.charCodeAt(1) - 48;
+  const d2 = value.charCodeAt(2) - 48;
+  const d3 = value.charCodeAt(3) - 48;
+  const m0 = value.charCodeAt(5) - 48;
+  const m1 = value.charCodeAt(6) - 48;
+  const day0 = value.charCodeAt(8) - 48;
+  const day1 = value.charCodeAt(9) - 48;
+  if ((d0 | d1 | d2 | d3 | m0 | m1 | day0 | day1) < 0 || d0 > 9 || d1 > 9 || d2 > 9 || d3 > 9 || m0 > 9 || m1 > 9 || day0 > 9 || day1 > 9) {
+    return false;
+  }
+  const y = d0 * 1000 + d1 * 100 + d2 * 10 + d3;
+  const mo = m0 * 10 + m1;
+  const d = day0 * 10 + day1;
   if (mo < 1 || mo > 12 || d < 1) return false;
-  return d <= new Date(y, mo, 0).getDate();
+  const max = mo === 2 && y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : DAYS_IN_MONTH[mo]!;
+  return d <= max;
 }
 
 /** Fecha local de un Date ('YYYY-MM-DD'). */

@@ -5,7 +5,8 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
 import { Banner, Dialog, Field as FormField, Select } from '../../../ui';
-import { defaultMergeTarget, mergeCandidates, mergePreview } from '../lib/merge';
+import { settingsDefs } from '../data';
+import { defaultMergeTarget, mergeCandidates } from '../lib/merge';
 import { useRun } from '../lib/useRun';
 
 export function MergeDialog({ field, source, onClose }: { field: Field; source: FieldOption | null; onClose: () => void }) {
@@ -17,11 +18,7 @@ function MergeBody({ field, source, onClose }: { field: Field; source: FieldOpti
   const ws = useWorkspaceId();
   const { run, error, busy } = useRun();
   const candidates = mergeCandidates(field.options, source.id);
-  const similar = useCuadraQuery({
-    key: ['fields.similar', ws, field.id, source.label],
-    tables: ['field_options'],
-    fn: (c) => c.fields.similarOptions(field.id, source.label),
-  });
+  const similar = useCuadraQuery(settingsDefs.similarOptions(ws, field.id, source.label));
   const [target, setTarget] = useState<string>(() => defaultMergeTarget(candidates, []) ?? '');
   const similarData = similar.data;
   useEffect(() => {
@@ -31,11 +28,7 @@ function MergeBody({ field, source, onClose }: { field: Field; source: FieldOpti
   }, [similarData]);
 
   const targetOption = candidates.find((o) => o.id === target);
-  const preview = useCuadraQuery({
-    key: ['fields.mergePreview', ws, source.id],
-    tables: ['transactions', 'transaction_field_values', 'field_options', 'period_closings'],
-    fn: (c) => mergePreview(c, ws, source),
-  }).data;
+  const preview = useCuadraQuery(settingsDefs.mergePreview(ws, source)).data;
 
   const merge = async () => {
     if (targetOption === undefined) return;

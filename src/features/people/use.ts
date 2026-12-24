@@ -10,6 +10,7 @@ import { useGo } from '../../app/registry/navigation';
 import type { DebtSide, Id, Minor } from '../../core';
 import { t as tGlobal, useT } from '../../i18n';
 import { useUiStore } from '../../app/state/uiStore';
+import { useAmountsHidden } from '../../ui';
 import { whatsAppUrl } from './logic/people';
 import { paperWords, type PaperWords } from './paper/sheet';
 
@@ -28,10 +29,19 @@ export function usePlace(): { go: (path: string, replace?: boolean) => void; hre
   }, [ws, goTo]);
 }
 
+/** Las palabras de un papel que sale de la app: siempre con sus montos. */
 export function usePaperWords(): PaperWords {
   const t = useT();
   const currency = useCurrency();
   return useMemo(() => paperWords(t, currency), [t, currency]);
+}
+
+/** Las del papel que se mira en la pantalla: con «Esconder montos», tapadas como todo lo demás. */
+export function useScreenPaperWords(): PaperWords {
+  const t = useT();
+  const currency = useCurrency();
+  const masked = useAmountsHidden();
+  return useMemo(() => paperWords(t, currency, masked), [t, currency, masked]);
 }
 
 /** La lista de categorías y la de personas del espacio. */

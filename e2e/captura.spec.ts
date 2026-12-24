@@ -12,7 +12,7 @@ test('captura en lote con descuadre aceptado', async ({ page, colmado, mobile })
     await main.getByRole('button', { name: 'Listo' }).click();
     for (const [amount, text] of [['400', 'Fundas E2E'], ['500', 'Hielo E2E']] as const) {
       await keypad(page, amount);
-      await main.getByRole('textbox', { name: 'Concepto' }).fill(text);
+      await main.getByRole('combobox', { name: 'Concepto' }).fill(text);
       await main.getByRole('button', { name: /^Añadir línea/ }).click();
     }
     await main.getByRole('button', { name: /^Cerrar lote/ }).click();

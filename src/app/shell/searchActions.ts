@@ -38,9 +38,11 @@ export function actionsFor(hit: FoundHit, wsId: Id, known: HitKnown = {}): HitAc
     case 'contact': {
       // A un proveedor no se le fía: se le queda debiendo. Sin clase puesta, lo es aquel a quien se le compra.
       const supplier = hit.contactKind === 'supplier' || ((hit.contactKind === null || hit.contactKind === 'other') && hit.usual === 'expense');
+      // En su ficha es el botón principal de un proveedor («Anotar deuda»); a quien solo se le compra le sale tras ⋯, con el nombre largo.
+      const owe = hit.side === 'owe' || hit.contactKind === 'supplier' ? 'contacts.owe.do' : 'contacts.owe.do.long';
       const lend =
         hit.side === 'owe' || (hit.side === null && supplier)
-          ? action('owe', ShoppingBasket, 'contacts.owe.do.long', `personas/fiar?persona=${id}&lado=owe`)
+          ? action('owe', ShoppingBasket, owe, `personas/fiar?persona=${id}&lado=owe`)
           : action('charge', HandCoins, 'contacts.charge', `personas/fiar?persona=${id}`);
       // Sin nada pendiente y casi todo al contado, lo primero es anotarlo con ella ya puesta.
       const cash = hit.side === null && hit.usual !== null ? [record(`nuevo?persona=${id}&tipo=${hit.usual === 'income' ? 'entrada' : 'salida'}`)] : [];

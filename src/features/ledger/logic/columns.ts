@@ -6,6 +6,8 @@ export type Column = { key: 'seq' | 'account' | 'amount' | 'balance'; width: num
 
 const CONCEPT_MIN = 18;
 const MARK = 2.75;
+/** Lo que se ensancha la categoría, que lleva su icono delante, si sobra sitio. Nunca a costa de otra columna. */
+const CATEGORY_EXTRA = 3;
 const FIELD_WIDTH: Record<Field['type'], number> = { list: 9.5, text: 9.5, date: 7, number: 6.5, bool: 6 };
 
 export interface ColumnsInput {
@@ -34,6 +36,7 @@ export function columnsFor({ width, single, fields, filled }: ColumnsInput): Col
     fits.add(c);
     room -= c.width;
   }
+  const extra = category.length === 0 ? 0 : Math.max(0, Math.min(CATEGORY_EXTRA, room / category.length));
   const order = [...category, ...others, ...wanted.filter((c) => c.key === 'account' || c.key === 'seq'), ...wanted.filter((c) => c.key === 'amount' || c.key === 'balance')];
-  return order.filter((c) => fits.has(c));
+  return order.filter((c) => fits.has(c)).map((c) => (category.includes(c) ? { ...c, width: c.width + extra } : c));
 }

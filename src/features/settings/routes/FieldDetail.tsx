@@ -2,7 +2,7 @@
 import { SquarePen, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { OPTION_USE_TABLES, type Field, type FieldRole } from '../../../core';
+import type { Field, FieldRole } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -14,6 +14,7 @@ import { useT } from '../../../i18n';
 import { Dialog, EmptyState, ListItem, Select } from '../../../ui';
 import { Load } from '../components/Load';
 import { OptionsEditor } from '../components/OptionsEditor';
+import { settingsDefs } from '../data';
 import { APPLIES_OPTIONS, canDeleteField, findDuplicateLabel, rolesFor, valuesBefore } from '../lib/fieldRules';
 import '../settings.css';
 
@@ -40,11 +41,7 @@ function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; b
   const reversible = useReversible();
   const [deleting, setDeleting] = useState(false);
   const [required] = useSpaceSetting(field.workspaceId, 'capture.required');
-  const usage = useCuadraQuery({
-    key: ['fields.usage', field.workspaceId, field.id],
-    tables: ['fields', 'transactions', ...OPTION_USE_TABLES],
-    fn: (c) => c.fields.usage(field.id),
-  }).data;
+  const usage = useCuadraQuery(settingsDefs.fieldUsage(field.workspaceId, field.id)).data;
   const roles = rolesFor(field, fields);
   const capture = `/e/${field.workspaceId}/ajustes/anotar`;
 

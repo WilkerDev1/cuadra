@@ -1,6 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { EyeOff, Undo2 } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCategoryIn } from '../../../app/data/categories';
 import { useToday } from '../../../app/state/day';
 import { canBring, valueOf, type AccountWithBalance, type Currency, type Field, type ImportPreviewRow, type IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
@@ -50,6 +51,7 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
   const listFields = useMemo(() => fields.filter((f) => f.active && f.type === 'list').sort((a, b) => rank(a) - rank(b) || a.sortOrder - b.sortOrder), [fields]);
   const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name;
 
+  const category = useCategoryIn();
   const metaOf = (r: ImportPreviewRow): string[] => {
     // Lo que no se puede traer dice solo por qué: detrás de «No se trae», en el teléfono no cabía.
     if (r.draft === null || !canBring(r)) return r.issues.map((i) => t(issueKey(i)));
@@ -99,6 +101,7 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
               <MovementRow
                 title={row.draft.description}
                 meta={metaOf(row)}
+                category={row.transfer !== null || row.opening !== null ? null : category(row.draft.values ?? {})}
                 kind={row.transfer !== null ? 'transfer' : row.opening !== null ? 'opening' : row.draft.kind}
                 minor={row.draft.amountMinor}
                 currency={currency}

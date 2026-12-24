@@ -98,16 +98,20 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Necesitas | Usa | Regla |
 |---|---|---|
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
-| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more` |
+| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more`. Si se hace a diario (fiar), no flota: `SplitButton` junto a buscar, y solo ahí |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
-| Entró y salió, te deben y debes | `InOut` | Con `inLabel` y `outLabel` para lo segundo; `pressed` si filtra la lista de abajo |
+| Entró y salió | `InOut` | `pressed` si filtra la lista de abajo |
+| Una cifra y de qué está hecha: lo que te deben, por cuándo y de quién | `SumBand`, y dos a la par en `SumBands` | Ver §4 «Cabecera que cuenta» |
+| Lo que viene, cada cosa con su día | `Agenda` | La fecha delante. Es lo que va en `RestPanel` |
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
+| Qué días pasa algo y cuánto pesa cada uno | `DayStrip` | Ver §4 «Los días en fila» |
+| Una lista de personas, cuentas o deudas, con su cifra | `WideRow` | Ver §4 «Fila ancha» |
 | Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
 | Una lista que puede traer miles dentro de una página | `LongList` | Hasta 60 filas es una `List`; con más, solo pinta lo que se ve. No sirve dentro de una hoja |
 | Una lista larga por días | `useVirtualDays` (`app/state`) | Pinta solo lo que se ve y deja pegado el día que toca. La usan Movimientos e Historial |
-| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla |
+| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla. Con `sortBy` en la columna, tocar su cabecera ordena: la pantalla guarda el `sort` y pasa las filas por `sortRows` |
 | Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
 | Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
 | Acción normal / de poco peso | `secondary` / `ghost` | |
@@ -117,8 +121,11 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
-| Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
+| Primera vez de una pantalla | `Start` (`src/app/registry/start.tsx`) | La pantalla en blanco, que se toca, y piezas que abren el formulario ya empezado. Receta en §4, «Vacío» |
+| Hasta tres cosas | `Pieces`, `Piece` | Cada una en grande, con su dibujo y sus acciones; desde la cuarta, `List` o `Table` |
+| Renglones de libreta, escritos o en blanco | `LeafRows` | Con su columna para el dinero |
 | De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado. Si es una cosa del libro (un fijo, una deuda, una factura), su icono y su tinta salen de `thingMark` (`app/registry/marks`) |
+| De qué es una categoría | `CategoryMark` | Su icono sobre su color, el mismo en toda la app: en Anotar, en los selectores, a la cabeza de cada movimiento, en Presupuesto, Resumen y Ajustes. Sale de `categoryLook`: el nombre manda, después la clave de su plantilla y, si no se reconoce, su inicial. El color guardado siempre gana. Donde solo hay un id, `CategoryIcon` y `optionMark` (`app/data/categories`). Cuadrado blando; las personas van en círculo |
 | Qué cambió: antes y después | `ChangeLines` (`app/record`) | Lo de antes tachado, flecha, lo de ahora. Igual en la ficha y en Historial |
 | Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
 | Filtros activos | `FilterChips`, `PeriodPicker` | |
@@ -128,7 +135,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
 | Algo que la persona debe resolver | `Banner` | Uno por pantalla |
 | Explicación imprescindible | `InfoTip` | Una frase |
-| Vacío | `EmptyState` | Una frase y una acción |
+| Filtro sin resultados, o todo al día | `EmptyState` | Una línea y la salida; con `kind="clear"`, la buena noticia |
 | Espera corta / con avance | `Skeleton`, `LoadingIndicator` / `Progress` | |
 | Marcar filas | `useSelection`, y `mark={selection.mark(id)}` en la fila | Ver §4 «Marcar» |
 | Acciones sobre lo marcado | `SelectionBar` | Con la suma. Dos o tres a la vista, el resto en `more` |
@@ -146,8 +153,9 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
-| Un dibujo de un vistazo, dentro de una ficha | `Columns`, `Trend` | Sin ejes ni tabla: llenan el alto que les den. Una columna en color, las demás apagadas |
-| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
+| Un dibujo de un vistazo, dentro de una ficha | `MonthBars` con `glance`, `Trend` | Sin ejes ni tabla: llenan el alto que les den. Una columna en color, las demás apagadas; señalar una dice su monto |
+| Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y su tabla (`ProjectionTable`) va debajo, en la página |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
@@ -171,6 +179,8 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Una de pocas y fijas | `Select` | Con 8 o más trae buscador |
 | Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
 | Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
+| Las de siempre, a un toque | `Shelf` | Siete categorías con su icono, o tres cuentas con su saldo (`shape="row"`). La elegida se llena entera; la última pieza abre la lista completa |
+| Un día de esta semana | `DayShelf` | Los siete últimos, a un toque; el calendario, detrás de «Otro día» |
 | Una persona, cuando es la primera pregunta | `Combobox layout="inline" featured={4}` | Las de siempre en grande, con lo que deben. Elegida, `PersonLine` |
 | Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
 | Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
@@ -181,7 +191,7 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Cualquiera, en una fila de filtros | `Select` y `DateField` con `size="chip"` y `aria-label` | Sin `Field`. Elegido, se entinta |
 | Un campo propio del espacio | `FieldInput` | Elige la pieza por su tipo |
 
-Del `Field`: `lead`, el protagonista; `half`, media fila; `aside`, un dato breve junto al rótulo («opcional»); `help`, si sin ella se equivocarían; `error`, con qué hacer. El `id` va en el `Field`, no en el control, o el control se queda sin nombre.
+Del `Field`: `lead`, el protagonista; `half`, media fila; `aside`, un dato breve junto al rótulo («opcional») o la acción sobre el campo (`FieldAction`: «Dividir»); `help`, si sin ella se equivocarían; `error`, con qué hacer. El `id` va en el `Field`, no en el control, o el control se queda sin nombre. `FieldGroup row` pone en fila lo que vale para todo un lote.
 
 **Iconos:** Lucide, trazo por defecto, `--icon-row` en filas y botones, `--icon-nav` en la navegación. Un icono significa una sola cosa en toda la app.
 
@@ -212,13 +222,27 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 - **Mide lo que lleva:** crece en cuanto hace falta y encoge una vez, al parar de escribir. Ni en cada letra ni al ir de una fila a otra.
 - **Sin escribir:** «Lo último» y «Lo que más mueves». Libro nuevo: las maneras de anotar. Sin espacio abierto: los espacios.
 - **Al escribir:** primero lo que se llama justo así, luego tres de cada clase y «Ver los 352». Los espacios van en su grupo. «En la app», detrás de todo, es solo para pantallas y ajustes, con icono sin tinta; lo que coincide solo por otra palabra dice por cuál.
-- **Desde 1024**, al lado de la lista va la ficha de lo marcado: qué es, cuánto, qué se hace y, al pie, **sus datos dibujados**. Uno por clase: las últimas veces de un movimiento o de un fijo, los meses de una categoría, el saldo de una cuenta, de una deuda o de una persona, cuánto va de un apartado o de un san. Sin título ni leyenda; señalar una parte dice su monto. Llega el último, en un sitio que ya tenía. Sin nada que dibujar, la ficha es más baja, no más vacía. Más estrecho, esa pieza la lleva solo lo que se llama justo así, y con dibujo cuando no hay nada más debajo. El saldo de una cuenta que cambió más de 40 veces se dibuja por semanas, con hoy al final. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
+- **Desde 1024**, al lado de la lista va la ficha de lo marcado: qué es, cuánto, qué se hace y, al pie, **sus datos dibujados**. Uno por clase: las últimas veces de un movimiento o de un fijo, los meses de una categoría, el saldo de una cuenta, de una deuda o de una persona, cuánto va de un apartado o de un san. Sin título ni leyenda; señalar una parte dice su monto. Las columnas son `MonthBars` con `glance`; las de una persona van con su color (`personTint`), como su cara y su año en Personas. Llega el último, en un sitio que ya tenía. Sin nada que dibujar, la ficha es más baja, no más vacía. Más estrecho, esa pieza la lleva solo lo que se llama justo así, y con dibujo cuando no hay nada más debajo. El saldo de una cuenta que cambió más de 40 veces se dibuja por semanas, con hoy al final. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
 - **Lo que se hace** con cada cosa: cada botón se llama como en su ficha y solo sale si allí saldría (ni «Editar» en un saldo inicial o en un periodo cerrado). La primera es la que más se usa: en una tarjeta, «Pagar»; en una persona sin nada pendiente con la que casi todo es al contado, «Anotar» con ella puesta. A un proveedor (lo es por su ficha, o sin ella porque casi todo es compra) no se le fía: se le queda debiendo. «Pagado», «Llegó» o «Hecho» en un fijo sale solo si toca una sola fecha, de este mes y de monto sabido; si no, «Abrir». Dos toques son uno.
 - **Lo marcado** (donde está Enter) lleva un tono neutro, no el verde de lo elegido. Solo hay algo marcado si hay teclado.
 - **En el teléfono** ocupa la pantalla y las fichas para quedarse con una clase van al pie, junto al pulgar. Salen solo si algo se queda sin enseñar; la elegida se queda a la vista aunque no tenga nada, con «Buscar en todo». Atrás cierra.
 - **Nada encontrado** no es un callejón: lo mismo sin el trozo que sobra, anotarlo, y lo que más se mueve.
 
-**Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
+**Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Con `face`, la de una persona o un negocio: la cara y el nombre arriba y la cifra debajo. Los campos vacíos no se enseñan; si faltan varios, una sola línea los ofrece («Añadir teléfono, cédula o correo»). Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
+
+**Cabecera que cuenta.** Lo que la pantalla sabe, dibujado con sus datos: `SumBand` es una cifra, una banda repartida y, debajo, cada parte con su nombre y su suma. **El color dice cuánto urge** (`late`, `now`, `next`, y rayado `open`, lo que no tiene fecha) y **la marca dice de quién es**; no se cruzan. `note` nombra la mayor parte solo si de verdad pesa (más de un tercio) y lleva a su ficha. Tocar la cifra o una parte filtra la lista, y **las filas que quedan suman esa cifra**; tocar otra vez lo quita. En el teléfono las partes salen al tocar su cifra. Lo que no se distinguiría en la banda va junto y sin marca. Las partes llegan sumadas del núcleo. Lo que va a plazos se parte: la próxima cuota, en su día; las demás, en `plan`. Si la pantalla tiene un dibujo que cuenta más que la banda, va en `drawing`: en Facturas, los días que lleva esperando cada papel frente a lo que suelen tardar en pagar. El dibujo repite lo que dicen las cifras o la lista, así que el lector se lo salta.
+
+**La rueda del san.** `Wheel` (`features/sans`): cada número en su ángulo, en el centro quién cobra ahora y, si lo lleva uno mismo, un punto por quien ya puso. Los de más de 24 van en fila. Sale en la pieza y en la ficha; las rondas, con palabras, en la lista.
+
+**Los días en fila.** `DayStrip` enseña un día detrás de otro. **El relleno dice cuánto sale** al lado del día que más; **el color, cuánto urge** (los de `SumBand`); **las caras, de qué es**, la que más pesa delante. El día de cobro va entero en verde con su flecha y el resuelto, con su visto. Se abre en lo atrasado de hace poco o en hoy. Tocar un día cambia la cifra de arriba por la suya y deja abajo solo lo de ese día; tocarlo otra vez lo suelta. Un día sin nada no se toca. Es una sola parada del tabulador: dentro, flechas, Inicio y Fin.
+
+**Agenda y Proyección no se repiten.** La Agenda dice qué sale, qué día y si ya se pagó; la Proyección, hasta dónde baja el saldo y qué pasaría si se mueve algo. El camino del saldo solo se dibuja en Proyección, y la losa de Por venir es la suya. «Saldo» es lo que hay en total al acabar un día; «Te queda», lo que se puede gastar hasta cobrar: es de Inicio y de «Hasta que cobres», y la Agenda solo enlaza ahí. La cifra de la Agenda es la suma de las filas que se ven debajo.
+
+**Fila ancha.** `WideRow` es la fila de toda lista que se mira en ancho. `lead` es obligatorio: se reconoce sin leer (`PersonMark`, `TintMark`, el logotipo). `cells`, hasta tres datos, los mismos y en el mismo orden en todas las filas: en el teléfono van bajo el nombre y con sitio cada uno en su columna. Un dato que falta se pasa vacío y guarda su sitio; con `wide`, en el teléfono no sale. `minor`, su cifra; `action`, un solo botón, el de casi siempre. El nombre no se corta en ancho y, con letra grande o siete cifras, se queda con la línea entera y la cifra baja. No se ponen dos `WideRow` con formas distintas en la misma lista.
+
+**Lista y ficha a la vez.** Desde 1280 px la ficha se abre al lado. Sin nada elegido, ese sitio es de `RestPanel` (`app/registry/inspector`): lo que toca hoy en esa pantalla, nunca una explicación ni un hueco. Se aparta solo cuando se abre una ficha y no existe en pantallas menores: lo que dice tiene que estar también en la lista, o ir en la propia página (`inline`).
+
+**La tabla, a un toque.** Quien lleva la contabilidad quiere la lista entera en columnas: un icono en `PageHeader actions` cambia de lista a tabla (`?vista=tabla`), ordenable y con `ExportButton`. Es la misma lista, no otra pantalla: busca igual y su pie suma lo mismo que la cabecera.
 
 **Marcar.** Con ratón, la casilla sale al pasar por encima, donde estaba el distintivo; con el dedo, al mantener pulsado; con teclado, `X`. Desde ahí tocar la fila marca. `SelectionBar` ocupa el sitio de «Anotar». Con todo lo cargado marcado y más en el filtro, ofrece el resto en una línea: `selection.target(filter)` da entonces el filtro y no una lista de ids. Esc o Atrás sueltan la selección antes de salir de la pantalla.
 
@@ -276,7 +300,7 @@ En un formulario no van: campos fuera de un `FieldGroup`; un `<select>` o una fe
 
 En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/helpers.ts`: ni `Select` ni `DateField` son del sistema.
 
-**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono, el monto, las teclas y el botón de guardar no salen de la vista. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono es un papel, un estante y las teclas: el papel dice lo que se va a guardar (concepto, cuenta, fecha, foto), y tocar una de sus partes cambia el estante, no la pantalla. El monto, las teclas y el botón de guardar no salen de la vista. Los tipos van en la barra de la hoja (`SheetBar`), en el sitio del título. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
 
 **Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
 
@@ -288,7 +312,24 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 
 **Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
 
-**Vacío.** `EmptyState variant="first-use"` con una frase y la acción que lo llena. Con filtros, `no-results` y «Quitar filtros».
+**Vacío, y casi vacío.** Hay tres vacíos y no se parecen. Ninguno explica la pantalla.
+
+1. *Primera vez.* **La pantalla en blanco es la misma de siempre, sin escribir, y se toca.** Movimientos es la hoja donde se escribe; Fijos, el mes donde se señala el día; un san, sus diez números; Facturas, el papel del negocio; Personas, sus dos mitades; Inicio, la pizarra con un hueco por cuenta. Al lado o debajo, de tres a seis piezas para lo demás.
+   - Se monta con `Start` (`src/app/registry/start.tsx`): `ask` es una pregunta corta cuyas respuestas son las piezas («¿Qué pagas todos los meses?»); cada `item` lleva icono, `tint`, una o dos palabras y `to`, la ruta del formulario **ya empezado** (`?cual=luz`, `?lado=owed`). El dibujo va en `lead`: algo que se toca por partes, o `StartLead` si entero abre una sola cosa. `leadLast` si nombrar es más rápido que señalar.
+   - Una pieza lleva a algo que existe en ese espacio: `module` la quita con el módulo apagado, y el orden y las palabras salen de `templateId` (en un negocio se fía y se vende; en una casa se presta y entra).
+   - `said` es lo mismo sin invitar («Ningún fijo»). `Start` lo pone solo con los montos escondidos, el aparato prestado o el espacio archivado.
+   - El dibujo es del mundo de Cuadra y se hace con lo mismo que lleva la pantalla llena (`LeafRows`, `PaperView`, el calendario). Nada de ilustraciones, consejos ni frases de ánimo.
+   - **Lo que se llena solo** (Resumen, Libros, un informe) no ofrece crear: su hoja en blanco, con sus columnas o sus renglones, y como mucho dos piezas que dicen por dónde entra («Anotar algo», «Traer del banco»). Si solo está en blanco por las fechas, «Ver todas las fechas», y únicamente cuando allí hay algo.
+2. *Con este filtro no hay.* `EmptyState message action`: una línea y lo que se toca para salir, con la palabra exacta («Quitar filtros», «Ver todos»). El filtro sigue a la vista.
+3. *Todo al día.* `EmptyState kind="clear"`: en bosque, con la marca y el subrayado, en el sitio de la pieza protagonista. Debajo, lo siguiente que viene. Solo si de verdad no queda nada: lo pospuesto no cuenta como hecho.
+
+**Pocos** es hasta tres (`FEW`). Lo que hay se enseña entero y en grande, nunca con relleno:
+   - Cada cosa va en su `Piece`: distintivo, nombre, cifra, dos o tres datos cortos, **el mismo dibujo del vacío ya escrito** (`drawing`) y sus acciones a la vista. Una sola ocupa el ancho; dos o tres, a la par.
+   - Con una sola no hay total: la cifra grande de la pantalla sobra, porque sería la misma. Los filtros, la búsqueda y los segmentos esperan a que haya qué filtrar.
+   - Sin nada con qué comparar no hay gráfica ni «más que el mes pasado».
+   - Debajo, `Start more` con «¿Qué más?» y hasta cuatro piezas de lo que aún falta. Lo ya puesto no se ofrece.
+
+**Para todos:** el botón de crear de la cabecera no sale mientras se lee ni con la pantalla en blanco (las piezas ya lo hacen), y hasta que llegan los datos no se pinta ni el vacío ni la lista: un vacío que parpadea miente. En las pruebas, los tres estados: nada, uno y muchos.
 
 **Error.** Se queda lo que ya se veía. `Banner tone="error"` con qué pasó y un botón para seguir. Si falló una acción, un aviso con «Reintentar».
 
@@ -335,7 +376,7 @@ nav: [
 
 **Moverse por código:** `const go = useGo(); go(resolveTo('workspace', 'cuentas', wsId))`, de `app/registry/navigation` y `app/registry/links`. `useNavigate` a secas pierde la transición y el camino de vuelta: una prueba (`architecture.test.ts`) lo impide en las features. Un enlace es `<Link viewTransition>`.
 
-**Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`).
+**Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`). **Sin nada elegido:** `RestPanel`, del mismo sitio (§4).
 
 **Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. En una lista que se despacha (`accept`), además: las flechas recorren, `Enter` acepta, `E` empareja, `X` marca o deja fuera y `Z` deshace lo último. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
 

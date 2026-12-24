@@ -8,7 +8,7 @@ export const feature: FeatureModule = {
   routes: [
     { path: 'personas/sanes', scope: 'workspace', titleKey: 'sans.title', lazy: () => import('./routes/Sans') },
     { path: 'personas/sanes/nuevo', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'sans.new', lazy: () => import('./routes/NewSan') },
-    { path: 'personas/sanes/:sanId', scope: 'workspace', titleKey: 'sans.one', fab: false, lazy: () => import('./routes/San') },
+    { path: 'personas/sanes/:sanId', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', behind: 'personas/sanes', titleKey: 'sans.one', lazy: () => import('./routes/San') },
     { path: 'personas/sanes/:sanId/ronda/:round', scope: 'workspace', presentation: 'sheet', sheetHeight: 'tall', titleKey: 'sans.round', lazy: () => import('./routes/Round') },
     { path: 'personas/sanes/:sanId/numeros', scope: 'workspace', presentation: 'sheet', sheetHeight: 'tall', titleKey: 'sans.numbers', lazy: () => import('./routes/Numbers') },
   ],

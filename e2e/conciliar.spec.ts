@@ -1,8 +1,9 @@
 // Conciliar: con el archivo del banco, de la línea que falta a terminar y reabrir; y a mano, marcando lo que ya pasó.
+// Pasa por: cuentas/x/conciliar, conciliaciones/x, conciliaciones/x/emparejar/x
 import type { Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { expect, go, minorOf, test } from './fixtures';
-import { choose, chooseItem, sheet } from './helpers';
+import { choose, chooseItem, concept, sheet } from './helpers';
 
 const typed = (minor: number) => (minor / 100).toFixed(2);
 /** Hoy, dd/mm/aaaa, con la zona fija de las pruebas. */
@@ -174,8 +175,8 @@ test('lo emparejado a mano entra en la misma cola: Z deshace eso, no lo anterior
   await go(page, `/e/${ws}/nuevo?tipo=salida&cuenta=${account}`);
   const form = sheet(page, mobile, 'Nuevo movimiento');
   await form.getByRole('textbox', { name: 'Monto' }).fill('1234.56');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Pago suelto');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await concept(form).fill('Pago suelto');
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, desk);
   await missing(page, 3);
@@ -222,8 +223,8 @@ test('un movimiento que el banco pasó en catorce líneas se empareja con todas'
   await go(page, `/e/${ws}/nuevo?tipo=salida&cuenta=${account}`);
   const form = sheet(page, mobile, 'Nuevo movimiento');
   await form.getByRole('textbox', { name: 'Monto' }).fill('1414');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Seguro del local');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await concept(form).fill('Seguro del local');
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, desk);
   await missing(page, 14);
