@@ -51,6 +51,10 @@ export interface AgentProposal {
   group: Id | null;
 }
 
+export interface AgentEntered extends AgentProposal {
+  undone: boolean;
+}
+
 export type AgentProposalReview =
   /** `changed`: las que ya no salen como cuando se propusieron. `print` es lo que se le pasa a `accept`. */
   | { status: 'ready'; print: string; preview: AgentProposalPreview; changed: Id[] }
@@ -94,6 +98,10 @@ export interface AgentProposalsService {
   /** `print`: el de `review`, lo que la persona está viendo. */
   accept(ids: readonly Id[], print: string): Promise<AgentProposalAccept>;
   discard(ids: readonly Id[]): Promise<void>;
+  /** Vuelven a esperar las que se descartaron, si no han caducado: es el «Deshacer» de descartar. */
+  restore(ids: readonly Id[]): Promise<void>;
+  /** Lo que entró solo después de `since` y sigue en pie o ya se deshizo (`undone`), de lo más nuevo a lo más viejo. */
+  entered(workspaceId: Id, opts?: { since?: Timestamp | null }): Promise<AgentEntered[]>;
   // ── Para quien escribe por una IA (core/agent/write.ts) ──
   save(input: NewAgentProposal): Promise<Id>;
   /** Para apuntar lo que entra solo en la misma transacción que lo guarda: `also` de compose. */
@@ -274,6 +282,22 @@ export function createAgentProposalsService(deps: CoreDeps, compose: Compose<Ser
           ctx.touch('agent_proposals');
         });
       }
+    },
+    async restore(ids) {
+      const rows = (await rowsOf(ids)).filter((r) => r.status === 'discarded');
+      for (const workspaceId of new Set(rows.map((r) => r.workspace_id))) {
+        await mutate(deps, workspaceId, 'proposals.restore', async (ctx) => {
+          await ctx.tx.run("UPDATE agent_proposals SET status = 'pending', decided_at = NULL WHERE workspace_id = ? AND status = 'discarded' AND id IN (SELECT value FROM json_each(?))", [workspaceId, JSON.stringify(ids)]);
+          ctx.touch('agent_proposals');
+        });
+      }
+    },
+    async entered(workspaceId, { since = null } = {}) {
+      return readTx(deps, async (tx) => {
+        const rows = await tx.all<Row>("SELECT * FROM agent_proposals WHERE workspace_id = ? AND status = 'entered' AND created_at > ? ORDER BY created_at DESC, id DESC", [workspaceId, since ?? '']);
+        const undone = await undoneGroups(tx, workspaceId, rows.flatMap((r) => r.group_id ?? []));
+        return rows.map((r) => ({ ...toProposal(r), undone: r.group_id !== null && undone.has(r.group_id) }));
+      });
     },
 
     async save(input) {

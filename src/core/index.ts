@@ -304,7 +304,7 @@ export type { AgentLink, AgentProgram, AgentRefusal, AgentTerminal, AgentWritten
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
 export type { Also, BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference, WrittenMovement } from './compose';
 export type { Level, Verdict, Why } from './agent/decide';
-export type { AgentProposal, AgentProposalAccept, AgentProposalPreview, AgentProposalReview, AgentProposalStatus, AgentProposalsService } from './services/proposals';
+export type { AgentEntered, AgentProposal, AgentProposalAccept, AgentProposalPreview, AgentProposalReview, AgentProposalStatus, AgentProposalsService } from './services/proposals';
 export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
 export { err, ok, type Result } from './result';
 export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type MoneyParseOptions } from './money';
