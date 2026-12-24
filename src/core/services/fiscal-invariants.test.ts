@@ -281,6 +281,17 @@ class Book {
     await profile({ regime: 'ordinary' }, `${shiftMonth(gap, 1)}-01`);
     await profile({ paysAbroad: true });
     await profile({ paysAbroad: null });
+    // Con enero cerrado, tocar el principio no puede mover lo que enero decía.
+    await c.closings.close(k.ws, { throughDate: '2026-01-31' });
+    this.closed = await this.readClosed();
+    try {
+      await profile({ since: '2026-01', openingCreditMinor: 77_777 });
+    } catch (e) {
+      if (!isDomainError(e) || !REFUSED.includes(e.code)) throw e;
+    }
+    await this.checkClosed('el principio, con enero cerrado');
+    await c.closings.reopen((await c.closings.current(k.ws))!.id, 'Prueba');
+    this.closed = [];
   }
 
   /** Lo que decían los meses cerrados. Solo lo mueven estas, y se vuelve a leer después de cada una. */
