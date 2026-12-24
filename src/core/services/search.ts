@@ -39,7 +39,8 @@ interface Base {
 export type SearchHit = Base &
   (
     | { kind: 'transaction'; txKind: TxKind; direction: Direction; account: string; counterAccount: string | null; category: string | null }
-    | { kind: 'contact'; owedMinor: Minor; oweMinor: Minor; contactKind: ContactKind | null }
+    /** `since`: desde cuándo está lo que falta del lado que se dice (el que debe; si no, al que se le debe). */
+    | { kind: 'contact'; owedMinor: Minor; oweMinor: Minor; since: IsoDate | null; contactKind: ContactKind | null }
     | { kind: 'account'; accountType: AccountType }
     | { kind: 'invoice'; docKind: InvoiceKind; number: number | null; contact: string | null; invoiceState: InvoiceState; pendingMinor: Minor }
     | { kind: 'debt'; side: DebtSide; overdueMinor: Minor; settled: boolean }
@@ -188,16 +189,18 @@ export function createSearchService(deps: CoreDeps): SearchService {
       state: r.off === null ? 'active' : 'archived',
       async finish(exec) {
         ledgers ??= loadLedgers(exec, { workspaceId: scope.workspaceId }, { open: true });
-        let owedMinor = 0;
-        let oweMinor = 0;
+        const sum: Record<DebtSide, { minor: Minor; since: IsoDate | null }> = { owed: { minor: 0, since: null }, owe: { minor: 0, since: null } };
         for (const l of (await ledgers).values()) {
           if (l.contactId !== r.id) continue;
-          const { pendingMinor } = duesOf(l, scope.today);
-          if (l.side === 'owed') owedMinor = Money.add(owedMinor, pendingMinor);
-          else oweMinor = Money.add(oweMinor, pendingMinor);
+          const side = sum[l.side];
+          side.minor = Money.add(side.minor, duesOf(l, scope.today).pendingMinor);
+          for (const c of l.charges) if ((l.settlement.pending.get(c.id) ?? 0) > 0 && (side.since === null || c.date < side.since)) side.since = c.date;
         }
-        const amountMinor = owedMinor > 0 ? owedMinor : oweMinor > 0 ? oweMinor : null;
-        return { kind: 'contact', id: r.id, title: r.label, date: null, amountMinor, state: this.state, owedMinor, oweMinor, contactKind: r.kind };
+        const shown = sum.owed.minor > 0 ? sum.owed : sum.owe.minor > 0 ? sum.owe : null;
+        return {
+          kind: 'contact', id: r.id, title: r.label, date: null, amountMinor: shown?.minor ?? null, state: this.state,
+          owedMinor: sum.owed.minor, oweMinor: sum.owe.minor, since: shown?.since ?? null, contactKind: r.kind,
+        };
       },
     }));
   }

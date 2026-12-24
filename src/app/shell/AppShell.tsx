@@ -22,6 +22,7 @@ import { ShellChrome } from './ShellChrome';
 import { SkipLink } from './SkipLink';
 import { TopBar } from './TopBar';
 import { useRouteEffects } from './useRouteEffects';
+import { useRememberOpened } from '../data/recent';
 import { useSpaceAccent } from './useSpaceAccent';
 import './shell.css';
 
@@ -34,6 +35,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const t = useT();
   const { wsId = '' } = useParams();
   const location = useLocation();
+  useRememberOpened(location.pathname);
   const matches = useMatches();
   const outlet = useOutlet();
   const navigationType = useNavigationType();
