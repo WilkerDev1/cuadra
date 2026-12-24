@@ -1,5 +1,6 @@
 // Lo contrario de tablesRead: qué tablas cambia de verdad cada guardado. Una que no vaya en el evento (`ctx.touch`)
 // deja en pantalla lo de antes. `setup.ts` lo pone en todas las pruebas: ninguna tiene que pedirlo.
+import { expect } from 'vitest';
 import type { ChangeEvent, TableName } from '../core/events';
 import type { SqlDriver, SqlExecutor, SqlStep } from '../core/ports';
 
@@ -48,6 +49,8 @@ export function takeUnannounced(): string[] {
 }
 
 export function watchWrites(driver: SqlDriver, known: readonly string[]): void {
+  // Las de rendimiento miden el producto, sin el vigilante encima.
+  if (expect.getState().testPath?.endsWith('.perf.test.ts') === true) return;
   tables = new Set(known);
   const pending = new Set<string>();
   watched.push(pending);

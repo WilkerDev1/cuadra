@@ -77,7 +77,8 @@ describe('definiciones de consultas', () => {
       expect(TX_TABLES).toContain(table);
     }
     expect(queryDefs.workspaces().tables).toEqual(expect.arrayContaining(['workspaces', 'accounts', 'transactions']));
-    expect(queryDefs.views('w', 'summary').tables).toEqual(['saved_views']);
+    // Cada vista guardada se presenta mirando los campos: apagar uno la deja rota, y eso hay que volver a leerlo.
+    expect(queryDefs.views('w', 'summary').tables).toEqual(expect.arrayContaining(['saved_views', 'fields', 'field_options']));
     expect(queryDefs.audit('w', {}).tables).toEqual(['audit_log']);
     // Lo pendiente cambia con un ajuste (respaldo, verificación), un fijo, una deuda o una revisión.
     expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves', 'card_terms']));

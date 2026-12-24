@@ -1,14 +1,14 @@
 // Lo que Cierres lee. El repaso del mes mira casi todo lo que puede quedar pendiente.
-import { def } from '../../app/data/queryDefs';
+import { CLOSING_TABLES, def, LINKED_TABLES, tablesOf, TX_TABLES } from '../../app/data/queryDefs';
 import type { Id, IsoDate } from '../../core';
 
 export const closingDefs = {
-  list: (ws: Id) => def(['closings.list', ws], ['period_closings'], (c) => c.closings.list(ws)),
+  list: (ws: Id) => def(['closings.list', ws], CLOSING_TABLES, (c) => c.closings.list(ws)),
   /** `through` null: todavía no se sabe hasta cuándo (la consulta va apagada). */
   review: (ws: Id, through: IsoDate | null) =>
     def(
       ['monthClose.review', ws, through],
-      ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts', 'schedules', 'filings', 'vouchers', 'voucher_links', 'debt_entries'],
+      tablesOf(TX_TABLES, LINKED_TABLES, 'option_fiscal', 'audit_log', 'period_closings', 'questions', 'signal_reviews', 'schedules', 'schedule_field_values', 'filings', 'fiscal_profiles', 'debts', 'invoices'),
       (c) => c.monthClose.review(ws, through!),
     ),
 };

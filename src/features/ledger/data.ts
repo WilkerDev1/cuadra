@@ -5,7 +5,7 @@ import { reportToSheets, transactionsToSheet, type Account, type Batch, type Bul
 import { useCuadra } from '../../app/data/CuadraProvider';
 import type { ExportSource } from '../../app/data/ExportButton';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
-import { def, TX_TABLES } from '../../app/data/queryDefs';
+import { def, filteredTables, LINKED_TABLES, PEOPLE_TABLES, tablesOf, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useReversible } from '../../app/data/useReversible';
 import { useToday } from '../../app/state/day';
@@ -106,14 +106,14 @@ export function useExportSource() {
 export const ledgerDefs = {
   /** Los demás del mismo concepto que todavía no tienen la categoría de este. */
   similar: (ws: Id, txId: Id, fieldId: Id | undefined, value: FieldValue | undefined) =>
-    def(['bulk.similar', ws, txId, fieldId ?? '', value ?? null], [...TX_TABLES, 'period_closings'], (c) => c.bulk.similar(txId, fieldId!)),
+    def(['bulk.similar', ws, txId, fieldId ?? '', value ?? null], tablesOf(TX_TABLES, 'debt_entries', 'invoice_payments', 'invoices', 'period_closings', 'audit_log'), (c) => c.bulk.similar(txId, fieldId!)),
   /** Lo preguntado sobre un movimiento. */
-  asked: (ws: Id, txId: Id) => def(['questions.list', ws, txId], ['questions', 'question_items'], (c) => c.questions.list(ws, { state: 'all', transactionId: txId })),
+  asked: (ws: Id, txId: Id) => def(['questions.list', ws, txId], ['questions', 'question_items', 'transactions'], (c) => c.questions.list(ws, { state: 'all', transactionId: txId })),
   /** Qué pasaría al cambiar en bloque lo marcado, sin cambiar nada. */
   bulkPreview: (ws: Id, select: BulkSelection, call: BulkCall, reconciled: boolean) =>
-    def(['bulk.preview', ws, select, call, reconciled], [...TX_TABLES, 'period_closings', 'statements'], async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
+    def(['bulk.preview', ws, select, call, reconciled], tablesOf('filter' in select ? filteredTables(select.filter) : TX_TABLES, LINKED_TABLES, 'debts', 'invoices', 'period_closings'), async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
   filterNames: (ws: Id, { taxIds = [], debtId, invoiceId, scheduleId, batchId }: TxFilter) =>
-    def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], ['taxes', 'debts', 'invoices', 'schedules', 'batches', 'field_options'], async (c) => {
+    def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], tablesOf(PEOPLE_TABLES, 'batches', 'schedule_occurrences'), async (c) => {
       const found = new Map<string, string>();
       // Un enlace viejo puede traer un id que ya no está: ese se queda sin nombre.
       const add = async (id: Id | undefined, read: (id: Id) => Promise<string | null>) => {
@@ -127,7 +127,7 @@ export const ledgerDefs = {
       await add(batchId, async (id) => (await c.batches.get(id)).label);
       return found;
     }),
-  batches: (ws: Id) => def<Batch[]>(['ledger.batches', ws], ['batches', 'transactions'], (c) => c.batches.list(ws, { limit: 1000 })),
+  batches: (ws: Id) => def<Batch[]>(['ledger.batches', ws], ['batches', 'transactions', 'transaction_groups'], (c) => c.batches.list(ws, { limit: 1000 })),
   batch: (ws: Id, id: Id) => def<Batch>(['ledger.batch', ws, id], [...TX_TABLES], (c) => c.batches.get(id)),
 };
 
