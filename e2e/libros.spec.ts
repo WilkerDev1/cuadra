@@ -10,7 +10,7 @@ test('de la cifra al movimiento y de vuelta, con el mismo periodo', async ({ pag
   const main = books(page);
   await expect(main.getByRole('heading', { name: 'Resultados' })).toBeVisible();
   // En ancho es la tabla del contador; en el teléfono, una lista. La cifra es la misma.
-  const row = mobile ? main.getByRole('link', { name: /^Ventas/ }).first() : main.getByRole('row', { name: /Ventas/ }).first();
+  const row = mobile ? main.getByRole('list', { name: 'Resultados' }).getByRole('link', { name: /^Ventas/ }).first() : main.getByRole('row', { name: /Ventas/ }).first();
   const figure = mobile ? row : row.getByRole('cell').last();
   await expect(figure).toContainText(/\d\.\d{2}/);
   const sales = minorOf(await figure.innerText());
@@ -81,5 +81,21 @@ test('una categoría cambia de cuenta y se deshace; los libros siguen cuadrando'
   await page.getByRole('button', { name: 'Deshacer' }).click();
   await expect(rent).toHaveValue(before);
   await go(page, `/e/${colmado}/libros?libro=balanza`);
-  await expect(main.getByText('El debe y el haber suman lo mismo.')).toBeVisible();
+  await expect(main.getByRole('region', { name: 'Balanza' }).getByText('Cuadra', { exact: true })).toBeVisible();
+});
+
+test('de un libro a otro por el mismo sitio, y del sello a la balanza', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/libros?periodo=last_month`);
+  const main = books(page);
+  await main.getByRole('radio', { name: /^Corregir/ }).click();
+  await expect(main.getByRole('heading', { name: 'Por revisar' })).toBeVisible();
+  await main.getByRole('link', { name: 'Catálogo de cuentas' }).click();
+  await expect(main.getByRole('heading', { name: 'Catálogo de cuentas' })).toBeVisible();
+  await main.getByRole('radio', { name: 'Entregar' }).click();
+  await expect(main.getByRole('link', { name: /^Balance general/ })).toContainText(/\d\.\d{2}/);
+  await main.getByRole('radio', { name: 'Mirar' }).click();
+  // El periodo no se pierde por el camino.
+  await expect(page).toHaveURL(/periodo=last_month/);
+  await main.getByRole('link', { name: 'Cuadra', exact: true }).click();
+  await expect(main.getByRole('heading', { name: 'Balanza' })).toBeVisible();
 });

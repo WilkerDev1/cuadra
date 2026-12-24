@@ -13,7 +13,7 @@ import { AmountText, Button, EmptyState, FEW, LeafRows, List, ListItem, Piece, P
 import { booksDefs, useBook, type Range } from '../data';
 import { templatesFor, type AdjustTemplateId } from '../model';
 import { postable } from './AccountPicker';
-import { Failed, Frame } from './Frame';
+import { BookCreate, Failed } from './Frame';
 
 const TILE: Record<AdjustTemplateId, { icon: typeof Plus; tint: Tint; module?: 'taxes' }> = {
   depreciacion: { icon: TrendingDown, tint: 6 },
@@ -92,13 +92,9 @@ export function Adjustments({ range }: { range: Range }) {
   const tiles = useTiles(postable(catalog));
   const blank = resolveTo('workspace', 'asientos/nuevo', ws);
   const rows = query.data;
-  const add = (
-    <Button variant="filled" icon={Plus} onClick={() => go(blank)}>
-      {t('books.adjust.new')}
-    </Button>
-  );
   return (
-    <Frame book="adjustments" action={rows === undefined || rows.length === 0 ? null : add}>
+    <>
+      {rows === undefined || rows.length === 0 ? null : <BookCreate create={{ label: t('books.adjust.new'), short: t('books.adjust.newShort'), onSelect: () => go(blank) }} />}
       {query.isError ? (
         <Failed retry={() => void query.refetch()} />
       ) : rows === undefined || ever === undefined || catalog === undefined ? (
@@ -137,6 +133,6 @@ export function Adjustments({ range }: { range: Range }) {
           })}
         </List>
       )}
-    </Frame>
+    </>
   );
 }

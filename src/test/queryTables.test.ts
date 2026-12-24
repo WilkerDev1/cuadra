@@ -375,6 +375,7 @@ function casesFor(): Cases {
       check: each((w) => booksDefs.check(w.id, YEAR)),
       catalog: each((w) => booksDefs.catalog(w.id)),
       links: each((w) => booksDefs.links(w.id)),
+      issued: each((w) => booksDefs.issued(w.id)),
       closed: each((w) => booksDefs.closed(w.id)),
       adjustments: each((w) => booksDefs.adjustments(w.id, YEAR)),
       adjustment: each((w) => w.adjustments.map((id) => booksDefs.adjustment(w.id, id))),
@@ -446,6 +447,7 @@ function casesFor(): Cases {
     workspacesDefs: { portfolio: [workspacesDefs.portfolio(MONTH)] },
     reportsDefs: {
       build: each((w) => (['summary', 'detailed'] as const).map((form) => reportsDefs.build(w.id, k.cuadra.reports.preset(form, YEAR)))),
+      issued: each((w) => [reportsDefs.issued(w.id)]),
     },
     auditDefs: { history: each((w) => auditDefs.history(w.id, {}, 50)) },
     connectionDefs: { list: [connectionDefs.list()], outgoing: [connectionDefs.outgoing(connected)] },

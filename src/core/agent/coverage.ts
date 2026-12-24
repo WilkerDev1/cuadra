@@ -428,6 +428,7 @@ export const COVERAGE = {
     ensureSealed: fuera('La cadena del historial la cuida la app.'),
     verify: pantalla('Verificar el libro entero es largo y su resultado lo mira la persona.'),
     issueCode: pantalla('El código de verificación va en un papel que se entrega.'),
+    issued: pantalla('Qué papeles ya se entregaron se ve en Informes y en Libros, junto a cada uno.'),
     verifyCode: pantalla('Verificar el libro entero es largo y su resultado lo mira la persona.'),
   },
   closings: {

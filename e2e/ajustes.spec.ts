@@ -266,6 +266,26 @@ test('módulos: un perfil de partida enseña qué cambia, lo aplica de una vez y
   await expect(main(page).getByRole('switch', { name: 'Facturas' })).toBeChecked();
 });
 
+test('un interruptor se queda como se deja mientras se guarda', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/modulos`);
+  const invoices = main(page).getByRole('switch', { name: 'Facturas' });
+  await expect(invoices).toBeChecked();
+  // Cuadro a cuadro desde que se toca: el control va atado al dato, y volvía a como estaba hasta que llegaba el nuevo.
+  const seen = await invoices.evaluate(async (el: HTMLInputElement) => {
+    const states: boolean[] = [];
+    el.click();
+    const until = performance.now() + 800;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      states.push(el.checked);
+    }
+    return states;
+  });
+  expect(new Set(seen)).toEqual(new Set([false]));
+  await page.reload();
+  await expect(invoices).not.toBeChecked();
+});
+
 test('inicio, barra y anotar se ordenan sobre su miniatura con el teclado, y «Como venía» lo deshace', async ({ page, colmado }) => {
   const restore = () => page.getByRole('button', { name: 'Como venía' }); // En el teléfono va arriba, fuera de la página.
 

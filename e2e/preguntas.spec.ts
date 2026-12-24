@@ -9,15 +9,22 @@ test('preguntar por un movimiento, contestar, cerrar y reabrir', async ({ page, 
   const none = page.getByText('Ninguna pregunta');
   const pick = page.getByRole('button', { name: 'Preguntar por un movimiento' });
 
-  // Sin ninguna no hay pestaña. Donde nadie revisa el libro, su dirección abre y no ofrece lo que no se puede hacer.
+  // Sin ninguna no hay pestaña, pero su dirección abre y, en un negocio, dice por dónde se empieza.
   await go(page, `/e/${colmado}/cierres`);
   await expect(page.getByRole('link', { name: 'Señales', exact: true })).toBeVisible();
   await expect(tab).toHaveCount(0);
   await go(page, `/e/${colmado}/preguntas`);
   await expect(none).toBeVisible();
+  await expect(pick).toBeVisible();
+
+  // En el libro de la casa no hay a quién preguntar.
+  await allBooks(page);
+  await page.getByRole('main').getByRole('link', { name: /^Mis finanzas/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /Mis finanzas/ })).toBeVisible();
+  await go(page, `/e/${wsFromUrl(page)}/preguntas`);
+  await expect(none).toBeVisible();
   await expect(pick).toHaveCount(0);
 
-  // En un negocio que declara sí se pregunta.
   await allBooks(page);
   await page.getByRole('main').getByRole('link', { name: /^Estudio Creativo Brisa/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: /Estudio Creativo Brisa/ })).toBeVisible();

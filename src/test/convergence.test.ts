@@ -74,7 +74,6 @@ describe('funciones', () => {
     notices: ['rings'],
     questions: ['counts', 'get'],
     reconciliation: ['status'],
-    reports: ['issueCode'],
     reviews: ['copies'],
     sans: ['totals', 'update'],
     schedules: ['linkCandidates', 'skipMany'],

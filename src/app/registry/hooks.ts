@@ -5,6 +5,7 @@ import { useCuadra } from '../data/CuadraProvider';
 import { useOptionalWorkspaceId, useSpaceProfile, useWorkspace, useWorkspaceId } from '../data/hooks';
 import type { SpaceChoices } from '../data/spaceProfile';
 import { queryDefs } from '../data/queryDefs';
+import { useAsked } from '../data/useAsked';
 import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useReversible, type Undo } from '../data/useReversible';
 import { features } from './collect';
@@ -187,6 +188,16 @@ export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Prom
       reversible(() => write((own) => modulePatch(id, on, own)), { key: on ? 'common.module.activated' : 'common.module.removed', params: { name: t(moduleDef(id).labelKey) } }),
     [write, reversible],
   );
+}
+
+/** El interruptor de un módulo: `[encendido, poner]`. Se queda como lo dejaste mientras se guarda. */
+export function useModuleSwitch({ id, on }: { id: ModuleId; on: boolean }, wsId?: string): readonly [boolean, (on: boolean) => void] {
+  const set = useSetModule(wsId);
+  const routeId = useOptionalWorkspaceId();
+  const space = wsId ?? routeId;
+  const { refetch } = useCuadraQuery({ ...queryDefs.spaceProfile(space ?? ''), enabled: space !== undefined });
+  const asked = useAsked((_: ModuleId, next: boolean) => set(id, next), refetch);
+  return [asked.shown(id, on), (next) => void asked.ask(id, next)];
 }
 
 /** La pantalla de bloqueo registrada por la feature de autenticación, o `null` si nadie la registró. */

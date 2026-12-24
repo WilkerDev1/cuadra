@@ -6,6 +6,7 @@ import { useOptionalWorkspaceId, useSetting, useWorkspaces } from '../data/hooks
 import { errorMessage } from '../data/errorMessage';
 import { t } from '../../i18n';
 import { queryDefs } from '../data/queryDefs';
+import { useAsked } from '../data/useAsked';
 import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useReversible, type Undo } from '../data/useReversible';
 import { useUiStore } from '../state/uiStore';
@@ -25,29 +26,31 @@ export const settingsHome = (wsId: Id | undefined): string => (wsId === undefine
 export const sectionPath = (s: Pick<SettingsSectionDef, 'scope' | 'to'>, wsId: Id | undefined): string => resolveTo(s.scope, s.to, wsId);
 
 type Key = keyof WorkspaceSettingsMap;
+type Said = { key: string; params?: Record<string, string | number> };
 
 /**
  * Un ajuste del espacio: `[valor, guardar]`. Guarda al momento; con `toast` lo dice y deja deshacerlo (lo que no se
- * arregla con el mismo toque). Si algo falla se avisa y queda como estaba.
+ * arregla con el mismo toque). El valor es lo elegido desde que se toca; si algo falla se avisa y queda como estaba.
  */
 export function useSpaceSetting<K extends Key>(
   wsId: Id | undefined,
   key: K,
-): [WorkspaceSettingsMap[K] | undefined, (value: WorkspaceSettingsMap[K], toast?: { key: string; params?: Record<string, string | number> }) => Promise<boolean>] {
+): [WorkspaceSettingsMap[K] | undefined, (value: WorkspaceSettingsMap[K], toast?: Said) => Promise<boolean>] {
   const cuadra = useCuadra();
   const reversible = useReversible();
-  const { data } = useCuadraQuery({ ...queryDefs.workspaceSetting(wsId ?? '', key), enabled: wsId !== undefined });
-  const save = useCallback(
-    (value: WorkspaceSettingsMap[K], toast?: { key: string; params?: Record<string, string | number> }) =>
+  const { data, refetch } = useCuadraQuery({ ...queryDefs.workspaceSetting(wsId ?? '', key), enabled: wsId !== undefined });
+  const { shown, ask } = useAsked(
+    (_: K, value: WorkspaceSettingsMap[K], toast?: Said) =>
       reversible(async (): Promise<Undo> => {
         if (wsId === undefined) throw new Error(`«${key}» se guardó sin espacio`);
         const before = await cuadra.settings.getWs(wsId, key);
         await cuadra.settings.setWs(wsId, key, value);
         return () => cuadra.settings.setWs(wsId, key, before);
       }, toast),
-    [cuadra, reversible, wsId, key],
+    refetch,
   );
-  return [data as WorkspaceSettingsMap[K] | undefined, save];
+  const save = useCallback(async (value: WorkspaceSettingsMap[K], toast?: Said) => (await ask(key, value, toast)) === true, [ask, key]);
+  return [shown(key, data as WorkspaceSettingsMap[K]) as WorkspaceSettingsMap[K] | undefined, save];
 }
 
 /**
@@ -57,13 +60,13 @@ export function useSpaceSetting<K extends Key>(
 export function useSpaceSettingParts<K extends Key>(
   wsId: Id | undefined,
   key: K,
-): [WorkspaceSettingsMap[K] | undefined, (part: Partial<WorkspaceSettingsMap[K]>, toast?: { key: string; params?: Record<string, string | number> }) => Promise<boolean>] {
+): [WorkspaceSettingsMap[K] | undefined, (part: Partial<WorkspaceSettingsMap[K]>, toast?: Said) => Promise<boolean>] {
   const cuadra = useCuadra();
   const reversible = useReversible();
   const [value] = useSpaceSetting(wsId, key);
   const turn = useRef<Promise<unknown>>(Promise.resolve());
   const save = useCallback(
-    (part: Partial<WorkspaceSettingsMap[K]>, toast?: { key: string; params?: Record<string, string | number> }) => {
+    (part: Partial<WorkspaceSettingsMap[K]>, toast?: Said) => {
       const merge = (change: Partial<WorkspaceSettingsMap[K]>) => {
         const done = turn.current.then(async () => {
           if (wsId === undefined) throw new Error(`«${key}» se guardó sin espacio`);

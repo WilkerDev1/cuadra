@@ -167,6 +167,15 @@ En Node, con fotos de 300 KB que no se pueden comprimir. Los tiempos de después
 
 Con 250 fotos, restaurar pedía antes 1,7 GB. Falta medirlo en un navegador y en un teléfono.
 
+### Resumen (Node, 50 000 movimientos, la mejor de nueve, ms)
+
+Lo que se lee al abrirlo. El de antes traía doce meses de una sola cifra; el de ahora, seis meses por categoría con las tres.
+
+| Lectura | Antes | Después |
+| --- | ---: | ---: |
+| La cifra y el dibujo | 87 | 53 |
+| Todo el libro por categoría | sin medir | 83 |
+
 ## Qué se cambió
 
 - **Índices (`003_perf_indexes.sql`).** Saldos, totales y saldo corrido salen del índice sin abrir cada fila, y el listado por fecha sale ya ordenado. Se quitó `tx_ws_desc`, que nadie usaba.

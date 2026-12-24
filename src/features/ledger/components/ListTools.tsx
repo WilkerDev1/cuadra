@@ -1,11 +1,12 @@
 // Sobre la lista: en qué orden va, qué columnas se ven en la tabla y elegir varios.
 import { useId, type CSSProperties } from 'react';
 import { ArrowDownUp, Check, CheckCheck, Columns3 } from 'lucide-react';
+import { useFields } from '../../../app/data/hooks';
+import { useAsked } from '../../../app/data/useAsked';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import type { Selection } from '../../../app/state/useSelection';
 import { useT } from '../../../i18n';
 import { Button, Menu, Switch } from '../../../ui';
-import { useLookups } from '../data';
 import { ORDERS, type Order } from '../logic/order';
 
 export function ListTools({ selection, columns, compact, order, onOrder }: { selection: Selection; columns: boolean; /** En el teléfono, elegir varios está en el ⋯ de la pantalla. */ compact: boolean; order: Order; onOrder: ((order: Order) => void) | undefined }) {
@@ -35,8 +36,9 @@ export function ListTools({ selection, columns, compact, order, onOrder }: { sel
 
 function Columns() {
   const t = useT();
-  const { fields } = useLookups();
+  const { data: fields = [], refetch } = useFields({ includeInactive: true });
   const save = useCuadraMutation((c, x: { id: string; showInList: boolean }) => c.fields.update(x.id, { showInList: x.showInList }));
+  const asked = useAsked((id: string, showInList: boolean) => save.mutateAsync({ id, showInList }), refetch);
   const id = useId();
   const anchor = `--lg-columns${id.replace(/[^a-zA-Z0-9]/g, '')}`;
   const active = fields.filter((f) => f.active);
@@ -48,7 +50,7 @@ function Columns() {
       </Button>
       <div id={id} popover="auto" role="group" aria-label={t('ledger.columns')} className="ui-pop lg-columns" style={{ positionAnchor: anchor } as CSSProperties}>
         {active.map((f) => (
-          <Switch key={f.id} label={f.label} checked={f.showInList} onChange={(showInList) => save.mutate({ id: f.id, showInList })} />
+          <Switch key={f.id} label={f.label} checked={asked.shown(f.id, f.showInList)} onChange={(on) => void asked.ask(f.id, on)} />
         ))}
       </div>
     </>
