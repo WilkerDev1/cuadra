@@ -36,6 +36,13 @@ async function numberUndo(cuadra: Cuadra, target: VoucherTarget, field: Id | und
   return () => cuadra.transactions.update(target.transactionId, { values: { [field]: before } });
 }
 
+/** Pone el número. `repeated`: ese comprobante ya está en otro movimiento. */
+export async function attachNumberUndoable(cuadra: Cuadra, target: VoucherTarget, number: string, field: Id | undefined, reason: string): Promise<{ undo: Undo; repeated: boolean }> {
+  const back = await numberUndo(cuadra, target, field, reason);
+  const { value, warnings } = await cuadra.vouchers.attach(target, { number });
+  return { undo: () => back(value.id), repeated: warnings.some((w) => w.code === 'voucher_repeated') };
+}
+
 /** El comprobante electrónico pone el número y, al movimiento que no llevaba ningún impuesto, los suyos: se quitan los dos. */
 export async function attachEcfUndoable(cuadra: Cuadra, ws: Id, target: VoucherTarget, text: string, field: Id | undefined, reason: string): Promise<Undo> {
   const number = await numberUndo(cuadra, target, field, reason);
@@ -78,12 +85,15 @@ export function useFixes() {
   return useMemo(() => {
     const reason = t('taxes.undo.reason');
     return {
-      attach: (target: VoucherTarget, number: string) =>
-        act(async () => {
-          const undo = await numberUndo(cuadra, target, field, reason);
-          const { value } = await cuadra.vouchers.attach(target, { number });
-          return () => undo(value.id);
-        }, { key: 'taxes.toast.voucher' }),
+      attach: (target: VoucherTarget, number: string) => {
+        // `act` lee el aviso después de guardar: ahí ya se sabe si el número estaba en otro.
+        const toast = { key: 'taxes.toast.voucher' };
+        return act(async () => {
+          const { undo, repeated } = await attachNumberUndoable(cuadra, target, number, field, reason);
+          if (repeated) toast.key = 'taxes.toast.voucherRepeated';
+          return undo;
+        }, toast);
+      },
       attachEcf: (target: VoucherTarget, text: string) =>
         act(async () => attachEcfUndoable(cuadra, ws, target, text, field, reason), { key: 'taxes.toast.voucher' }),
       none: (target: VoucherTarget) =>

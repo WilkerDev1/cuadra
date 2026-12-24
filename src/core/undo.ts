@@ -514,6 +514,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   // Anular un comprobante, presentar (también de nuevo, o quitar la marca) y dar por perdidos unos números van a la DGII o
   // cierran algo: lo decide la persona en Impuestos.
   'audit.voucher.void': never('person'),
+  'audit.voucher.void_code': never('person'),
 
   // ── Personas, campos, cuentas y vistas ──
   ...all('contact', 'create', back(retireOption)),

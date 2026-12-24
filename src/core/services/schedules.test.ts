@@ -563,6 +563,20 @@ describe('fijos que pagan una deuda', () => {
     debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Cooperativa', initial: { amountMinor: 250_000, date: '2026-04-01' } })).value.id;
   });
 
+  it('deshacer un plan recién creado lo quita; con algo ya anotado, solo lo termina', async () => {
+    const plan = () => S().create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 100_000, description: 'Plan', debtId: debt, rule: monthly('2026-07-10') });
+    const fresh = await plan();
+    await S().undo(fresh.auditActionId!);
+    expect(await S().list(ws, { includeEnded: true })).toEqual([]);
+    expect((await h.cuadra.debts.get(debt)).scheduleIds).toEqual([]);
+
+    const used = await plan();
+    await S().post(used.value.id, '2026-07-10');
+    await S().undo(used.auditActionId!);
+    expect(await S().list(ws, { includeEnded: true })).toMatchObject([{ id: used.value.id, status: 'ended' }]);
+    expect(await balance()).toBe(150_000);
+  });
+
   it('cada registro abona; con intereses, solo la parte indicada; en cero, nada', async () => {
     const id = await make({ debtId: debt, amountMinor: 100_000, rule: monthly('2026-04-10') });
     expect((await h.cuadra.debts.get(debt)).scheduleIds).toEqual([id]);

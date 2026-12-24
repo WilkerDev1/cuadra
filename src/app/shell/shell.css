@@ -131,7 +131,8 @@
 }
 .shell[data-down] > .topbar:not(:has(:focus-visible)) { translate: 0 calc(-100% + env(safe-area-inset-top)); }
 .topbar > * { transition: opacity var(--motion-effects-fast); }
-.shell[data-down] > .topbar:not(:has(:focus-visible)) > * { opacity: 0; }
+/* Con nombre y no `> *`: un `:has` delante de «cualquier cosa» hace que Chromium restile de más con cada fila que entra en una lista. */
+.shell[data-down] > .topbar:not(:has(:focus-visible)) > :is(.topbar__book, .topbar__here) { opacity: 0; }
 /* Al desplazarse toma un tono propio, sin línea */
 .topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c-surface-container); opacity: 0; transition: opacity var(--motion-effects-fast); }
 .shell[data-away] > .topbar::before { opacity: 1; }

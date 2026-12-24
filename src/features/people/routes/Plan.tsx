@@ -1,6 +1,7 @@
 // Poner plazos a lo que falta: cuántos, cada cuándo y desde qué día. Cada fecha sale en Por venir y se confirma allí.
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router';
+import { undoAction } from '../../../app/data/answers';
 import { useAccounts, useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -47,8 +48,11 @@ function Form({ d }: { d: DebtDetail }) {
   const { eachMinor, lastMinor } = installmentsOf(d.balanceMinor, ok ? n : 1);
   const accountId = picked ?? defaults?.accountIds.find((id) => accounts.some((a) => a.id === id)) ?? accounts[0]?.id ?? null;
   const save = useCuadraMutation(
-    (c) => c.schedules.create({ workspaceId: ws, kind: debtMovementKind(d.side, 'payment'), accountId: accountId!, amountMinor: eachMinor, description: d.name, debtId: d.id, mode: 'confirm', rule: planRule(every, from, n) }),
-    { successToast: { key: 'debts.toast.planned', params: { n, amount: money(eachMinor) } }, undo: (c, s) => c.schedules.end(s.id) },
+    async (c) => {
+      const made = await c.schedules.create({ workspaceId: ws, kind: debtMovementKind(d.side, 'payment'), accountId: accountId!, amountMinor: eachMinor, description: d.name, debtId: d.id, mode: 'confirm', rule: planRule(every, from, n) });
+      return { ...made, value: { actionId: made.auditActionId } };
+    },
+    { successToast: { key: 'debts.toast.planned', params: { n, amount: money(eachMinor) } }, undo: undoAction },
   );
   // Sin la cuenta de siempre puesta, un Enter rápido dejaba los pagos en otra.
   if (all.isPending || usualQuery.isPending) return <Skeleton rows={4} />;

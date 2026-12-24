@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useT } from '../../i18n';
 import { attentionBadges } from '../data/attention';
-import { useAttention } from '../data/hooks';
+import { useAttention, useSpaceProfileKnown } from '../data/hooks';
 import { useBottomBar, useQuickActions } from '../registry/hooks';
 import type { DestinationId } from '../registry/types';
 import type { PhoneBar as Layout } from '../state/prefs';
@@ -25,7 +25,9 @@ export function PhoneBar({ wsId, layout, active }: PhoneBarProps) {
   const { data: badges } = useAttention(attentionBadges, wsId);
   // En un espacio archivado no se escribe: los cuatro sitios se reparten la barra.
   const writes = useQuickActions(wsId).length > 0;
-  const places = useMemo(() => barPlaces(tabs, rest, active), [tabs, rest, active]);
+  // Sin su perfil, los sitios esperan con la barra en su sitio.
+  const known = useSpaceProfileKnown(wsId);
+  const places = useMemo(() => (known ? barPlaces(tabs, rest, active) : []), [known, tabs, rest, active]);
   const at = places.findIndex((d) => d.id === active);
   const items = places.map((d, i) => <NavItem key={d.id} destination={d} wsId={wsId} active={i === at} backwards={i < at} axis="x" waiting={badges?.[d.id]} />);
   const half = Math.ceil(items.length / 2);

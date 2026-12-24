@@ -31,6 +31,17 @@ describe('608: comprobantes anulados', () => {
     expect(file.problems.filter((p) => p.code === code)).toMatchObject([{ severity: 'blocks', column, row: 1, id: 'v1' }]);
   });
 
+  it('si a alguna solo le falta el motivo, el resto sale en borrador', () => {
+    const lacking = { ...other, reason: null };
+    const file = export608({ ...base, rows: [row, lacking] });
+    expect(file.text).toBeNull();
+    expect(file.draft).toBe('608|999000004|202611|1\r\nB0100000126|20261109|04');
+    // Con otra cosa que arreglar, con ninguna completa o sin nada pendiente, no hay borrador.
+    expect(export608({ ...base, rows: [lacking, { ...row, voucher: 'B01' }] }).draft).toBeUndefined();
+    expect(export608({ ...base, rows: [lacking] }).draft).toBeUndefined();
+    expect(export608({ ...base, rows: [row] }).draft).toBeUndefined();
+  });
+
   it('no repite número', () => {
     expect(export608({ ...base, rows: [row, { ...row, id: 'v3' }] }).problems).toMatchObject([{ code: 'voucher_repeated', id: 'v3', data: { firstId: 'v1' } }]);
   });

@@ -286,6 +286,10 @@ export default {
   'taxes.steps.downloadFile': 'Bajar el archivo',
   'taxes.steps.downloadAgain': 'Bajar el archivo otra vez',
   'taxes.steps.blocked': 'El archivo no sale todavía',
+  'taxes.steps.voidCode': 'Motivo de anulación de {number}',
+  'taxes.steps.voidCodePick': 'Elige el motivo',
+  'taxes.steps.voidOpen': 'Abrir {number}',
+  'taxes.steps.draft': '{n, plural, one {Bajar borrador sin esa} other {Bajar borrador sin esas #}}',
   'taxes.steps.sheetBlocked': 'La Oficina Virtual no la va a aceptar así',
   'taxes.steps.warns': 'Míralo antes de subirlo',
   'taxes.steps.upload': 'Revísalo con la herramienta de la DGII y súbelo en tu Oficina Virtual',
@@ -472,6 +476,7 @@ export default {
 
   // ── Avisos ──
   'taxes.toast.voucher': 'Comprobante puesto',
+  'taxes.toast.voucherRepeated': 'Comprobante puesto, pero ya está en otro movimiento',
   'taxes.toast.none': 'Anotado: sin comprobante',
   'taxes.toast.taxId': 'Documento guardado',
   'taxes.toast.cost': 'ITBIS pasado al costo',

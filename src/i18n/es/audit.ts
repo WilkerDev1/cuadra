@@ -242,6 +242,7 @@ export default {
   'audit.voucher.link': 'El comprobante {number} respalda algo más',
   'audit.voucher.unlink': 'El comprobante {number} dejó de respaldar algo',
   'audit.voucher.void': 'Se anuló el comprobante {number}: {reason}',
+  'audit.voucher.void_code': 'Se puso el motivo de anulación del comprobante {number}',
 
   // ── Libros ──
   'audit.books.create': 'Se creó la cuenta {code} {name} del catálogo',

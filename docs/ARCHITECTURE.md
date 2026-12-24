@@ -1689,6 +1689,7 @@ Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`,
 | `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
 | `journal_changed` | Un asiento de ajuste se cambió, se borró o se metió (3.11) |
 | `invoice_changed` | Una factura, cotización o nota de crédito emitida se cambió, se borró, se metió o se anuló (3.14) |
+| `collection_changed` | Lo cobrado de una factura ya no es lo que dicen sus cobros: se tocó el reparto, o uno anulado volvió a contar (3.14) |
 | `attachment_changed`, `attachment_missing` | Se cambió, se ocultó, se metió o se borró una foto o un PDF (3.13) |
 | `statement_changed` | Una conciliación terminada ya no dice lo que decía, o falta |
 | `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
@@ -2319,7 +2320,7 @@ export interface InvoicesService {
 
 **La factura que me dan a mí** no es una factura de la app: es un gasto con su comprobante y sus impuestos, o un cargo en lo que debo (`debts.chargeContact` con `side: 'owe'`, `taxes`, `voucher` y `categoryOptionId`).
 
-**Verificación.** `issue` guarda la copia íntegra en el historial (`invoice-copy.ts`), y `verify` compara cada documento emitido con ella (`invoice_changed`, 3.10). El reparto de `invoice_payments` no se compara: es corregible y no cambia ningún saldo.
+**Verificación.** `issue` guarda la copia íntegra en el historial (`invoice-copy.ts`), y `verify` compara cada documento emitido con ella (`invoice_changed`, 3.10). Lo cobrado no se guarda aparte: sale de los cobros y de `invoice_payments`, y `verify` compara cada cobro, con su reparto, con lo que el historial dejó de él (`collection_changed`). Al pasar un cobro a otro movimiento, el alta no repite el reparto: es el de la línea que anula.
 
 #### Para las pantallas de Personas y facturas
 

@@ -6,16 +6,13 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
-import type { InvoiceDetail } from '../../../core';
+import { VOID_CODES, type InvoiceDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Banner, Button, Field, FieldGroup, Input, List, ListItem, Select, SheetSave, Skeleton } from '../../../ui';
 import { invoiceTitle } from '../paper/invoicePaper';
 import { usePlace } from '../use';
 import '../people.css';
-
-/** Los motivos que pide la DGII en el 608. El 4, corregir los datos, es el de siempre. */
-const CODES = [4, 5, 6, 7, 8, 1, 2, 3, 9, 10] as const;
 
 export function Component() {
   const t = useT();
@@ -87,7 +84,7 @@ function Form({ i }: { i: InvoiceDetail }) {
         </Field>
         {i.fiscalNumber === null ? null : (
           <Field label={t('invoices.void.code')}>
-            <Select value={code} onChange={setCode} options={CODES.map((n) => ({ value: String(n), label: t(`invoices.void.code.${n}`) }))} />
+            <Select value={code} onChange={setCode} options={VOID_CODES.map((n) => ({ value: String(n), label: t(`invoices.void.code.${n}`) }))} />
           </Field>
         )}
       </FieldGroup>

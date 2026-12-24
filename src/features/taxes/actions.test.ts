@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { fiscalKit, ncf, OWN, type FiscalKit } from '../../test/fiscalKit';
 import { isDomainError } from '../../core';
-import { attachEcfUndoable, taxIdUndoable } from './actions';
+import { attachEcfUndoable, attachNumberUndoable, taxIdUndoable } from './actions';
 import { heldIsr } from './model';
 
 const OTHER = '101000001';
@@ -14,6 +14,25 @@ const paper = async (k: FiscalKit, id: string) => {
   const tx = await k.cuadra.transactions.get(id);
   return { taxes: tx.taxes.length, number: tx.values[k.field.reference] ?? null };
 };
+
+describe('poner un número desde «Arreglar»', () => {
+  it('dice que ya está en otro movimiento, en una compra a crédito como en un gasto, y se puede quitar', async () => {
+    const k = await fiscalKit();
+    const who = await k.contact('Almacén Ficticio', OTHER);
+    await k.buy(100_000, { who, date: '2026-06-05', voucher: ncf('B01', 7) });
+    const { value } = await k.cuadra.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 118_000, date: '2026-06-06' });
+    const target = { debtEntryId: value.entry.id };
+    const put = (number: string) => attachNumberUndoable(k.cuadra, target, number, k.field.reference, 'Deshecho');
+
+    const twice = await put(ncf('B01', 7));
+    expect(twice.repeated).toBe(true);
+    await twice.undo();
+    expect((await put(ncf('B01', 8))).repeated).toBe(false);
+
+    const cash = await k.buy(100_000, { who, date: '2026-06-07' });
+    expect((await attachNumberUndoable(k.cuadra, { transactionId: cash }, ncf('B01', 7), k.field.reference, 'Deshecho')).repeated).toBe(true);
+  });
+});
 
 describe('deshacer un comprobante electrónico', () => {
   it('quita también los impuestos que puso', async () => {

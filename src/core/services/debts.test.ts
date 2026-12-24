@@ -282,3 +282,47 @@ describe('cuánto falta para llegar a cero', () => {
     expect((await outlook()).owed).toEqual({ pendingMinor: 5_000, plannedMinor: 0, looseMinor: 5_000, overdueMinor: 5_000, until: null, chargedMinor: 5_000, paidMinor: 0 });
   });
 });
+
+describe('comprobante repetido en una compra a crédito', () => {
+  const NCF = 'B0100000009';
+  async function setup() {
+    const who = await seedField(h, ws, { key: 'contact', type: 'list', role: 'contact', options: ['Almacén', 'Ferretería'] });
+    const ncf = await seedField(h, ws, { key: 'ncf', type: 'text', role: 'reference' });
+    const buy = (contactId: Id, voucher: string) => debts().chargeContact({ workspaceId: ws, side: 'owe', contactId, amountMinor: 5_000, voucher });
+    const cashBuy = async (contactId: Id, voucher: string) =>
+      (await h.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 5_000, date: TEST_TODAY, description: 'Compra', values: { [who.id]: { type: 'list', optionId: contactId }, [ncf.id]: { type: 'text', value: voucher } } })).value;
+    return { supplier: who.options['Almacén']!, other: who.options['Ferretería']!, reference: ncf.id, buy, cashBuy };
+  }
+  const repeats = (r: { warnings: ReadonlyArray<{ code: string }> }) => r.warnings.filter((w) => w.code === 'voucher_repeated');
+
+  it('avisa si ya está en un gasto al contado de la misma persona, y no si es de otra', async () => {
+    const { supplier, other, buy, cashBuy } = await setup();
+    const paid = await cashBuy(supplier, NCF);
+    expect(repeats(await buy(supplier, NCF))).toEqual([{ code: 'voucher_repeated', transactionId: paid.id, seq: paid.seq }]);
+    expect(repeats(await buy(other, NCF))).toEqual([]);
+    expect(repeats(await buy(supplier, 'B0100000010'))).toEqual([]);
+  });
+
+  it('y si ya está en otra compra a crédito suya, aunque sea en la misma libreta', async () => {
+    const { supplier, buy } = await setup();
+    const first = await buy(supplier, NCF);
+    expect(repeats(first)).toEqual([]);
+    expect(repeats(await buy(supplier, NCF))).toEqual([{ code: 'voucher_repeated', transactionId: null, seq: null }]);
+  });
+
+  it('también al ponérselo después, como desde Impuestos', async () => {
+    const { supplier, cashBuy } = await setup();
+    const paid = await cashBuy(supplier, NCF);
+    const { entry } = (await debts().chargeContact({ workspaceId: ws, side: 'owe', contactId: supplier, amountMinor: 5_000 })).value;
+    expect(repeats(await h.cuadra.vouchers.attach({ debtEntryId: entry.id }, { number: NCF }))).toEqual([{ code: 'voucher_repeated', transactionId: paid.id, seq: paid.seq }]);
+  });
+
+  it('el abono que citó ese número no es otra compra', async () => {
+    const { supplier, reference, buy } = await setup();
+    const { debt } = (await buy(supplier, NCF)).value;
+    await debts().addPayment(debt.id, { accountId: cash, amountMinor: 5_000, values: { [reference]: { type: 'text', value: NCF } } });
+    const again = await buy(supplier, 'B0100000011');
+    expect(repeats(again)).toEqual([]);
+    expect(repeats(await buy(supplier, NCF))).toHaveLength(1);
+  });
+});

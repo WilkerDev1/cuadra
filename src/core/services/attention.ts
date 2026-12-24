@@ -541,7 +541,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
         const filer = off ? undefined : (await readFilers(tx, [workspaceId], month)).get(workspaceId);
         const obligations = filer === undefined ? [] : obligationsOfMonth(filer, month);
         const period = { to, ...(from === null ? {} : { from }) };
-        const { unclassified, receipts } = pending;
+        const { unclassified, receipts, credit } = pending;
         const items = [
           ...(Number(has?.moved) === 1 ? [] : [item('book_missing', month, { date: to, facts: { month } })]),
           ...scheduleAttention(scheduleItems(st, to).filter((it) => it.date >= (from ?? FIRST_DAY))),
@@ -553,6 +553,8 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           ),
           ...pending.uncounted.map((a) => item('cash_uncounted', a.accountId, { date: a.last, ref: { type: 'account', id: a.accountId }, facts: { name: a.name } })),
           ...(receipts.count === 0 ? [] : [item('receipt_missing', month, { count: receipts.count, amountMinor: receipts.outMinor, date: to, facts: period })]),
+          // El mismo asunto, en su propio renglón: no son movimientos y se arreglan en el mes de Impuestos.
+          ...(credit.count === 0 ? [] : [item('receipt_missing', `${month}:credit`, { count: credit.count, amountMinor: credit.totalMinor, date: to, facts: { ...period, credit: credit.first! } })]),
           ...(unclassified.count === 0
             ? []
             : [
