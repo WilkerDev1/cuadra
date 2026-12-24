@@ -1,6 +1,6 @@
 // La mesa: lo que falta por cuadrar, las líneas del banco sin resolver y lo del libro que el banco no pasó. Todo se hace
 // aquí, con el dedo o sin levantar las manos del teclado.
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useCurrency } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -50,28 +50,67 @@ export function Desk({ view: v }: { view: StatementView }) {
   const bookList = useRef<LongListHandle>(null);
   const rows = useMemo(() => [...lines.map((l) => l.id), ...book.map((r) => r.movement.id)], [lines, book]);
   const lineOf = (id: Id | undefined) => lines.find((l) => l.id === id);
+  const undoing = useRef(false);
   const keys = useListKeys({
     rows,
-    accept: '[data-accept]',
+    // En una fila del libro, `Enter` marca: es lo mismo que tocarla.
+    accept: '[data-accept], .rec-book button.ui-row__main',
     scrollTo: (i) => (i < lines.length ? lineList.current?.scrollTo(i) : bookList.current?.scrollTo(i - lines.length)),
     ...(!editable
       ? {}
       : {
           actions: {
-            ...(desk.category === null || lines.length === 0 ? {} : { c: ([id]: readonly Id[]) => keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id ?? '')}"] [data-editable]`)?.click() }),
-            ...(lines.length === 0 ? {} : { e: ([id]: readonly Id[]) => { const l = lineOf(id); if (l !== undefined) pair(l); } }),
+            // Con una fila enfocada son suyas aunque no hagan nada: sueltas, `C` y `E` anotan un movimiento nuevo.
+            c: ([id]) => keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id ?? '')}"] [data-editable]`)?.click(),
+            e: ([id]) => {
+              const l = lineOf(id);
+              if (l !== undefined) pair(l);
+            },
             x: ([id]) => {
               const l = lineOf(id);
               if (l !== undefined) return l.state === 'pending' ? setAsking({ what: 'leave', line: l }) : undefined;
               const on = v.marked.some((m) => m.id === id);
               if (id !== undefined && (on || byId.has(id))) void desk.mark(id, !on);
             },
-            z: desk.undoLast,
+            z: () => {
+              undoing.current = true;
+              desk.undoLast();
+            },
           },
         }),
   });
 
   const pair = (line: StatementLineView) => go(`${base}/emparejar/${line.id}`);
+
+  // Si la fila que tenía el foco se va, o vuelve con «Deshacer», el teclado sigue en la lista y no en el fondo de la página.
+  const seen = useRef(rows);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = rows;
+    const back = rows.find((id) => !before.includes(id));
+    const gone = before.findIndex((id) => !rows.includes(id));
+    if (back === undefined && gone < 0) return;
+    const recover = undoing.current;
+    undoing.current = false;
+    const land = () => {
+      if (back !== undefined) return keys.focus(back);
+      const finish = keys.ref.current?.querySelector<HTMLElement>('[data-finish]');
+      const next = rows[Math.min(gone, rows.length - 1)];
+      if (finish != null && (lines.length === 0 || gone >= lines.length)) finish.focus();
+      else if (next !== undefined) keys.focus(next);
+      else keys.ref.current?.querySelector<HTMLElement>('h1')?.focus();
+    };
+    // Desde «Emparejar» el foco aún está en la ficha que se cierra: se espera a que la deje.
+    const settle = (tries: number) => {
+      const now = document.activeElement;
+      if ((recover && back !== undefined) || now === null || now === document.body) land();
+      else if (tries > 0 && keys.ref.current?.contains(now) !== true) frame.current = requestAnimationFrame(() => settle(tries - 1));
+    };
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => (frame.current = requestAnimationFrame(() => settle(90))));
+  }, [rows]);
   /** Resuelta una, el foco pasa a la que ocupa su sitio; sin más líneas y en cero, a «Terminar». */
   const advance = (line: StatementLineView, act: () => Promise<boolean>) => {
     const at = lines.indexOf(line);

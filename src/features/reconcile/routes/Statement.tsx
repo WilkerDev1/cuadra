@@ -1,4 +1,5 @@
 // Una conciliación: la mesa mientras está abierta y, terminada, lo mismo en lectura.
+import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -18,6 +19,18 @@ export function Component() {
   const { statementId = '' } = useParams();
   const query = useCuadraQuery(queryDefs.statement(ws, statementId));
   const v = query.data;
+  // Terminar y reabrir cambian la pantalla entera: quien iba con el teclado se queda en su título.
+  const status = v?.statement.status;
+  const before = useRef(status);
+  useEffect(() => {
+    const was = before.current;
+    before.current = status;
+    if (was === undefined || was === status) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === null || document.activeElement === document.body) document.querySelector<HTMLElement>('.rec h1')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [status]);
   if (v !== undefined && v.statement.workspaceId === ws && v.statement.status !== 'discarded') return v.statement.status === 'open' ? <Desk key={v.statement.id} view={v} /> : <Done key={v.statement.id} view={v} />;
 
   const account = v?.statement.workspaceId === ws ? `/e/${ws}/cuentas/${v.statement.accountId}` : null;
