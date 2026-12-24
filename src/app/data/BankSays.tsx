@@ -1,11 +1,11 @@
-// Lo que dice el banco: el saldo y su fecha. Al empezar a mano y al corregirlo es el mismo formulario.
+// Lo que dice el banco: el saldo y su fecha. Es el mismo formulario al empezar a conciliar, al corregirlo y al traer un
+// archivo que no trae saldo.
 import { useState } from 'react';
-import { MoneyInput } from '../../../app/data/MoneyInput';
-import type { Direction, IsoDate, Minor } from '../../../core';
-import { useT } from '../../../i18n';
-import { Button, ButtonGroup, DateField, Field, Sheet, SheetSave } from '../../../ui';
-import { typedBalance } from '../logic/desk';
-import type { Desk } from './useDesk';
+import type { Direction, IsoDate, Minor } from '../../core';
+import { useT } from '../../i18n';
+import { ButtonGroup, DateField, Field } from '../../ui';
+import { MoneyInput } from './MoneyInput';
+import './bankSays.css';
 
 export interface Says {
   /** Como se dice: en una tarjeta, lo que se debe, y en negativo lo que está a favor. */
@@ -41,7 +41,7 @@ function Balance({ card, label, value, onChange, error, first }: { card: boolean
   const signed = (amount: Minor | null, minus: boolean): Minor | null => (amount === null ? null : minus ? -amount || 0 : amount);
   const name = label ?? t(card && !against ? 'reconciliation.start.owed' : 'reconciliation.start.balance');
   return (
-    <div className="rec-says__amount">
+    <div className="bank-says__amount">
       <Field label={name} error={error}>
         <MoneyInput
           signed
@@ -77,49 +77,12 @@ function Balance({ card, label, value, onChange, error, first }: { card: boolean
 export function BankSays({ card, says, onChange, today, min, asked, error }: BankSaysProps) {
   const t = useT();
   return (
-    <div className="rec-says">
+    <div className="bank-says">
       <Balance card={card} first value={says.closing} onChange={(closing) => onChange({ ...says, closing })} error={asked && says.closing === null ? t('reconciliation.start.noAmount') : undefined} />
       <Field label={t('reconciliation.start.date')} error={error ?? undefined}>
         <DateField value={says.date} today={today} max={today} min={min} onChange={(date) => onChange({ ...says, date })} />
       </Field>
       {says.opening === undefined ? null : <Balance card={card} label={t('reconciliation.start.opening')} value={says.opening} onChange={(opening) => onChange({ ...says, opening })} />}
     </div>
-  );
-}
-
-/** Corregir lo que dice el banco, sin salir de la mesa. */
-export function FixSheet({ desk, onClose }: { desk: Desk; onClose: () => void }) {
-  const t = useT();
-  const { card, today } = desk;
-  const { closingMinor, openingMinor, throughDate, source } = desk.view.statement;
-  const [says, setSays] = useState<Says>(() => ({ closing: typedBalance(closingMinor, card), date: throughDate, ...(source === 'manual' ? {} : { opening: openingMinor === null ? null : typedBalance(openingMinor, card) }) }));
-  const [asked, setAsked] = useState(false);
-  const save = (form: HTMLFormElement) => {
-    setAsked(true);
-    if (says.closing === null) return focusBalance(form);
-    if (says.date === '') return;
-    const closing = typedBalance(says.closing, card);
-    const opening = says.opening === undefined ? undefined : says.opening === null ? null : typedBalance(says.opening, card);
-    const next = { ...(closing === closingMinor ? {} : { closingMinor: closing }), ...(opening === undefined || opening === openingMinor ? {} : { openingMinor: opening }), ...(says.date === throughDate ? {} : { throughDate: says.date }) };
-    if (Object.keys(next).length === 0) return onClose();
-    void desk.update(next).then((ok) => ok && onClose());
-  };
-  return (
-    <Sheet open onClose={onClose} title={t('reconciliation.start.title')} height="auto">
-      <form
-        className="rec-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save(e.currentTarget);
-        }}
-      >
-        <BankSays card={card} says={says} onChange={setSays} today={today} asked={asked} />
-        <SheetSave>
-          <Button type="submit" variant="primary" size="lg" fullWidth loading={desk.busy === 'all'}>
-            {t('reconciliation.start.save')}
-          </Button>
-        </SheetSave>
-      </form>
-    </Sheet>
   );
 }

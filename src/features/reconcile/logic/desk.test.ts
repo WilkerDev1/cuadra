@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementLineView, StatementMovement, StatementProposal, StatementView } from '../../../core';
-import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, openLines, setAside, shut, stated, typedBalance, withMark, withSolved, type RecordContext } from './desk';
+import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, openLines, setAside, shut, stated, withMark, withSolved, type RecordContext } from './desk';
 import { candidatesFor, search } from './pair';
+import { typedBalance } from '../../../app/data/bankBalance';
 
 const line = (id: string, more: Partial<StatementLineView> = {}): StatementLineView => ({
   id, ord: 1, date: '2026-11-10', description: id, reference: '', amountMinor: -10_000, state: 'pending', movements: [], groupLineIds: [], auto: false, ignoredReason: null, proposal: null, near: null, ...more,

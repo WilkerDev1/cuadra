@@ -16,8 +16,8 @@ import { AmountText, Button, Dialog, EmptyState, List, ListItem, LongList, Menu,
 import { aboutOf, bookRows, byHand, clearLines, openLines } from '../logic/desk';
 import { Asks } from './Asks';
 import { Balance } from './Balance';
-import { FixSheet } from './BankSays';
 import { BookRow } from './BookRow';
+import { FixSheet } from './FixSheet';
 import { Folds } from './Folds';
 import { accountOf, Head, Paused } from './Head';
 import { LineRow, type Asking } from './LineRow';

@@ -3,6 +3,8 @@
 import { FileUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate, useParams } from 'react-router';
+import { typedBalance } from '../../../app/data/bankBalance';
+import { BankSays, focusBalance, type Says } from '../../../app/data/BankSays';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -14,8 +16,6 @@ import { useToday } from '../../../app/state/day';
 import type { AccountWithBalance } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, SheetSave, Skeleton } from '../../../ui';
-import { BankSays, focusBalance, type Says } from '../components/BankSays';
-import { typedBalance } from '../logic/desk';
 import '../reconcile.css';
 
 export function Component() {
@@ -51,6 +51,15 @@ function Start({ account }: { account: AccountWithBalance }) {
     if (says.date === '') return;
     start.mutate({ closingMinor: typedBalance(says.closing, card), throughDate: says.date }, { onSuccess: ({ value }) => go(`/e/${ws}/conciliaciones/${value.statement.id}`, { replace: true }) });
   };
+  // Traer sabe que se vino a conciliar, y lo que ya se escribió vale si el archivo no lo dice.
+  const toFile = () => {
+    const q = new URLSearchParams({ cuenta: account.id, conciliar: '1' });
+    if (says.closing !== null) {
+      q.set('saldo', String(typedBalance(says.closing, card)));
+      if (says.date !== '') q.set('fecha', says.date);
+    }
+    go(`/e/${ws}/importar?${q}`, { replace: true });
+  };
   return (
     <form
       className="rec-form"
@@ -65,7 +74,7 @@ function Start({ account }: { account: AccountWithBalance }) {
           <Button type="submit" variant="primary" size="lg" fullWidth loading={start.isPending}>
             {t('reconciliation.start.go')}
           </Button>
-          <Button size="lg" fullWidth icon={FileUp} onClick={() => go(`/e/${ws}/importar?cuenta=${account.id}`, { replace: true })}>
+          <Button size="lg" fullWidth icon={FileUp} onClick={toFile}>
             {t('reconciliation.start.file')}
           </Button>
         </div>

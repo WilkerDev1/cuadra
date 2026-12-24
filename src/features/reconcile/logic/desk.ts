@@ -149,5 +149,3 @@ export const partsOf = (v: Pick<StatementView, 'parts'>): DifferencePart[] => v.
 
 /** En una tarjeta el saldo es lo que se debe: se dice en positivo, como en su ficha. */
 export const stated = (minor: Minor, card: boolean): { minor: Minor; owed: boolean } => (card && minor < 0 ? { minor: -minor, owed: true } : { minor, owed: false });
-/** Lo que se escribe a mano. En una tarjeta es lo que se debe; en negativo, a favor. */
-export const typedBalance = (minor: Minor, card: boolean): Minor => (card ? -minor || 0 : minor);
