@@ -68,9 +68,11 @@ test('dos toques seguidos en «Anotar salida» anotan un solo movimiento', async
   await expectBalance(page, colmado, 'Caja', before - 30_000);
   await go(page, `/e/${colmado}/movimientos`);
   await searchList(page, mobile, 'Doble toque E2E');
-  const totals = page.getByRole('region', { name: 'Totales del filtro' });
-  await expect(totals).toContainText(/Salió\s*−RD\$300\.00/);
-  await expect(totals).toContainText(/\D1 movimiento(?!s)/);
+  const totals = page.getByRole('region', { name: 'Lo que entró y salió' });
+  // La cifra va sin signo: que es una salida lo dice su rótulo.
+  await expect(totals.getByRole('button', { name: /^Salió/ })).toContainText(/Salió\s*RD\$300\.00/);
+  // El texto entero de la cuenta: pegado detrás van los días del dibujo.
+  await expect(totals.getByText('1 movimiento', { exact: true })).toBeVisible();
 });
 
 test('en el teléfono, Esc en el buscador de categoría no cierra la hoja', async ({ page, colmado, mobile }) => {

@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { keypad, sheet } from './helpers';
+import { keypad, quickExpense, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -217,13 +217,7 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   await expect(main.getByRole('link', { name: 'Traer del banco' })).toBeVisible();
   await main.getByRole('link', { name: 'Anotar algo' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
-  await go(page, `/e/${ws}/nuevo?tipo=salida`);
-  const form = sheet(page, mobile, 'Nuevo movimiento');
-  if (mobile) await keypad(page, '350');
-  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Gasolina');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
-  await expect(form).toBeHidden();
+  await quickExpense(page, ws, mobile, '350', 'Gasolina');
   await go(page, `/e/${ws}/resumen`);
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
   await expect(main.getByRole('link', { name: /Gasolina/ })).toContainText('350.00');
