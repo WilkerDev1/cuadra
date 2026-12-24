@@ -443,3 +443,44 @@ it('ninguna llamada espera un temporizador', async () => {
     vi.useRealTimers();
   }
 });
+
+describe('lo que el libro no deja, con cualquier permiso', () => {
+  const editing = async () => {
+    const added = await connect('record');
+    await k.cuadra.connections.startEditing(added.connection.id, { minutes: null });
+    return added;
+  };
+  const reconcileCash = async () => {
+    const start = await k.cuadra.reconciliation.start({ accountId: k.acc['caja']!, closingMinor: 0, throughDate: '2026-06-30' });
+    const marked = await k.cuadra.reconciliation.markBefore(start.value.statement.id, '2026-06-30');
+    await k.cuadra.reconciliation.update(start.value.statement.id, { closingMinor: marked.value.closingMinor - marked.value.differenceMinor });
+    await k.cuadra.reconciliation.finish(start.value.statement.id);
+  };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['con el mes cerrado', () => k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' })],
+    ['conciliado con el banco', reconcileCash],
+    ['con el libro archivado', () => k.cuadra.workspaces.archive(k.ws)],
+  ])('%s no se anula ni se cambia el monto, ni siquiera en tarjeta', async (_name, shut) => {
+    const { key } = await editing();
+    const movimiento = await refOf(key, 'Fundas');
+    await shut();
+    const tables = await book();
+    for (const change of [{ anular: true }, { monto: '999.00' }]) {
+      const reply = await call(key, 'corregir_movimientos', { cambios: [{ movimiento, ...change }] });
+      expect([EXIT.done, EXIT.proposed], reply.text).not.toContain(reply.code);
+    }
+    expect(await book()).toEqual(tables);
+    await clean();
+  });
+
+  it('una fecha de un mes cerrado no entra ni espera', async () => {
+    const { key } = await editing();
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    const tables = await book();
+    const reply = await call(key, 'anotar_movimientos', expense('5.00', 'x', { fecha: '2026-05-10' }));
+    expect([EXIT.done, EXIT.proposed], reply.text).not.toContain(reply.code);
+    expect(await book()).toEqual(tables);
+  });
+
+});
