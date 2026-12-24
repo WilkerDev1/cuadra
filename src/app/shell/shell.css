@@ -236,6 +236,8 @@
 .dock .anotar { block-size: 4rem; transition: block-size var(--motion-spatial); }
 .dock .anotar .ui-fab { display: grid; align-content: center; justify-items: center; gap: 0; inline-size: 4.5rem; border-radius: var(--shape-lg-inc); box-shadow: none; font: var(--type-label-md-em); }
 .dock .anotar .ui-fab svg { inline-size: 1.625rem; block-size: 1.625rem; stroke-width: 2.5; }
+/* «Movimientos», también en negrita, cabe entero a 360 px */
+@container page (width < 23.4375rem) { .dock .navbar ul { padding-inline: 0.125rem; } .dock .anotar .ui-fab { inline-size: 4.25rem; } }
 .dock__here {
   position: absolute; inset: var(--s-2) auto auto var(--s-3); display: inline-flex; align-items: center; gap: var(--s-2);
   block-size: 3rem; padding-inline: var(--s-4) var(--s-5); border-radius: 1.5rem; background-color: var(--c-surface-container-highest); color: var(--c-on-surface); font: var(--type-label-lg-em);
