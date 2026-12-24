@@ -2,6 +2,7 @@
 // devuelve siempre un texto que se le puede dar, también cuando algo falla. Nunca lanza. No usa temporizadores ni la
 // pantalla: con la ventana cerrada tiene que contestar igual.
 import { isDomainError } from '../errors';
+import { Mutex } from '../mutex';
 import type { Clock } from '../ports';
 import type { Id, Workspace } from '../types';
 import { readerOf, type AnyCuadra, type ReadCuadra } from './coverage';
@@ -9,9 +10,10 @@ import { pick } from './names';
 import { DATA_NOTICE, fixed, isPartial, joined, MAX_CHARS, OPEN, own, phrase, quote, rowCount, trim, type OutObject } from './out';
 import { RefBook } from './refs';
 import { MAX_STRING, text, validate, type ObjectSchema, type Property } from './schema';
-import { Desk, moduleOff, ToolFault, type AgentTool, type FaultCode, type ModuleId, type Phrases, type Piece } from './tool';
+import { Desk, moduleOff, ToolFault, type AgentTool, type FaultCode, type ModuleId, type OpenScreen, type Phrases, type Piece } from './tool';
 import { TOOLS } from './tools';
 import { spaceList } from './tools/contexto';
+import { writeCall, type Door, type Outcome } from './write';
 
 export interface AgentHost {
   cuadra: AnyCuadra;
@@ -24,6 +26,15 @@ export interface AgentHost {
   onFault?: (error: unknown, tool: string) => void;
   /** La marca de sus referencias: `newMark()`, una nueva cada vez que se abre una sesión. */
   mark: string;
+  /** Quién escribe y con qué permiso, cuando la puerta no lo dice en cada llamada. Sin puerta no se escribe. */
+  door?: Door;
+  openScreen?: OpenScreen;
+}
+export interface CallOptions {
+  door?: Door;
+  /** `rehearse`: decir qué pasaría sin guardar nada. */
+  mode?: 'do' | 'rehearse';
+  seen?: string;
 }
 export interface OfferedTool {
   name: string;
@@ -36,6 +47,8 @@ export interface ToolReply {
   ok: boolean;
   /** Por qué no, cuando no. */
   code?: FaultCode;
+  /** En una herramienta de escribir, en qué quedó. */
+  outcome?: Outcome;
   /** JSON, para el modelo. */
   text: string;
   /** Para la pantalla, con identificadores de verdad: nunca se le da al modelo. */
@@ -45,7 +58,7 @@ export interface ToolReply {
 }
 export interface AgentSession {
   tools: () => Promise<OfferedTool[]>;
-  call: (name: string, input: unknown) => Promise<ToolReply>;
+  call: (name: string, input: unknown, options?: CallOptions) => Promise<ToolReply>;
   /** Los libros que tiene, con su referencia. */
   books: () => Promise<ToolReply>;
   /** Cuál es un libro, por su nombre o su referencia (sin decirlo, el único que haya). `reply`: por qué no se sabe. */
@@ -89,6 +102,8 @@ const faultValue = (f: ToolFault): OutObject => ({
 export function createAgentSession(host: AgentHost): AgentSession {
   const cuadra: ReadCuadra = readerOf(host.cuadra);
   const refs = new RefBook(host.mark);
+  /** Las escrituras, de una en una: la misma llamada dos veces a la vez no se anota dos veces. */
+  const writing = new Mutex();
 
   /** Los que se le dieron y siguen existiendo, en ese orden. */
   const allowed = async (): Promise<Workspace[]> => {
@@ -132,7 +147,7 @@ export function createAgentSession(host: AgentHost): AgentSession {
     return spaces[0]!;
   }
 
-  async function run(name: string, input: unknown, about: (space: Id) => void): Promise<{ value: OutObject; show: readonly Piece[] }> {
+  async function run(name: string, input: unknown, about: (space: Id) => void, options: CallOptions): Promise<{ value: OutObject; show: readonly Piece[]; outcome?: Outcome }> {
     const tool = TOOLS.find((t) => t.name === name);
     if (tool === undefined) throw new ToolFault('no_existe', phrase`No hay ninguna herramienta ${quote(name, 60)}. Hay: ${joined((await offered()).map((t) => fixed(t.name)))}.`);
     const spaces = await open();
@@ -151,8 +166,20 @@ export function createAgentSession(host: AgentHost): AgentSession {
       const list = read.problems.slice(0, 10).map((p) => (p.field === '' ? p.message : phrase`${p.field}: ${p.message}`));
       throw new ToolFault('datos_invalidos', phrase`${joined(list, '. ')}.`, read.problems[0]!.field === '' ? {} : { field: read.problems[0]!.field });
     }
-    const desk = new Desk(cuadra, space, spaces, refs, modules, host.phrases, host.clock);
-    const { value, show = [] } = await tool.run(desk, read.value as never);
+    const door = options.door ?? host.door;
+    const desk = new Desk(cuadra, space, spaces, refs, modules, host.phrases, host.clock, {
+      ...(door?.connection === null || door === undefined ? {} : { connection: door.connection }),
+      ...(host.openScreen === undefined ? {} : { openScreen: host.openScreen }),
+    });
+    let done: { value: OutObject; show?: readonly Piece[]; outcome?: Outcome };
+    if (tool.risk === 'write') {
+      const full = host.cuadra;
+      if (door === undefined || !('agentProposals' in full)) throw new ToolFault('sin_permiso', own('Aquí no se puede anotar: solo leer.'));
+      done = await writing.run(() =>
+        writeCall({ cuadra: full, desk, tool, input: read.value as Record<string, unknown>, door, mode: options.mode ?? 'do', ...(options.seen === undefined ? {} : { seen: options.seen }) }),
+      );
+    } else done = await tool.run(desk, read.value as never);
+    const { value, show = [], outcome } = done;
     return {
       value: {
         ...(spaces.length > 1 ? { libro: quote(space.name) } : {}),
@@ -160,6 +187,7 @@ export function createAgentSession(host: AgentHost): AgentSession {
         ...value,
       },
       show,
+      ...(outcome === undefined ? {} : { outcome }),
     };
   }
 
@@ -189,13 +217,13 @@ export function createAgentSession(host: AgentHost): AgentSession {
 
   return {
     tools: offered,
-    async call(name, input) {
+    async call(name, input, options = {}) {
       let space: Id | null = null;
       try {
-        const { value, show } = await run(name, input, (id) => (space = id));
+        const { value, show, outcome } = await run(name, input, (id) => (space = id), options);
         const { text, rows } = wrap(value, typeof input === 'object' && input !== null && 'continuar' in input);
         // La ficha de una sola cosa no trae lista, y es un dato que sale.
-        return { ok: true, text, show, took: { space, rows: show.some((p) => p.kind === 'entity') ? Math.max(rows, 1) : rows } };
+        return { ok: true, text, show, took: { space, rows: show.some((p) => p.kind === 'entity') ? Math.max(rows, 1) : rows }, ...(outcome === undefined ? {} : { outcome }) };
       } catch (error) {
         return failed(error, name, space);
       }

@@ -1,5 +1,5 @@
 import type { AuditAction, AuditEntry, EntityRef } from '../../types';
-import type { AuditFilter } from '../../services/audit';
+import { seenByConnection, type AuditFilter } from '../../services/audit';
 import { clamp, PERIOD_PROPERTIES, rangeOf, readPeriod, sayRange, type PeriodInput } from '../filter';
 import { pageOf, refFault, roleField } from '../names';
 import { count, day, moment, own, phrase, quote, rows, unquote, wordOf, type OutObject, type Said } from '../out';
@@ -91,7 +91,9 @@ async function ofOne(desk: Desk, said: string): Promise<OutObject> {
   const entity = ENTITY[found.kind];
   if (entity === undefined) throw badInput(own('de'), phrase`De ${wordOf(REF_NAMES, found.kind)} no hay historial aparte.`);
   const { cuadra } = desk;
-  const entries = entity === 'transaction' ? await cuadra.transactions.history(found.id) : await cuadra.audit.forEntity(entity, found.id);
+  const all = entity === 'transaction' ? await cuadra.transactions.history(found.id) : await cuadra.audit.forEntity(entity, found.id);
+  const mine = desk.extra.connection;
+  const entries = mine === undefined ? all : all.filter((e) => seenByConnection(e, mine));
   return { de: quote(text), cambios: rows(await entryRows(desk, entries.slice(0, 50)), entries.length) };
 }
 
@@ -135,6 +137,7 @@ export const historial = defineTool({
       ...(range.to === null ? {} : { to: range.to }),
       ...(asked.que_se_hizo === undefined || asked.que_se_hizo.length === 0 ? {} : { actions: asked.que_se_hizo.flatMap((a) => [...ACTIONS[a]]) }),
       ...(asked.solo_ia === true ? { assisted: true } : {}),
+      ...(desk.extra.connection === undefined ? {} : { seenBy: desk.extra.connection }),
     };
     const [total, { page, rows: items }] = await Promise.all([
       cuadra.audit.count(ws, filter),

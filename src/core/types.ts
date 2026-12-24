@@ -373,6 +373,8 @@ export interface Actor {
   /** El programa, tal como se presenta: «Claude». */
   client: string;
   model: string | null;
+  /** De qué conexión, si llegó por una: con ella otra conexión no ve lo que hizo esta. */
+  connection?: Id;
 }
 export interface AuditEntry {
   id: Id;
@@ -744,6 +746,7 @@ export type AttentionKind =
   | 'signal'
   | 'book_missing' // en el mes que se cierra no hay ni un movimiento
   | 'question_open' // sin contestar
+  | 'proposal_waiting' // lo que propuso un asistente y espera que la persona lo acepte o lo descarte
   | 'filing_due' // lo que se declara y no se ha marcado como presentado
   | 'forecast_short' // con lo anotado y lo que viene, el dinero no llega a ese día
   | 'period_open'; // un mes terminado y sin cerrar

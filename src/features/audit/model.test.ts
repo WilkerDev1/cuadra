@@ -62,7 +62,7 @@ describe('filtros ⇄ URL', () => {
   });
 
   it('ida y vuelta con todo', () => {
-    const f = { period: { from: '2026-01-01', to: '2026-02-01' }, accountId: 'a1', group: 'void' as const, thing: 'movements' as const, assisted: true };
+    const f = { period: { from: '2026-01-01', to: '2026-02-01' }, accountId: 'a1', group: 'void' as const, thing: 'movements' as const, assisted: true, via: null };
     expect(filtersFromParams(filtersToParams(f))).toEqual(f);
     expect(isFiltered(f)).toBe(true);
   });
@@ -77,6 +77,10 @@ describe('filtros ⇄ URL', () => {
     expect(q).toEqual({ from: '2026-11-01', to: '2026-11-30', accountId: 'a1', actions: [...ACTION_GROUPS.record], entityTypes: ['account', 'cash_count', 'statement'] });
     expect(toQuery(NO_FILTERS, '2026-11-27')).toEqual({});
     expect(toQuery({ ...NO_FILTERS, assisted: true }, '2026-11-27')).toEqual({ assisted: true });
+    // Por dónde llegó separa lo de un asistente, y viaja en la dirección.
+    expect(toQuery({ ...NO_FILTERS, assisted: true, via: 'cli' }, '2026-11-27')).toEqual({ via: 'cli' });
+    expect(filtersToParams({ ...NO_FILTERS, assisted: true, via: 'mcp' }).toString()).toBe('con=programa');
+    expect(filtersFromParams(new URLSearchParams('con=dentro'))).toEqual({ ...NO_FILTERS, assisted: true, via: 'assistant' });
   });
 });
 

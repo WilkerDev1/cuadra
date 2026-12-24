@@ -92,7 +92,7 @@ export function Component() {
     ...(filters.group === null ? [] : [{ id: 'group', label: t('filter.action'), value: t(`group.${filters.group}`), without: { ...filters, group: null } }]),
     ...(filters.thing === null ? [] : [{ id: 'thing', label: t('filter.thing'), value: t(`thing.${filters.thing}`), without: { ...filters, thing: null } }]),
     ...(filters.accountId === null ? [] : [{ id: 'account', label: t('filter.account'), value: accountName.get(filters.accountId) ?? '', without: { ...filters, accountId: null } }]),
-    ...(filters.assisted ? [{ id: 'who', label: t('filter.who'), value: t('who.assistant'), without: { ...filters, assisted: false } }] : []),
+    ...(filters.assisted ? [{ id: 'who', label: t('filter.who'), value: filters.via === null ? t('who.assistant') : t(`via.${filters.via}`), without: { ...filters, assisted: false, via: null } }] : []),
   ];
   // El atajo puesto queda a la vista: en el teléfono la fila se desliza y puede haber quedado fuera.
   const chosen = useCallback((el: HTMLButtonElement | null) => {

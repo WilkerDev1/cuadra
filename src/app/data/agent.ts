@@ -5,11 +5,12 @@ import { createGate, type Gate, type OpenScreen } from '../../core/agent/gateway
 import { newMark } from '../../core/agent/refs';
 import type { Phrases } from '../../core/agent/tool';
 import { createAgentSession, type AgentHost, type AgentSession } from '../../core/agent/session';
-import { t } from '../../i18n';
+import { scoped, t } from '../../i18n';
 import { formatDate, formatMoney } from '../../i18n/format';
 import { changeLines, entryParts, type ChangeContext } from './changes';
 import { errorMessage } from './errorMessage';
 import { profileOf } from './spaceProfile';
+import { warningText } from './warningText';
 
 export const agentPhrases: Phrases = {
   change(entry, { currency, fields, accounts }) {
@@ -24,10 +25,12 @@ export const agentPhrases: Phrases = {
     return { did: did === null ? title : `${did}: ${title}`, lines: changeLines(entry, ctx) };
   },
   error: (error) => errorMessage(error, t),
+  warning: (warning, { currency, accounts }) =>
+    warningText(warning, scoped('capture'), { accounts, money: (minor) => formatMoney(minor, { currency: currency.code, decimals: currency.minorDigits }) }),
   smallGroup: (key) => t(`insights.small.group.${key}`),
 };
 
-type Needs = Pick<AgentHost, 'cuadra' | 'spaces' | 'clock' | 'onFault' | 'mark'>;
+type Needs = Pick<AgentHost, 'cuadra' | 'spaces' | 'clock' | 'onFault' | 'mark' | 'openScreen' | 'door'>;
 /** Una por conversación o por conexión: guarda sus referencias mientras dure, con su `mark` (`newMark()`). */
 export const agentSession = (host: Needs): AgentSession =>
   createAgentSession({
@@ -41,7 +44,7 @@ export const agentGate = ({ cuadra, clock, openScreen, onFault }: { cuadra: Cuad
   createGate({
     auth: cuadra.auth,
     connections: cuadra.connections,
-    openSession: (spaces) => agentSession({ cuadra, clock, spaces, mark: newMark(), ...(onFault === undefined ? {} : { onFault }) }),
+    openSession: (spaces) => agentSession({ cuadra, clock, spaces, openScreen, mark: newMark(), ...(onFault === undefined ? {} : { onFault }) }),
     openScreen,
     ...(onFault === undefined ? {} : { onFault }),
   });

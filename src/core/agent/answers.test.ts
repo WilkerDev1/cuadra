@@ -6,6 +6,7 @@ import type { Id } from '../types';
 import { valueAt } from './questions.testkit';
 import { openDemos, strictSession, type Demos, type Json } from './session.testkit';
 import type { AgentSession } from './session';
+import { TOOLS } from './tools';
 
 const TODAY = '2026-06-15';
 const DOP = { code: 'DOP', symbol: 'RD$', minorDigits: 2 } as const;
@@ -235,7 +236,7 @@ describe('lo que se guarda y lo que se le puede pedir', () => {
         expect([reply.ok, reply.show]).toEqual([false, []]);
         expect(reply.text).toBe('{"error":"bloqueada","mensaje":"Cuadra está bloqueada."}');
       }
-      expect((await t.session.tools()).length).toBe(10);
+      expect((await t.session.tools()).length).toBe(TOOLS.length);
     }
   }, 30_000);
 

@@ -33,7 +33,13 @@ export type ComposeOptions =
   | { workspaceId: Id; mode: 'rehearse' }
   /** `expect`: la huella (`print`) del ensayo que la persona vio. `null`: se guarda a la primera, sin haberlo enseñado y sin decir los saldos. */
   /** `join`: se suma a un grupo ya guardado, y se deshace con él. Para lo que llega tarde (el QR de la foto, leído al rato). */
-  | { workspaceId: Id; mode: 'commit'; expect: string | null; join?: Id };
+  | { workspaceId: Id; mode: 'commit'; expect: string | null; join?: Id; also?: Also };
+
+/**
+ * Lo que se apunta en la misma transacción que lo guardado, y solo si se guarda: entran las dos cosas o ninguna. Devuelve
+ * las tablas que toca. No deja historial propio: lo que hace no es del libro.
+ */
+export type Also = (tx: SqlExecutor, done: { group: Id; entries: readonly AuditEntry[] }) => Promise<readonly TableName[]>;
 
 /** Una cuenta, deuda o apartado que se tocó. `null`: antes no existía. El de una cuenta es el de hoy, como en todas partes. */
 export interface BalanceChange {
@@ -56,10 +62,24 @@ export interface Composition<T> {
   value: T;
   group: Id;
   print: string;
+  /** La huella sin lo que cambia de un ensayo a otro: dos ensayos con el mismo `content` enseñan lo mismo. */
+  content: string;
   /** Lo que quedó en el historial, en orden: es lo que se enseña. */
   entries: AuditEntry[];
   balances: BalanceChange[];
   warnings: Warning[];
+  /** Los movimientos tocados, como quedan, y lo que nació aquí. Es lo que mira quien decide si entra solo. */
+  movements: WrittenMovement[];
+  born: ReadonlySet<Id>;
+  /** Los fijos tocados que quedan anotando solos. */
+  automatic: ReadonlySet<Id>;
+}
+export interface WrittenMovement {
+  id: Id;
+  kind: string;
+  status: string;
+  amountMinor: Minor;
+  transferGroupId: Id | null;
 }
 export type ComposeResult<T> =
   | (Composition<T> & { status: 'rehearsed' | 'committed' })
@@ -115,6 +135,8 @@ function plainText(born: ReadonlySet<Id>, stamps: ReadonlySet<string>): (value: 
         return order.get(id)!;
       });
 }
+
+const contentOf = (p: Print): string => hash(JSON.stringify([p.actions, p.movements, p.warnings, p.balances]));
 
 function compare(shown: Print, now: Print): Difference[] {
   const out: Difference[] = [];
@@ -309,6 +331,7 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
     const group = shown?.group ?? (opts.mode === 'commit' ? opts.join : undefined) ?? deps.ids.next();
     const today = deps.clock.today();
     const events: ChangeEvent[] = [];
+    const more = new Set<TableName>();
 
     /** Hace lo de `fn` dentro de `tx` y cuenta qué dejó. */
     async function play(tx: SqlExecutor) {
@@ -371,8 +394,12 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
       const plain = plainText(born, stamps);
       const actions = entries.map((e): [string, string] => [e.message, hash(plain([e.action, e.entityType, e.entityId, e.accountId, e.batchId, e.message, e.params, e.changes]))]);
       const movements = await touchedMovements(tx, ids_);
+      const automatic = new Set((await tx.all<{ id: Id }>(`SELECT id FROM schedules WHERE mode = 'auto' AND id ${IN_IDS}`, { ids: JSON.stringify(ids_) })).map((r) => r.id));
+      const written = movements.map((m): WrittenMovement => ({
+        id: m['id'] as Id, kind: m['kind'] as string, status: m['status'] as string, amountMinor: Number(m['amount_minor']), transferGroupId: m['transfer_group_id'] as Id | null,
+      }));
       return {
-        value, entries, warnings, keys, after,
+        value, entries, warnings, keys, after, written, born, automatic,
         /** La clave de un saldo en la huella: lo recién creado, por su orden. */
         key: (k: { type: string; id: Id }) => JSON.parse(plain(`${k.type}:${k.id}`)) as string,
         print: { v: PRINT_VERSION, group, actions, movements: hash(plain(movements)), warnings: hash(plain(warnings)) },
@@ -401,12 +428,16 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
           return { ...k, name, beforeMinor: before.get(`${k.type}:${k.id}`)?.minor ?? null, afterMinor: minor };
         });
         const print: Print = { ...run.print, pos, balances: balances.map((b) => [run.key(b), b.name, b.beforeMinor, b.afterMinor]) };
-        return { print, result: { status, value: run.value, group, print: JSON.stringify(print), entries: run.entries, balances, warnings: run.warnings } };
+        return { print, result: { status, value: run.value, group, print: JSON.stringify(print), content: contentOf(print), entries: run.entries, balances, warnings: run.warnings, movements: run.written, born: run.born, automatic: run.automatic } };
       };
       if (opts.mode === 'commit') {
         const done = settle(early, 'committed');
-        if (shown === null) return { ...done.result, balances: [] };
-        if (compare(shown, done.print).length === 0) return done.result;
+        const keep = async (result: ComposeResult<T>): Promise<ComposeResult<T>> => {
+          for (const table of (await opts.also?.(tx, { group, entries: done.result.entries })) ?? []) more.add(table);
+          return result;
+        };
+        if (shown === null) return keep({ ...done.result, balances: [] });
+        if (compare(shown, done.print).length === 0) return keep(done.result);
       }
       await tx.run('ROLLBACK TO cuadra_compose');
       const { print, result } = settle(await readBalances(tx, run.keys, today), 'rehearsed');
@@ -420,7 +451,7 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
       if (error instanceof Undone) return error.result as ComposeResult<T>;
       throw error;
     }
-    const tables = [...new Set(events.flatMap((e) => e.tables))] satisfies TableName[];
+    const tables = [...new Set([...events.flatMap((e) => e.tables), ...more])] satisfies TableName[];
     const actions = events.flatMap((e) => e.action ?? []);
     if (tables.length > 0) {
       deps.events.emit({ workspaceId, tables, reason: 'compose', action: actions.length === 1 ? actions[0]! : null, facts: events.flatMap((e) => e.facts) });

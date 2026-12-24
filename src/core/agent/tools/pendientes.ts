@@ -31,6 +31,7 @@ const WHAT: Record<AttentionKind, string> = {
   signal: 'algo raro que conviene mirar',
   book_missing: 'no hay nada anotado ese mes',
   question_open: 'preguntas del contador sin contestar',
+  proposal_waiting: 'cambios que propuso un asistente y esperan que la persona los acepte',
   filing_due: 'algo que declarar a impuestos',
   forecast_short: 'el dinero no alcanzará ese día',
   period_open: 'un mes terminado y sin cerrar',
@@ -191,7 +192,9 @@ export const pendientes = defineTool({
     if (input.tema === 'cierre_del_mes') return { value: await closing(desk, input.mes) };
     if (input.tema === 'preguntas_del_contador') return { value: await questions(desk) };
     if (input.tema === 'cosas_raras') return { value: await signals(desk) };
-    const items = await desk.cuadra.attention.list(desk.ws, { snoozed: true });
+    const mine = desk.extra.connection;
+    // De lo propuesto, una conexión solo oye hablar de lo suyo.
+    const items = (await desk.cuadra.attention.list(desk.ws, { snoozed: true })).filter((i) => i.kind !== 'proposal_waiting' || mine === undefined || i.facts['connectionId'] === mine);
     const live = items.filter((i) => i.snoozedUntil === undefined);
     // Cuánto falta por cuadrar no viene en el aviso: se lee de la conciliación a medias.
     const open = await Promise.all(items.flatMap((i) => (i.kind === 'statement_open' && typeof i.facts['accountId'] === 'string' ? [desk.cuadra.reconciliation.current(i.facts['accountId'])] : [])));

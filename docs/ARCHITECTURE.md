@@ -2472,7 +2472,7 @@ cuadra.undo.group(actor, workspaceId, group)                                    
 |---|---|
 | `person` | Habla con la DGII, cierra algo o es de ajustes: lo hace la persona en su pantalla |
 | `undo` | Ya era una vuelta atrás |
-| `missing` | No tiene inversa: contestar una pregunta, anular un cargo o un abono sueltos |
+| `missing` | No tiene inversa: contestar una pregunta |
 | `nothing` | El grupo no anotó nada: un arqueo que cuadró. Junto a otra cosa no estorba |
 
 - El grupo se deshace entero o nada, del último paso al primero. Si algo suyo cambió después no se pisa: `changed_later`, con qué y quién lo cambió. Lo que cambió y volvió a su sitio no estorba. Si un paso no tiene vuelta, `not_undoable`.
@@ -2496,7 +2496,7 @@ cuadra.undo.group(actor, workspaceId, group)                                    
 
 ### 3.19 Las herramientas de leer (0.2)
 
-Lo que un modelo puede preguntarle a un libro. Aquí no hay modelo, ni red, ni pantalla, ni permisos por conexión; escribir viene después, sobre `compose` (3.18).
+Lo que un modelo puede preguntarle a un libro. Aquí no hay modelo, ni red, ni pantalla, ni permisos por conexión; escribir está en 3.22, sobre `compose` (3.18).
 
 ```ts
 const s = agentSession({ cuadra, spaces: () => [ws], clock }); // app/data/agent.ts; una por conversación o conexión
@@ -2559,7 +2559,7 @@ La base aparte (`data/wasm/scratch.ts`) es el mismo anfitrión (`createWorkerHos
 
 ### 3.21 Conexiones con otras IA (0.2)
 
-Un programa de fuera (Claude, ChatGPT, Antigravity, Claude Code, T3 Code o un agente con terminal) pregunta por el libro abierto en la app de escritorio y recibe lo mismo que daría 3.19. Solo lee. En Android y en el navegador no existe: `hasAgentLink()` es falso y la sección de Ajustes no sale.
+Un programa de fuera (Claude, ChatGPT, Antigravity, Claude Code, T3 Code o un agente con terminal) pregunta por el libro abierto en la app de escritorio y recibe lo mismo que daría 3.19; si su permiso lo deja, también anota (3.22). En Android y en el navegador no existe: `hasAgentLink()` es falso y la sección de Ajustes no sale.
 
 ```
 programa de IA ─stdio─▶ cuadra mcp ┐                                   ┌ clave → conexión → permiso
@@ -2580,17 +2580,53 @@ terminal ─────────────▶ cuadra ver ┴─ enlace loc
 - **El bloqueo lo mira la sesión en cada llamada** (3.19), no la puerta ni al conectar. La puerta lo dice con palabras que la otra IA entiende, siempre las mismas y sin el nombre de un espacio, y lo mira una vez más después de apuntar, por si se bloqueó mientras contestaba. Un espacio que no está permitido no se distingue de uno que no existe.
 - **Una clave por conexión.** Se enseña al conectar y después solo queda su huella (SHA-256). Quitarla la deja apuntada con su fecha: el programa recibe «se quitó» y no reintenta. La conexión recuerda si Cuadra la dejó puesta (`written`): solo entonces pide reabrir el programa y, al quitarla, toca su archivo. Si las líneas eran para pegar, cerrar sin copiarlas se pregunta y, mientras no haya llamado, «Dar líneas nuevas» cambia la clave. Va en `settings` con `scope_id = ''` y claves `sys.connections*`: es del aparato, no viaja en un respaldo ni la toca una restauración.
 - **«Qué salió»** guarda la herramienta, el espacio, cuántas filas o fichas, si no se pudo dar y cuándo, nunca lo que decía: las últimas 300 por conexión y el total de siempre. Los nombres que enseña son los títulos del catálogo.
-- **El permiso es un tipo** (`GRANTS`), y `GRANT_RISKS` dice qué riesgo de herramienta cabe en cada uno. Hoy solo hay `read`.
+- **El permiso** es `read`, `propose` (de fábrica) o `record`, y puede ser distinto en cada espacio. Editar no se guarda: es una sesión con caducidad, y no sube un espacio que se dejó en leer ni uno que se dejó más bajo que los demás (si ninguno sube, `startEditing` se niega). La puerta solo ofrece las herramientas de escribir si el permiso no es de leer en algún espacio (3.22). Una llamada que escribe y pierde el permiso mientras contesta no se vuelve a correr.
 - **Sin temporizadores ni pintado** en el camino de la respuesta: con la ventana minimizada el sistema los frena. Los tiempos los lleva la cáscara: 10 s para que la página diga que lo tiene (si no, está dormida) y 45 s para contestar.
 - **La app no escucha hasta que hace falta:** solo si alguna vez hubo una conexión, o al hacer la primera.
 
-**La terminal.** `estado`, `ver [herramienta]`, `abrir <pantalla>` (por su dirección, su título o el nombre de la barra) y `ayuda [comando]`, en palabras o con `--json`. En una terminal las marcas ⟦ ⟧ se leen como « » y las líneas largas se parten; por una tubería, que es como lee un programa, van tal cual. La clave sale de `CUADRA_CLAVE` o de `<datos>/puente/terminal.clave` (0600). Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 cerrada · 4 bloqueada o prestada · 5 sin permiso · 6 propuesta · 7 no existe · 8 cambió; 6 y 8 son de escribir y hoy no salen.
+**La terminal.** `estado`, `ver [herramienta]`, `ensayar [herramienta]`, `hacer <herramienta> [--visto <huella>]`, `abrir <pantalla>` (por su dirección, su título o el nombre de la barra) y `ayuda [comando]`, en palabras o con `--json`. En una terminal las marcas ⟦ ⟧ se leen como « » y las líneas largas se parten; por una tubería, que es como lee un programa, van tal cual. La clave sale de `CUADRA_CLAVE` o de `<datos>/puente/terminal.clave` (0600). Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 cerrada · 4 bloqueada o prestada · 5 sin permiso · 6 propuesta (no se anotó) · 7 no existe · 8 cambió desde el ensayo (no se anotó).
 
 **Los archivos de los programas.** `programs.rs` sabe dónde guarda cada uno su configuración, en JSON o en TOML, y escribe solo la entrada `cuadra`: deja una copia del anterior al lado, lo escribe aparte y lo cambia de una vez. Conserva lo demás byte a byte (en TOML, un archivo con finales de línea de Windows vuelve con ellos). Si el archivo no se entiende, es un enlace a algo que no está, ya tiene otra entrada `cuadra`, no se deja escribir o cambió mientras tanto, no se toca, y la hoja enseña las líneas para copiarlas. A Claude Code y T3 Code se les da siempre el texto: su configuración es suya.
 
-**Los binarios.** El paquete lleva dos: `cuadra-app` (la ventana) y `cuadra` (el ayudante). En AppImage la ruta cambia en cada arranque y en Windows un programa abierto impediría actualizar: ahí se usa una copia en `<datos>/puente/bin`, que se pone al día al arrancar. «Conectar la terminal» deja un enlace en `~/.local/bin` y una skill corta para los agentes, que no nombra herramientas: manda a `cuadra ver`. La skill dice la orden que de verdad quedó (la ruta entera si `cuadra` es de otro) y lleva una marca con la huella de su texto: sin ella, cambiada a mano o a través de un enlace, es de la persona y no se pisa ni se borra. Al arrancar se pone al día.
+**Los binarios.** El paquete lleva dos: `cuadra-app` (la ventana) y `cuadra` (el ayudante). En AppImage la ruta cambia en cada arranque y en Windows un programa abierto impediría actualizar: ahí se usa una copia en `<datos>/puente/bin`, que se pone al día al arrancar. «Conectar la terminal» deja un enlace en `~/.local/bin` y una skill corta para los agentes, que no nombra herramientas: manda a `cuadra ver` y `cuadra ensayar`. La skill dice la orden que de verdad quedó (la ruta entera si `cuadra` es de otro) y lleva una marca con la huella de su texto: sin ella, cambiada a mano o a través de un enlace, es de la persona y no se pisa ni se borra. Al arrancar se pone al día.
 
 **Pruebas.** `gateway.test.ts` y `connections.test.ts` (núcleo), `wire.test.ts`, `agentLink.test.ts` y `app/agents.test.ts` (la app), `puente/tests/` (archivos raros, enlace y las dos caras con un cliente de `rmcp`) y `e2e/conexiones.spec.ts`, que hace de cáscara con un SQLite de verdad (`e2e/escritorio.ts`).
+
+### 3.22 Escribir con un asistente: decidir y proponer (0.2)
+
+```
+herramienta ─▶ plan (llamadas a servicios) ─▶ ensayo (compose) ─▶ decide() ─┬─ entra: compose commit ─▶ apunte en la misma transacción
+                                                                            ├─ tarjeta: agent_proposals ─▶ la persona acepta o descarta
+                                                                            └─ pantalla o no: se dice y no se guarda nada
+```
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Las herramientas | `core/agent/tools/` | Traducen lo pedido a un plan: una lista de llamadas a servicios, sin escribir nada |
+| Quien escribe | `core/agent/write.ts` | Ensaya, decide, guarda o deja la propuesta. Es el único camino para todas las puertas |
+| Las reglas | `core/agent/decide.ts` | Una función y su tabla, en la cabecera del archivo |
+| Las propuestas | `core/services/proposals.ts` | Guardar, listar, volver a ensayar, aceptar, descartar y caducar (migración 011) |
+
+| Herramienta | Para qué |
+|---|---|
+| `anotar_movimientos` | Gastos, ingresos, traspasos, compras divididas y compartidas |
+| `corregir_movimientos` | Cambiar, anular o recuperar lo ya anotado |
+| `guardar_persona` | La ficha de un cliente o suplidor |
+| `deudas_y_cobros` | Fiado, préstamo, abono, perdonar, saldar, vencimiento y quitar una línea |
+| `abrir_en_pantalla` | Llevar la app a una pantalla. No escribe |
+
+- **Decide lo que el ensayo escribió**, nunca el nombre de la herramienta ni lo que diga el modelo o un documento. Lo que no se reconoce espera en una tarjeta. La tabla está en `decide.ts` y se prueba entera en `decide.test.ts`.
+- **Con Editar no entra todo.** Solo las frases del historial que `decide.ts` tiene puestas una por una (`EDITABLE`): una frase nueva espera, aunque se pueda deshacer, y `decide.test.ts` recorre `INVERSES` entero para que ninguna quede sin decidir. Un fijo que anota solo (`Composition.automatic`) va siempre a tarjeta.
+- **Lo que entra solo se deshace entero** (`undo.group`, 3.18; si lo que quita iba en un formulario presentado, lo devuelve en `filed`), y entra con `expect`: si entre ensayar y guardar cambió algo, se decide otra vez sobre lo nuevo.
+- **Lo que puede se mira otra vez al guardar**, dentro de la misma transacción (`levelOf(id, espacio, tx)`): parar de editar, que caduque, bajar el permiso, quitar el libro o la conexión y bloquear frenan también lo ya decidido.
+- **Tope por movimiento.** El de la conexión en ese espacio o, si no se puso, el que sale de lo normal del libro (`usualLimit`). Con menos de 20 movimientos no hay: lo que mueve dinero espera. Se mide contra todo monto que escribió el ensayo (movimientos, fijos, metas, presupuesto, límites; el de antes y el de después). Los topes son por movimiento y por número de cambios: no hay uno de dinero por hora.
+- **Una propuesta** guarda las llamadas, no los pasos para deshacer. Caduca a los 7 días y se borra al mes. No escribe historial hasta que se acepta. `review` la vuelve a ensayar; `accept` recibe la huella de lo que se está viendo y, si ya no sale eso, no guarda y devuelve lo nuevo. Si ya no escribe nada (la persona lo hizo a mano), los dos contestan `nothing` y solo queda descartarla. Aceptar dos veces guarda una. Varias aceptadas a la vez son un solo grupo y un solo «Deshacer».
+- **Reintentos.** La misma llamada (herramienta, datos y libro) en diez minutos devuelve lo que ya se contestó; `repetir: true` la trata como nueva. La tabla también cuenta los topes por hora de cada conexión.
+- **`ensayar` y `hacer`.** Por el protocolo de los programas se hace; por la terminal, `ver` nunca escribe, `ensayar` enseña y `hacer --visto <huella>` se niega si ya no sale lo ensayado.
+- **Montos que no se adivinan.** Otra moneda, más decimales que la del libro («1.000» no es uno), cero o negativo no entran ni se redondean.
+- **Editar** (`startEditing`): 30 minutos de entrada, solo en memoria, pide la contraseña si la hay y se acaba al bloquear, al prestar el aparato o al cerrar.
+- **Historial.** Una conexión no ve en `ver_historial` los permisos ni lo que hizo otra conexión (`seenByConnection`). La persona puede filtrar «Un asistente» por dónde llegó: dentro, programa conectado, terminal o teléfono.
+- **Pendientes.** Lo que espera sale en `attention.list` como `proposal_waiting`, una línea por quien lo propuso; a cada conexión solo se le cuentan las suyas.
 
 ## 4. Invariantes y pruebas (tests-first)
 

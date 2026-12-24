@@ -42,7 +42,7 @@ import {
   MAX_NOTES_LENGTH,
   type WorkspaceContext,
 } from './validation';
-import { assertIssuedFree, insertVouchers, releaseVouchers, requireVoucherNumber } from './voucher-store';
+import { assertIssuedFree, insertVouchers, releaseVouchers, requireVoucherNumber, unreleaseVouchers } from './voucher-store';
 import { requireWorkspace } from './workspaces';
 
 /** Los libros suman con esta misma definición (core/books/facts.ts). */
@@ -167,6 +167,8 @@ export interface DebtsService {
   addPayment(id: Id, input: DebtPaymentInput): Promise<Mutation<DebtEntryResult>>;
   /** Quita la línea de la deuda. El movimiento, si lo hay, sigue en el libro: para anularlo está transactions.void. */
   voidEntry(entryId: Id): Promise<Mutation<DebtSummary>>;
+  /** La vuelta atrás de `voidEntry`: la línea vuelve a contar, con el comprobante que se quedó sin nada al anularla. */
+  restoreEntry(entryId: Id): Promise<Mutation<DebtSummary>>;
   /** Cierra la deuda. Termina los fijos que la pagaban y devuelve cuáles. «Pagada» con saldo: `debt_has_balance`. */
   settle(id: Id, as: 'paid' | 'forgiven'): Promise<Mutation<{ debt: DebtSummary; endedScheduleIds: Id[] }>>;
   /** La reabre y pone otra vez en marcha los fijos que terminó `settle`. */
@@ -724,6 +726,33 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
           accountId: line.movement?.accountId ?? null,
           params: { name: debt.name, side: debt.side, amountMinor: line.amountMinor, date: line.date },
           changes: [{ entityId: debt.id, path: `entry:${entryId}`, old: 'active', new: 'voided' }, ...papers],
+        });
+        return requireDebt(ctx.tx, debt.id);
+      });
+    },
+
+    async restoreEntry(entryId) {
+      const row = await deps.driver.get<{ debt_id: string }>('SELECT debt_id FROM debt_entries WHERE id = ?', [entryId]);
+      if (!row) throw new DomainError('not_found', { entity: 'debt_entry', id: entryId });
+      const workspaceId = await workspaceOf(row.debt_id);
+      return mutate(deps, workspaceId, 'debts.restoreEntry', async (ctx) => {
+        const debt = await requireDebt(ctx.tx, row.debt_id);
+        if (debt.settledAt !== null) throw new DomainError('debt_settled', { debtId: debt.id });
+        const entry = (await ctx.tx.get<DebtEntryRecord>(`SELECT ${selectColumns('debt_entries')} FROM debt_entries WHERE id = ?`, [entryId]))!;
+        if (entry.voided_at === null) throw new DomainError('not_voided', { id: entryId });
+        const other = entry.transaction_id === null ? undefined : await ctx.tx.get<{ debt_id: Id }>('SELECT debt_id FROM debt_entries WHERE transaction_id = ? AND voided_at IS NULL', [entry.transaction_id]);
+        if (other) throw new DomainError('debt_transaction_linked', { transactionId: entry.transaction_id, debtId: other.debt_id });
+        const before = (await loadEntries(ctx.tx, debt.id)).find((e) => e.id === entryId)!;
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), [before.date]);
+        await ctx.tx.run('UPDATE debt_entries SET voided_at = NULL WHERE id = ?', [entryId]);
+        ctx.touch('debt_entries');
+        const papers = await unreleaseVouchers(ctx, workspaceId, { debtEntryId: entryId }, entry.voided_at);
+        await record(ctx, debt, {
+          action: 'restore',
+          message: before.kind === 'payment' ? 'audit.debt.restore_payment' : 'audit.debt.restore_charge',
+          accountId: before.movement?.accountId ?? null,
+          params: { name: debt.name, side: debt.side, amountMinor: before.amountMinor, date: before.date },
+          changes: [{ entityId: debt.id, path: `entry:${entryId}`, old: 'voided', new: 'active' }, ...papers],
         });
         return requireDebt(ctx.tx, debt.id);
       });
