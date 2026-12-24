@@ -1,5 +1,5 @@
-import { Money, type EntityRef, type Id, type Minor } from '../../core';
-import { movementsHref } from '../data/txFilterUrl';
+import { Money, monthRange, type EntityRef, type Id, type Minor } from '../../core';
+import { formatPeriodParam, movementsHref, PARAM } from '../data/txFilterUrl';
 import type { Scope } from './types';
 
 /** Resuelve un destino del registro (relativo a su scope) a una ruta absoluta del router. */
@@ -57,6 +57,8 @@ export function hrefFor(ref: EntityRef, wsId: Id): string {
       return to(`mayor/${id}`);
     case 'view':
       return to(`informes/${id}`);
+    case 'tax_month':
+      return to(`impuestos?${new URLSearchParams({ [PARAM.period]: formatPeriodParam(monthRange(ref.id)) }).toString()}`);
     case 'signal':
       return to(`senales/${id}`);
   }

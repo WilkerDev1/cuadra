@@ -83,6 +83,8 @@ export { Detail, DetailData, DetailHistory, DetailSection } from './domain/Detai
 export type { DetailAction, DetailProps, DetailRow } from './domain/Detail';
 export { MoneyNotes } from './domain/MoneyNotes';
 export type { MoneyNotesProps } from './domain/MoneyNotes';
+export { MonthStepper } from './domain/MonthStepper';
+export type { MonthStepperProps } from './domain/MonthStepper';
 export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';

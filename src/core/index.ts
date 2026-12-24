@@ -397,6 +397,7 @@ export {
   type TaxRejection,
   type TaxRule,
   type TaxRules,
+  printedTaxes,
 } from './tax-math';
 export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
 export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
@@ -558,14 +559,14 @@ export type {
   TaxRange,
   TaxVoucher,
 } from './services/taxes';
-export type { VouchersService } from './services/vouchers';
+export type { Companion, Companions, VouchersService } from './services/vouchers';
 export type { CategoryType, FileInput, FileProblem, FiscalFile, FiscalFilePreview, FiscalPack, FiscalService } from './services/fiscal';
 export type {
-  BridgeReason, BridgeStep, CarriedCredit, Filing, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, WithheldLine, WithheldSide,
+  BridgeReason, BridgeStep, CarriedCredit, FigureChange, Filing, FiscalDocument, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, RepeatedCopy, WithheldLine, WithheldSide,
 } from './services/fiscal-month';
 export type { EcfCandidate, EcfReading, SaveEcfInput } from './services/fiscal-ecf';
-export type { FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
-export type { FiscalSequence, NewSequence } from './services/fiscal-sequences';
+export type { FiscalOutlook, FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
+export type { FiscalSequence, NewSequence, VoidedUnused } from './services/fiscal-sequences';
 export type { FilingForm, FilingProblem, FilingProblemCode } from './fiscal/do/exports/common';
 export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
@@ -574,6 +575,8 @@ export type { SheetBox } from './fiscal/do/sheets/sheet';
 export type { EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
+export { boxName } from './export/fiscal-labels';
+export type { VoucherTarget } from './services/voucher-store';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
@@ -640,6 +643,7 @@ export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementForm
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';
+export { OBLIGATION_KEYS } from './fiscal/do/obligations';
 export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
 export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
 export type { MovementRef } from './review/types';
@@ -761,6 +765,11 @@ export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState,
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';
+export { isOfferedWith } from './fiscal/tax-set';
+export { abroadConcept, electronicExempts, type AbroadConcept } from './fiscal/do/withholding';
+export { COUNTRY_CODES, countryNumeric } from './fiscal/do/exports/countries';
+export { SERVICE_DETAILS } from './fiscal/do/exports/f609';
+export { suggestIncomeType, outsideFormats, suggestPurchaseType } from './fiscal/do/category-types';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';

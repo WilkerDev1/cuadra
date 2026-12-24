@@ -104,6 +104,13 @@
 .ui-hero__aside { min-inline-size: 0; }
 @container page (width >= 64rem) { .ui-hero { padding: var(--s-8); } }
 
+/* Mes a mes: el nombre no empuja las flechas al cambiar */
+.ui-month { display: flex; align-items: center; margin-inline: calc(var(--s-3) * -1); font: var(--type-title-md); }
+.ui-month > span { flex: 0 1 var(--month-w, 6.5rem); min-inline-size: 0; font-size: min(1em, 7.5cqi); text-align: center; }
+.ui-month > span::first-letter { text-transform: uppercase; }
+/* Con el año cabe en una línea. Aquí y no en la pantalla: a lo ancho la cabecera se pinta fuera de ella */
+.ui-month[data-year] { --month-w: 9.5rem; }
+
 /* Entró y salió: dos mitades conectadas */
 .ui-inout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--seg-gap); }
 .ui-inout__half {

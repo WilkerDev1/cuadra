@@ -9,17 +9,19 @@ import type { VoidedRow } from '../fiscal/do/exports/f608';
 import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
 import { ir17Box, type WithheldEntry } from '../fiscal/do/sheets/ir17';
 import type { It1Input, It1Purchase, It1Sale, SaleTreatment } from '../fiscal/do/sheets/it1';
-import { mulDiv } from '../fiscal/do/rounding';
+import { applyRate, mulDiv } from '../fiscal/do/rounding';
+import { abroadBox, abroadConcept } from '../fiscal/do/withholding';
 import type { FiscalProfile } from '../fiscal/do/types';
 import { isLateNote } from '../fiscal/do/vat-credit';
 import { parseVoucher, type Voucher as ReadVoucher } from '../fiscal/voucher';
 import type { SqlExecutor } from '../ports';
 import { shareOut } from '../split';
 import { isVatWithholding } from '../tax-math';
-import type { AccountType, EntityRef, Id, IsoDate, Minor, Tax } from '../types';
+import type { AccountType, EntityRef, Id, IsoDate, Minor, Tax, TaxAmount } from '../types';
 import { loadLedgers, type DebtLedger } from './debt-store';
 import { localDay } from './schedule-store';
-import { loadTaxDocuments, loadTaxes, reportMonthOf, type TaxDocument, type TaxVoucher } from './taxes';
+import { readWsSetting } from './settings';
+import { incompleteVouchers, loadTaxDocuments, loadTaxes, reportMonthOf, type TaxDocument, type TaxVoucher } from './taxes';
 
 /** Por qué algo que cuenta en Impuestos no puede ir en el IT-1. */
 export type OutsideReason =
@@ -51,12 +53,16 @@ export interface FiscalRows {
   documents: TaxDocument[];
   /** Lo que se informa en el mes. */
   groups: VoucherGroup[];
+  /** Eso y lo de otros meses que se pagó o se retuvo en este. */
+  all: VoucherGroup[];
   purchases: It1Purchase[];
   sales: It1Sale[];
   /** Pagos al exterior con comprobante propio. */
   foreign: ForeignPaymentRow[];
   voided: VoidedRow[];
   isr: WithheldEntry[];
+  /** Lo que se anotó que retuvo la tarjeta este mes (casilla 27 del Anexo A). null: no se ha contestado. */
+  cardWithheldMinor: Minor | null;
   /** ITBIS que me retuvieron en ventas sin comprobante propio (liquidaciones de tarjetas, por ejemplo). */
   withheld: Array<NonNullable<It1Input['withheld']>[number]>;
   otherPositive: Array<NonNullable<It1Input['otherPositive']>[number]>;
@@ -71,13 +77,40 @@ interface Applied {
   date: IsoDate;
   amountMinor: Minor;
   transactionId: Id | null;
-  vatWithheldMinor: Minor;
-  isrWithheldMinor: Minor;
+  /** Lo que se le retuvo en el mes. null: nada, o fue en otro mes y ya se declaró. */
+  held: Held | null;
+}
+
+/** Lo que retuvo un pago y sobre qué: la parte de la compra por la que se retuvo, no la compra entera. */
+interface Held {
+  date: IsoDate;
+  vatMinor: Minor;
+  /** El ITBIS sobre el que se retuvo. */
+  onVatMinor: Minor;
+  isrMinor: Minor;
+  /** La renta sobre la que se retuvo. */
+  onIsrMinor: Minor;
   isrKey: string | null;
+}
+
+/**
+ * De qué cargos es lo que retuvo un pago: de los que cubre. Pero lo retenido sobre una factura sigue siendo de ella aunque
+ * después una nota de crédito la dejara saldada y ese dinero fuera a otra, o quedara a favor.
+ */
+function retainedOn(ledger: DebtLedger, p: DebtLedger['payments'][number], mine: ReadonlyArray<{ chargeId: Id; amountMinor: Minor }>): ReadonlyArray<{ chargeId: Id; amountMinor: Minor }> {
+  const asked = p.links.flatMap((l) => ledger.charges.filter((c) => c.invoiceId === l.invoiceId).map((c) => ({ chargeId: c.id, amountMinor: l.amountMinor })));
+  if (asked.some((a) => (mine.find((x) => x.chargeId === a.chargeId)?.amountMinor ?? 0) < a.amountMinor)) return asked;
+  if (mine.length > 0) return mine;
+  const charge = ledger.charges.findLast((c) => c.date <= p.date) ?? ledger.charges[0];
+  return charge === undefined ? [] : [{ chargeId: charge.id, amountMinor: 1 }];
 }
 
 export const refOf = (d: Pick<TaxDocument, 'source' | 'id' | 'debtId'>): EntityRef =>
   d.source === 'transaction' ? { type: 'movement', id: d.id } : d.source === 'debt_entry' ? { type: 'debt', id: d.debtId! } : { type: 'invoice', id: d.id };
+
+/** El ITBIS que hay detrás de una retención: el de su línea o, si se escribió otra cosa a mano, lo retenido entre su porcentaje. */
+const vatBehind = (l: TaxAmount, rateBp: number): Minor =>
+  rateBp === 0 || Math.abs(applyRate(l.baseMinor, rateBp) - l.amountMinor) <= 1 ? (rateBp === 10_000 ? l.amountMinor : l.baseMinor) : mulDiv(l.amountMinor, 10_000, rateBp);
 
 const isTax = (taxes: ReadonlyMap<Id, Tax>, kind: 'vat' | 'vat_withheld' | 'isr') => (id: Id): boolean => {
   const t = taxes.get(id);
@@ -103,6 +136,15 @@ export function groupByVoucher(documents: readonly TaxDocument[], taxes: Readonl
     out.set(id, { id, docs: [d], voucher: d.voucher, read: read?.ok === true ? read.value : null, ref: refOf(d) });
   }
   return [...out.values()];
+}
+
+/**
+ * Lo que suma todo lo que respalda, con ITBIS. Un abono con el mismo comprobante que su cargo trae su ITBIS, no otra
+ * compra.
+ */
+export function grossOf(docs: readonly TaxDocument[]): Minor {
+  const debts = new Set(docs.flatMap((d) => (d.source === 'debt_entry' ? [d.debtId] : [])));
+  return sum(docs.filter((d) => d.paysDebtId === null || !debts.has(d.paysDebtId)).map((d) => d.breakdown.grossMinor));
 }
 
 // ── Forma de pago ────────────────────────────────────────────────────────────────────
@@ -138,11 +180,28 @@ const REDUCED_BP = 1600;
 /** Tipo de retención del 606 según la tasa que se usó. La del 10 o el 15 % sirve para alquileres y para honorarios: lo dice el gasto. */
 const isrTypeOf = (key: string | null, expenseType: number | null): number => (/^ret_isr_[23]$/.test(key ?? '') ? 4 : /^ret_isr_1[05]$/.test(key ?? '') ? (expenseType === 3 ? 1 : 2) : 3);
 
-/** Casilla del IT-1 donde va lo retenido. Con todo el ITBIS y un RNC puede ser vigilancia, RST o una ONG: null, y se pregunta. */
-function vatBoxOf(type: string, full: boolean, kind: string | undefined): number | null {
+/**
+ * Casilla del IT-1 donde va lo retenido. Con todo el ITBIS, a la misma persona se le pone lo que ya se dijo de ella
+ * (`known`); sin eso, a una cédula la de personas físicas, y con un RNC puede ser vigilancia, RST o una ONG: null, y se pregunta.
+ */
+function vatBoxOf(type: string, full: boolean, kind: string | undefined, known: number | undefined): number | null {
   if (type === '11' || type === '41') return 47;
   if (!full) return 43;
-  return kind === 'cedula' ? 39 : null;
+  return known ?? (kind === 'cedula' ? 39 : null);
+}
+
+/** La casilla que se dijo de cada contacto en su comprobante más reciente: se pregunta una vez y no en cada compra. */
+async function boxesByContact(tx: SqlExecutor, workspaceId: Id): Promise<Map<Id, number>> {
+  const rows = await tx.all<{ contact: Id; box: number }>(
+    `SELECT COALESCE(o.merged_into_id, o.id) AS contact, json_extract(v.details, '$.withholdingBox') AS box
+     FROM vouchers v JOIN field_options o ON o.id = COALESCE(v.contact_option_id,
+       (SELECT x.value_option_id FROM voucher_links l JOIN transaction_field_values x ON x.transaction_id = l.transaction_id JOIN fields f ON f.id = x.field_id AND f.role = 'contact' WHERE l.voucher_id = v.id LIMIT 1),
+       (SELECT d.contact_option_id FROM voucher_links l JOIN debt_entries e ON e.id = l.debt_entry_id JOIN debts d ON d.id = e.debt_id WHERE l.voucher_id = v.id LIMIT 1))
+     WHERE v.workspace_id = ? AND v.side = 'received' AND v.voided_at IS NULL AND json_extract(v.details, '$.withholdingBox') IS NOT NULL
+     ORDER BY v.doc_date, v.updated_at, v.id`,
+    [workspaceId],
+  );
+  return new Map(rows.map((r) => [r.contact, Number(r.box)]));
 }
 
 const sum = (list: readonly Minor[]): Minor => list.reduce((a, b) => a + b, 0);
@@ -152,13 +211,29 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
   const taxes = new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t]));
   const [vat, vatWithheld, isr] = [isTax(taxes, 'vat'), isTax(taxes, 'vat_withheld'), isTax(taxes, 'isr')];
   const documents = await loadTaxDocuments(tx, taxes, workspaceId, { month });
-  const withheldBy = (d: TaxDocument, which: (id: Id) => boolean) => sum(d.breakdown.lines.filter((l) => which(l.taxId)).map((l) => l.amountMinor));
-  const isrKeyOf = (d: TaxDocument): string | null => taxes.get(d.breakdown.lines.find((l) => isr(l.taxId))?.taxId ?? '')?.key ?? null;
+  /** Un comprobante se informa entero, también con lo que respalda de otro mes. */
+  const whole = async (list: readonly TaxDocument[]): Promise<TaxDocument[]> => {
+    const partial = incompleteVouchers(list);
+    const have = new Set(list.map((d) => d.id));
+    return partial.length === 0 ? [] : (await loadTaxDocuments(tx, taxes, workspaceId, { vouchers: partial })).filter((d) => !have.has(d.id));
+  };
+  const siblings = await whole(documents);
+  const heldBy = (d: TaxDocument): Held => {
+    const [onVat, onIsr] = [d.breakdown.lines.filter((l) => vatWithheld(l.taxId)), d.breakdown.lines.filter((l) => isr(l.taxId))];
+    return {
+      date: d.date, vatMinor: sum(onVat.map((l) => l.amountMinor)), onVatMinor: sum(onVat.map((l) => vatBehind(l, taxes.get(l.taxId)!.rateBp))),
+      isrMinor: sum(onIsr.map((l) => l.amountMinor)), onIsrMinor: sum(onIsr.map((l) => l.baseMinor)), isrKey: taxes.get(onIsr[0]?.taxId ?? '')?.key ?? null,
+    };
+  };
+  // Lo retenido se declara en el mes en que se pagó, se informe cuando se informe la compra. Lo de antes ya se declaró.
+  const retains = (d: TaxDocument): boolean => d.date >= from && d.date <= to && d.breakdown.withheldMinor > 0;
+  // Un abono con su propio comprobante responde de lo que retuvo; los demás retienen por lo que pagan.
+  const standsAlone = (d: TaxDocument): boolean => isRow(d, vat) && d.voucher?.number != null && parseVoucher(d.voucher.number).ok;
 
   // ── Lo que se pagó de lo que se compró o vendió a crédito ──
   const entryOf = (d: TaxDocument): Id | null => (d.source === 'debt_entry' ? d.id : d.debtEntryId);
-  const payers = documents.filter((d) => d.paysDebtId !== null && d.date >= from && d.date <= to && d.breakdown.withheldMinor > 0);
-  const entryIds = documents.flatMap((d) => entryOf(d) ?? []);
+  const payers = documents.filter((d) => d.paysDebtId !== null && retains(d));
+  const entryIds = [...documents, ...siblings].flatMap((d) => entryOf(d) ?? []);
   const debtIds = new Set<Id>([
     ...payers.map((d) => d.paysDebtId!),
     ...(entryIds.length === 0 ? [] : (await tx.all<{ id: Id }>('SELECT DISTINCT debt_id AS id FROM debt_entries WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(entryIds)])).map((r) => r.id)),
@@ -173,37 +248,46 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
     for (const p of ledger.payments) {
       if (p.date > to) continue;
       const mine = ledger.settlement.applications.filter((a) => a.paymentId === p.id && a.amountMinor > 0);
-      if (mine.length === 0) continue;
       const doc = p.transactionId === null ? undefined : byTransaction.get(p.transactionId);
-      // Solo cuenta lo retenido en el mes: lo de antes ya se declaró.
-      const held = doc !== undefined && doc.date >= from && doc.date <= to ? doc : undefined;
-      const parts = (total: Minor) => (total === 0 ? mine.map(() => 0) : shareOut(total, mine.map((a) => a.amountMinor)));
-      const [v, i] = [parts(held === undefined ? 0 : withheldBy(held, vatWithheld)), parts(held === undefined ? 0 : withheldBy(held, isr))];
-      mine.forEach((a, n) => {
-        applied.set(a.chargeId, [...(applied.get(a.chargeId) ?? []), {
-          date: p.date, amountMinor: a.amountMinor, transactionId: p.transactionId, vatWithheldMinor: v[n]!, isrWithheldMinor: i[n]!, isrKey: held === undefined ? null : isrKeyOf(held),
-        }]);
-        if (held !== undefined && held.breakdown.withheldMinor > 0) {
-          covered.add(invoiceOf.get(a.chargeId) ?? a.chargeId);
-          if (!targets.has(held.id)) targets.set(held.id, invoiceOf.get(a.chargeId) ?? a.chargeId);
-        }
+      const all = doc !== undefined && retains(doc) && !standsAlone(doc) ? heldBy(doc) : null;
+      const apply = (chargeId: Id, amountMinor: Minor, held: Held | null) => applied.set(chargeId, [...(applied.get(chargeId) ?? []), { date: p.date, amountMinor, transactionId: p.transactionId, held }]);
+      if (all === null) {
+        for (const a of mine) apply(a.chargeId, a.amountMinor, null);
+        continue;
+      }
+      const on = retainedOn(ledger, p, mine);
+      const parts = (total: Minor) => (total === 0 ? on.map(() => 0) : shareOut(total, on.map((a) => a.amountMinor)));
+      const [v, onV, i, onI] = [parts(all.vatMinor), parts(all.onVatMinor), parts(all.isrMinor), parts(all.onIsrMinor)];
+      on.forEach(({ chargeId }, n) => {
+        apply(chargeId, mine.find((a) => a.chargeId === chargeId)?.amountMinor ?? 0, { ...all, vatMinor: v[n]!, onVatMinor: onV[n]!, isrMinor: i[n]!, onIsrMinor: onI[n]! });
+        covered.add(invoiceOf.get(chargeId) ?? chargeId);
+        if (!targets.has(doc!.id)) targets.set(doc!.id, invoiceOf.get(chargeId) ?? chargeId);
       });
+      for (const a of mine) if (!on.some((x) => x.chargeId === a.chargeId)) apply(a.chargeId, a.amountMinor, null);
     }
   }
-  const have = new Set(documents.map((d) => d.id));
+  const near = [...documents, ...siblings];
+  const have = new Set(near.map((d) => d.id));
   const older = [...covered].filter((id) => !have.has(id));
-  const earlier = older.length === 0 ? [] : await loadTaxDocuments(tx, taxes, workspaceId, { ids: older });
+  if (older.length > 0) near.push(...(await loadTaxDocuments(tx, taxes, workspaceId, { ids: older })));
+  if (older.length > 0) near.push(...(await whole(near)));
 
-  const all = groupByVoucher([...documents, ...earlier], taxes);
+  const all = groupByVoucher(near, taxes);
+  // Del más viejo al más nuevo, como se leen: el comprobante sale igual en cada mes en que se repite.
+  for (const g of all) g.docs.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const groups = all.filter((g) => reportMonthOf(g.docs[0]!) === month);
-  const docById = new Map([...documents, ...earlier].map((d) => [d.id, d]));
+  const docById = new Map(near.map((d) => [d.id, d]));
   const methods = await paymentMethods(tx, workspaceId, [
     ...all.flatMap((g) => g.docs.filter((d) => d.source === 'transaction').map((d) => d.id)),
     ...[...applied.values()].flatMap((list) => list.flatMap((p) => p.transactionId ?? [])),
   ]);
 
+  const card = (await readWsSetting(tx, workspaceId, 'taxes.cardWithheld'))[month] ?? null;
+  // Solo si algo del mes lleva ITBIS retenido: en los demás libros no hay nada que preguntar.
+  const boxes = near.some((d) => d.breakdown.lines.some((l) => vatWithheld(l.taxId))) ? await boxesByContact(tx, workspaceId) : new Map<Id, number>();
   const out: FiscalRows = {
-    month, taxes, documents, groups, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [], withheld: [], otherPositive: [], otherNegative: [], outside: [],
+    month, taxes, documents, groups, all, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [],
+    cardWithheldMinor: card, withheld: card === null || card === 0 ? [] : [{ id: `card:${month}`, by: 'cards', amountMinor: card }], otherPositive: [], otherNegative: [], outside: [],
     refs: new Map(all.map((g) => [g.id, g.ref])),
   };
 
@@ -212,11 +296,14 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
     if (d.direction !== 'out' || d.date < from || d.date > to) continue;
     const source = docById.get(targets.get(d.id) ?? '') ?? d;
     const type = source.voucher?.extra.isrType;
-    const abroad = /^(?:B17|E47)/.test(source.voucher?.number ?? '');
+    const foreign = /^(?:B17|E47)/.test(source.voucher?.number ?? '');
     for (const l of d.breakdown.lines) {
       if (!isr(l.taxId) || l.amountMinor === 0) continue;
-      const code = type ?? isrTypeOf(taxes.get(l.taxId)?.key ?? null, source.voucher?.purchaseType ?? null);
-      out.isr.push({ id: d.id, box: abroad ? 10 : (ir17Box(String(code).padStart(2, '0')) ?? 16), date: d.date, baseMinor: l.baseMinor, withheldMinor: d.sign * l.amountMinor });
+      const key = taxes.get(l.taxId)?.key ?? null;
+      const code = type ?? isrTypeOf(key, source.voucher?.purchaseType ?? null);
+      // El 27 % solo existe para las remesas al exterior, lleve o no comprobante.
+      const box = foreign || key === 'ret_isr_27' ? abroadBox(abroadConcept(source.voucher?.extra.foreign), d.date) : (ir17Box(String(code).padStart(2, '0')) ?? 16);
+      out.isr.push({ id: d.id, box, date: d.date, baseMinor: l.baseMinor, withheldMinor: d.sign * l.amountMinor });
       out.refs.set(d.id, refOf(d));
     }
   }
@@ -226,19 +313,18 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
     const reported = reportMonthOf(first) === month;
     const vatLines = g.docs.flatMap((d) => (d.alreadyTaxed ? [] : d.breakdown.lines.filter((l) => vat(l.taxId))));
     const vatMinor = sum(vatLines.map((l) => l.amountMinor));
-    const grossMinor = sum(g.docs.map((d) => d.breakdown.grossMinor));
     const extras = g.voucher === null ? 0 : g.voucher.selectiveMinor + g.voucher.otherTaxesMinor + g.voucher.tipMinor;
-    const netMinor = Math.max(grossMinor - vatMinor - extras, 0);
+    const netMinor = Math.max(grossOf(g.docs) - vatMinor - extras, 0);
     const credit = g.docs.flatMap((d) => (entryOf(d) === null ? [] : (applied.get(entryOf(d)!) ?? [])));
     const cash = g.docs.filter((d) => d.source === 'transaction' && d.date <= to);
-    const cashHeld = (which: (id: Id) => boolean) => sum(cash.map((d) => withheldBy(d, which)));
+    const helds = [...cash.filter((d) => retains(d) && !targets.has(d.id)).map(heldBy), ...credit.flatMap((p) => (p.held === null ? [] : [p.held]))];
     const common = {
       id: g.id, reportMonth: reportMonthOf(first), voucher: g.read?.value ?? '', modifies: g.voucher?.modifies ?? null, date: g.voucher?.docDate ?? first.date,
       vatMinor, selectiveMinor: g.voucher?.selectiveMinor ?? 0, otherTaxesMinor: g.voucher?.otherTaxesMinor ?? 0, tipMinor: g.voucher?.tipMinor ?? 0,
-      vatWithheldMinor: cashHeld(vatWithheld) + sum(credit.map((p) => p.vatWithheldMinor)), isrWithheldMinor: cashHeld(isr) + sum(credit.map((p) => p.isrWithheldMinor)),
+      vatWithheldMinor: sum(helds.map((h) => h.vatMinor)), isrWithheldMinor: sum(helds.map((h) => h.isrMinor)),
     };
     const held = common.vatWithheldMinor > 0 || common.isrWithheldMinor > 0;
-    const heldOn = [...credit.filter((p) => p.vatWithheldMinor > 0 || p.isrWithheldMinor > 0).map((p) => p.date), ...cash.filter((d) => d.breakdown.withheldMinor > 0).map((d) => d.date)].sort().at(-1) ?? null;
+    const heldOn = helds.filter((h) => h.vatMinor > 0 || h.isrMinor > 0).map((h) => h.date).sort().at(-1) ?? null;
     const note = first.sign === -1;
     if (first.direction === 'out') purchase();
     else sale();
@@ -259,25 +345,26 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
       const paidOn = heldOn ?? (paid ? ([...credit.map((p) => p.date), ...cash.map((d) => d.date)].sort().at(-1) ?? null) : null);
       const used = new Set([...cash.map((d) => methods.get(d.id)), ...credit.map((p) => (p.transactionId === null ? 6 : methods.get(p.transactionId)))]);
       const method = paidOn === null ? 4 : used.size > 1 ? 7 : ([...used][0] ?? null);
-      const isrKey = cash.map(isrKeyOf).find((k) => k !== null) ?? credit.find((p) => p.isrKey !== null)?.isrKey ?? null;
+      const isrKey = helds.find((h) => h.isrKey !== null)?.isrKey ?? null;
       const abroad = ABROAD.has(type.code);
-      const full = common.vatWithheldMinor >= vatMinor;
+      const vatHeldOn = helds.filter((h) => h.vatMinor > 0).map((h) => h.onVatMinor);
+      const full = common.vatWithheldMinor >= sum(vatHeldOn);
       const supplier = SELF.has(type.code) ? (profile?.taxId ?? null) : (first.contact?.taxId ?? null);
       out.purchases.push({
-        ...common, supplier, paidOn: paidOn !== null && paidOn < common.date ? common.date : paidOn, expenseType: v.purchaseType, servicesMinor, goodsMinor: netMinor - servicesMinor,
+        // La fecha de pago no puede ser anterior al papel; un adelanto con retención solo va al IT-1, y con la suya.
+        ...common, vatHeldOn, supplier, paidOn: paidOn !== null && paidOn < common.date && common.reportMonth <= month ? common.date : paidOn, expenseType: v.purchaseType, servicesMinor, goodsMinor: netMinor - servicesMinor,
         vatProportionalMinor: Math.min(v.extra.proportionalMinor ?? 0, vatMinor - costMinor), vatToCostMinor: costMinor,
         isrType: common.isrWithheldMinor === 0 ? null : (v.extra.isrType ?? isrTypeOf(isrKey, v.purchaseType)),
         paymentMethod: v.extra.paymentMethod ?? (note ? 6 : method),
         use: v.extra.vatUse ?? (profile?.sells === 'services' ? 'services' : 'goods'), costReason: v.extra.costReason ?? 'other',
-        withholdingBox: common.vatWithheldMinor === 0 ? null : (v.extra.withholdingBox ?? vatBoxOf(type.code, full, supplier?.kind)),
+        withholdingBox: common.vatWithheldMinor === 0 ? null : (v.extra.withholdingBox ?? vatBoxOf(type.code, full, supplier?.kind, first.contact === null ? undefined : boxes.get(first.contact.id))),
         reduced: vatLines.some((l) => taxes.get(l.taxId)?.rateBp === REDUCED_BP),
       });
       if (abroad && paidOn !== null && paidOn >= from) {
-        const base = sum(cash.flatMap((d) => d.breakdown.lines.filter((l) => isr(l.taxId)).map((l) => l.baseMinor)));
         out.foreign.push({
-          id: g.id, name: first.contact?.legalName || first.contact?.name || '', person: first.contact?.taxId?.kind === 'passport' ? 'natural' : 'company', taxId: first.contact?.taxId?.value ?? '',
+          id: g.id, name: first.contact?.legalName || first.contact?.name || '', person: v.extra.foreign?.person ?? 'company', taxId: first.contact?.taxId?.value ?? '',
           country: v.extra.foreign?.country ?? '', serviceDetail: v.extra.foreign?.serviceDetail ?? null, related: v.extra.foreign?.related ?? false, document: common.voucher, date: common.date,
-          amountMinor: netMinor, withheldOn: common.isrWithheldMinor > 0 ? heldOn : null, presumedMinor: common.isrWithheldMinor > 0 ? base || netMinor : 0, isrWithheldMinor: common.isrWithheldMinor,
+          amountMinor: netMinor, withheldOn: common.isrWithheldMinor > 0 ? heldOn : null, presumedMinor: sum(helds.map((h) => h.onIsrMinor)), isrWithheldMinor: common.isrWithheldMinor,
         });
       }
     }
@@ -303,7 +390,7 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
         put('exempt', left);
       }
       if (type === undefined || g.read!.type.issuer !== 'seller') {
-        if (common.vatWithheldMinor > 0 && heldOn?.startsWith(month) === true) out.withheld.push({ id: g.id, by: 'company', amountMinor: first.sign * common.vatWithheldMinor });
+        if (common.vatWithheldMinor > 0) out.withheld.push({ id: g.id, by: 'company', amountMinor: first.sign * common.vatWithheldMinor });
         if (!reported || vatLines.length === 0 || (note && isLateNote(first.originalDate, common.date))) return;
         for (const [treatment, amountMinor] of Object.entries(treatments) as Array<[SaleTreatment, Minor]>) (note ? out.otherNegative : out.otherPositive).push({ id: g.id, amountMinor, treatment });
         return;

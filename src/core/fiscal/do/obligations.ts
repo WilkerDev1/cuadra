@@ -7,23 +7,25 @@ import { addDays, monthRange } from '../../dates';
 import { holidaysOf, isBusinessDay, lastBusinessDay, nthBusinessDay, onOrNextBusinessDay, shiftMonth } from './holidays';
 import type { FiscalProfile, IsoDate, ProfileQuestion } from './types';
 
-export type ObligationKey =
-  | 'tss' // seguridad social
-  | 'infotep'
-  | 'ir3' // retenciones de salarios
-  | 'ir13' // su resumen anual
-  | 'ir17' // otras retenciones
-  | '606'
-  | '607'
-  | '608'
-  | '609'
-  | 'it1' // ITBIS
-  | 'advance' // anticipo del ISR
-  | 'ir1'
-  | 'ir2'
-  | 'assets' // impuesto a los activos
-  | 'rst'
-  | 'rst_quota';
+export const OBLIGATION_KEYS = [
+  'tss', // seguridad social
+  'infotep',
+  'ir3', // retenciones de salarios
+  'ir13', // su resumen anual
+  'ir17', // otras retenciones
+  '606',
+  '607',
+  '608',
+  '609',
+  'it1', // ITBIS
+  'advance', // anticipo del ISR
+  'ir1',
+  'ir2',
+  'assets', // impuesto a los activos
+  'rst',
+  'rst_quota',
+] as const;
+export type ObligationKey = (typeof OBLIGATION_KEYS)[number];
 
 /** Lo que conviene explicar junto a la fecha. El texto lo pone la interfaz. */
 export type ObligationNote =
@@ -133,7 +135,7 @@ function monthly(p: FiscalProfile, month: string): Draft[] {
     out.push(on('607', 15, 'file_zero', 'Normas Generales 07-18, arts. 4 y 8, y 10-18'));
     out.push(on('608', 15, 'file_zero', 'Norma General 07-18, arts. 5 y 8'));
   }
-  if (p.paysAbroad === true) out.push(on('609', 15, 'skip', 'Norma General 07-18, arts. 6 y 8'));
+  if (p.paysAbroad === true || p.abroadMonths?.has(period) === true) out.push(on('609', 15, 'skip', 'Norma General 07-18, arts. 6 y 8'));
   if (p.vatPayer !== false) out.push(on('it1', 20, 'file_zero', 'Código Tributario, art. 353'));
   return out;
 }
@@ -292,7 +294,7 @@ export function obligationsFor(p: FiscalProfile, month: string): Obligation[] {
   return out.sort(byDue);
 }
 
-const byDue = (a: Obligation, b: Obligation): number => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+export const byDue = (a: Obligation, b: Obligation): number => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
 
 function dueIn(p: FiscalProfile, month: string): Obligation[] {
   // Una fecha de fin de mes puede saltar al siguiente: se miran los dos y manda el día en que vence.
@@ -302,6 +304,23 @@ function dueIn(p: FiscalProfile, month: string): Obligation[] {
     .map(finish)
     .filter((o) => o.dueDate.startsWith(month))
     .sort(byDue);
+}
+
+/**
+ * Todo lo que podría vencer ese mes con otras respuestas, cada cosa una vez y primero con lo más parecido a las suyas: para
+ * poner fecha a algo que se presentó y que hoy ya no tocaría.
+ */
+export function obligationsAnyway(p: FiscalProfile, month: string): Obligation[] {
+  assertMonth(month);
+  const { since: _since, unknown: _unknown, ...rest } = p;
+  const vary = (from: readonly FiscalProfile[], ...keys: ProfileQuestion[]): FiscalProfile[] =>
+    keys.reduce((list, key) => list.flatMap((x) => [x, ...ALTERNATIVES[key].filter((v) => v !== x[key]).map((v): FiscalProfile => ({ ...x, [key]: v }))]), [...from]);
+  const all: FiscalProfile = { ...rest, billing: 'paper', hasEmployees: true, vatPayer: true, paysAbroad: true };
+  // El tamaño y el cierre solo mueven lo anual de una sociedad del régimen ordinario.
+  const others = [...vary([all], 'regime', 'person', 'soleProprietor'), ...vary([{ ...all, regime: 'ordinary', person: 'company' }], 'size', 'fiscalYearEnd')];
+  const out = new Map<string, Obligation>();
+  for (const other of others) for (const o of dueIn(other, month)) if (!out.has(`${o.key}|${o.period}`)) out.set(`${o.key}|${o.period}`, o);
+  return [...out.values()];
 }
 
 /** Lo mismo para varios meses, los dos incluidos. */

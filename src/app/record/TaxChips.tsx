@@ -1,6 +1,6 @@
 // Qué impuestos lleva un movimiento, y cuánto es cada uno dentro de su monto. Lo usa el formulario al anotar y al editar.
 import { useMemo } from 'react';
-import { computeTaxes, type Id, type IsoDate, type Minor, type Tax, type TaxAmount } from '../../core';
+import { computeTaxes, electronicExempts, isOfferedWith, type Id, type IsoDate, type Minor, type Tax, type TaxAmount } from '../../core';
 import { useT } from '../../i18n';
 import { Chip } from '../../ui';
 import { useMoneyFormat, useWorkspaceId } from '../data/hooks';
@@ -18,6 +18,8 @@ export interface TaxChipsProps {
   saved?: readonly TaxAmount[];
   /** Por qué están puestos, si no los eligió la persona. */
   help?: string;
+  /** El comprobante escrito: hay retenciones que solo van con algunos. */
+  voucher?: string;
   /** El monto se está escribiendo ahora: «Esconder montos» no lo tapa. */
   reveal?: boolean;
 }
@@ -28,7 +30,7 @@ export function offered(taxes: readonly Tax[], kind: 'income' | 'expense', date:
   return taxes.filter((x) => chosen.includes(x.id) || (x.active && (x.appliesTo === 'both' || x.appliesTo === side) && (x.from === null || date >= x.from) && (x.to === null || date <= x.to)));
 }
 
-export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, reveal = false }: TaxChipsProps) {
+export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, voucher = '', reveal = false }: TaxChipsProps) {
   const t = useT('common');
   const money = useMoneyFormat({ reveal });
   const all = useCuadraQuery(queryDefs.allTaxes(useWorkspaceId())).data;
@@ -41,8 +43,11 @@ export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, hel
       return null;
     }
   }, [all, amountMinor, saved, taxIds]);
-  const shown = offered(all ?? [], kind, date, taxIds);
+  const number = voucher.trim().toUpperCase();
+  const shown = offered(all ?? [], kind, date, taxIds).filter((x) => taxIds.includes(x.id) || isOfferedWith(x.key, number));
   if (shown.length === 0) return null;
+  // Se avisa y no se frena: quien retuvo de verdad tiene que poder anotarlo.
+  const exempt = kind === 'expense' && electronicExempts(number, date) && shown.some((x) => x.key === 'ret_itbis_30' && taxIds.includes(x.id));
   return (
     <fieldset className="rec-taxes">
       <legend>{t('tax.label')}</legend>
@@ -57,6 +62,11 @@ export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, hel
       <p className="rec-taxes__note" role="status" data-warn={lines === null || undefined}>
         {lines === null ? t('tax.tooMuch') : lines.map((l) => t('tax.line', { name: shown.find((x) => x.id === l.taxId)?.name ?? '', amount: money(l.amountMinor) })).join(' · ')}
       </p>
+      {exempt ? (
+        <p className="rec-taxes__note" role="status" data-warn>
+          {t('tax.electronic')}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

@@ -62,7 +62,7 @@ const STATEMENT_TABLES: TableName[] = [
 /** Lo que puede aparecer en «Relacionado» de cualquier cosa, o impedirle un cambio. */
 const RELATED_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
-  'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options',
+  'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
 ];
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = [
@@ -73,7 +73,7 @@ const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedul
 /** De todo esto depende lo pendiente: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
 const ATTENTION_TABLES: TableName[] = [
   ...TX_TABLES, ...GOAL_TABLES, 'workspaces', 'settings', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts',
-  'debt_entries', 'card_terms', 'invoices', 'invoice_payments', 'statements', 'period_closings', 'signal_reviews', 'questions', 'question_items', 'fiscal_profiles', 'filings',
+  'debt_entries', 'card_terms', 'invoices', 'invoice_payments', 'statements', 'period_closings', 'signal_reviews', 'questions', 'question_items', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links',
 ];
 
 export interface TxPage {
@@ -161,6 +161,12 @@ export const queryDefs = {
   /** La compra dividida de la que es parte un movimiento, o null. */
   splitOf: (ws: Id, id: Id) =>
     def(['transactions.splitOf', ws, id], ['transactions', 'transaction_field_values', 'transaction_groups'], (c) => c.transactions.splitOf(id)),
+  /** El comprobante de un movimiento, si tiene. */
+  voucherOf: (ws: Id, transactionId: Id) =>
+    def(['vouchers.of', ws, transactionId], ['vouchers', 'voucher_links'], async (c) => ({ voucher: (await c.vouchers.list(ws, { target: { transactionId } }))[0] ?? null })),
+  /** Con qué otros va el comprobante de un movimiento. */
+  companionsOf: (ws: Id, transactionId: Id) =>
+    def(['vouchers.companions', ws, transactionId], ['vouchers', 'voucher_links', 'transactions', 'debt_entries', 'period_closings'], (c) => c.vouchers.companions(transactionId)),
   /** También los que ya no se usan: para leer lo que llevan los movimientos de antes. */
   allTaxes: (ws: Id) => def(['taxes.list', ws, 'all'], ['taxes'], (c) => c.taxes.list(ws, { includeInactive: true })),
   transactionHistory: (ws: Id, id: Id) =>

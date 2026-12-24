@@ -3,8 +3,9 @@ import { addDays } from './dates';
 import { isDomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
 import { prng } from './services/ledger.fixture';
+import { applyRate } from './fiscal/do/rounding';
 import { DOMINICAN_TAX_SET } from './fiscal/tax-set';
-import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, shareTaxes, type TaxInput, type TaxRule } from './tax-math';
+import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, shareTaxes, type TaxInput, type TaxRule, printedTaxes } from './tax-math';
 
 const rule = (id: string, kind: TaxRule['kind'], rateBp: number, sortOrder: number, key: string | null = id): TaxRule => ({ id, key, kind, rateBp, appliesTo: 'both', sortOrder, active: true, from: null, to: null });
 const RULES = new Map<string, TaxRule>(
@@ -108,11 +109,75 @@ describe('lo que no cabe', () => {
   });
 });
 
+describe('el ITBIS como lo trae la factura', () => {
+  const rules = new Map([['v', { kind: 'vat' as const, key: 'itbis_18', rateBp: 1800 }], ['w', { kind: 'withholding' as const, key: 'ret_itbis_100', rateBp: 10_000 }], ['i', { kind: 'withholding' as const, key: 'ret_isr_10', rateBp: 1000 }]]);
+  it('se guarda el escrito, con la base que le toca, y con 0 la línea se quita', () => {
+    expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 18_000]]), rules)).toEqual([{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }]);
+    expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 0]]), rules)).toEqual([]);
+  });
+  it('con el ITBIS en 0 se va también lo que se retenía de él, y lo de la renta se queda', () => {
+    const lines = [{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }, { taxId: 'w', baseMinor: 18_000, amountMinor: 18_000 }, { taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 }];
+    expect(printedTaxes(90_000, lines, new Map([['v', 0]]), rules)).toEqual([{ taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 }]);
+    expect(printedTaxes(90_000, lines.slice(0, 2), new Map([['v', 0]]), rules)).toEqual([]);
+  });
+  it('lo que se retuvo solo de una parte, o con un monto escrito a mano, no cambia', () => {
+    const vat = { taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 };
+    // 1,000 + 180 de ITBIS, y el 10 % solo de 500.
+    const part = { taxId: 'i', baseMinor: 50_000, amountMinor: 5_000 };
+    expect(printedTaxes(113_000, [vat, part], new Map([['v', 17_999]]), rules)).toEqual([{ taxId: 'v', baseMinor: 99_994, amountMinor: 17_999 }, part]);
+    // Con todo de base pero 99.50 retenidos: se mueve la base, no lo retenido.
+    expect(printedTaxes(108_050, [vat, { taxId: 'i', baseMinor: 100_000, amountMinor: 9_950 }], new Map([['v', 17_000]]), rules)).toEqual([
+      { taxId: 'v', baseMinor: 94_444, amountMinor: 17_000 }, { taxId: 'i', baseMinor: 101_000, amountMinor: 9_950 },
+    ]);
+    // De un ITBIS retenido en parte queda esa parte, si cabe en el nuevo.
+    const half = { taxId: 'w', baseMinor: 9_000, amountMinor: 9_000 };
+    expect(printedTaxes(109_000, [vat, half], new Map([['v', 17_000]]), rules)[1]).toEqual(half);
+    expect(printedTaxes(109_000, [vat, half], new Map([['v', 5_000]]), rules)[1]).toEqual({ taxId: 'w', baseMinor: 5_000, amountMinor: 5_000 });
+  });
+  it('escribir el mismo ITBIS no mueve nada de lo que ya estaba', () => {
+    const set = new Map([['v', { ...RULES.get('itbis_18')!, id: 'v' }], ['w', { ...RULES.get('ret_itbis_30')!, id: 'w' }], ['i', { ...RULES.get('ret_isr_15')!, id: 'i' }]]);
+    let checked = 0;
+    // Se parte del bruto: hay totales a los que ninguna tasa llega justo.
+    for (let gross = 97; gross < 400_000; gross = Math.round(gross * 1.09) + 1) {
+      for (const inputs of [[{ taxId: 'v' }], [{ taxId: 'v' }, { taxId: 'w' }], [{ taxId: 'v' }, { taxId: 'i' }], [{ taxId: 'v' }, { taxId: 'w' }, { taxId: 'i' }], [{ taxId: 'v' }, { taxId: 'i', baseMinor: Math.floor(gross / 3) }]] as TaxInput[][]) {
+        const { lines, totalMinor: amount } = computeTaxes('gross', gross, inputs, set);
+        const vat = lines.find((l) => l.taxId === 'v')!.amountMinor;
+        const again = computeTaxes('total', amount, printedTaxes(amount, lines, new Map([['v', vat]]), set), set).lines;
+        const money = (list: typeof lines) => Object.fromEntries(list.filter((l) => l.amountMinor > 0).map((l) => [l.taxId, l.amountMinor]));
+        expect(money(again), `${amount} ${JSON.stringify(inputs)}`).toEqual(money(lines));
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(400);
+  });
+  it('un ITBIS que redondeó hacia arriba se puede guardar: su base cabe en lo pagado', () => {
+    const vat18 = new Map([['v', { ...RULES.get('itbis_18')!, id: 'v' }]]);
+    const saved = (amount: number, vat: number) => computeTaxes('total', amount, printedTaxes(amount, [], new Map([['v', vat]]), vat18), vat18).lines;
+    expect(saved(118_004, 18_001)).toEqual([{ taxId: 'v', baseMinor: 100_003, amountMinor: 18_001 }]);
+    for (let net = 1; net < 1_200; net += 1) {
+      const vat = applyRate(net, 1800);
+      if (vat > 0) for (const tip of [0, 7]) expect(saved(net + vat + tip, vat)).toMatchObject([{ amountMinor: vat }]);
+    }
+    // Tres líneas redondeadas por separado: 0.02 más que la tasa sobre el total.
+    expect(saved(118_002, 18_002)).toEqual([{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_002 }]);
+    // Más ITBIS del que cabe no se disimula, tampoco en un recibo pequeño.
+    expect(reasonOf(() => saved(100_000, 18_000))).toBe('over_amount');
+    expect(reasonOf(() => saved(500, 150))).toBe('over_amount');
+  });
+  it('lo pagado no cambia: lo retenido se calcula sobre el ITBIS escrito y sobre lo que queda sin él', () => {
+    // 1,000 + 180 de ITBIS, con todo el ITBIS y el 10 % de ISR retenidos: se pagan 900.
+    const lines = [{ taxId: 'v', baseMinor: 88_889, amountMinor: 16_000 }, { taxId: 'w', baseMinor: 16_000, amountMinor: 16_000 }, { taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 }];
+    expect(printedTaxes(90_000, lines, new Map([['v', 18_000]]), rules)).toEqual([
+      { taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }, { taxId: 'w', baseMinor: 18_000, amountMinor: 18_000 }, { taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 },
+    ]);
+  });
+});
+
 describe('juego dominicano', () => {
   it('en cada fecha vale una sola tasa de cada retención que cambió, y ocupan el mismo sitio', () => {
     for (const [date, keys] of [
-      ['2026-06-30', ['ret_isr_10', 'ret_isr_2']],
-      ['2026-07-01', ['ret_isr_15', 'ret_isr_3']],
+      ['2026-06-30', ['ret_isr_10', 'ret_isr_2', 'ret_isr_27', 'ret_isr_5']],
+      ['2026-07-01', ['ret_isr_15', 'ret_isr_3', 'ret_isr_27', 'ret_isr_5']],
     ] as const) {
       expect(DOMINICAN_TAX_SET.filter((t) => t.key.startsWith('ret_isr') && inForce({ ...t, active: true }, date)).map((t) => t.key)).toEqual(keys);
     }

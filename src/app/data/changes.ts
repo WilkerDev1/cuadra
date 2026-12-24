@@ -64,6 +64,7 @@ export const PATHS: Record<string, Say> = {
   other_taxes_minor: money,
   tip_minor: money,
   vat_to_cost_minor: money,
+  proportional_minor: money,
   amount_is_estimate: yesNo,
   date: day,
   target_date: day,

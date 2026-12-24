@@ -1,7 +1,7 @@
 // Cartera: los libros de los clientes, con lo que les falta y lo que vence antes. Todo se calcula; nada se guarda.
 import { addDays, monthRange } from '../dates';
 import type { Obligation } from '../fiscal/do/obligations';
-import { isClientSql, isFiled, obligationsOfMonth, readFiled, readPending, readProfiles } from '../clients/pending';
+import { isClientSql, isFiled, obligationsOfMonth, readFilers, readPending } from '../clients/pending';
 import { shiftMonth } from '../fiscal/do/holidays';
 import type { Id, IsoDate, Timestamp } from '../types';
 import { readTx, type CoreDeps } from '../uow';
@@ -64,22 +64,20 @@ export function createClientsService(deps: CoreDeps): ClientsService {
           // Lo mismo que cerraría la lista de cierre: desde el último cierre hasta el fin del mes.
           spaces.map((s) => ({ workspaceId: s.id, from: s.closed === null ? null : s.closed >= to ? first : addDays(s.closed, 1), to })),
         );
-        const profiles = await readProfiles(tx, ids, to);
-        const filed = await readFiled(tx, ids);
+        const filers = await readFilers(tx, ids, month);
         const rows = spaces.map((s): ClientRow & { sort: number } => {
           const p = pending.get(s.id)!;
-          const done = filed.get(s.id)!;
-          const profile = profiles.get(s.id);
+          const filer = filers.get(s.id);
           let next: Obligation | null = null;
-          for (let i = 0; profile !== undefined && next === null && i < LOOK_AHEAD; i += 1) {
-            next = obligationsOfMonth(profile, shiftMonth(month, i)).find((o) => !isFiled(done, o)) ?? null;
+          for (let i = 0; filer !== undefined && next === null && i < LOOK_AHEAD; i += 1) {
+            next = obligationsOfMonth(filer, shiftMonth(month, i)).find((o) => !isFiled(filer.filed, o)) ?? null;
           }
-          const due = profile === undefined ? [] : obligationsOfMonth(profile, month);
+          const due = filer === undefined ? [] : obligationsOfMonth(filer, month);
           const closed = s.closed !== null && s.closed >= to;
           const waiting = Number(s.any) === 0 && !(s.copy !== null && s.copy.slice(0, 10) > to);
           const step: MonthStep = closed
             ? 'closed'
-            : due.length > 0 && due.every((o) => isFiled(done, o))
+            : due.length > 0 && due.every((o) => isFiled(filer!.filed, o))
               ? 'filed'
               : waiting
                 ? 'waiting'

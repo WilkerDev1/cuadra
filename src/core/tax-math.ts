@@ -236,7 +236,7 @@ export function followsRates(amountMinor: Minor, lines: readonly TaxAmount[], ru
 const stored = (lines: TaxAmount[]): TaxAmount[] => lines.sort((a, b) => (a.taxId < b.taxId ? -1 : 1));
 
 /** De qué es base una línea: de todo lo que hay (sin ITBIS, o el ITBIS entero) o, si es null, de un trozo que apuntó alguien. */
-function wholeBase(line: TaxAmount, all: TaxBreakdown, rules: TaxRules): 'vat' | 'net' | null {
+function wholeBase(line: TaxAmount, all: TaxBreakdown, rules: Pick<ReadonlyMap<Id, Pick<Tax, 'kind' | 'key'>>, 'get'>): 'vat' | 'net' | null {
   const rule = rules.get(line.taxId);
   if (rule !== undefined && isVatWithholding(rule)) return line.baseMinor === all.vatMinor ? 'vat' : null;
   return line.baseMinor === all.baseMinor ? 'net' : null;
@@ -398,4 +398,56 @@ export function resolveTaxes(
     if (!inForce(rule, input.date) && input.keep?.has(taxId) !== true) throw taxRejected('inactive', { taxId, from: rule.from, to: rule.to });
   }
   return stored(computeTaxes('total', input.amountMinor, input.taxes, rules).lines);
+}
+
+/** Lo que una factura puede separarse de la tasa por redondear cada línea: un 2 %, un peso como mucho. */
+const lineRounding = (vat: Minor): Minor => Math.max(1, Math.min(100, Math.trunc(vat / 50)));
+
+/**
+ * Las líneas de un movimiento con el ITBIS tal como lo trae la factura, que no siempre es la tasa sobre el total (propina,
+ * partes exentas). `vat` da el monto de cada tasa puesta; `amountMinor` es lo que de verdad se pagó, y no cambia: lo
+ * retenido se calcula sobre ese ITBIS y la retención de ISR, sobre lo que queda sin él. Lo que se retuvo solo de una parte,
+ * o con un monto escrito a mano, se queda como estaba.
+ */
+export function printedTaxes(amountMinor: Minor, lines: readonly TaxAmount[], vat: ReadonlyMap<Id, Minor>, rules: Pick<ReadonlyMap<Id, Pick<Tax, 'kind' | 'key' | 'rateBp'>>, 'get'>): TaxInput[] {
+  const rate = (id: Id) => rules.get(id)?.rateBp ?? 0;
+  const isVat = (id: Id) => rules.get(id)?.kind === 'vat';
+  const written = [...new Set([...lines.filter((l) => isVat(l.taxId)).map((l) => l.taxId), ...vat.keys()])].flatMap((taxId): TaxAmount[] => {
+    const old = lines.find((l) => l.taxId === taxId);
+    const amount = vat.get(taxId) ?? old?.amountMinor ?? 0;
+    if (rate(taxId) === 0) return old === undefined ? [] : [old];
+    return amount === 0 ? [] : [{ taxId, baseMinor: Math.round((amount * 10_000) / rate(taxId)), amountMinor: amount }];
+  });
+  const total = written.reduce((s, l) => s + l.amountMinor, 0);
+  const held = lines.filter((l) => !isVat(l.taxId));
+  const isVatHeld = (id: Id) => {
+    const rule = rules.get(id);
+    return rule !== undefined && isVatWithholding(rule);
+  };
+  // Sin ITBIS no hay de qué retenerlo: con la factura en cero, esa retención se va con él.
+  const before = readBreakdown(amountMinor, lines, rules);
+  const whole = (l: TaxAmount) => wholeBase(l, before, rules) !== null;
+  const byRate = (l: TaxAmount) => Math.abs(rated(rules.get(l.taxId)!, l.baseMinor) - l.amountMinor) <= 1;
+  const vatHeld = held.filter((l) => total > 0 && isVatHeld(l.taxId)).map((l): TaxAmount => {
+    const baseMinor = whole(l) ? total : Math.min(l.baseMinor, total);
+    return { taxId: l.taxId, baseMinor, amountMinor: byRate(l) ? applyRate(baseMinor, rate(l.taxId)) : Math.min(l.amountMinor, baseMinor) };
+  });
+  const isr = held.filter((l) => !isVatHeld(l.taxId));
+  const follows = (l: TaxAmount) => whole(l) && byRate(l);
+  const isrBp = isr.reduce((s, l) => s + (follows(l) ? rate(l.taxId) : 0), 0);
+  const fixed = isr.reduce((s, l) => s + (follows(l) ? 0 : l.amountMinor), 0);
+  // pagado = neto + ITBIS − ITBIS retenido − lo retenido que no cambia − tasa × neto
+  const more = amountMinor - total + fixed + vatHeld.reduce((s, l) => s + l.amountMinor, 0);
+  const near = Math.round((more * 10_000) / (10_000 - isrBp));
+  const fits = (net: Minor) => net - isr.reduce((s, l) => s + (follows(l) ? applyRateHalfDown(net, rate(l.taxId)) : 0), 0) === more;
+  // Al redondear, dos netos pueden dar lo mismo: si el que había vale, no se mueve ni un centavo.
+  const net = [before.baseMinor, near, near - 1, near + 1].find(fits) ?? near;
+  const isrHeld = isr.map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: whole(l) ? net : l.baseMinor, amountMinor: follows(l) ? applyRateHalfDown(net, rate(l.taxId)) : l.amountMinor }));
+  // Un ITBIS redondeado hacia arriba, o línea a línea, pide más base de la que hay: vale la que cabe en lo pagado. Si se separa más que eso, no cabe y se dice al guardar.
+  const gross = amountMinor + [...vatHeld, ...isrHeld].reduce((s, l) => s + l.amountMinor, 0);
+  const vats = written.map((l): TaxAmount => {
+    const room = gross - l.amountMinor;
+    return l.baseMinor > room && room > 0 && l.amountMinor - applyRate(room, rate(l.taxId)) <= lineRounding(l.amountMinor) ? { ...l, baseMinor: room } : l;
+  });
+  return [...vats, ...vatHeld, ...isrHeld];
 }

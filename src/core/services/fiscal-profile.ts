@@ -1,12 +1,16 @@
 // El perfil fiscal de un espacio (ARCHITECTURE.md 3.16): quién declara y cómo. ÚNICA lectura de `fiscal_profiles`: la usan
 // los plazos, el cierre, la cartera, las facturas y los libros.
 //
-// - Tiene vigencia: cambiar de régimen en julio no reescribe junio. Lo cerrado lo protege la base.
+// - Tiene vigencia: cambiar de régimen en julio no reescribe junio. Lo cerrado lo protege la base. Desde cuándo declara y el
+//   saldo con el que empezó no son de una versión, son del principio: valen igual en todas.
 // - «No sé» es una respuesta. Se guarda lo más probable para poder enseñar algo, y lo que dependa de ello sale sin confirmar.
-import { isIsoDate, monthKey } from '../dates';
+import { addDays, isIsoDate, monthKey, monthRange } from '../dates';
 import { DomainError } from '../errors';
+import { closedThrough } from '../integrity/period';
 import { checkTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
-import { closingOf } from '../fiscal/do/obligations';
+import { obligationsOfMonth, readAbroad } from '../clients/pending';
+import { shiftMonth } from '../fiscal/do/holidays';
+import { closingOf, exemptionsFor, type Exemption, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile, FiscalYearEnd, ProfileQuestion } from '../fiscal/do/types';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -22,20 +26,20 @@ export interface StoredFiscalProfile extends FiscalProfile {
 }
 
 type Unsure<T> = T | 'unknown';
-/** Lo que se contesta. Lo que no se dé se queda como estaba; 'unknown' es «no sé». */
+/** Lo que se contesta. Lo que no se dé se queda como estaba; 'unknown' es «no sé», y null borra la respuesta. */
 export interface FiscalProfileInput {
   legalName?: string;
   taxId?: TaxIdValue | null;
-  person?: Unsure<FiscalProfile['person']>;
-  regime?: Unsure<FiscalProfile['regime']>;
+  person?: Unsure<FiscalProfile['person']> | null;
+  regime?: Unsure<FiscalProfile['regime']> | null;
   size?: Unsure<NonNullable<FiscalProfile['size']>> | null;
-  fiscalYearEnd?: Unsure<FiscalYearEnd>;
-  billing?: Unsure<FiscalProfile['billing']>;
-  hasEmployees?: Unsure<boolean>;
-  soleProprietor?: Unsure<boolean>;
-  vatPayer?: Unsure<boolean>;
-  commercialActivity?: Unsure<boolean>;
-  paysAbroad?: Unsure<boolean>;
+  fiscalYearEnd?: Unsure<FiscalYearEnd> | null;
+  billing?: Unsure<FiscalProfile['billing']> | null;
+  hasEmployees?: Unsure<boolean> | null;
+  soleProprietor?: Unsure<boolean> | null;
+  vatPayer?: Unsure<boolean> | null;
+  commercialActivity?: Unsure<boolean> | null;
+  paysAbroad?: Unsure<boolean> | null;
   /** 'YYYY-MM': primer mes que declara. */
   since?: string | null;
   sells?: 'goods' | 'services' | 'both' | null;
@@ -52,7 +56,7 @@ const QUESTIONS = Object.keys(ASSUMED) as ProfileQuestion[];
 const CHOICES: Partial<Record<ProfileQuestion, readonly unknown[]>> = {
   person: ['natural', 'company'],
   regime: ['ordinary', 'rst_income', 'rst_purchases', 'none'],
-  size: ['micro', 'small', 'medium', 'large', null],
+  size: ['micro', 'small', 'medium', 'large'],
   fiscalYearEnd: ['12-31', '03-31', '06-30', '09-30'],
   billing: ['none', 'paper', 'electronic', 'mixed'],
 };
@@ -77,22 +81,38 @@ function toProfile(r: FiscalProfileRecord): StoredFiscalProfile {
   };
 }
 
-/** El perfil que valía ese día en cada espacio. */
-export async function readProfiles(tx: Pick<SqlExecutor, 'all'>, workspaceIds: readonly Id[], date: IsoDate): Promise<Map<Id, StoredFiscalProfile>> {
+/** Lo que es del principio y no de una versión. */
+const START = ['since', 'openingCreditMinor'] as const satisfies ReadonlyArray<keyof FiscalProfile>;
+/** El perfil con el principio que diga `start`. */
+function withStart<P extends FiscalProfile>(p: P, start: Pick<FiscalProfile, (typeof START)[number]>): P {
+  const out = { ...p };
+  for (const key of START) {
+    if (start[key] === undefined) delete out[key];
+    else Object.assign(out, { [key]: start[key] });
+  }
+  return out;
+}
+
+/** Todas las versiones de cada espacio, de la más vieja a la más nueva. */
+export async function readHistories(tx: Pick<SqlExecutor, 'all'>, workspaceIds: readonly Id[]): Promise<Map<Id, StoredFiscalProfile[]>> {
   const rows = await tx.all<FiscalProfileRecord>(
-    `SELECT ${selectColumns('fiscal_profiles', 'p')} FROM json_each(?) j CROSS JOIN fiscal_profiles p ON p.workspace_id = j.value WHERE p.from_date <= ? ORDER BY p.from_date`,
-    [JSON.stringify(workspaceIds), date],
+    `SELECT ${selectColumns('fiscal_profiles', 'p')} FROM json_each(?) j CROSS JOIN fiscal_profiles p ON p.workspace_id = j.value ORDER BY p.workspace_id, p.from_date`,
+    [JSON.stringify(workspaceIds)],
   );
-  return new Map(rows.map((r) => [r.workspace_id, toProfile(r)]));
+  const out = new Map<Id, StoredFiscalProfile[]>();
+  for (const r of rows) out.set(r.workspace_id, [...(out.get(r.workspace_id) ?? []), toProfile(r)]);
+  // Hay libros donde el principio se guardó solo en la última versión: vale para todas.
+  for (const [id, list] of out) out.set(id, list.map((p) => withStart(p, list.at(-1)!)));
+  return out;
 }
+export const profileHistory = async (tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<StoredFiscalProfile[]> => (await readHistories(tx, [workspaceId])).get(workspaceId) ?? [];
 
-export const profileOn = async (tx: Pick<SqlExecutor, 'all'>, workspaceId: Id, date: IsoDate): Promise<StoredFiscalProfile | null> =>
-  (await readProfiles(tx, [workspaceId], date)).get(workspaceId) ?? null;
+/** La versión que valía ese día. */
+export const versionOn = (history: readonly StoredFiscalProfile[], date: IsoDate): StoredFiscalProfile | null => history.findLast((p) => p.from === null || p.from <= date) ?? null;
+/** La de un mes ('AAAA-MM') es la que valía al terminar. */
+export const versionOf = (history: readonly StoredFiscalProfile[], month: string): StoredFiscalProfile | null => versionOn(history, monthRange(month).to);
 
-/** Todas sus versiones, de la más vieja a la más nueva. */
-export async function profileHistory(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<StoredFiscalProfile[]> {
-  return (await tx.all<FiscalProfileRecord>(`SELECT ${selectColumns('fiscal_profiles')} FROM fiscal_profiles WHERE workspace_id = ? ORDER BY from_date`, [workspaceId])).map(toProfile);
-}
+export const profileOn = async (tx: Pick<SqlExecutor, 'all'>, workspaceId: Id, date: IsoDate): Promise<StoredFiscalProfile | null> => versionOn(await profileHistory(tx, workspaceId), date);
 
 const FAR: IsoDate = '9999-12-31';
 /**
@@ -111,7 +131,8 @@ async function yearEndFromBooks(tx: Pick<SqlExecutor, 'get'>, workspaceId: Id): 
   return ({ 4: '03-31', 7: '06-30', 10: '09-30' } as const)[start as 4 | 7 | 10] ?? '12-31';
 }
 
-function apply(before: FiscalProfile, input: FiscalProfileInput): FiscalProfile {
+/** `blank`: lo que hay mientras no se conteste nada, a lo que vuelve una respuesta que se borra. */
+function apply(before: FiscalProfile, input: FiscalProfileInput, blank: FiscalProfile): FiscalProfile {
   const next = { ...before };
   const unknown = new Set(before.unknown ?? []);
   for (const key of QUESTIONS) {
@@ -120,6 +141,13 @@ function apply(before: FiscalProfile, input: FiscalProfileInput): FiscalProfile 
     if (v === 'unknown') {
       unknown.add(key);
       Object.assign(next, { [key]: ASSUMED[key] });
+      continue;
+    }
+    if (v === null) {
+      if (blank[key] === undefined) delete next[key];
+      else Object.assign(next, { [key]: blank[key] });
+      if (blank.unknown?.includes(key) === true) unknown.add(key);
+      else unknown.delete(key);
       continue;
     }
     if (!(CHOICES[key]?.includes(v) ?? typeof v === 'boolean')) throw new DomainError('fiscal_profile_invalid', { field: key, value: v });
@@ -158,45 +186,96 @@ function apply(before: FiscalProfile, input: FiscalProfileInput): FiscalProfile 
   return next;
 }
 
+export interface FiscalOutlook {
+  obligations: Obligation[];
+  exemptions: Exemption[];
+}
+const NEW = (fiscalYearEnd: FiscalYearEnd): FiscalProfile => ({ legalName: '', taxId: null, person: 'natural', regime: 'ordinary', size: null, fiscalYearEnd, billing: 'none', hasEmployees: false, unknown: ['person', 'regime'] });
+
+/** Lo que tocaría por ese mes si se guardara `input` sobre lo que valía en él: para enseñarlo mientras se contesta. */
+export async function wouldFile(tx: SqlExecutor, workspaceId: Id, input: FiscalProfileInput, month: string): Promise<FiscalOutlook> {
+  if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
+  const history = await profileHistory(tx, workspaceId);
+  const blank = NEW(await yearEndFromBooks(tx, workspaceId));
+  const profile = apply(versionOf(history, month) ?? history[0] ?? blank, input, blank);
+  const abroadMonths = (await readAbroad(tx, [workspaceId], month)).get(workspaceId)!;
+  return { obligations: obligationsOfMonth({ profileAt: () => ({ ...profile, abroadMonths }) }, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
+}
+
+/** Lo que se corrige aunque haya meses cerrados: no cambia lo que se declaró en ellos. */
+const CORRECTABLE: ReadonlySet<string> = new Set(['legalName', 'taxId', 'hasEmployees']);
+
+const detailsOf = (p: FiscalProfile): string => JSON.stringify(Object.fromEntries(DETAILS.flatMap((k) => (p[k] === undefined ? [] : [[k, p[k]]]))));
+
+/**
+ * Cambia el principio en todas las versiones. De ese mes en adelante todo sale de ahí: si ya está cerrado no se cambia, y
+ * se dice cuál hay que reabrir. Abierto, no toca ninguna cifra de lo cerrado aunque la versión venga de antes, así que el
+ * candado de las versiones, que solo mira su fecha, se aparta mientras se escribe.
+ */
+async function moveStart(ctx: UowCtx, workspaceId: Id, history: readonly StoredFiscalProfile[], next: FiscalProfile, now: string): Promise<void> {
+  const closed = await closedThrough(ctx.tx, workspaceId);
+  // El que había y el que se pone, el más viejo de los dos. Un saldo sin mes todavía no cuenta en ninguno.
+  const month = [history.at(-1)!.since, next.since].filter((m) => m !== undefined).sort()[0];
+  if (closed !== null && month !== undefined && `${month}-01` <= closed) throw new DomainError('period_closed', { reason: 'fiscal_start', month, throughDate: closed, date: `${month}-01` });
+  await ctx.tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', ?, ?)", [JSON.stringify({ reason: 'fiscal_start', workspaceId }), now]);
+  await ctx.tx.runMany('UPDATE fiscal_profiles SET details = ?, updated_at = ? WHERE workspace_id = ? AND from_date = ?', history.map((p) => [detailsOf(withStart(p, next)), now, workspaceId, p.from ?? ALWAYS]));
+  await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'");
+}
+
 /**
  * Guarda el perfil. Sin `from`, corrige el que vale hoy; con `from`, empieza otro ese día y lo de antes se queda. Los
- * datos que cambian lo declarado no se tocan en un periodo cerrado: lo impide la base (`period_closed`).
+ * datos que cambian lo declarado no se tocan en un periodo cerrado (lo impide la base, `period_closed`): sin `from`, el
+ * cambio vale desde el primer día abierto. El principio (`since` y su saldo) no tiene versiones: `moveStart`.
  */
 export async function saveProfile(ctx: UowCtx, workspaceId: Id, input: FiscalProfileInput, from?: IsoDate): Promise<StoredFiscalProfile> {
   if (from !== undefined && !isIsoDate(from)) throw new DomainError('invalid_date', { field: 'from' });
   const now = ctx.clock.now().toISOString();
   const history = await profileHistory(ctx.tx, workspaceId);
   const date = from ?? ctx.clock.today();
-  const before = history.findLast((p) => p.from === null || p.from <= date) ?? history[0] ?? null;
+  const before = versionOn(history, date) ?? history[0] ?? null;
   // El primero vale desde siempre: lo que ya había también es de esa persona.
-  const target: IsoDate = before === null ? ALWAYS : (from ?? before.from ?? ALWAYS);
-  const existing = history.find((p) => (p.from ?? ALWAYS) === target) ?? null;
-  const start: FiscalProfile =
-    before ?? { legalName: '', taxId: null, person: 'natural', regime: 'ordinary', size: null, fiscalYearEnd: await yearEndFromBooks(ctx.tx, workspaceId), billing: 'none', hasEmployees: false, unknown: ['person', 'regime'] };
-  const { from: _from, ...base } = { from: null, ...start };
-  const next = apply(base, input);
-  const details = Object.fromEntries(DETAILS.flatMap((k) => (next[k] === undefined ? [] : [[k, next[k]]])));
+  let target: IsoDate = before === null ? ALWAYS : (from ?? before.from ?? ALWAYS);
+  let existing = history.find((p) => (p.from ?? ALWAYS) === target) ?? null;
+  const blank = NEW(await yearEndFromBooks(ctx.tx, workspaceId));
+  const { from: _from, ...base } = { from: null, ...(before ?? blank) };
+  const next = apply(base, input, blank);
+  const values = (p: FiscalProfile | null) => ({ ...(p ?? {}), from: undefined }) as Record<string, unknown>;
+  const changed = (p: FiscalProfile | null) => {
+    const [old, now_] = [values(p), values(next)];
+    return [...new Set([...Object.keys(old), ...Object.keys(now_)])]
+      .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(now_[k]))
+      .map((k) => ({ entityId: workspaceId, path: k, old: old[k] ?? null, new: now_[k] ?? null }));
+  };
+  const started = before === null ? [] : START.filter((k) => before[k] !== next[k]).map((k) => ({ entityId: workspaceId, path: k, old: before[k] ?? null, new: next[k] ?? null }));
+  if (started.length > 0) {
+    await moveStart(ctx, workspaceId, history, next, now);
+    if (existing !== null) existing = withStart(existing, next);
+  }
+  if (from === undefined && existing !== null && changed(existing).some((c) => !CORRECTABLE.has(c.path))) {
+    const closed = await closedThrough(ctx.tx, workspaceId);
+    if (closed !== null && closed >= target && closed < date) [target, existing] = [addDays(closed, 1), null];
+  }
   const record: FiscalProfileRecord = {
     workspace_id: workspaceId, from_date: target, legal_name: next.legalName, tax_id_kind: next.taxId?.kind ?? null, tax_id: next.taxId?.value ?? null,
     person: next.person, regime: next.regime, size: next.size, fiscal_year_end: next.fiscalYearEnd, billing: next.billing, has_employees: next.hasEmployees ? 1 : 0,
-    created_at: now, updated_at: now, details: JSON.stringify(details),
+    created_at: now, updated_at: now, details: detailsOf(next),
   };
-  const values = (p: FiscalProfile | null) => ({ ...(p ?? {}), from: undefined }) as Record<string, unknown>;
-  const [old, new_] = [values(existing), values(next)];
-  const changes = [...new Set([...Object.keys(old), ...Object.keys(new_)])]
-    .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(new_[k]))
-    .map((k) => ({ entityId: workspaceId, path: k, old: old[k] ?? null, new: new_[k] ?? null }));
+  // Uno nuevo cuenta solo lo que cambia respecto del que había.
+  const own = changed(existing ?? (before === null ? null : withStart(before, next)));
+  const changes = [...started, ...own];
   const saved: StoredFiscalProfile = { from: target === ALWAYS ? null : target, ...next };
   if (existing !== null && changes.length === 0) return saved;
+  // Si solo cambió el principio ya está escrito, y no es de esta versión.
+  const everywhere = target === ALWAYS || (existing !== null && own.length === 0);
   if (existing === null) await ctx.tx.run(insertSql('fiscal_profiles'), recordValues('fiscal_profiles', record));
-  else {
+  else if (own.length > 0) {
     const set = ['legal_name', 'tax_id_kind', 'tax_id', 'person', 'regime', 'size', 'fiscal_year_end', 'billing', 'has_employees', 'details', 'updated_at'] as const;
     await ctx.tx.run(`UPDATE fiscal_profiles SET ${set.map((c) => `${c} = ?`).join(', ')} WHERE workspace_id = ? AND from_date = ?`, [...set.map((c) => record[c]), workspaceId, target]);
   }
   ctx.touch('fiscal_profiles');
   await ctx.audit.record(ctx.tx, {
     workspaceId, action: 'config', entityType: 'fiscal_profile', entityId: workspaceId, accountId: null, batchId: null,
-    message: target === ALWAYS ? 'audit.fiscal.profile' : 'audit.fiscal.profile_from', params: target === ALWAYS ? {} : { from: target }, changes,
+    message: everywhere ? 'audit.fiscal.profile' : 'audit.fiscal.profile_from', params: everywhere ? {} : { from: target }, changes,
   });
   return saved;
 }

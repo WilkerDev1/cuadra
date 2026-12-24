@@ -21,14 +21,14 @@ export interface TaxSetEntry {
 }
 
 /** Una tasa de la ley en todos sus tramos: una entrada por tramo, en el mismo sitio. La fecha y el porcentaje salen de `RATES`. */
-const byLaw = (slot: number, rate: RateKey, key: string, label: string, kind: TaxKind): TaxSetEntry[] =>
+const byLaw = (slot: number, rate: RateKey, key: string, label: string, kind: TaxKind, appliesTo: AppliesTo = 'both'): TaxSetEntry[] =>
   RATES[rate].map((row, n) => ({
     slot,
     key: `${key}_${row.value / 100}`,
     name: `${label} ${row.value / 100} %`,
     kind,
     rateBp: row.value,
-    appliesTo: 'both',
+    appliesTo,
     // Del primer tramo se sabe desde cuándo hay fuente, no desde cuándo vale: en el libro no pone límite.
     from: n === 0 ? null : row.from,
     to: row.to,
@@ -46,4 +46,14 @@ export const DOMINICAN_TAX_SET: readonly TaxSetEntry[] = [
   ...byLaw(5, 'isr_fees', 'ret_isr', 'Retención de ISR', 'withholding'),
   // Servicios técnicos y trabajos no personales.
   ...byLaw(6, 'isr_technical', 'ret_isr', 'Retención de ISR', 'withholding'),
+  // Remesas al exterior (Ley 253-12) y lo que el Estado le retiene a quien le vende (art. 309, lit. e).
+  ...byLaw(7, 'isr_abroad', 'ret_isr', 'Retención de ISR', 'withholding', 'out'),
+  ...byLaw(8, 'isr_state', 'ret_isr', 'Retención de ISR', 'withholding', 'in'),
 ];
+
+/**
+ * Las que solo tocan en un caso se ofrecen cuando el comprobante lo dice (o ya están puestas): el 27 % en un pago al
+ * exterior y el 5 % en un cobro al Estado.
+ */
+const ONLY_WITH: Readonly<Record<string, RegExp>> = { ret_isr_27: /^\s*(B17|E47)/i, ret_isr_5: /^\s*(B15|E45)/i };
+export const isOfferedWith = (key: string | null, voucher: string): boolean => key === null || ONLY_WITH[key]?.test(voucher) !== false;

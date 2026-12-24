@@ -43,6 +43,8 @@ export default {
   'ui.date.today': 'Hoy',
   'ui.date.yesterday': 'Ayer',
   'ui.date.pick': 'Elegir fecha',
+  'ui.month.prev': 'Mes anterior',
+  'ui.month.next': 'Mes siguiente',
   'ui.date.future': 'La fecha es futura',
   'ui.date.placeholder': 'dd/mm/aaaa',
   'ui.date.none': 'Sin fecha',
