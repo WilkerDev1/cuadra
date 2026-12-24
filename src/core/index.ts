@@ -281,7 +281,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
 // ── Tipos y módulos puros públicos ───────────────────────────────────────────────────
 
 export type * from './types';
-export type { Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
+export type { AgentLink, AgentProgram, AgentRefusal, AgentTerminal, AgentWritten, Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
 export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
 export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';

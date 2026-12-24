@@ -124,3 +124,42 @@ export interface CopyStore {
   open(id: Id): Promise<Blob>;
   remove(id: Id): Promise<void>;
 }
+
+// ── El puente con otras IA (solo escritorio) ─────────────────────────────────────────
+
+/** Un programa en el que se puede poner Cuadra. */
+export interface AgentProgram {
+  /** `claude`, `chatgpt`, `antigravity`, `claude_code`, `t3code`. */
+  id: string;
+  installed: boolean;
+  /** Dónde se escribe. null: no tiene un archivo que se pueda tocar, y las líneas se copian. */
+  file: string | null;
+  /** Qué hay ahí: nada, la entrada que puso Cuadra, otra con el mismo nombre, o un archivo que no se entiende. */
+  state: 'free' | 'ours' | 'taken' | 'unreadable';
+  /** Las líneas exactas, con la clave tal como se dio. */
+  lines: string;
+}
+export interface AgentTerminal {
+  /** `taken`: ya hay otro comando con ese nombre. */
+  state: 'ready' | 'missing' | 'taken';
+  /** Con qué se llama. */
+  command: string;
+  /** Lo que se escribe al conectarla. */
+  files: readonly string[];
+}
+/** Por qué no se escribió; el archivo quedó como estaba. */
+export type AgentRefusal = 'unreadable' | 'taken' | 'read_only' | 'changed' | 'by_hand';
+/** `backup`: el archivo de antes. null si no había. */
+export type AgentWritten = { file: string; backup: string | null } | { refused: AgentRefusal };
+
+/** Lo que pone la cáscara: el enlace por el que preguntan y los archivos de los programas. */
+export interface AgentLink {
+  /** Atiende desde ahora. `answer` recibe la línea tal cual y devuelve la de vuelta. */
+  listen(answer: (line: string) => Promise<string>): Promise<void>;
+  look(key: string): Promise<{ programs: AgentProgram[]; terminal: AgentTerminal }>;
+  connect(program: string, key: string): Promise<AgentWritten>;
+  /** Quita la entrada que puso Cuadra; si no hay ninguna suya, no toca nada. */
+  disconnect(program: string): Promise<AgentWritten>;
+  connectTerminal(key: string): Promise<AgentTerminal>;
+  disconnectTerminal(): Promise<void>;
+}

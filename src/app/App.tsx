@@ -11,6 +11,7 @@ import { buildRoutes, createLentRouter, createRouter } from './router';
 import { features } from './registry/collect';
 import { BootInfoContext } from './data/bootInfo';
 import { MomentProvider } from './moments';
+import { serveAgents } from './agents';
 import { LoadingScreen } from './shell/LoadingScreen';
 import { followLinks } from './shell/linkClicks';
 import { LockGate } from './shell/LockGate';
@@ -29,6 +30,7 @@ export function App({ cuadra, info }: { cuadra: Cuadra; info: BootInfo }) {
     window.addEventListener('unhandledrejection', quietSkippedTransition);
     return () => window.removeEventListener('unhandledrejection', quietSkippedTransition);
   }, []);
+  useEffect(() => serveAgents(cuadra, () => router), [cuadra, router]);
   // Una caché por fachada: si el libro se cede y se vuelve a abrir, no quedan datos de la conexión vieja.
   const queryClient = useMemo(() => createQueryClient(), [cuadra]);
   return (

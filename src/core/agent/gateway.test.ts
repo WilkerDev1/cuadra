@@ -9,6 +9,7 @@ import type { Id } from '../types';
 import { READ_TOOLS } from './coverage';
 import { EXIT, type Gate, type GateAnswer, type GateRequest, type OpenScreen } from './gateway';
 import type { Json } from './session.testkit';
+import { buscar } from './tools/buscar';
 
 const PASSWORD = 'una-clave-larga';
 const currency = { code: 'DOP', symbol: 'RD$', minorDigits: 2 } as const;
@@ -46,7 +47,7 @@ const connect = async (...spaces: Id[]) => t.cuadra.connections.add({ program: '
 const ask = (key: string, what: GateRequest['ask'], face: GateRequest['face'] = 'mcp') => gate.answer({ key, face, client: 'prueba 1', ask: what });
 const call = (key: string, tool: string, input: unknown = {}, face: GateRequest['face'] = 'mcp') => ask(key, { do: 'call', tool, input }, face);
 const read = (a: GateAnswer): Json => JSON.parse(a.text) as Json;
-const LOOK = 'buscar_movimientos';
+const LOOK = buscar.name;
 const EVERYTHING: GateRequest['ask'][] = [
   { do: 'status' }, { do: 'tools' }, { do: 'open', screen: 'movimientos' }, { do: 'open', screen: 'movimientos', space: 'Casa' },
   ...READ_TOOLS.map((tool) => ({ do: 'call', tool, input: {} }) as const), { do: 'call', tool: 'no_existe', input: {} },
