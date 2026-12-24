@@ -63,6 +63,10 @@ describe('el historial en palabras', () => {
     expect(say('proportional_minor', 700, 1_400)).toBe('ITBIS sujeto a proporcionalidad: RD$7.00 → RD$14.00');
   });
 
+  it('el motivo de una anulación, con sus palabras', () => {
+    expect(say('void_code', null, 6)).toBe('Motivo de anulación: vacío → Devolución de productos');
+  });
+
   it('lo que la frase ya dice se calla', () => {
     for (const path of ['paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'entry:e1', 'voucher:v1', 'occurrence:2026-06-10', 'contact:tax_id_kind', 'moved_to', 'moved_from']) expect(say(path, null, 'x')).toBeNull();
   });

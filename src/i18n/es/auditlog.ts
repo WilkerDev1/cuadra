@@ -223,6 +223,7 @@ export default {
   'auditlog.path.other_taxes_minor': 'Otros impuestos',
   'auditlog.path.tip_minor': 'Propina legal',
   'auditlog.path.vat_to_cost_minor': 'ITBIS llevado al costo',
+  'auditlog.path.void_code': 'Motivo de anulación',
   'auditlog.path.proportional_minor': 'ITBIS sujeto a proporcionalidad',
   'auditlog.path.issue_date': 'Fecha de la factura',
   'auditlog.path.doc_date': 'Fecha del comprobante',

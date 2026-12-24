@@ -92,6 +92,7 @@ export const PATHS: Record<string, Say> = {
   description: plain,
   notes: plain,
   void_reason: plain,
+  void_code: (v, ctx) => (typeof v === 'number' ? ctx.t(`invoices.void.code.${v}`) : null),
   answer: plain,
   modifies: plain,
   fiscal_number: plain,
