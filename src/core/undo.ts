@@ -487,9 +487,10 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.batch.void': back(restoreBatch),
   ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
   'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
+  // Quitar lo que se puso no es anularlo ante la DGII: el número queda libre y no va al 608.
   ...all('voucher', 'add none', back(async (c, e) => {
     await assertPaper(c, e, own(e));
-    await c.vouchers.void(own(e), { reason: 'Se deshizo' });
+    await c.vouchers.void(own(e), { reason: 'Se deshizo', release: true });
   })),
   'audit.voucher.edit': back(restoreVoucher),
   'audit.voucher.link': back(relink),

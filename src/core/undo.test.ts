@@ -1164,6 +1164,23 @@ describe('lo de Conciliar e Impuestos que no se deshace desde aquí', () => {
   });
 });
 
+describe('deshacer el comprobante que se puso', () => {
+  // Quitarlo no es anularlo ante la DGII: ni va al 608 ni se queda con el número.
+  it('el número de una venta queda libre y no sale en el 608', async () => {
+    const debt = (await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owed', name: 'Cliente de prueba' })).value.id;
+    const done = await save(async (c) => {
+      const { entry } = (await c.debts.addCharge(debt, { amountMinor: 100_000, date: '2026-06-20' })).value;
+      await c.vouchers.attach({ debtEntryId: entry.id }, { number: ncf('B01', 62) });
+    });
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect((await k.cuadra.fiscal.preview(k.ws, '608', '2026-06')).count).toBe(0);
+    expect(await k.driver.all('SELECT v.void_code AS code, v.void_reason AS reason, (SELECT count(*) FROM voucher_links l WHERE l.voucher_id = v.id) AS links FROM vouchers v WHERE v.number = ?', [ncf('B01', 62)]))
+      .toEqual([{ code: null, reason: null, links: 0 }]);
+    await clean();
+  });
+});
+
 describe('deshacer lo que ya va en un formulario presentado', () => {
   const N = ncf('B01', 21);
   const buy = (c: ComposedCuadra) =>
