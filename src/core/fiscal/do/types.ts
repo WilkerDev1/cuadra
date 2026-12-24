@@ -44,6 +44,8 @@ export interface FiscalProfile {
   commercialActivity?: boolean;
   /** ¿Pagó servicios a alguien del exterior? Enseña el 609. Si falta, no. */
   paysAbroad?: boolean;
+  /** Meses ('AAAA-MM') en que el libro trae un pago al exterior: ahí toca el 609, se haya contestado lo que se haya contestado. */
+  abroadMonths?: ReadonlySet<string>;
   /** Primer mes ('AAAA-MM') en que declara: antes no hay obligaciones. */
   since?: string;
   /** Qué vende, para saber en qué casilla va el ITBIS de sus compras. Si falta, bienes. */

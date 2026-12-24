@@ -2,6 +2,7 @@
 // propia moneda. Se archivan y se recuperan; el borrado definitivo (F-03) exige escribir el nombre exacto
 // y corre en modo mantenimiento dentro de una sola transacción.
 import { DomainError } from '../errors';
+import { TABLE_NAMES } from '../events';
 import { chainHead } from '../integrity/seal';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
@@ -386,26 +387,8 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           },
           changes: [{ entityId: id, path: '*', old: workspaceSnapshot(current) }],
         });
-        ctx.touch(
-          'workspaces',
-          'accounts',
-          'transactions',
-          'transaction_field_values',
-          'batches',
-          'fields',
-          'field_options',
-          'saved_views',
-          'settings',
-          'schedules',
-          'schedule_field_values',
-          'schedule_occurrences',
-          'debts',
-          'debt_entries',
-          'period_closings',
-          'cash_counts',
-          'signal_reviews',
-          'verification_codes',
-        );
+        // Borra filas de casi todo: también lo que solo se ve fuera de él, como lo que ocupan las fotos o la cartera.
+        ctx.touch(...TABLE_NAMES);
       });
     },
   };

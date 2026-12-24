@@ -2,7 +2,7 @@
 // rendimiento de la inserción masiva (riesgo señalado en la Oleada 1).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import type { ChangeEvent } from '../events';
+import { createEventBus, type ChangeEvent } from '../events';
 import type { Id } from '../types';
 import { mutate, type CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
@@ -94,7 +94,7 @@ describe('createMany', () => {
       driver: t.driver,
       clock: t.clock,
       ids: t.ids,
-      events: { subscribe: () => () => undefined, emit: () => undefined, size: 0 },
+      events: createEventBus(),
       audit: createAuditWriter({ clock: t.clock, ids: t.ids }),
       locale: 'es-DO',
     };

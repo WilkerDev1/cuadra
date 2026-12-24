@@ -82,7 +82,7 @@ const ISR_CAP: Readonly<Record<number, { rate: Parameters<typeof rateOn>[0]; bas
  * Lo retenido en un pago al exterior no va en el 606: se informa en el 609 y se paga con el IR-17. Ningún tipo de la
  * columna 17 admite el 27 %, así que la herramienta de la DGII rechazaría la línea.
  */
-const isrOf = (r: PurchaseRow): { type: number | null; minor: Minor } => (/^.(17|47)/.test(r.voucher) ? { type: null, minor: 0 } : { type: r.isrType, minor: r.isrWithheldMinor });
+export const isrOf = (r: PurchaseRow): { type: number | null; minor: Minor } => (/^.(17|47)/.test(r.voucher) ? { type: null, minor: 0 } : { type: r.isrType, minor: r.isrWithheldMinor });
 const total = (r: PurchaseRow): Minor => r.servicesMinor + r.goodsMinor;
 /** ITBIS por adelantar: lo facturado menos lo que se llevó al costo. */
 const credit = (r: PurchaseRow): Minor => r.vatMinor - r.vatToCostMinor;

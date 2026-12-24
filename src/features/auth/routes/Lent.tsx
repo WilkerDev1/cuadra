@@ -7,7 +7,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Button, EmptyState, List, MovementRow, SpaceMark } from '../../../ui';
 import { ReturnDialog } from '../components/ReturnDialog';
-import { notedSince } from '../logic/loan';
+import { authDefs } from '../data';
 import '../auth.css';
 
 const KINDS = [
@@ -22,12 +22,7 @@ export function Component() {
   const space = useWorkspace().data;
   const since = useAuth().lent?.since;
   const [returning, setReturning] = useState(false);
-  const { data: noted } = useCuadraQuery({
-    key: ['auth.noted', ws, since],
-    tables: ['transactions', 'audit_log'],
-    fn: (c) => notedSince(c, ws, since!),
-    enabled: since !== undefined,
-  });
+  const { data: noted } = useCuadraQuery({ ...authDefs.noted(ws, since), enabled: since !== undefined });
   if (space === undefined) return null;
   return (
     <div className="auth-lent">

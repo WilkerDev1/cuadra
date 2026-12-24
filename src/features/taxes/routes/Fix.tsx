@@ -14,8 +14,8 @@ import { useFixes } from '../actions';
 import { Failed, useFocusWhenLost } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
-import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { correctable, currentFix, dots, fixesOf, fixKey, isForm, paperOf, subjectOf, toFile, type Fix } from '../model';
+import { obligationHref, taxDefs, taxHref, useCurrent, useFiscalMonth, useTax } from '../data';
+import { correctable, currentFix, dots, fixesOf, fixKey, heldIsr, isForm, locksWhenClosed, paperOf, subjectOf, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -37,6 +37,8 @@ export function Component() {
   const { month } = useFiscalMonth();
   const [search] = useSearchParams();
   const q = useTax(taxDefs.month(ws, month ?? ''), month !== undefined);
+  // Sin esperar a lo de ahora, sale un momento un paso ya arreglado y la cuenta lo da por uno más.
+  const m = useCurrent(q, month ?? '');
   const place = `${ws}|${month ?? ''}`;
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
   const { setTitle } = sheet;
@@ -55,17 +57,17 @@ export function Component() {
   const seen = useRef(new Set<string>());
   const before = useRef<Shown>({ keys: new Set(), key: null, paper: null });
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || month === undefined) return <Skeleton rows={4} />;
+  if (m === undefined || month === undefined) return <Skeleton rows={4} />;
   // Sin datos fiscales no se sabe qué hay que completar.
-  if (q.data.profile === null) return <NoProfile month={month} />;
-  const list = fixesOf(q.data);
+  if (m.profile === null) return <NoProfile month={month} />;
+  const list = fixesOf(m);
   for (const f of list) seen.current.add(paperOf(f));
   // Si vuelve algo de otro papel es que se deshizo lo último: se va a ello, como la primera vez.
   const came = before.current.keys.size > 0 && list.some((f) => !before.current.keys.has(fixKey(f)) && paperOf(f) !== before.current.paper);
   const fix = currentFix(list, later, asked, came ? undefined : before.current);
   before.current = { keys: new Set(list.map(fixKey)), key: fix === null ? null : fixKey(fix), paper: fix === null ? null : paperOf(fix) };
   const open = new Set(list.map(paperOf));
-  if (fix === null) return <Finished m={q.data} left={list.length} worked={seen.current.size > open.size} again={() => { LATER.delete(place); setLater(new Set()); }} />;
+  if (fix === null) return <Finished m={m} left={list.length} worked={seen.current.size > open.size} again={() => { LATER.delete(place); setLater(new Set()); }} />;
   const skip = () => {
     const next = new Set([...later, fixKey(fix)]);
     LATER.set(place, next);
@@ -83,7 +85,7 @@ export function Component() {
           <Meter value={(at - 1) / total} />
         </div>
       )}
-      <Step key={fixKey(fix)} fix={fix} m={q.data} skip={skip} last={list.length - waiting.length === 1} />
+      <Step key={fixKey(fix)} fix={fix} m={m} skip={skip} last={list.length - waiting.length === 1} />
     </div>
   );
 }
@@ -131,14 +133,11 @@ interface StepProps<F extends Fix = Fix> {
   /** No queda otro detrás. */
   last: boolean;
 }
-/** Lo que cambia un papel o los impuestos de un movimiento: en un periodo cerrado ya no se puede. */
-const LOCKS: ReadonlySet<string> = new Set(['add_voucher', 'edit_number', 'set_modifies', 'vat_to_cost', 'confirm_estimate', 'set_withholding_box', 'voucher_data', 'edit_tax']);
-
 function Step(props: StepProps) {
   const { fix, m } = props;
   if (!('data' in fix)) return <TaxIdStep {...props} contactId={null} />;
   const step = { ...props, fix };
-  if (m.closedThrough !== null && fix.date <= m.closedThrough && LOCKS.has(fix.fix.do)) return <ClosedStep {...step} />;
+  if (m.closedThrough !== null && fix.date <= m.closedThrough && locksWhenClosed(fix.fix.do)) return <ClosedStep {...step} />;
   switch (fix.fix.do) {
     case 'add_voucher':
     case 'edit_number':
@@ -539,19 +538,35 @@ function OpenStep({ fix, skip, last, m }: StepProps<FiscalIssue>) {
 }
 
 /** El mes está cerrado: se ve qué falta y por qué no se puede poner aquí. */
-function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
+function ClosedStep({ fix, m, skip, last }: StepProps<FiscalIssue>) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const words = useTaxWords();
   const number = fix.data['number'];
+  // Los números perdidos no son un papel: se enseña cuáles son, sin abrir la venta de al lado.
+  const gap = fix.fix.do === 'void_unused' ? fix.fix : null;
+  const open = useOpen(fix);
   return (
-    <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...useOpen(fix)}>
-      <FieldGroup>
-        <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
-          <Input value={typeof number === 'string' ? number : ''} readOnly className="num" />
-        </Field>
-      </FieldGroup>
+    <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...(gap === null ? open : {})}>
+      {fix.fix.do === 'card_withheld' ? (
+        <FieldGroup>
+          <Field label={t('taxes.card.amount')} lock={t('taxes.card.closed')}>
+            <MoneyInput value={m.cardWithheldMinor} readOnly onChange={() => {}} />
+          </Field>
+        </FieldGroup>
+      ) : gap === null ? (
+        <FieldGroup>
+          <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
+            <Input value={typeof number === 'string' ? number : ''} readOnly className="num" />
+          </Field>
+        </FieldGroup>
+      ) : (
+        <>
+          <p className="tx-range num">{gap.from === gap.to ? gap.from : `${gap.from} – ${gap.to}`}</p>
+          <p>{t('taxes.unused.closed', { n: Number(fix.data['count'] ?? 1) })}</p>
+        </>
+      )}
     </Frame>
   );
 }
@@ -585,15 +600,17 @@ function ForeignStep(props: StepProps<FiscalIssue> & { voucherId: Id }) {
   const ws = useWorkspaceId();
   const { fix, voucherId } = props;
   const q = useTax(taxDefs.voucher(ws, voucherId, fix.contact?.id ?? null));
+  const data = useCurrent(q, voucherId);
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || q.data.voucher.id !== voucherId) return <Skeleton rows={4} />;
-  return <ForeignForm {...props} foreign={q.data.voucher.extra.foreign} contact={q.data.contact} />;
+  if (data === undefined || data.voucher.id !== voucherId) return <Skeleton rows={4} />;
+  return <ForeignForm {...props} foreign={data.voucher.extra.foreign} contact={data.contact} />;
 }
 
-function ForeignForm({ fix, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {
+function ForeignForm({ fix, m, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {
   const fixes = useFixes();
   const words = useTaxWords();
-  const entry = useForeign(foreign, contact);
+  const withheld = heldIsr(m, fix);
+  const entry = useForeign(foreign, contact, withheld);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -605,7 +622,7 @@ function ForeignForm({ fix, skip, last, voucherId, foreign, contact }: StepProps
   };
   return (
     <Frame fix={fix} title={words.issue(fix)} save={() => void save()} busy={busy} skip={skip} last={last} {...useOpen(fix)}>
-      <ForeignFields entry={entry} contact={contact} withheld={false} tried={tried} />
+      <ForeignFields entry={entry} contact={contact} withheld={withheld} tried={tried} />
     </Frame>
   );
 }

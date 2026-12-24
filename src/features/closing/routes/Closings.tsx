@@ -19,11 +19,9 @@ import { useToday } from '../../../app/state/day';
 import { hasKey, useT } from '../../../i18n';
 import { formatDate, formatPeriod, getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, Field, IconButton, Input, LeafRows, List, ListItem, PageHeader, Piece, Pieces, Skeleton, TintMark } from '../../../ui';
+import { closingDefs } from '../data';
 import { isMonthEnd, stepHref, stepNames } from '../logic';
 import '../closing.css';
-
-/** Lo que cambia algún paso: casi cualquier escritura del libro deja historial. */
-const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts', 'schedules', 'filings', 'vouchers', 'voucher_links'] as const;
 
 export function Component() {
   const t = useT();
@@ -31,15 +29,9 @@ export function Component() {
   const [chosen, setChosen] = useState<IsoDate | null>(null);
   const [closed, setClosed] = useState<PeriodClosing | null>(null);
   const suggestion = useCuadraQuery(queryDefs.closingSuggestion(ws));
-  const past = useCuadraQuery({ key: ['closings.list', ws], tables: ['period_closings'], fn: (c) => c.closings.list(ws) });
+  const past = useCuadraQuery(closingDefs.list(ws));
   const through = chosen ?? suggestion.data?.throughDate ?? null;
-  const review = useCuadraQuery({
-    key: ['monthClose.review', ws, through],
-    tables: [...TABLES],
-    fn: (c) => c.monthClose.review(ws, through!),
-    enabled: through !== null && closed === null,
-    keepPrevious: true,
-  });
+  const review = useCuadraQuery({ ...closingDefs.review(ws, through), enabled: through !== null && closed === null, keepPrevious: true });
   const error = suggestion.error ?? past.error ?? review.error;
   if (error !== null) return <Banner tone="error" title={errorMessage(error, t)} />;
   if (suggestion.data === undefined || past.data === undefined || (through !== null && closed === null && review.data === undefined)) return <Skeleton rows={6} />;
@@ -89,7 +81,7 @@ function CurrentMonth({ min, max }: { min: IsoDate | null; max: IsoDate }) {
   const landingOf = useLanding(ws);
   // Cerrado hasta hoy mismo: no queda nada que mirar.
   const open = min === null || min <= max;
-  const review = useCuadraQuery({ key: ['monthClose.review', ws, max], tables: [...TABLES], fn: (c) => c.monthClose.review(ws, max), enabled: open });
+  const review = useCuadraQuery({ ...closingDefs.review(ws, max), enabled: open });
   if (!open) return null;
   if (review.error !== null) return <Banner tone="error" title={errorMessage(review.error, t)} />;
   if (review.data === undefined) return <Skeleton rows={4} />;
