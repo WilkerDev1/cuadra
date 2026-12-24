@@ -67,6 +67,40 @@ describe('el historial en palabras', () => {
     expect(say('void_code', null, 6)).toBe('Motivo de anulación: vacío → Devolución de productos');
   });
 
+  it('los datos fiscales de un comprobante dicen qué cambió, con sus palabras', () => {
+    const lines = (changes: Array<[string, unknown, unknown]>) =>
+      changeLines({ action: 'edit', changes: changes.map(([path, old, next]) => ({ entityId: 'v', path, old, new: next })) } as unknown as AuditEntry, ctx)
+        .map((l) => `${l.label}: ${l.old ?? 'vacío'} → ${l.new ?? 'vacío'}`);
+    expect(lines([['purchase_type', 2, 9], ['income_type', null, 1], ['report_month', '2026-06', '2026-07']])).toEqual([
+      'Tipo de compra: Trabajos, suministros y servicios → Costo de lo que vendes',
+      'Tipo de ingreso: vacío → Operaciones',
+      'Mes en que se informa: junio de 2026 → julio de 2026',
+    ]);
+    expect(say('fiscal:purchase_type', null, 3)).toBe('Tipo de compra: vacío → Alquileres');
+    const details = (old: object, next: object) => lines([['details', JSON.stringify(old), JSON.stringify(next)]]);
+    expect(details({ paymentMethod: 1, estimated: ['vat'], aside: {} }, { paymentMethod: 3, withholdingBox: 42, proportionalMinor: 5 })).toEqual([
+      'Forma de pago: Efectivo → Tarjeta',
+      'Por confirmar: ITBIS → Nada',
+      'Casilla del ITBIS retenido: vacío → Casilla 42',
+    ]);
+    expect(details({ issuerTaxId: '999000012' }, { issuerTaxId: '999000012', isrType: 2, vatUse: 'exports', costReason: 'building' })).toEqual([
+      'Tipo de retención de ISR: vacío → Honorarios por servicios',
+      'Para qué ventas fue: vacío → Exportaciones',
+      'Por qué el ITBIS va al costo: vacío → Construcción o inmueble',
+    ]);
+    const abroad = { country: '840', serviceDetail: 21, related: false };
+    expect(details({}, { foreign: abroad })).toEqual([
+      'País del pago al exterior: vacío → Estados Unidos',
+      'Qué se pagó afuera: vacío → Honorarios de una empresa',
+      'Parte relacionada: vacío → No',
+    ]);
+    expect(details({ foreign: abroad }, { foreign: { ...abroad, related: true, person: 'natural', concept: 'royalties' } })).toEqual([
+      'Parte relacionada: No → Sí',
+      'A quién se le pagó afuera: vacío → Una persona',
+      'En el IR-17 va como: vacío → Regalías',
+    ]);
+  });
+
   it('lo que la frase ya dice se calla', () => {
     for (const path of ['paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'entry:e1', 'voucher:v1', 'occurrence:2026-06-10', 'contact:tax_id_kind', 'moved_to', 'moved_from']) expect(say(path, null, 'x')).toBeNull();
   });

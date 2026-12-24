@@ -1,9 +1,9 @@
 // El historial en palabras: cada línea que guarda el núcleo (`path`, antes, después) como «Monto  RD$1,500.00 →
 // RD$1,850.00». Una sola traducción para la pantalla Historial y para el pie de cada ficha. Una ruta que no tenga aquí
 // sus palabras no se enseña nunca cruda: `changes.test.ts` lee el núcleo y falla si falta alguna.
-import { isIsoDate, toIsoDate } from '../../core';
+import { COUNTRY_CODES, countryNumeric, isIsoDate, toIsoDate } from '../../core';
 import type { AuditAction, AuditEntry, Field, Id, IsoDate, Minor, ScheduleRule } from '../../core';
-import { formatDate, formatMonthName, formatWeekdayName } from '../../i18n/format';
+import { formatDate, formatMonthName, formatWeekdayName, getLocale } from '../../i18n/format';
 import { clientName } from '../proposals/who';
 import { ruleWords } from './ruleWords';
 
@@ -54,6 +54,51 @@ const taxNames: Say = (v, ctx) => {
   return names.length === 0 ? null : names.join(', ');
 };
 
+/** Un código de los de la DGII, con sus palabras: la clave es `prefijo.número`. */
+const coded = (prefix: string): Say => (v, ctx) => (typeof v === 'number' ? ctx.t(`${prefix}.${v}`) : null);
+const purchaseType = coded('taxes.type.purchase');
+const incomeType = coded('taxes.type.income');
+/** `2026-07` → «julio de 2026». */
+const month: Say = (v) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? `${formatMonthName(Number(v.slice(5)))} de ${v.slice(0, 4)}` : null);
+const country: Say = (v, ctx) => {
+  const code = COUNTRY_CODES.find((c) => countryNumeric(c) === v);
+  return code === undefined ? plain(v, ctx) : (new Intl.DisplayNames([getLocale()], { type: 'region' }).of(code) ?? code);
+};
+/** Lo calculado que falta confirmar. */
+const estimated: Say = (v, ctx) =>
+  Array.isArray(v) && v.length > 0 ? v.map((x) => ctx.t(`auditlog.value.estimated.${String(x)}`)).join(', ') : ctx.t('auditlog.value.estimated.none');
+
+/** Lo que un comprobante guarda junto en `details`, dato por dato. Lo que no está aquí no se dice o ya tiene su línea. */
+const EXTRAS: Record<string, { label: string; say: Say } | undefined> = {
+  issuerTaxId: { label: 'auditlog.path.issuer_tax_id', say: plain },
+  paymentMethod: { label: 'auditlog.path.payment_method', say: coded('auditlog.value.payment') },
+  isrType: { label: 'auditlog.path.isr_type', say: coded('auditlog.value.isr') },
+  withholdingBox: { label: 'auditlog.path.withholding_box', say: (v, ctx) => (typeof v === 'number' ? ctx.t('taxes.box', { box: v }) : null) },
+  vatUse: { label: 'auditlog.path.vat_use', say: word('auditlog.value.vatUse', ['exports', 'goods', 'services']) },
+  costReason: { label: 'auditlog.path.cost_reason', say: word('auditlog.value.costReason', ['exempt', 'building', 'other']) },
+  estimated: { label: 'auditlog.path.estimated', say: estimated },
+  'foreign.country': { label: 'auditlog.path.foreign_country', say: country },
+  'foreign.serviceDetail': { label: 'auditlog.path.foreign_service', say: coded('taxes.service') },
+  'foreign.related': { label: 'auditlog.path.foreign_related', say: yesNo },
+  'foreign.person': { label: 'auditlog.path.foreign_person', say: word('taxes.person', ['company', 'natural']) },
+  'foreign.concept': { label: 'auditlog.path.foreign_concept', say: word('taxes.foreign.concept', ['other', 'royalties', 'digital']) },
+};
+
+/** Una línea de `details` por cada dato que guarda. */
+function spread(c: Change): Change[] {
+  if (c.path !== 'details') return [c];
+  const read = (v: unknown): Record<string, unknown> => {
+    const o = typeof v === 'string' && v !== '' ? (JSON.parse(v) as unknown) : v;
+    if (!isObj(o)) return {};
+    const { foreign, ...rest } = o;
+    return isObj(foreign) ? { ...rest, ...Object.fromEntries(Object.entries(foreign).map(([k, x]) => [`foreign.${k}`, x])) } : rest;
+  };
+  const [old, now] = [read(c.old), read(c.new)];
+  return Object.keys({ ...old, ...now })
+    .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(now[k]))
+    .map((k) => ({ ...c, path: `extra:${k}`, old: old[k], new: now[k] }));
+}
+
 /** Rutas con nombre propio. La clave de su rótulo es `auditlog.path.<ruta>`, salvo las de `LABELS`. */
 export const PATHS: Record<string, Say> = {
   amount_minor: money,
@@ -76,7 +121,7 @@ export const PATHS: Record<string, Say> = {
   trial_ends_on: day,
   archived_at: day,
   deactivated_at: day,
-  report_month: plain,
+  report_month: month,
   closing_day: plain,
   due_day: plain,
   rule,
@@ -96,8 +141,8 @@ export const PATHS: Record<string, Say> = {
   answer: plain,
   modifies: plain,
   fiscal_number: plain,
-  purchase_type: plain,
-  income_type: plain,
+  purchase_type: purchaseType,
+  income_type: incomeType,
   account_id: named('account'),
   to_account_id: named('account'),
   contact_option_id: option,
@@ -150,7 +195,12 @@ export const PREFIXES: Record<string, (rest: string, c: Change, ctx: ChangeConte
     const known = SHEET[column];
     return known === undefined ? null : { label: ctx.t(known.label), say: known.say };
   },
-  fiscal: (column, _c, ctx) => (column === 'purchase_type' || column === 'income_type' ? { label: ctx.t(`auditlog.path.${column}`), say: plain } : null),
+  fiscal: (column, _c, ctx) =>
+    column === 'purchase_type' || column === 'income_type' ? { label: ctx.t(`auditlog.path.${column}`), say: column === 'purchase_type' ? purchaseType : incomeType } : null,
+  extra: (key, _c, ctx) => {
+    const known = EXTRAS[key];
+    return known === undefined ? null : { label: ctx.t(known.label), say: known.say };
+  },
   /** A qué cuenta contable va, o desde qué día. El nombre de la cuenta contable ya lo dice la frase. */
   link: (rest, _c, ctx) => (rest.endsWith(':from') ? { label: ctx.t('auditlog.path.link_from'), say: day } : null),
   attachment: (_id, _c, ctx) => ({ label: ctx.t('auditlog.path.attachment'), say: (v, x) => (!isObj(v) ? null : v['removed'] === true ? x.t('auditlog.value.removed') : plain(v['name'], x)) }),
@@ -212,7 +262,7 @@ const SUMMARY_ONLY: readonly AuditAction[] = ['batch_create', 'batch_void', 'bat
 export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
   if (SUMMARY_ONLY.includes(e.action) || e.action === 'create' || e.action === 'restore') return [];
   const lines = new Map<string, ChangeLine>();
-  for (const c of e.changes) {
+  for (const c of e.changes.flatMap(spread)) {
     if ((e.action === 'void' || e.action === 'discard') && c.path !== 'void_reason') continue;
     const line = describeChange(c, ctx);
     if (line === null) continue;
