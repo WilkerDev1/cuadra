@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react';
-import { CircleAlert, Lock, Search, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Eye, EyeOff, Lock, Search, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
 import { withThousands } from '../domain/amountText';
@@ -176,15 +176,6 @@ export function useControlProps(id: string | undefined, describedBy: string | un
   };
 }
 
-/** Un botón de icono en el renglón del campo, al final: ver la contraseña. No lo hace crecer y conserva sus 48 px de toque. */
-export function InputTool({ icon: Icon, label, className, type = 'button', ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { icon: LucideIcon; label: string }) {
-  return (
-    <button type={type} className={cx('ui-input__tool', className)} aria-label={label} title={label} {...rest}>
-      <Icon aria-hidden="true" />
-    </button>
-  );
-}
-
 // ── Input ───────────────────────────────────────────────────────────────────────────────
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -293,6 +284,42 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       {...(rest.autoFocus === true ? { 'data-autofocus': '' } : {})}
       {...rest}
       readOnly={readOnly === true || field?.locked === true}
+    />
+  );
+});
+
+// ── PasswordInput ───────────────────────────────────────────────────────────────────────
+
+/** Contraseña con su «Mostrar» al final del renglón, sin hacer crecer el campo. */
+export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, 'type' | 'suffix' | 'prefix' | 'format'>>(function PasswordInput({ disabled, ...rest }, ref) {
+  const t = useT();
+  const [shown, setShown] = useState(false);
+  const label = t(shown ? 'ui.password.hide' : 'ui.password.show');
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <Input
+      ref={ref}
+      disabled={disabled}
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      {...rest}
+      type={shown ? 'text' : 'password'}
+      suffix={
+        <button
+          type="button"
+          className="ui-input__tool"
+          aria-label={label}
+          title={label}
+          aria-pressed={shown}
+          disabled={disabled}
+          // Sin robar el foco: en el teléfono, el teclado se queda abierto.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setShown((v) => !v)}
+        >
+          <Icon aria-hidden="true" />
+        </button>
+      }
     />
   );
 });

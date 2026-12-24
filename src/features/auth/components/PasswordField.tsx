@@ -1,7 +1,6 @@
-import { Eye, EyeOff } from 'lucide-react';
-import { forwardRef, useState, type ReactNode } from 'react';
+import { forwardRef, type ReactNode } from 'react';
 import { useT } from '../../../i18n';
-import { Field, Input, InputTool } from '../../../ui';
+import { Field, PasswordInput } from '../../../ui';
 import { measurePassword } from '../logic/password';
 
 export interface PasswordFieldProps {
@@ -20,14 +19,11 @@ export interface PasswordFieldProps {
   disabled?: boolean;
 }
 
-/** Campo de contraseña con «Mostrar/Ocultar» dentro del campo y, si se pide, el medidor de longitud. */
+/** Campo de contraseña y, si se pide, su medidor de longitud. */
 export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(function PasswordField(
   { id, label, value, onChange, autoComplete, error, help, meter = false, autoFocus, enterKeyHint, disabled },
   ref,
 ) {
-  const t = useT();
-  const [visible, setVisible] = useState(false);
-  const toggleLabel = visible ? t('auth.lock.hidePassword') : t('auth.lock.showPassword');
   return (
     <Field
       id={id}
@@ -36,32 +32,16 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(fu
       // Con un error, el medidor diría lo mismo dos veces; vuelve en cuanto se escribe.
       help={meter ? (error === undefined ? <PasswordMeter password={value} /> : undefined) : help}
     >
-      <Input
+      <PasswordInput
         ref={ref}
         name={id}
-        type={visible ? 'text' : 'password'}
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         autoComplete={autoComplete}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
         required
         autoFocus={autoFocus}
         enterKeyHint={enterKeyHint}
         disabled={disabled}
-        suffix={
-          <InputTool
-            icon={visible ? EyeOff : Eye}
-            label={toggleLabel}
-            aria-pressed={visible}
-            aria-controls={id}
-            disabled={disabled}
-            // Sin robar el foco: en el teléfono, el teclado se queda abierto.
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setVisible((v) => !v)}
-          />
-        }
       />
     </Field>
   );

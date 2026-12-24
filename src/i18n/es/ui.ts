@@ -40,6 +40,8 @@ export default {
   'ui.detail.data': 'Datos',
   'ui.detail.history': 'Historial',
   'ui.detail.changes': '{n, plural, one {# cambio} other {# cambios}}',
+  'ui.password.show': 'Mostrar contraseña',
+  'ui.password.hide': 'Ocultar contraseña',
   'ui.date.today': 'Hoy',
   'ui.date.yesterday': 'Ayer',
   'ui.date.pick': 'Elegir fecha',

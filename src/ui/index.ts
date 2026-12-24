@@ -31,7 +31,7 @@ export type { TableProps, TableColumn } from './primitives/Table';
 // Elegir y escribir
 export { Chip, ToggleGrid, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ToggleGridProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
-export { Field, FieldAction, FieldGroup, FieldNote, Input, InputTool, Textarea, useFieldControl } from './primitives/Form';
+export { Field, FieldAction, FieldGroup, FieldNote, Input, PasswordInput, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
 export { DateField, DateRulesProvider } from './primitives/DateField';
 export { TextList } from './primitives/TextList';

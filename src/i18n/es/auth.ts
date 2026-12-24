@@ -20,8 +20,6 @@ export default {
   'auth.lock.attemptsLeft': '{count, plural, one {Te queda # intento} other {Te quedan # intentos}} antes de tener que esperar.',
   'auth.lock.wait': 'Demasiados intentos. Vuelve a intentarlo en {time}.',
   'auth.lock.lockNow': 'Bloquear ahora',
-  'auth.lock.showPassword': 'Mostrar contraseña',
-  'auth.lock.hidePassword': 'Ocultar contraseña',
 
   // ── Alta ──
   'auth.setup.title': 'Proteger con contraseña',
