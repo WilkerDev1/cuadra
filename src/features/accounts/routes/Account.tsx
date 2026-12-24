@@ -25,15 +25,30 @@ export function Component() {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
+  const archive = useArchive();
   const { accountId = '' } = useParams();
   const accounts = useAccounts({ includeArchived: true });
   const account = accounts.data?.find((a) => a.id === accountId);
-  const back = <IconButton icon={ArrowLeft} label={t('accounts.back')} onClick={() => go(`/e/${ws}/cuentas`)} />;
-  if (account !== undefined) return <Account key={account.id} account={account} />;
+  const base = `/e/${ws}/cuentas/${accountId}`;
+  // La que guarda el dinero de un san no se edita ni se archiva: se lleva desde el san.
+  const menu: MenuItem[] = account === undefined || account.heldFor !== undefined ? [] : [
+    { id: 'edit', label: t('accounts.action.edit'), icon: Pencil, onSelect: () => go(`${base}/editar`) },
+    ...(account.type === 'card' ? [{ id: 'terms', label: t('accounts.action.terms'), icon: CalendarClock, onSelect: () => go(`${base}/corte`) }] : []),
+    account.archivedAt !== null
+      ? { id: 'restore', label: t('accounts.action.unarchive'), icon: RotateCcw, onSelect: () => archive.restore(account) }
+      : { id: 'archive', label: t('accounts.action.archive'), icon: Archive, onSelect: () => archive.start(account) },
+  ];
+
   return (
-    <div className="acc">
-      <PageHeader lead={back} title={t('accounts.one')} />
-      {accounts.isPending ? (
+    <div className={account === undefined ? 'acc' : 'acc acc-page'}>
+      <PageHeader
+        lead={<IconButton icon={ArrowLeft} label={t('accounts.back')} onClick={() => go(`/e/${ws}/cuentas`)} />}
+        title={account?.name ?? t('accounts.one')}
+        {...(menu.length === 0 ? {} : { actions: <Menu label={t('accounts.more')} items={menu} /> })}
+      />
+      {account !== undefined ? (
+        <Account key={account.id} account={account} archive={archive} />
+      ) : accounts.isPending ? (
         <Skeleton rows={8} />
       ) : accounts.isError ? (
         <Banner tone="error" title={t('accounts.error.load')} action={<Button onClick={() => void accounts.refetch()}>{t('accounts.retry')}</Button>} />
@@ -44,14 +59,13 @@ export function Component() {
   );
 }
 
-function Account({ account }: { account: AccountWithBalance }) {
+function Account({ account, archive }: { account: AccountWithBalance; archive: ReturnType<typeof useArchive> }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const today = useToday();
   const money = useMoneyFormat();
   const currency = useCurrency();
-  const archive = useArchive();
   const { id, type } = account;
   const base = `/e/${ws}/cuentas/${id}`;
   const archived = account.archivedAt !== null;
@@ -71,13 +85,6 @@ function Account({ account }: { account: AccountWithBalance }) {
   const san = useCuadraQuery({ ...queryDefs.sans(ws, { includeClosed: true }), enabled: held }).data?.find((s) => s.accountId === id);
   const sanPath = san === undefined ? null : entityPath(ws, 'san', san.id);
 
-  const menu: MenuItem[] = [
-    { id: 'edit', label: t('accounts.action.edit'), icon: Pencil, onSelect: () => go(`${base}/editar`) },
-    ...(isCard ? [{ id: 'terms', label: t('accounts.action.terms'), icon: CalendarClock, onSelect: () => go(`${base}/corte`) }] : []),
-    archived
-      ? { id: 'restore', label: t('accounts.action.unarchive'), icon: RotateCcw, onSelect: () => archive.restore(account) }
-      : { id: 'archive', label: t('accounts.action.archive'), icon: Archive, onSelect: () => archive.start(account) },
-  ];
   const meta = [
     ...(account.reservedMinor === 0 || account.availableMinor === null ? [] : [t('accounts.available', { amount: money(account.availableMinor) }), t('accounts.reserved', { amount: money(account.reservedMinor) })]),
     ...(short === 0 ? [] : [t('accounts.note.short', { amount: money(short) })]),
@@ -85,12 +92,7 @@ function Account({ account }: { account: AccountWithBalance }) {
   const moved = trend !== undefined && trend.some((v) => v !== trend[0]);
 
   return (
-    <div className="acc acc-page">
-      <PageHeader
-        lead={<IconButton icon={ArrowLeft} label={t('accounts.back')} onClick={() => go(`/e/${ws}/cuentas`)} />}
-        title={account.name}
-        {...(held ? {} : { actions: <Menu label={t('accounts.more')} items={menu} /> })}
-      />
+    <>
       {archived ? (
         <Banner
           tone="info"
@@ -178,6 +180,6 @@ function Account({ account }: { account: AccountWithBalance }) {
         <AccountMovements account={account} />
       </div>
       {archive.dialog}
-    </div>
+    </>
   );
 }

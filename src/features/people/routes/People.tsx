@@ -74,9 +74,9 @@ export function Component() {
 
   if (found.isError || everyone.isError || outlook.isError) {
     const again = () => void Promise.all([found.refetch(), everyone.refetch(), outlook.refetch()]);
-    return <><PageHeader title={t('contacts.title')} /><Banner tone="error" action={<Button onClick={again}>{t('contacts.retry')}</Button>}>{t('contacts.error')}</Banner></>;
+    return <div className="ppl"><PageHeader title={t('contacts.title')} /><Banner tone="error" action={<Button onClick={again}>{t('contacts.retry')}</Button>}>{t('contacts.error')}</Banner></div>;
   }
-  if (view === null || found.data === undefined || everyone.data === undefined || outlook.data === undefined) return <><PageHeader title={t('contacts.title')} /><Skeleton rows={6} /></>;
+  if (view === null || found.data === undefined || everyone.data === undefined || outlook.data === undefined) return <div className="ppl"><PageHeader title={t('contacts.title')} /><Skeleton rows={6} /></div>;
 
   const all = everyone.data;
   const sums = outlook.data;

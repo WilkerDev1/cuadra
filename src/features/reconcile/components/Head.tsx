@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useAccounts, useWorkspace } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import type { StatementView } from '../../../core';
 import { useT } from '../../../i18n';
@@ -15,7 +16,13 @@ export function Head({ title, to, actions }: { title: string; to: string; action
   return <PageHeader lead={<IconButton icon={ArrowLeft} label={t('reconciliation.back')} onClick={() => go(to)} />} title={title} {...(actions === undefined ? {} : { actions })} />;
 }
 
-/** Archivada la cuenta o el espacio, se ve y no se toca. */
+/** Archivada la cuenta o el espacio, se ve y no se toca: cuál de los dos, o null. */
+export function usePaused(view: StatementView | undefined): 'space' | 'account' | null {
+  const account = useAccounts({ includeArchived: true }).data?.find((a) => a.id === view?.statement.accountId);
+  const spaceArchived = useWorkspace().data?.archivedAt != null;
+  return spaceArchived ? 'space' : account?.archivedAt != null ? 'account' : null;
+}
+
 export function Paused({ desk }: { desk: Desk }) {
   const t = useT();
   const go = useGo();

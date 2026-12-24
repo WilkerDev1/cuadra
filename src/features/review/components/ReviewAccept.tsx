@@ -5,12 +5,24 @@ import { useWorkspace } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { DomainError } from '../../../core';
-import { useT } from '../../../i18n';
+import { useT, type TFunction } from '../../../i18n';
 import { formatDate, formatPeriod } from '../../../i18n/format';
-import { Banner, Button, DEFAULT_CURRENCY, PageHeader, Radio, Skeleton } from '../../../ui';
+import { Banner, Button, DEFAULT_CURRENCY, Radio, Skeleton } from '../../../ui';
 import { useBook, useValueCtx } from '../data';
 import { beforeAfter, groupProposals, lineLabel } from '../logic/proposals';
 import { ProposalBody, ProposalGroupView, type Picker, type ProposalsCtx } from './Proposals';
+
+/** Lo que la cabecera dice de un archivo abierto. La pinta quien abre, para que sea la misma antes y después de leerlo. */
+export function reviewHead({ file, proposals, questions, appliedAt, workspaceName }: ReviewPreview, t: TFunction): { title: string; meta: string } {
+  const changes = proposals.filter((p) => p.state === 'ready' || p.state === 'conflict' || p.state === 'blocked').length;
+  const title =
+    appliedAt !== null
+      ? t('review.accept.title', { n: file.ops.length, from: file.from })
+      : changes === 0
+        ? t('review.accept.onlyQuestions', { n: questions.length, from: file.from })
+        : t('review.accept.title', { n: changes, from: file.from });
+  return { title, meta: [workspaceName, formatPeriod(`${file.period}-01`, 'month')].join(' · ') };
+}
 
 export function ReviewAccept({ preview, onDone, onCancel }: { preview: ReviewPreview; onDone: (wsId: Id, outcome: ReviewOutcome) => void; onCancel: () => void }) {
   const t = useT();
@@ -48,21 +60,12 @@ export function ReviewAccept({ preview, onDone, onCancel }: { preview: ReviewPre
     });
   const total = ready.length - rejected.size + taken.size;
   const changes = ready.length + clashes.length + blocked.length;
-  const month = formatPeriod(`${file.period}-01`, 'month');
-  const meta = [preview.workspaceName, month].join(' · ');
 
   if (preview.appliedAt !== null) {
-    return (
-      <>
-        <PageHeader title={t('review.accept.title', { n: file.ops.length, from: file.from })} meta={meta} />
-        <Banner title={t('review.accept.already', { date: formatDate(preview.appliedAt.slice(0, 10)) })} action={<Button onClick={onCancel}>{t('review.open.another')}</Button>} />
-      </>
-    );
+    return <Banner title={t('review.accept.already', { date: formatDate(preview.appliedAt.slice(0, 10)) })} action={<Button onClick={onCancel}>{t('review.open.another')}</Button>} />;
   }
   return (
     <>
-      <PageHeader title={changes === 0 ? t('review.accept.onlyQuestions', { n: questions.length, from: file.from }) : t('review.accept.title', { n: changes, from: file.from })} meta={meta} />
-
       {groups.length === 0 ? null : (
         <div className="rev-groups">
           {groups.map((g) => (

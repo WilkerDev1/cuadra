@@ -1,7 +1,6 @@
 // La mesa: lo que falta por cuadrar, las líneas del banco sin resolver y lo del libro que el banco no pasó. Todo se hace
 // aquí, con el dedo o sin levantar las manos del teclado.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { useCurrency } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { movementsHref } from '../../../app/data/txFilterUrl';
@@ -12,18 +11,24 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import type { DifferencePartCode, Id, StatementLineView, StatementRecordItem, StatementView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Button, Dialog, EmptyState, List, ListItem, LongList, Menu, prefersReducedMotion, type LongListHandle } from '../../../ui';
+import { AmountText, Button, Dialog, EmptyState, List, ListItem, LongList, prefersReducedMotion, type LongListHandle } from '../../../ui';
 import { aboutOf, bookRows, byHand, clearLines, openLines } from '../logic/desk';
 import { Asks } from './Asks';
 import { Balance } from './Balance';
 import { BookRow } from './BookRow';
 import { FixSheet } from './FixSheet';
 import { Folds } from './Folds';
-import { accountOf, Head, Paused } from './Head';
+import { accountOf, Paused } from './Head';
 import { LineRow, type Asking } from './LineRow';
 import { useDesk } from './useDesk';
 
-export function Desk({ view: v }: { view: StatementView }) {
+/** Lo que la cabecera, que pinta la pantalla, le pide a la mesa. */
+export interface DeskHandle {
+  fix: () => void;
+  discard: () => void;
+}
+
+export function Desk({ view: v, ref }: { view: StatementView; ref: Ref<DeskHandle> }) {
   const t = useT();
   const go = useGo();
   const currency = useCurrency();
@@ -32,6 +37,7 @@ export function Desk({ view: v }: { view: StatementView }) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [fixing, setFixing] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  useImperativeHandle(ref, () => ({ fix: () => setFixing(true), discard: () => setLeaving(true) }), []);
   const editable = desk.paused === null;
   const manual = byHand(v);
   const base = `/e/${v.statement.workspaceId}/conciliaciones/${v.statement.id}`;
@@ -122,7 +128,7 @@ export function Desk({ view: v }: { view: StatementView }) {
     let next = 0;
     const watch = (tries: number) => {
       const now = document.activeElement;
-      if (now === null || now === document.body) (keys.ref.current?.querySelector<HTMLElement>('[data-finish]') ?? keys.ref.current?.querySelector<HTMLElement>('h1'))?.focus();
+      if (now === null || now === document.body) (keys.ref.current?.querySelector<HTMLElement>('[data-finish]') ?? document.querySelector<HTMLElement>('.rec h1'))?.focus();
       else if (tries > 0) next = requestAnimationFrame(() => watch(tries - 1));
     };
     next = requestAnimationFrame(() => (next = requestAnimationFrame(() => watch(120))));
@@ -171,24 +177,7 @@ export function Desk({ view: v }: { view: StatementView }) {
 
   const folds = <Folds desk={desk} editable={editable} />;
   return (
-    <div className="rec" ref={keys.ref}>
-      <Head
-        title={t('reconciliation.titleOf', { name: v.accountName })}
-        to={accountOf(v)}
-        {...(editable
-          ? {
-              actions: (
-                <Menu
-                  label={t('reconciliation.more')}
-                  items={[
-                    { id: 'fix', label: t('reconciliation.fix'), icon: Pencil, onSelect: () => setFixing(true) },
-                    { id: 'discard', label: t('reconciliation.discard'), icon: Trash2, tone: 'danger', onSelect: () => setLeaving(true) },
-                  ]}
-                />
-              ),
-            }
-          : {})}
-      />
+    <div className="rec-desk" ref={keys.ref}>
       <Paused desk={desk} />
       <Balance desk={desk} editable={editable} onFix={() => setFixing(true)} onFinish={() => void desk.finish()} onPart={onPart} />
 

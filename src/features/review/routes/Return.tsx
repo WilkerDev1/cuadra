@@ -22,17 +22,22 @@ export function Component() {
   const go = useGo();
   const draft = useDraft(ws);
   const book = useBook(ws);
-  if (draft.isError) {
-    const mine = draft.error.code === 'book_is_yours';
-    return (
-      <div className="rev">
-        <PageHeader title={t('review.return.title')} />
+  const data = draft.data;
+  const last = data?.copy.returns.at(-1);
+  const meta = data === undefined ? undefined : last === undefined ? t('review.return.received', { date: formatDate(data.copy.receivedAt.slice(0, 10)) }) : t('review.return.last', { date: formatDate(last.at.slice(0, 10)) });
+  const mine = draft.error?.code === 'book_is_yours';
+  return (
+    <div className="rev">
+      <PageHeader title={t('review.return.title')} {...(meta === undefined ? {} : { meta })} />
+      {draft.isError ? (
         <EmptyState message={mine ? t('review.return.notCopy') : errorMessage(draft.error, t)} action={mine ? <Button onClick={() => go('/abrir')}>{t('review.open.title')}</Button> : undefined} />
-      </div>
-    );
-  }
-  if (draft.data === undefined || !book.ready) return <Skeleton rows={6} />;
-  return <Loaded draft={draft.data} book={book} />;
+      ) : data === undefined || !book.ready ? (
+        <Skeleton rows={6} />
+      ) : (
+        <Loaded draft={data} book={book} />
+      )}
+    </div>
+  );
 }
 
 const FROM_KEY = 'cuadra.review.from';
@@ -52,13 +57,8 @@ function Loaded({ draft, book }: { draft: ReviewDraft; book: Book }) {
   const groups = useMemo(() => groupProposals(draft.proposals, values), [draft.proposals, values]);
   const n = draft.proposals.length + draft.questions.length;
   const empty = n === 0 && draft.closeThrough === null;
-  const last = draft.copy.returns.at(-1);
   return (
-    <div className="rev">
-      <PageHeader
-        title={t('review.return.title')}
-        meta={last === undefined ? t('review.return.received', { date: formatDate(draft.copy.receivedAt.slice(0, 10)) }) : t('review.return.last', { date: formatDate(last.at.slice(0, 10)) })}
-      />
+    <>
       {empty ? (
         <EmptyState message={t('review.return.empty')} />
       ) : (
@@ -90,7 +90,7 @@ function Loaded({ draft, book }: { draft: ReviewDraft; book: Book }) {
           {leftText(draft.left).join('. ')}
         </Banner>
       )}
-    </div>
+    </>
   );
 }
 
