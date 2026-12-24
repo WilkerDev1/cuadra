@@ -272,3 +272,29 @@ test('en la tabla, el monto escrito en su celda es el que queda', async ({ page,
   await expect(cell(page, 'Sale', 1)).toHaveValue('350.00');
   await expect(save(page)).toHaveText('Anotar');
 });
+
+test('si solo hay una explicación de que no cuadre, se dice y se arregla a un toque', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/captura`);
+  await page.locator('[data-paper-total]').fill('2200');
+  for (const line of ['+Ventas de la mañana 8450', 'Arroz y habichuelas 4600', 'Hielo para la nevera 250']) await write(page, line);
+  await expect(gap(page)).toContainText('Sobran');
+  await expect(gap(page)).not.toContainText('cuadra.');
+  await page.locator('[data-paper-total]').fill('1800');
+  // Cambiando de sitio dos cifras del arroz cuadra, y de ninguna otra manera.
+  await expect(gap(page)).toContainText('Con 6,400.00 en Arroz y habichuelas cuadra. Aquí dice 4,600.00.');
+  await gap(page).getByRole('button', { name: 'Cambiarlo' }).click();
+  await expect(gap(page)).toContainText('Cuadra');
+  await expect(save(page)).toHaveText('Anotar los 3');
+});
+
+test('un lote que se repite entra con sus montos por confirmar', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/captura`);
+  await page.getByRole('region', { name: 'O empieza con algo hecho' }).getByRole('button', { name: /^Repetir «/ }).first().click();
+  await expect(rows(page, mobile).first()).toBeVisible();
+  const n = await rows(page, mobile).count();
+  // Propuestas: no suman ni se anotan hasta decir que sí.
+  await expect(save(page)).toHaveText(n === 1 ? 'Confirmar el monto' : `Confirmar los ${n} montos`);
+  await expect(gap(page)).toContainText('por confirmar');
+  await save(page).click();
+  await expect(save(page)).toHaveText(n === 1 ? 'Anotar' : `Anotar los ${n}`);
+});

@@ -1,6 +1,6 @@
 // «Anotar varios» con un papel que no cuadra: se anota igual y el lote queda señalado.
 import { expect, go, test } from './fixtures';
-import { chooseItem, keypad } from './helpers';
+import { balanceOf, chooseItem, expectBalance, keypad } from './helpers';
 
 test('anotar varios con el papel descuadrado: el lote queda señalado', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/captura`);
@@ -44,36 +44,62 @@ test('anotar varios con el papel descuadrado: el lote queda señalado', async ({
   await expect(row).toContainText('100.00');
 });
 
-test('lo que no se puede guardar al cerrar el lote se queda en pantalla, con su motivo', async ({ page, colmado, mobile }) => {
-  test.skip(!mobile, 'la ráfaga es del teléfono');
-  const main = page.getByRole('main');
-  await go(page, `/e/${colmado}/captura`);
-  await keypad(page, '400');
-  await main.getByRole('combobox', { name: 'Concepto' }).fill('Hielo E2E');
-  await main.getByRole('button', { name: /^Añadir línea/ }).click();
-  await keypad(page, '500');
-  const chip = main.locator('[data-category]').first();
-  const category = (await chip.innerText()).trim();
-  await chip.click();
-  await main.getByRole('combobox', { name: 'Concepto' }).fill('Fundas E2E');
-  await main.getByRole('button', { name: /^Añadir línea/ }).click();
-
-  // La categoría de la segunda línea deja de ofrecerse antes de cerrar: el núcleo no la va a aceptar.
-  await go(page, `/e/${colmado}/ajustes/campos`);
-  await main.getByRole('link', { name: /Categoría/ }).click();
-  const options = main.getByRole('list', { name: 'Opciones' });
-  await options.getByRole('button', { name: new RegExp(`^${category}`) }).click();
-  await options.getByRole('button', { name: 'Dejar de ofrecer' }).click();
-  await expect(main.getByRole('list', { name: 'Ya no se ofrecen' }).getByText(category)).toBeVisible();
+test('lo que el libro no admite se queda con su motivo y, ya arreglado, se suma al mismo lote', async ({ page, colmado, mobile }) => {
+  const cash = await balanceOf(page, colmado, 'Caja');
+  await go(page, `/e/${colmado}/cierres`);
+  await page.getByRole('main').getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(page.getByRole('dialog', { name: /^¿Cerrar / })).toBeHidden();
 
   await go(page, `/e/${colmado}/captura`);
-  await expect(main.getByText('Quedaron 2 líneas sin guardar.')).toBeVisible();
-  await main.getByRole('button', { name: 'Cerrar lote (2)' }).click();
+  const main = page.getByRole('dialog', { name: 'Anotar varios' });
+  await page.getByRole('button', { name: 'Más', exact: true }).click();
+  await chooseItem(page, 'Ponerle nombre');
+  const naming = page.getByRole('dialog', { name: 'Ponerle nombre' });
+  await naming.getByRole('textbox', { name: 'Ponerle nombre' }).fill('Lote E2E a medias');
+  await naming.getByRole('button', { name: 'Listo' }).click();
+  await page.locator('[data-paper-total]').fill('900');
+  for (const line of ['Hielo E2E 400', '5/1/2020 Fundas E2E 500']) {
+    await page.locator('[data-write]').fill(line);
+    await page.keyboard.press('Enter');
+  }
+  // La segunda cae en un periodo cerrado: lo dice su fila antes de guardar, y no suma.
+  const why = main.getByText('Esa fecha está en un periodo cerrado.');
+  await expect(why).toBeVisible();
+  const gap = main.getByRole('region', { name: 'Contra el papel' });
+  await expect(gap).toContainText('Faltan');
+  await expect(gap).toContainText('500.00');
+  await expect(page.locator('[data-save]')).toHaveText('Anotar 1 de 2');
+  await page.locator('[data-save]').click();
+  await expect(page.getByText('Guardado 1 movimiento')).toBeVisible();
 
-  // La buena se guarda; la otra sigue ahí, se puede tocar y dice por qué no entró.
-  await expect(main.getByRole('button', { name: 'Cerrar lote (1)' })).toBeVisible();
-  const tape = main.getByRole('region', { name: 'Últimas anotaciones' });
-  await expect(tape).toContainText('Fundas E2E');
-  await expect(main.getByRole('list', { name: 'No se guardaron' })).toContainText('Esa opción está desactivada');
-  await expect(tape).not.toContainText('Hielo E2E');
+  // Cerrar la app a medias: lo guardado ya no está en el borrador y lo que queda sigue contando contra el mismo papel.
+  await page.reload();
+  await expect(main.getByText('Quedó 1 línea sin guardar.')).toBeVisible();
+  await expect(main.getByText('Hielo E2E')).toHaveCount(0);
+  await expect(why).toBeVisible();
+  await expect(gap).toContainText('Faltan');
+  await expect(gap).toContainText('500.00');
+  if (mobile) {
+    await main.locator('.bt-line__open').click();
+    await main.getByRole('group', { name: 'Fila 1' }).getByRole('button', { name: /^Fecha: / }).click();
+    await page.getByRole('dialog', { name: 'Fecha' }).getByRole('button', { name: /^Hoy/ }).click();
+    await main.getByRole('button', { name: 'Listo' }).click();
+  } else {
+    await main.getByRole('textbox', { name: 'Fecha, fila 1' }).fill('hoy');
+    await page.keyboard.press('Tab');
+  }
+  await expect(why).toHaveCount(0);
+  await expect(gap).toContainText('Cuadra');
+  await page.locator('[data-save]').click();
+  await expect(main.getByRole('region', { name: 'Anotado' })).toContainText('1 anotado');
+  await expect(main.getByRole('region', { name: 'Anotado' })).toContainText('900.00');
+  await expectBalance(page, colmado, 'Caja', cash - 90_000);
+
+  // Un solo lote con las dos, y sin aviso de descuadre.
+  await go(page, `/e/${colmado}/lotes`);
+  const batch = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lote E2E a medias' });
+  await expect(batch).toHaveCount(1);
+  await expect(batch).toContainText('2 mov.');
+  await expect(batch).toContainText('Cuadra');
 });

@@ -399,9 +399,12 @@ const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, 
                 tabIndex={off || (col.side !== undefined && !mine && !blank) ? -1 : 0}
                 placeholder={guess || shared || hint}
                 value={value}
-                onFocus={() => {
+                onFocus={(e) => {
                   api.enter(row);
+                  // Como al llegar con el teclado: en una cifra, lo que se escribe la reemplaza (también la que propuso el concepto).
+                  if (col.side !== undefined) e.currentTarget.select();
                 }}
+                onMouseUp={col.side === undefined ? undefined : (e) => e.preventDefault()}
                 onBlur={(e) => {
                   const now = api.sheet.peek(row.id) ?? row;
                   if (col.key === COL_DESCRIPTION) api.settle(now);

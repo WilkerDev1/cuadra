@@ -106,11 +106,15 @@ test('de varias filas, la que el libro no admite se queda con su motivo y las de
   const form = sheet(page, mobile, 'Nuevo movimiento');
   // La segunda fila cae en el periodo cerrado, y eso solo se sabe al escribirla.
   await paste(page, form.getByRole('textbox', { name: 'Escribe o pega' }), 'pagué 100 de Zunchos E2E con Banco\n5/1/2020 pagué 200 de Clavos E2E con Banco');
-  const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Anotar 2 movimientos' }).click();
-  await expect(main.getByText('1 línea no se guardó y sigue aquí.')).toBeVisible();
-  await expect(main.getByText('Esa fecha está en un periodo cerrado.')).toBeVisible();
-  await expect(main.getByRole('button', { name: 'Anotar 1 movimiento' })).toBeVisible();
+  const main = page.getByRole('dialog', { name: 'Anotar varios' });
+  const why = main.getByText('Esa fecha está en un periodo cerrado.');
+  await expect(why).toBeVisible();
+  await expect(page.locator('[data-save]')).toHaveText('Anotar 1 de 2');
+  await page.locator('[data-save]').click();
+  await expect(page.getByText('Guardado 1 movimiento')).toBeVisible();
+  // La otra sigue en la hoja, con su motivo: el botón ya no ofrece anotarla.
+  await expect(why).toBeVisible();
+  await expect(page.locator('[data-save]')).toHaveText('Completar la fila');
   await expectBalance(page, colmado, 'Banco', before - 10_000);
 });
 
