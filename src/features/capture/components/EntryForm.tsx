@@ -516,6 +516,13 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const pickCategory = (optionId: Id) => {
     if (category !== undefined) setValue(category.id, { type: 'list', optionId });
   };
+  /** Escritorio: el buscador ocupa el sitio de las piezas, ya enfocado. */
+  const find = (): HTMLInputElement | null => {
+    flushSync(() => setFinding(true));
+    const input = root.current?.querySelector<HTMLInputElement>(`[data-part="${CSS.escape(`field:${category?.id}`)}"] input`) ?? null;
+    input?.focus();
+    return input;
+  };
   const categoryShelf =
     category === undefined ? null : (
       <CategoryShelf
@@ -527,7 +534,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           if (keypad) setFocusSignal((n) => n + 1);
         }}
         onClear={() => setValue(category.id, undefined)}
-        onMore={() => (keypad ? setPanel('category') : setFinding(true))}
+        onMore={() => (keypad ? setPanel('category') : find()?.click())}
         error={keypad && missing.has(category.id) ? t('fields.missing') : undefined}
       />
     );
@@ -549,8 +556,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     /** Escribir sobre las piezas ya es buscar: la letra cae en el buscador, que se abre en su sitio. */
     const typeToFind = (e: KeyboardEvent<HTMLElement>) => {
       if (finding || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
-      flushSync(() => setFinding(true));
-      root.current?.querySelector<HTMLInputElement>(`[data-part="${CSS.escape(`field:${category?.id}`)}"] input`)?.focus();
+      e.stopPropagation(); // aquí las letras buscan: no son atajos de la app
+      find();
     };
     const doneFinding = () => {
       setFinding(false);
@@ -596,7 +603,10 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
                 >
                   {finding ? (
                     <span
-                      onBlur={() => setFinding(false)}
+                      onBlur={(e) => {
+                        // Solo si se va a otro campo: la lista y la ventana de crear viven fuera de aquí.
+                        if (e.relatedTarget !== null && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget.closest('form') !== null) setFinding(false);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') doneFinding();
                       }}
@@ -605,7 +615,6 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
                         field={category}
                         kinds={[state.kind]}
                         value={selectedCat}
-                        autoFocus
                         onChange={(id) => {
                           pickCategory(id);
                           doneFinding();

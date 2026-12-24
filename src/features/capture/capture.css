@@ -101,6 +101,8 @@
 /* El estante mide lo mismo tenga lo que tenga: las teclas no se mueven al cambiar de cosa. */
 .cap-shelf { display: grid; align-content: stretch; min-block-size: 10rem; }
 .cap-shelf > * { min-inline-size: 0; }
+/* Con el tipo en su propio renglón (editar, duplicar) queda menos alto: el estante, en pequeño. */
+.cap-entry--keypad > .ui-group ~ .cap-amount .cap-shelf { --tile: 3.75rem; --tile-mark: 1.875rem; --tile-gap: 0rem; --tile-font: var(--type-label-sm); --tile-lh: 0.8125rem; min-block-size: 7.75rem; }
 .cap-shelf > [data-part] { display: grid; }
 /* Lo de siempre, con su monto: el nombre cabe entero en dos líneas. */
 .cap-start .ui-shelf__item { padding-inline-end: var(--s-1); }

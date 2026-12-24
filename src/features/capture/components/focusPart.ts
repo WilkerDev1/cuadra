@@ -9,7 +9,7 @@ export function focusPart(root: HTMLElement | null, part: QuickPart): void {
   // El control del campo antes que lo que lo acompaña (una acción junto al rótulo); el trozo puede ser el control mismo.
   const target = group?.matches(any)
     ? group
-    : (group?.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ?? group?.querySelector<HTMLElement>('[data-control]') ?? group?.querySelector<HTMLElement>(any));
+    : (group?.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ?? group?.querySelector<HTMLElement>('[data-control], .ui-shelf [tabindex="0"]') ?? group?.querySelector<HTMLElement>(any));
   target?.focus();
   target?.scrollIntoView({ block: 'nearest' });
 }
