@@ -37,7 +37,7 @@ export function SanPiece({ san, solo }: { san: SanView; solo: boolean }) {
       href={hrefOf(to)}
       onOpen={() => go(to)}
       {...(position === 0 ? {} : { amount: <AmountText minor={Math.abs(position)} currency={currency} size="m" neutral animate />, of: t(position > 0 ? 'sans.owed' : 'sans.owing') })}
-      meta={[kind === 'hand' ? t('sans.roundOf', { n: roundOf(san), total: terms.numbers }) : line(san, today)]}
+      meta={[kind === 'hand' || (solo && kind === 'missing') ? t('sans.roundOf', { n: roundOf(san), total: terms.numbers }) : line(san, today)]}
       warn={kind === 'late' || kind === 'handLate'}
       facts={[
         ...(mine === null ? [] : [{ id: 'mine', label: t('sans.fact.mine'), value: formatShortDate(mine.date, today) }]),

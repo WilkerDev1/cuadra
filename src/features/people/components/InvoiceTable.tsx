@@ -25,7 +25,8 @@ export function invoiceSheet(items: readonly InvoiceSummary[], quotes: boolean, 
       col('state', t('invoices.col.state'), 'text', 16), col('tax', t('invoices.col.tax'), 'money', 14), col('total', t('invoices.paper.total'), 'money', 16),
       ...(quotes ? [] : [col('left', t('invoices.paper.pending'), 'money', 16), col('paid', t('invoices.col.paidOn'), 'date', 12)]),
     ],
-    rows: items.map((i) => [invoiceTitle(i, t), i.fiscalNumber ?? '', i.contact?.name ?? '', i.description, i.issueDate, i.dueDate, stateText(i, t), i.taxMinor, i.totalMinor, ...(quotes ? [] : [i.pendingMinor, i.paidDate])]),
+    // Una nota de crédito resta, como en la tabla.
+    rows: items.map((i) => [invoiceTitle(i, t), i.fiscalNumber ?? '', i.contact?.name ?? '', i.description, i.issueDate, i.dueDate, stateText(i, t), i.kind === 'credit_note' ? -i.taxMinor : i.taxMinor, i.kind === 'credit_note' ? -i.totalMinor : i.totalMinor, ...(quotes ? [] : [i.pendingMinor, i.paidDate])]),
   };
 }
 

@@ -6,7 +6,7 @@ import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
+  Agenda, ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
@@ -623,6 +623,11 @@ function Sums() {
   );
 }
 
+const WAITING = [
+  { id: '1', day: '16 dic', late: true, title: 'Boutique Brisa Marina', meta: 'Factura n.º 4', amount: <AmountText minor={4_849_800} currency={DOP} neutral />, href: '#/_ui', onOpen: noop },
+  { id: '2', day: '4 ene', title: 'Clínica Vida Plena', meta: 'Factura n.º 6', amount: <AmountText minor={4_200_000} currency={DOP} neutral />, href: '#/_ui', onOpen: noop },
+];
+
 function Amounts() {
   const [n, setN] = useState(34653000);
   return (
@@ -631,6 +636,11 @@ function Amounts() {
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
       <Sums />
+      <SumBands drawing={<Sparkline values={SPARK} width={600} height={56} label="Lo que se espera" />}>
+        <SumBand label="Por cobrar" way="in" minor={9_049_800} currency={DOP} parts={[{ id: 'late', label: 'Vencidas', minor: 4_849_800, tone: 'late', pieces: [] }, { id: 'plan', label: 'Cuotas siguientes', minor: 4_200_000, tone: 'plan', pieces: [] }]} />
+        <SumBand label="Cobradas en 12 meses" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
+      </SumBands>
+      <Agenda label="Lo que viene" items={WAITING} />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>

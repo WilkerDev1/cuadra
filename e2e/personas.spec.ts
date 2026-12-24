@@ -16,7 +16,7 @@ const pick = async (form: Locator, name: string) => {
   await form.getByRole('option', { name: new RegExp(`^${name}`) }).first().click();
 };
 const describe = (form: Locator) => form.getByRole('combobox', { name: 'Descripción' }).or(form.getByRole('textbox', { name: 'Descripción' })).first();
-const money = (page: Page) => page.locator('.ppl-doc__sum');
+const card = (page: Page) => page.locator('.ui-detail');
 /** Lo que falta, leído en la ficha. */
 const owed = async (page: Page) => minorOf(await page.locator('.ui-detail .ui-amount--l').first().innerText());
 
@@ -186,14 +186,18 @@ test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla co
   await expect(task.locator('.ppl-sums__total')).toContainText('1,200.00');
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
+  await expect(card(page).getByText('Factura n.º 1', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('img', { name: /^Factura n\.º 1 para Doña Carmen/ })).toBeVisible();
-  await page.getByRole('main').getByRole('button', { name: 'Cobrar', exact: true }).click();
+  // El papel, entero, a un toque.
+  await card(page).getByRole('link', { name: 'Ver en grande' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Volver al documento' }).click();
+  await card(page).getByRole('button', { name: 'Cobrar', exact: true }).click();
   const collect = sheet(page, mobile, 'Cobrar');
   await expect(collect.getByText('Factura n.º 1').first()).toBeVisible();
   await put(page, mobile, collect, '500', 'Cobrar');
-  await expect(money(page)).toContainText('Cobrada en parte');
-  await expect(money(page)).toContainText('700.00');
+  await expect(card(page)).toContainText('Cobrada en parte');
+  await expect(card(page)).toContainText('700.00');
 
   // El cobro va primero: se dice cuál es y se llega a él.
   await go(page, page.url().split('#')[1]! + '/anular');
@@ -205,7 +209,7 @@ test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla co
   // El historial lo cuenta con palabras y lleva a la factura.
   await go(page, `/e/${colmado}/historial`);
   await page.getByRole('link', { name: /^Doña Carmen Se emitió la factura n\.º 1/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
+  await expect(card(page).getByText('Factura n.º 1', { exact: true }).first()).toBeVisible();
 });
 
 test('una cotización se vuelve factura y se anula con su motivo', async ({ page, colmado, mobile }) => {
@@ -217,11 +221,11 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await describe(task).fill('Picadera para veinte');
   await task.getByRole('textbox', { name: 'Precio' }).first().fill('4500');
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Cotización n.º 1' })).toBeVisible();
+  await expect(card(page).getByText('Cotización n.º 1', { exact: true }).first()).toBeVisible();
 
-  await page.getByRole('main').getByRole('button', { name: 'Facturar', exact: true }).click();
+  await card(page).getByRole('button', { name: 'Facturar', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Emitir n.º 1' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
+  await expect(card(page).getByText('Factura n.º 1', { exact: true }).first()).toBeVisible();
 
   await go(page, page.url().split('#')[1]! + '/anular');
   const annul = sheet(page, mobile, 'Anular');
@@ -229,7 +233,7 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await expect(annul.getByText('Escribe por qué se anula')).toBeVisible();
   await annul.getByRole('textbox', { name: 'Motivo' }).fill('Se arrepintió');
   await annul.getByRole('button', { name: 'Anular', exact: true }).click();
-  await expect(money(page)).toContainText('Anulada');
+  await expect(card(page)).toContainText('Anulada');
 });
 
 test('en ancho, el concepto con impuesto va en un solo renglón', async ({ page, colmado: _, mobile }) => {
@@ -244,4 +248,43 @@ test('en ancho, el concepto con impuesto va en un solo renglón', async ({ page,
   const top = async (label: string) => (await line.locator('.ui-field', { has: page.getByText(label, { exact: true }) }).boundingBox())!.y;
   // En otro renglón estaría una fila entera más abajo.
   expect(Math.abs((await top('Impuesto')) - (await top('Precio')))).toBeLessThan(16);
+});
+
+test('Facturas: tocar lo vencido deja justo eso, y la tabla las trae todas', async ({ page, colmado: _, mobile }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Estudio Creativo Brisa').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  await go(page, `/e/${ws}/facturas`);
+  const main = page.getByRole('main');
+  const late = main.getByRole('button', { name: /^Vencidas/ });
+  const total = minorOf(await late.innerText());
+  await late.click();
+  await expect(late).toHaveAttribute('aria-pressed', 'true');
+  await expect(main.getByText('Clínica Vida Plena')).toHaveCount(0);
+  const rows = await main.locator('[data-row] .ui-amount').allInnerTexts();
+  expect(rows.reduce((sum, x) => sum + minorOf(x), 0)).toBe(total);
+  // La ficha abre encima sin perder el filtro.
+  await main.getByRole('link', { name: /Boutique Brisa Marina/ }).first().click();
+  await expect(card(page)).toContainText('Vencida');
+  await expect(sheet(page, mobile, 'Documento')).toBeVisible();
+  await go(page, `/e/${ws}/facturas?vista=tabla`);
+  await expect(main.getByRole('table')).toContainText('Agroindustrias del Cibao');
+});
+
+test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, colmado: _, mobile }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await go(page, `/e/${wsFromUrl(page)}/personas/sanes`);
+  const main = page.getByRole('main');
+  await expect(main.getByText('Faltan 10 por poner')).toBeVisible();
+  await main.getByRole('button', { name: 'Yohanna', exact: true }).click();
+  await expect(main.getByText('Faltan 9 por poner')).toBeVisible();
+  await main.getByRole('button', { name: /^Puse / }).click();
+  await expect(main.getByText('Faltan 8 por poner')).toBeVisible();
+  await main.getByRole('link', { name: 'San de la oficina' }).click();
+  const san = sheet(page, mobile, 'San');
+  await expect(san.getByText('Ronda 5 de 10').first()).toBeVisible();
+  await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

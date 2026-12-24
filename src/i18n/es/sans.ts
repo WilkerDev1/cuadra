@@ -22,8 +22,8 @@ export default {
   'sans.now': 'Ahora cobra',
   'sans.now.you': 'Te toca a ti',
   'sans.ahead': 'Las rondas que vienen',
-  'sans.given.all': 'Ya dieron todos',
-  'sans.given.missing': '{n, plural, one {Falta uno por dar} other {Faltan # por dar}}',
+  'sans.given.all': 'Ya pusieron todos',
+  'sans.given.missing': '{n, plural, one {Falta uno por poner} other {Faltan # por poner}}',
   'sans.closed': 'Cerrados',
 
   'sans.owed': 'Te deben',

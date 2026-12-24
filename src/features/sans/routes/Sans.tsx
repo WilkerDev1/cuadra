@@ -1,7 +1,7 @@
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { BriefcaseBusiness, House, MapPin, NotebookPen, Plus } from 'lucide-react';
+import { BriefcaseBusiness, House, MapPin, NotebookPen } from 'lucide-react';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useOpenCard } from '../../../app/registry/open';
@@ -55,7 +55,8 @@ export function Component() {
 
   return (
     <div className="sans">
-      {header}
+      {/* Sin ninguno, se crea desde las piezas: la cabecera no lo repite. */}
+      <PageHeader title={t('sans.title')} {...(open.length === 0 ? {} : { create: { label: t('sans.add'), onSelect: () => go(newSanPath(ws)) } })} />
       {open.length === 0 ? (
         <Start
           ask={t('sans.start')}
@@ -74,8 +75,6 @@ export function Component() {
         <List label={t('sans.title')}>{open.map(row)}</List>
       )}
       <SanRest sans={open} />
-      {/* Sin ninguno, se crea desde las piezas de arriba. */}
-      {open.length === 0 ? null : <Button className="sans-new" variant="secondary" icon={Plus} onClick={() => go(newSanPath(ws))}>{t('sans.add')}</Button>}
       {closed.length === 0 ? null : (
         <section className="sans-part" aria-labelledby="sans-closed">
           <h2 id="sans-closed" className="t-title-lg">

@@ -49,11 +49,11 @@
 .san-givers h3 { font: var(--type-title-sm); }
 .san-givers > div { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .san-you { color: var(--tint-5); }
-.sans-new { justify-self: start; }
 /* En estrecho, la rueda va antes que los nombres y el botón queda a la vista. */
 @container piece (width < 40rem) {
   .san-piece > .ui-piece__main { display: contents; }
-  .san-piece :is(.ui-piece__foot, .ui-piece__facts, .san-givers) { order: 1; margin: 0; }
+  .san-piece :is(.ui-piece__foot, .ui-piece__facts) { order: 1; margin: 0; }
+  .san-piece .san-givers { order: 2; }
 }
 @container piece (width >= 40rem) {
   .san-piece { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: stretch; gap: var(--s-6); }

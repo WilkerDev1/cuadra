@@ -122,7 +122,6 @@ export default {
   'invoices.void': 'Anular',
   'invoices.bill': 'Facturar',
   'invoices.of': 'de {amount}',
-  'invoices.wasFor': 'Fue de {amount}',
   'invoices.fromQuote': 'Sale de',
   'invoices.payments': 'Cobros',
   'invoices.payment': 'Cobro',
