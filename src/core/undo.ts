@@ -280,7 +280,8 @@ const restoreSplit: Step = async (c, e, driver) => {
   if (before.length === 0) throw stuck(e, 'missing');
   if (before.length === 1) {
     await c.transactions.unsplit(before[0]!.now.id);
-    return restoreMovements(c, { ...e, changes: e.changes.filter((l) => l.entityId === before[0]!.now.id) }, driver);
+    await restoreMovements(c, { ...e, changes: e.changes.filter((l) => l.entityId === before[0]!.now.id) }, driver);
+    return;
   }
   const head = [...members.values()].find((t) => t.status === 'active')!;
   await c.transactions.split(head.id, {
