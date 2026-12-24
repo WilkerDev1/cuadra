@@ -621,3 +621,53 @@ describe('anular algo de un papel unido', () => {
     expect((await k.cuadra.vouchers.get(id)).tipMinor).toBe(80_000);
   });
 });
+
+describe('si en el mes se retuvo ISR a alguien, el mes pide el IR-17', () => {
+  const retained = async (profile: Parameters<typeof fiscalKit>[0]) => {
+    const k = await fiscalKit({ today: '2026-07-06', ...profile });
+    await k.buy(1_000_000, { who: await k.contact('Persona Ficticia', '00199999990'), voucher: ncf('B01', 1), category: 'contador', taxes: ['itbis_18', 'ret_isr_10'] });
+    return k;
+  };
+  const natural = { person: 'natural', soleProprietor: false, size: null } as const;
+
+  it.each([
+    ['persona física que no es único dueño', natural],
+    ['persona física en el RST', { ...natural, regime: 'rst_income' }],
+    ['sin régimen', { ...natural, regime: 'none' }],
+  ] as const)('%s: en el mes, los plazos, los avisos, el cierre y la cartera', async (_name, profile) => {
+    const k = await retained({ profile });
+    const c = k.cuadra;
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).toContain('ir17');
+    expect((await c.fiscal.outlook(k.ws, {}, '2026-06')).obligations.map((o) => o.key)).toContain('ir17');
+    expect(await c.fiscal.nextDue(k.ws)).toMatchObject({ key: 'ir17', period: '2026-06', dueDate: '2026-07-10' });
+    expect(await c.fiscal.monthToFile(k.ws)).toBe('2026-06');
+    const filing = (items: ReadonlyArray<{ kind: string; facts: Record<string, unknown> }>) => items.flatMap((i) => (i.kind === 'filing_due' ? [`${String(i.facts['obligation'])}:${String(i.facts['period'])}`] : []));
+    expect(filing(await c.attention.list(k.ws))).toContain('ir17:2026-06');
+    expect(filing((await c.attention.closing(k.ws, { from: null, to: '2026-06-30' })).items)).toContain('ir17:2026-06');
+    const [row] = await c.clients.portfolio('2026-06');
+    expect(row!.next).toMatchObject({ key: 'ir17', period: '2026-06' });
+    // Presentado, deja de pedirse.
+    await c.fiscal.file(k.ws, { obligation: 'ir17', period: '2026-06' });
+    expect(filing(await c.attention.list(k.ws))).not.toContain('ir17:2026-06');
+    expect((await c.fiscal.nextDue(k.ws))?.key).not.toBe('ir17');
+  });
+
+  it('sin retener nada no se le pide, ni con la retención anulada', async () => {
+    const k = await fiscalKit({ today: '2026-07-06', profile: natural });
+    const id = await k.buy(1_000_000, { who: await k.contact('Persona Ficticia', '00199999990'), voucher: ncf('B01', 1), category: 'contador', taxes: ['itbis_18', 'ret_itbis_100'] });
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).not.toContain('ir17');
+    await k.cuadra.transactions.update(id, { amountMinor: 900_000, taxes: [{ taxId: k.tax['itbis_18']!, baseMinor: 1_000_000, amountMinor: 180_000 }, { taxId: k.tax['ret_itbis_100']!, baseMinor: 180_000, amountMinor: 180_000 }, { taxId: k.tax['ret_isr_10']!, baseMinor: 1_000_000, amountMinor: 100_000 }] });
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).toContain('ir17');
+    await k.cuadra.transactions.void(id, 'Prueba');
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).not.toContain('ir17');
+    expect((await k.cuadra.fiscal.nextDue(k.ws))?.key).not.toBe('ir17');
+  });
+
+  it('dicho «no me toca» sin nada retenido, vuelve a pedirse al retener', async () => {
+    const k = await fiscalKit({ today: '2026-07-06', profile: natural });
+    await k.cuadra.fiscal.file(k.ws, { obligation: 'ir17', period: '2026-06', status: 'not_applicable' });
+    await k.buy(500_000, { who: await k.contact('Otra Persona', '00199999982'), voucher: ncf('B01', 2), category: 'contador', taxes: ['itbis_18', 'ret_isr_10'], date: '2026-06-20' });
+    expect((await month(k, '2026-06')).obligations.find((o) => o.key === 'ir17')?.state).toBe('pending');
+    expect(await k.cuadra.fiscal.nextDue(k.ws)).toMatchObject({ key: 'ir17', period: '2026-06' });
+  });
+});

@@ -4,15 +4,16 @@
 import { FIRST_DAY } from '../books/facts';
 import { monthKey, monthRange } from '../dates';
 import { shiftMonth } from '../fiscal/do/holidays';
-import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
+import { alwaysFilesIr17, obligationsFor, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile } from '../fiscal/do/types';
 import type { Clock, SqlExecutor, SqlValue } from '../ports';
 import { isDeliverable, loadMonthBook, reopens, toFiling } from '../services/fiscal-month';
 import { readHistories, versionOf } from '../services/fiscal-profile';
-import { loadFiscalRows } from '../services/fiscal-rows';
+import { loadFiscalRows, type FiscalRows } from '../services/fiscal-rows';
 import { minorOf } from '../services/queries';
 import { compileFilter } from '../sql/filter';
 import { selectColumns, type FilingRecord } from '../sql/rows';
+import { VAT_WITHHOLDING_PREFIX } from '../tax-math';
 import type { Id, IsoDate, Minor, TxFilter } from '../types';
 
 export interface PendingPeriod {
@@ -155,6 +156,24 @@ export async function readAbroad(tx: SqlExecutor, workspaceIds: readonly Id[], f
   return out;
 }
 
+/** ¿Se retuvo ISR a alguien? Lo que dicen las filas con las que se arma la hoja del IR-17. */
+export const withheldIn = ({ isr }: Pick<FiscalRows, 'isr'>): boolean => isr.some((e) => e.withheldMinor > 0);
+
+/** Los meses, desde `from`, en que se retuvo ISR a alguien. Como con lo de fuera: aquí se busca dónde puede haberlo. */
+export async function readWithheld(tx: SqlExecutor, workspaceIds: readonly Id[], from: string, needed: (workspaceId: Id, month: string) => boolean = () => true): Promise<Map<Id, Set<string>>> {
+  const out = new Map<Id, Set<string>>(workspaceIds.map((id) => [id, new Set()]));
+  const maybe = await tx.all<{ ws: Id; month: string }>(
+    `SELECT DISTINCT x.workspace_id AS ws, substr(t.date, 1, 7) AS month
+     FROM json_each(:ids) j CROSS JOIN taxes x ON x.workspace_id = j.value AND x.kind = 'withholding' AND COALESCE(x.key, '') NOT LIKE '${VAT_WITHHOLDING_PREFIX}%'
+       JOIN transaction_taxes l ON l.tax_id = x.id AND l.amount_minor > 0
+       JOIN transactions t ON t.id = l.transaction_id AND t.status = 'active' AND t.direction = 'out'
+     WHERE substr(t.date, 1, 7) >= :from`,
+    { ids: JSON.stringify(workspaceIds), from },
+  );
+  for (const { ws, month } of maybe) if (needed(ws, month) && withheldIn(await loadFiscalRows(tx, ws, month, null))) out.get(ws)!.add(month);
+  return out;
+}
+
 /** Quien declara y lo que ya marcó. */
 export interface Filer {
   /**
@@ -179,6 +198,10 @@ export async function readFilers(tx: SqlExecutor, workspaceIds: readonly Id[], f
   const skipped = (ws: Id, month: string) => latest.get(`${ws}|609|${month}`)?.status === 'not_applicable';
   // Si ya se contestó que sí y nadie ha dicho que ese mes no toca, el libro no cambia nada.
   const abroad = await readAbroad(tx, ids, from, (ws, month) => versionOf(histories.get(ws)!, month)?.paysAbroad !== true || skipped(ws, month));
+  const withheld = await readWithheld(tx, ids, from, (ws, month) => {
+    const p = versionOf(histories.get(ws)!, month);
+    return p !== null && !alwaysFilesIr17(p);
+  });
   const filed = new Map(ids.map((id) => [id, new Set<string>()]));
   for (const r of latest.values()) {
     if (r.status === 'not_applicable' && r.period >= from && isDeliverable(r.obligation)) {
@@ -191,7 +214,7 @@ export async function readFilers(tx: SqlExecutor, workspaceIds: readonly Id[], f
   return new Map(ids.map((id) => {
     const profileAt = (period: string): FiscalProfile | null => {
       const p = versionOf(histories.get(id)!, period);
-      return p === null ? null : { ...p, abroadMonths: abroad.get(id)! };
+      return p === null ? null : { ...p, abroadMonths: abroad.get(id)!, withheldMonths: withheld.get(id)! };
     };
     return [id, { profileAt, filed: filed.get(id)! }];
   }));
