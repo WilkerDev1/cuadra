@@ -187,18 +187,10 @@ function useObjectUrl(blob: Blob | undefined): string | null {
   return url;
 }
 
-/** El contenido de uno guardado. No cambia nunca: se lee una vez. */
+/** El contenido de uno guardado. */
 function useStored(id: Id | null) {
   const ws = useWorkspaceId();
-  return useCuadraQuery<Blob>({
-    key: ['attachments.read', ws, id ?? ''],
-    tables: [],
-    enabled: id !== null,
-    fn: async (c) => {
-      const { attachment, bytes } = await c.attachments.read(id ?? '');
-      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: attachment.mime });
-    },
-  });
+  return useCuadraQuery({ ...queryDefs.attachmentFile(ws, id ?? ''), enabled: id !== null });
 }
 
 const sizeText = (bytes: number): string => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1_000))} KB`);

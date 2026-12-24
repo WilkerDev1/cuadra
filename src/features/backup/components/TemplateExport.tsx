@@ -8,6 +8,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { Banner, Button, Card, EmptyState, Field, InfoTip, Input, Select, Switch, Textarea } from '../../../ui';
+import { backupDefs } from '../data';
 import { includeCount, normalizeInclude, pruneTemplate, viewsAvailable, type TemplateInclude } from '../logic';
 import { LoadError } from './LoadError';
 
@@ -29,12 +30,7 @@ export function TemplateExport({ workspaceId, title }: { workspaceId?: string; t
 
   // Los módulos puestos, contando los de la plantilla con la que nació: el núcleo solo sabe de los puestos a mano.
   const { modules } = useSpaceProfile(wsId);
-  const exported = useCuadraQuery({
-    key: ['templates.export', wsId, modules.join()],
-    tables: ['workspaces', 'accounts', 'fields', 'field_options', 'saved_views', 'settings'],
-    fn: (c) => c.templates.exportFromWorkspace(wsId, { modules }),
-    enabled: wsId !== '',
-  });
+  const exported = useCuadraQuery({ ...backupDefs.template(wsId, modules), enabled: wsId !== '' });
   const base = exported.data;
 
   const [name, setName] = useState('');
