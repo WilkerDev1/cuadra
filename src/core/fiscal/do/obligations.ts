@@ -104,6 +104,9 @@ const isSole = (p: FiscalProfile): boolean => p.person === 'natural' && p.solePr
 /** Quien retiene ISR y paga el impuesto a los activos: sociedades y negocios de único dueño. */
 const isBusiness = (p: FiscalProfile): boolean => p.person === 'company' || isSole(p);
 const isRst = (p: FiscalProfile): boolean => p.regime === 'rst_income' || p.regime === 'rst_purchases';
+/** El IR-17 le toca seguro cada mes, haya retenido o no: en los demás hace falta saber en qué meses se retuvo. */
+export const alwaysFilesIr17 = (p: FiscalProfile): boolean =>
+  p.regime !== 'none' && isBusiness(p) && !p.unknown?.some((q) => q === 'person' || q === 'regime' || q === 'soleProprietor');
 /** El año fiscal de una persona física es el calendario. */
 export const closingOf = (p: Pick<FiscalProfile, 'person' | 'fiscalYearEnd'>): string => (p.person === 'company' ? p.fiscalYearEnd : '12-31');
 
@@ -126,8 +129,8 @@ function monthly(p: FiscalProfile, month: string): Draft[] {
     const pending = isBusinessDay(tenth) ? {} : { confirmed: false, note: 'infotep_weekend' as const };
     out.push({ ...on('infotep', 10, 'unknown', 'Ley 116-80, arts. 24 y 25: los primeros diez días del mes'), dueDate: tenth, ...pending });
   }
-  if (p.regime === 'none') return out;
-  if (isBusiness(p)) out.push(on('ir17', 10, 'unknown'));
+  // Lo retenido es de otro y hay que entregarlo, lo haya retenido quien lo haya retenido.
+  if (p.withheldMonths?.has(period) === true || (p.regime !== 'none' && isBusiness(p))) out.push(on('ir17', 10, 'unknown'));
   if (p.regime !== 'ordinary') return out;
   // La DGII ha dicho en su comunidad de ayuda que un emisor electrónico no lo envía en cero. No citó la norma.
   out.push(on('606', 15, p.billing === 'electronic' ? 'unknown' : 'file_zero', 'Norma General 07-18, arts. 3 y 8'));

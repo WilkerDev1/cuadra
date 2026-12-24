@@ -35,6 +35,7 @@ const REASONS: Partial<Record<ErrorCode, BulkSkipReason>> = {
   movement_reconciled: 'reconciled',
   debt_settled: 'debt_settled',
   split_mismatch: 'split',
+  movement_moved: 'moved',
 };
 
 function reasonOf(error: unknown): BulkSkipReason {
