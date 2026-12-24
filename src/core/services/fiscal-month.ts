@@ -9,7 +9,7 @@ import { DomainError } from '../errors';
 import { isFiled, obligationsOfMonth, pendingFilter, readFilers } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
-import { consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
+import { COLLECTION_METHODS, consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
 import { export608 } from '../fiscal/do/exports/f608';
 import { export609, type ForeignPaymentTotals } from '../fiscal/do/exports/f609';
 import { shiftMonth } from '../fiscal/do/holidays';
@@ -331,8 +331,9 @@ export function contentHash(key: Deliverable, b: MonthBook): string {
   const { content } = fileOfMonth(key, b).file;
   if (key !== '607') return sha256Hex(content);
   // El 607 se declara con el resumen de consumo, que no va en el archivo.
-  const { count, baseMinor, vatMinor, totalMinor } = consumerSummary(b.month, b.rows.sales);
-  return sha256Hex(count === 0 ? content : JSON.stringify([content, count, baseMinor, vatMinor, totalMinor]));
+  // Entra todo lo que se escribe de él, también por forma de cobro: corregir una venta de efectivo a tarjeta es otra declaración.
+  const { count, baseMinor, vatMinor, selectiveMinor, otherTaxesMinor, tipMinor, totalMinor, collected } = consumerSummary(b.month, b.rows.sales);
+  return sha256Hex(count === 0 ? content : JSON.stringify([content, count, baseMinor, vatMinor, selectiveMinor, otherTaxesMinor, tipMinor, totalMinor, COLLECTION_METHODS.map((m) => collected[m])]));
 }
 
 /** Lo que dice la hoja en pocas cifras: se guarda al presentarla y con ellas se cuenta qué cambió después. */
