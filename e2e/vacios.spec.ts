@@ -128,3 +128,22 @@ test('con nueve cifras y la letra al doble, Movimientos no se sale de la pantall
   await expect(page.getByRole('main').getByText('987,654,321.00').first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test('una deuda: desde la pieza del banco llega empezada, y queda en grande con lo que falta', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/deudas`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: '¿Quién te debe y a quién le debes?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nueva deuda' })).toHaveCount(0);
+  await main.getByRole('link', { name: 'Un banco' }).click();
+  const form = sheet(page, mobile, 'Nueva deuda');
+  await expect(form.getByRole('textbox', { name: 'De qué es' })).toHaveValue('Préstamo del banco');
+  await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('60000');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await go(page, `/e/${ws}/deudas`);
+  const piece = main.getByRole('article').filter({ hasText: 'Préstamo del banco' });
+  await expect(piece).toContainText('60,000.00');
+  // Con una sola no hay dos totales que repitan su cifra.
+  await expect(main.getByText('60,000.00', { exact: false })).toHaveCount(2);
+  await expect(main.getByRole('region', { name: '¿Qué más se debe?' })).toBeVisible();
+});
