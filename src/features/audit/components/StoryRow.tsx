@@ -11,7 +11,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import type { AuditEntry } from '../../../core';
 import { hasKey, useT } from '../../../i18n';
 import { AmountText, Button, ListItem } from '../../../ui';
-import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, withWhom, WHOLE_GROUP, type ChangeContext } from '../model';
+import { entryAmount, entryName, entryParts, entryTarget, filedText, movedMoney, newsLines, withWhom, WHOLE_GROUP, type ChangeContext } from '../model';
 import { alike, undoOffer, type Story, type UndoOffer } from '../story';
 import { EntryMark } from './EntryMark';
 
@@ -37,6 +37,7 @@ export function StoryRow({ story, place, part = false, said = false, row }: { st
   const target = entryTarget(head, row.ws);
   const account = row.accountName(head.accountId);
   const offer = useUndoOffer(part ? null : story, row.ws);
+  const filed = useFiled(offer, part ? null : story, row.ws);
   const meta = [
     // Desplegada, la frase es la misma que la de arriba: solo se dice si trae su número.
     said && did !== null && !/\d/.test(did) ? null : did,
@@ -53,7 +54,7 @@ export function StoryRow({ story, place, part = false, said = false, row }: { st
       {...(part ? { className: 'aud-part', lead: <span className="aud-mark" /> } : { lead: <EntryMark entry={head} name={title} /> })}
       title={title}
       wrap
-      {...metaOf(meta.join(' · '), offer, t)}
+      {...metaOf(meta.join(' · '), offer, filed, t)}
       {...(lines.length === 0 ? {} : { extra: <ChangeLines lines={lines} max={MAX_LINES} /> })}
       {...(lines.some((l) => l.path === 'amount_minor') ? {} : { trailing: <Amount entry={head} /> })}
       {...(part ? {} : { trailingMeta: <time dateTime={head.at}>{clockTime(head.at)}</time> })}
@@ -72,6 +73,13 @@ function useUndoOffer(story: Story | null, ws: string): UndoOffer | null {
   return story === null ? null : undoOffer(story, whole);
 }
 
+/** Lo que ya se presentó con lo del grupo se avisa antes de deshacerlo. */
+function useFiled(offer: UndoOffer | null, story: Story | null, ws: string): string | null {
+  const group = story?.head.group;
+  const filed = useCuadraQuery({ ...queryDefs.undoOutlook(ws, group ?? ''), enabled: offer?.how === 'group' }).data?.filed;
+  return filed === undefined ? null : filedText(filed);
+}
+
 function undoControl(offer: UndoOffer | null, story: Story, row: RowContext, t: ReturnType<typeof useT>) {
   if (offer === null || offer.how === null) return {};
   return {
@@ -84,14 +92,15 @@ function undoControl(offer: UndoOffer | null, story: Story, row: RowContext, t: 
   };
 }
 
-/** La segunda línea y, debajo, por qué un grupo no tiene botón. */
-function metaOf(facts: string, offer: UndoOffer | null, t: ReturnType<typeof useT>) {
-  if (offer === null || offer.how !== null) return facts === '' ? {} : { meta: facts };
+/** La segunda línea y, debajo, por qué un grupo no tiene botón o qué hay que saber antes de usarlo. */
+function metaOf(facts: string, offer: UndoOffer | null, filed: string | null, t: ReturnType<typeof useT>) {
+  const note = offer !== null && offer.how === null ? t(`undo.why.${offer.why}`) : filed === null ? null : t('undo.filed', { what: filed });
+  if (note === null) return facts === '' ? {} : { meta: facts };
   return {
     meta: (
       <>
         {facts}
-        <span className="aud-why">{t(`undo.why.${offer.why}`)}</span>
+        <span className="aud-why">{note}</span>
       </>
     ),
   };
@@ -106,6 +115,7 @@ export function BundleRow({ story, place, open, onToggle, row }: { story: Story;
   const names = [...new Set(parts.map((p) => entryName(p.head) ?? entryParts(p.head, row.ctx).title))];
   const [a = '', b = ''] = names;
   const offer = useUndoOffer(story, row.ws);
+  const filed = useFiled(offer, story, row.ws);
   return (
     <ListItem
       rowId={story.key}
@@ -116,6 +126,7 @@ export function BundleRow({ story, place, open, onToggle, row }: { story: Story;
       {...metaOf(
         [names.length === 1 ? a : names.length === 2 ? t('both', { a, b }) : t('andMore', { names: `${a}, ${b}`, n: names.length - 2 }), withWhom(head, row.ctx.t), undoneText(head, t)].filter((x) => x !== null).join(' · '),
         offer,
+        filed,
         t,
       )}
       trailingMeta={<time dateTime={head.at}>{clockTime(head.at)}</time>}

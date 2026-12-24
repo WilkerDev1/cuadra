@@ -10,8 +10,8 @@ import { isOpenAccount } from '../../../core';
 import type { CaptureDrafts, FieldValues, Id, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AccountChip, Button, Chip, Dialog, Field, Input, Segmented } from '../../../ui';
-import { useCurrency, useOptionCounts, useRequiredFields, useSignedAmount, useToday } from '../hooks';
+import { AccountChip, Button, ButtonGroup, CategoryMark, Chip, Dialog, Field, FieldGroup, Input } from '../../../ui';
+import { useCurrency, useOptionCounts, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { exprFromMinor, parseAmountText } from '../logic/amount';
 import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from '../logic/burst';
 import { categoryField, missingFields, resolveDescription, topOptions, type EntryKind } from '../logic/entry';
@@ -54,7 +54,9 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
   const schema = useFormSchema(kind);
   const fields = useMemo(() => schema.data?.fields ?? [], [schema.data]);
   const category = categoryField(fields);
-  const required = useRequiredFields();
+  const { required, pending: requiredPending } = useRequiredFields();
+  /** Los chips de categoría: lo que se señala cuando falta. */
+  const strip = useRef<HTMLDivElement>(null);
   const counts = useOptionCounts(category?.id, kind);
   const topCats = category === undefined ? [] : topOptions(category.options, counts, 6);
   const catValue = category === undefined ? undefined : values[category.id];
@@ -87,6 +89,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
     const missing = category === undefined ? [] : missingFields(values, [category], required);
     if (missing.length > 0) {
       setSaveError(t('fields.required', { list: missing.map((f) => f.label).join(', ') }));
+      strip.current?.querySelector<HTMLElement>('[data-category]')?.focus();
       return;
     }
     seq.current += 1;
@@ -99,6 +102,9 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
     setResumed(false);
     setFocusSignal((n) => n + 1);
   };
+
+  // Sin los campos todavía no se sabe qué se exige ni cómo se llama la línea: se añade al llegar.
+  const later = useWhenReady(!schema.isPending && !requiredPending, add);
 
   const edit = (index: number) => {
     const l = lines[index];
@@ -161,7 +167,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
   return (
     <div className="cap-entry cap-entry--keypad cap-burst" data-kind={kind}>
       <div className="cap-burst__top">
-        <Segmented<EntryKind>
+        <ButtonGroup<EntryKind>
           label={t('kind.label')}
           value={kind}
           onChange={(k) => {
@@ -199,7 +205,8 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
           setExpr(e);
           setSaveError(null);
         }}
-        onSubmit={add}
+        onSubmit={later.ask}
+        busy={later.waiting}
         submitLabel={editing !== null ? t('burst.fix') : t('burst.add', { n: lines.length + 1 })}
         hideKeys={panel !== null}
         dimKeys={descFocused}
@@ -208,22 +215,19 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
       >
         <DescriptionInput
           value={description}
-          onChange={(v) => {
-            setDescription(v);
-          }}
+          onChange={setDescription}
           onPick={(s) => {
             setDescription(s.description);
             setValues((cur) => ({ ...s.lastValues, ...cur }));
             setFocusSignal((n) => n + 1);
           }}
           kind={kind}
-          placeholder={t('burst.description')}
           onDone={() => setFocusSignal((n) => n + 1)}
-          suggestWhenIdle={false}
+          limit={4}
           onFocusChange={setDescFocused}
         />
         {/* Chips de contexto, como en Nuevo movimiento: cuenta, total de control y las categorías frecuentes */}
-        <div className="cap-chips cap-chips--scroll" role="group" aria-label={t('context.label')}>
+        <div className="cap-chips cap-chips--scroll" role="group" aria-label={t('context.label')} ref={strip}>
           <AccountChip
             name={account?.name ?? t('account.choose')}
             accountType={account?.type ?? 'cash'}
@@ -241,6 +245,8 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
             : topCats.map((o) => (
               <Chip
                 key={o.id}
+                data-category=""
+                mark={<CategoryMark category={o} size="sm" />}
                 selected={selectedCat === o.id}
                 onClick={() =>
                   setValues((v) => {
@@ -272,27 +278,29 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
         ) : null}
         {panel === 'control' ? (
           <div className="cap-panel">
-            <Field label={t('batch.control')} {...(control.status === 'invalid' ? { error: t('amount.invalid') } : {})}>
-              <Input
-                className="num cap-burst__control-input"
-                inputMode="decimal"
-                autoComplete="off"
-                enterKeyHint="done"
-                autoFocus
-                value={controlText}
-                placeholder={t('batch.controlPlaceholder')}
-                onChange={(e) => {
-                  setControlText(e.currentTarget.value);
-                  setSaveError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-                  e.preventDefault();
-                  setPanel(null);
-                  setFocusSignal((n) => n + 1);
-                }}
-              />
-            </Field>
+            <FieldGroup>
+              <Field label={t('batch.control')} lead {...(control.status === 'invalid' ? { error: t('amount.invalid') } : {})}>
+                <Input
+                  className="num"
+                  inputMode="decimal"
+                  prefix={currency.symbol ?? currency.code}
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  autoFocus
+                  value={controlText}
+                  onChange={(e) => {
+                    setControlText(e.currentTarget.value);
+                    setSaveError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    setPanel(null);
+                    setFocusSignal((n) => n + 1);
+                  }}
+                />
+              </Field>
+            </FieldGroup>
             <Button variant="secondary" onClick={() => { setPanel(null); setFocusSignal((n) => n + 1); }}>
               {t('done')}
             </Button>

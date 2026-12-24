@@ -30,7 +30,7 @@ import {
 import type { AttentionItem, CashTotals, DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
 import { getLocale, typographicMinus } from '../../i18n/format';
 import { useCuadra } from './CuadraProvider';
-import { queryDefs, TX_TABLES } from './queryDefs';
+import { queryDefs } from './queryDefs';
 import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
 import { useCuadraQuery } from './useCuadraQuery';
 import { useToday } from '../state/day';
@@ -68,6 +68,10 @@ export function useOptionalWorkspaceId(): Id | undefined {
 export function useWorkspaces(opts?: { includeArchived?: boolean }) {
   const d = queryDefs.workspaces(opts);
   return useCuadraQuery(d);
+}
+
+export function useDemoPending() {
+  return useCuadraQuery(queryDefs.demoPending());
 }
 
 /** El espacio de la ruta, o el `id` indicado. */
@@ -167,20 +171,14 @@ export function useInfiniteTransactions(
   opts: { limit?: number; sort?: TxSort } = {},
 ): UseInfiniteQueryResult<InfiniteData<Page<TransactionRow> & { totals: Totals; cash: CashTotals }, string | undefined>, DomainError> {
   const cuadra = useCuadra();
-  const ws = useWorkspaceId();
+  const d = queryDefs.transactionsInfinite(useWorkspaceId(), filter, opts);
   return useInfiniteQuery({
-    queryKey: ['transactions.infinite', ws, filter, opts],
-    queryFn: ({ pageParam }) =>
-      cuadra.queries.listTransactions(ws, {
-        filter,
-        ...(opts.sort === undefined ? {} : { sort: opts.sort }),
-        ...(opts.limit === undefined ? {} : { limit: opts.limit }),
-        ...(pageParam === undefined ? {} : { cursor: pageParam }),
-      }),
+    queryKey: d.key,
+    queryFn: ({ pageParam }) => d.fn(cuadra, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
-    meta: { tables: TX_TABLES },
+    meta: { tables: d.tables },
   });
 }
 

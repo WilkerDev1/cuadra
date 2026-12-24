@@ -25,6 +25,7 @@ import { useT } from '../../../i18n';
 import { formatDayTitle } from '../../../i18n/format';
 import { Banner, Button, Chip, cx, EmptyState, FilterChips, PageHeader, PeriodPicker, Skeleton } from '../../../ui';
 import { HistoryFilters } from '../components/HistoryFilters';
+import { auditDefs } from '../data';
 import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
 import { historySheet } from '../exportAudit';
 import { AUDIT_PERIODS, changedSince, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoReport, groupUndone, WHOLE_GROUP, type AuditFilters, type ChangeContext, type Quick } from '../model';
@@ -57,13 +58,14 @@ export function Component() {
   // Solo se mira al abrir los filtros: quien no usa asistente no lo ve ni lo paga.
   const assisted = useCuadraQuery({ ...queryDefs.audit(wsId, { assisted: true, limit: 1 }), enabled: choosing }).data;
 
+  const listed = auditDefs.history(wsId, query, PAGE);
   const pages = useInfiniteQuery({
-    queryKey: ['audit.infinite', wsId, query],
-    queryFn: ({ pageParam }) => cuadra.audit.list(wsId, { ...query, limit: PAGE, ...(pageParam === undefined ? {} : { cursor: pageParam }) }),
+    queryKey: listed.key,
+    queryFn: ({ pageParam }) => listed.fn(cuadra, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
-    meta: { tables: ['audit_log'] },
+    meta: { tables: listed.tables },
   });
   const closedAt = closing?.closedAt ?? null;
   const entries = useMemo(() => sinceClosed(mergePages(pages.data?.pages ?? []), quick, closedAt), [pages.data, quick, closedAt]);
@@ -144,7 +146,6 @@ export function Component() {
         <Skeleton label={t('loading')} rows={6} />
       ) : entries.length === 0 ? (
         <EmptyState
-          variant={isFiltered(filters) ? 'no-results' : 'first-use'}
           message={t(quick === 'voided' ? 'emptyVoided' : isFiltered(filters) ? 'emptyFiltered' : 'empty')}
           {...(isFiltered(filters) ? { action: <Button onClick={() => setFilters(NO_FILTERS)}>{t('clear')}</Button> } : {})}
         />
@@ -236,8 +237,9 @@ function useUndo(ws: string, ctx: ChangeContext) {
           return { ...done, value: undoReport(done.value.done, done.value.kept, t) };
         }
         whole = (await c.audit.list(ws, { group, limit: WHOLE_GROUP })).items;
+        const { filed } = await c.undo.outlook(ws, group);
         const run = await c.undo.group(null, ws, group);
-        return { value: run.status === 'already' ? undoReport(0, [], t) : groupUndone(whole, t), warnings: [], auditActionId: null };
+        return { value: run.status === 'already' ? undoReport(0, [], t) : groupUndone(whole, t, filed), warnings: [], auditActionId: null };
       } catch (error) {
         refused(error, whole);
         throw error;

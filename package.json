@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "vite --strictPort",
     "revisar": "node scripts/revisar.mjs",
+    "prueba": "node scripts/prueba.mjs",
     "antes-de-subir": "pnpm lint && pnpm test && pnpm build",
     "build": "tsc -b && vite build",
     "build:site": "pnpm --filter cuadra-site build",

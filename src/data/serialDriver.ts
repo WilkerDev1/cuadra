@@ -2,13 +2,14 @@
 // normalización de errores y cierre. Cada adaptador solo aporta un SqlBackend que ejecuta SQL
 // sobre su única conexión (node:sqlite, worker WASM, invoke de Tauri).
 import { Mutex } from '../core/mutex';
-import type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep } from '../core/ports';
+import type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from '../core/ports';
 import { DataError, type DataErrorCode, normalizeSqlError } from './errors';
 
 /** Ejecución cruda sobre una conexión. No sabe de mutex ni de transacciones. */
 export interface SqlBackend {
   readonly info: SqlDriverInfo;
   all(sql: string, params?: SqlParams): Promise<Row[]>;
+  allArrays?(sql: string, params?: SqlParams): Promise<SqlValue[][]>;
   get(sql: string, params?: SqlParams): Promise<Row | undefined>;
   run(sql: string, params?: SqlParams): Promise<{ changes: number }>;
   /** Atómico: o se aplican todas las filas o ninguna (el backend usa un SAVEPOINT). */
@@ -17,6 +18,8 @@ export interface SqlBackend {
   runSeries?(steps: readonly SqlStep[]): Promise<{ changes: number[] }>;
   exec(sql: string): Promise<void>;
   exportBytes(): Promise<Uint8Array>;
+  attachImage?(alias: string, image: Uint8Array): Promise<void>;
+  detachImage?(alias: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -59,6 +62,47 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
       return result;
     });
 
+  async function runInTransaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+    guard();
+    await call(() => backend.exec('BEGIN IMMEDIATE'));
+    let active = true;
+    const inTx = async <R>(op: () => Promise<R>): Promise<R> => {
+      if (!active) throw new DataError('transaction_finished');
+      return call(op);
+    };
+    const tx: SqlExecutor = {
+      all: <R extends Row = Row>(sql: string, params?: SqlParams) =>
+        inTx(() => backend.all(sql, params) as Promise<R[]>),
+      ...(backend.allArrays
+        ? { allArrays: (sql: string, params?: SqlParams) => inTx(() => backend.allArrays!(sql, params)) }
+        : {}),
+      get: <R extends Row = Row>(sql: string, params?: SqlParams) =>
+        inTx(() => backend.get(sql, params) as Promise<R | undefined>),
+      run: (sql, params) => inTx(() => backend.run(sql, params)),
+      runMany: (sql, rows) => inTx(() => backend.runMany(sql, rows)),
+      ...(backend.runSeries
+        ? { runSeries: (steps: readonly SqlStep[]) => inTx(() => backend.runSeries!(steps)) }
+        : {}),
+    };
+    try {
+      const result = await fn(tx);
+      active = false;
+      await call(() => backend.exec('COMMIT'));
+      hooks.afterWrite?.();
+      return result;
+    } catch (err) {
+      active = false;
+      try {
+        await backend.exec('ROLLBACK');
+      } catch {
+        // SQLite pudo haber deshecho ya la transacción (p. ej. tras SQLITE_FULL): nada que hacer.
+      }
+      // Lo que viene de `tx` o del COMMIT ya pasó por `call` (normalizado). Lo demás es del llamador
+      // (UowError, TypeError, reglas propias): sale tal cual para no perder su clase.
+      throw err;
+    }
+  }
+
   const driver: SerialDriver = {
     info: backend.info,
     get isOpen() {
@@ -66,6 +110,9 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
     },
     all: <T extends Row = Row>(sql: string, params?: SqlParams) =>
       serial(() => backend.all(sql, params) as Promise<T[]>, false),
+    ...(backend.allArrays
+      ? { allArrays: (sql: string, params?: SqlParams) => serial(() => backend.allArrays!(sql, params), false) }
+      : {}),
     get: <T extends Row = Row>(sql: string, params?: SqlParams) =>
       serial(() => backend.get(sql, params) as Promise<T | undefined>, false),
     run: (sql, params) => serial(() => backend.run(sql, params), true),
@@ -77,44 +124,29 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
     exportBytes: () => serial(() => backend.exportBytes(), false),
 
     transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
-      return mutex.run(async () => {
-        guard();
-        await call(() => backend.exec('BEGIN IMMEDIATE'));
-        let active = true;
-        const inTx = async <R>(op: () => Promise<R>): Promise<R> => {
-          if (!active) throw new DataError('transaction_finished');
-          return call(op);
-        };
-        const tx: SqlExecutor = {
-          all: <R extends Row = Row>(sql: string, params?: SqlParams) =>
-            inTx(() => backend.all(sql, params) as Promise<R[]>),
-          get: <R extends Row = Row>(sql: string, params?: SqlParams) =>
-            inTx(() => backend.get(sql, params) as Promise<R | undefined>),
-          run: (sql, params) => inTx(() => backend.run(sql, params)),
-          runMany: (sql, rows) => inTx(() => backend.runMany(sql, rows)),
-          ...(backend.runSeries
-            ? { runSeries: (steps: readonly SqlStep[]) => inTx(() => backend.runSeries!(steps)) }
-            : {}),
-        };
-        try {
-          const result = await fn(tx);
-          active = false;
-          await call(() => backend.exec('COMMIT'));
-          hooks.afterWrite?.();
-          return result;
-        } catch (err) {
-          active = false;
-          try {
-            await backend.exec('ROLLBACK');
-          } catch {
-            // SQLite pudo haber deshecho ya la transacción (p. ej. tras SQLITE_FULL): nada que hacer.
-          }
-          // Lo que viene de `tx` o del COMMIT ya pasó por `call` (normalizado). Lo demás es del llamador
-          // (UowError, TypeError, reglas propias): sale tal cual para no perder su clase.
-          throw err;
-        }
-      });
+      return mutex.run(() => runInTransaction(fn));
     },
+
+    ...(backend.attachImage && backend.detachImage
+      ? {
+          withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+            return mutex.run(async () => {
+              guard();
+              await call(() => backend.attachImage!(alias, image));
+              try {
+                // foreign_keys sigue ON y defer_foreign_keys = ON comprueba al COMMIT solo las filas nuevas (O(nuevas),
+                // no toda la base) permitiendo autorreferencias dentro del mismo lote.
+                return await runInTransaction(async (tx) => {
+                  await call(() => backend.exec('PRAGMA defer_foreign_keys = ON'));
+                  return fn(tx);
+                });
+              } finally {
+                await backend.detachImage!(alias).catch(() => undefined);
+              }
+            });
+          },
+        }
+      : {}),
 
     retire(code, finalize) {
       return mutex.run(async () => {

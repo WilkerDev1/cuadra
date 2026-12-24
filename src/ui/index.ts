@@ -17,8 +17,8 @@ export { Fab, Toolbar } from './primitives/Fab';
 export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitives/Fab';
 
 // Estructura
-export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
-export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
+export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, Skeleton } from './primitives/Layout';
+export type { PageHeaderProps, StackProps, CardProps, BannerProps, SkeletonProps } from './primitives/Layout';
 export { PageCreateButton } from './primitives/PageCreate';
 export type { PageCreate } from './primitives/PageCreate';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
@@ -27,15 +27,15 @@ export { LongList } from './primitives/LongList';
 export type { LongListHandle, LongListProps } from './primitives/LongList';
 export { RowMark } from './primitives/RowMark';
 export type { RowMarkProps, RowMarkState } from './primitives/RowMark';
-export { Table } from './primitives/Table';
-export type { TableProps, TableColumn } from './primitives/Table';
+export { Table, sortRows } from './primitives/Table';
+export type { TableProps, TableColumn, TableSort } from './primitives/Table';
 
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
-export { Field, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
+export { Field, FieldAction, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
-export { DateField, DateRulesProvider } from './primitives/DateField';
+export { DateField, DateRulesProvider, DayShelf } from './primitives/DateField';
 export { TextList } from './primitives/TextList';
 export { EditableRows } from './primitives/EditableRows';
 export { SortGrip, useSortable } from './primitives/Sortable';
@@ -48,13 +48,21 @@ export type { ComboboxProps, ComboOption } from './primitives/Combobox';
 export type { FieldProps, FieldGroupProps, InputProps, TextareaProps } from './primitives/Form';
 export type { SelectProps } from './primitives/Select';
 export type { SelectOption } from './primitives/options';
-export type { DateFieldProps, DateRules } from './primitives/DateField';
+export type { DateFieldProps, DateRules, DayShelfProps } from './primitives/DateField';
 export type { TextListProps } from './primitives/TextList';
 export type { EditableRowsProps } from './primitives/EditableRows';
 export type { SortItem } from './primitives/Sortable';
+export { Shelf } from './primitives/Shelf';
+export type { ShelfItem, ShelfProps } from './primitives/Shelf';
 export { ChoiceTiles } from './primitives/ChoiceTiles';
-export { StartTiles, TintMark, tintVars } from './primitives/StartTiles';
-export type { StartTile, StartTilesProps, Tint, TintMarkProps } from './primitives/StartTiles';
+export { EmptyState, StartLead, tap } from './primitives/Empty';
+export type { EmptyStateProps, StartTile } from './primitives/Empty';
+export { LeafRows } from './primitives/Leaf';
+export type { LeafRow } from './primitives/Leaf';
+export { FEW, Hole, Piece, Pieces } from './primitives/Piece';
+export type { PieceProps } from './primitives/Piece';
+export { TintMark, tintVars } from './primitives/Tint';
+export type { Tint, TintMarkProps } from './primitives/Tint';
 export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 
 // Encima de la pantalla
@@ -75,6 +83,14 @@ export type { AmountTextProps, AmountSize } from './domain/AmountText';
 export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
+export { Agenda } from './domain/Agenda';
+export type { AgendaItem } from './domain/Agenda';
+export { DayStrip } from './domain/DayStrip';
+export type { DayStripProps, StripDay } from './domain/DayStrip';
+export { SumBand, SumBands } from './domain/SumBand';
+export type { SumBandProps, SumPart, SumPiece, SumTone } from './domain/SumBand';
+export { WideRow } from './domain/WideRow';
+export type { RowCell, WideRowProps } from './domain/WideRow';
 export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
 export { SelectionBar } from './domain/SelectionBar';
@@ -89,7 +105,11 @@ export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';
-export { PersonMark } from './domain/PersonMark';
+export { PersonMark, personTint } from './domain/PersonMark';
+export { CategoryMark } from './domain/CategoryMark';
+export type { CategoryMarkProps } from './domain/CategoryMark';
+export { categoryLook } from './domain/categoryLook';
+export type { CategoryLike, CategoryLook } from './domain/categoryLook';
 export { personInitials } from './domain/personInitials';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
@@ -111,9 +131,9 @@ export type { AmountParts, AmountPartsOptions, AmountNotation, KeypadKey, EvalRe
 export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
-export { Bars, Ladder, Line, Sparkline } from './charts/Charts';
-export { Projection } from './charts/Projection';
-export type { ProjectionPoint, ProjectionProps } from './charts/Projection';
+export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
+export { Projection, ProjectionTable } from './charts/Projection';
+export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';
 export type { DayFlow, LadderDay } from './charts/chartMath';

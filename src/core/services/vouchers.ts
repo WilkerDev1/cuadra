@@ -13,10 +13,9 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
-import { assertIssuedFree, extraJson, insertVouchers, requireVoucherNumber, sideOf, type VoucherDetails, type VoucherTarget } from './voucher-store';
+import { amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, linkLines, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, type VoucherDetails, type VoucherTarget, wholeVouchers } from './voucher-store';
 import { requireWorkspace } from './workspaces';
 
-type FieldChange = AuditRecordInput['changes'][number];
 
 export interface Companion {
   target: VoucherTarget;
@@ -39,18 +38,27 @@ export interface VouchersService {
   get(id: Id): Promise<Voucher>;
   /** Pone el comprobante de algo ya anotado. `number: null` dice que no tiene (solo en lo que recibo). */
   attach(target: VoucherTarget, input: { number: string | null } & VoucherDetails): Promise<Mutation<Voucher>>;
-  /** El mismo papel respalda otra cosa: la otra mitad del pago, la otra parte de una compra dividida. Varias, de una vez. */
-  /** `restore`: es la vuelta atrás de un enlace; vale un movimiento anulado, porque ya lo tenía. */
+  /**
+   * El mismo papel respalda otra cosa: la otra mitad del pago, la otra parte de una compra dividida. Varias, de una vez, y
+   * los importes propios de sus copias pasan a este. `restore`: es la vuelta atrás de una separación; vale lo anulado,
+   * porque ya lo tenía.
+   */
   link(id: Id, target: VoucherTarget | readonly VoucherTarget[], opts?: { restore?: boolean }): Promise<Mutation<Voucher>>;
-  /** Lo separado recupera su propio comprobante. */
-  /** `restore`: es la vuelta atrás de un enlace; cada cosa recupera su copia si la tenía, y no se inventa ninguna. */
+  /**
+   * Lo separado recupera su propio comprobante, con sus importes. `restore`: es la vuelta atrás de un enlace; cada cosa
+   * recupera su copia si la tenía, y no se inventa ninguna.
+   */
   unlink(id: Id, target: VoucherTarget | readonly VoucherTarget[], opts?: { restore?: boolean }): Promise<Mutation<Voucher>>;
   /** Qué más respalda el comprobante recibido de un movimiento, fuera de las partes de su mismo recibo. null: nada. */
   companions(transactionId: Id): Promise<Companions | null>;
   /** Todo menos el número: el de un movimiento se corrige en su campo. */
   update(id: Id, patch: VoucherDetails): Promise<Mutation<Voucher>>;
   /** `code`: motivo del 608, en los que di yo. El de una factura se anula con ella. */
-  void(id: Id, input: { reason: string; code?: number }): Promise<Mutation<Voucher>>;
+  /**
+   * Anularlo: el número queda gastado y va al 608. `release`: se deshace el haberlo puesto, así que el número queda libre y
+   * aquello no queda con comprobante. Es de la vuelta atrás, no de una pantalla.
+   */
+  void(id: Id, input: { reason: string; code?: number; release?: boolean }): Promise<Mutation<Voucher>>;
 }
 
 /** Lo que se puede corregir de un comprobante y su columna, que es como lo dice el historial. */
@@ -135,10 +143,10 @@ async function requireTarget(tx: SqlExecutor, target: VoucherTarget, voidedToo =
           `SELECT workspace_id AS ws, direction = 'out' AS out, date, ${voidedToo ? '1' : "status = 'active'"} AND kind IN ('income', 'expense') AS ok FROM transactions WHERE id = ?`, [id])
       : column === 'debt_entry_id'
         ? await tx.get<{ ws: string; out: number; date: string; ok: number }>(
-            `SELECT d.workspace_id AS ws, (d.side = 'owe') = (e.kind = 'charge') AS out, e.date, e.voided_at IS NULL AND e.transaction_id IS NULL AS ok
+            `SELECT d.workspace_id AS ws, (d.side = 'owe') = (e.kind = 'charge') AS out, e.date, ${voidedToo ? '1' : 'e.voided_at IS NULL'} AND e.transaction_id IS NULL AS ok
              FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.id = ?`, [id])
         : await tx.get<{ ws: string; out: number; date: string; ok: number }>(
-            "SELECT workspace_id AS ws, 0 AS out, issue_date AS date, status = 'issued' AND kind <> 'quote' AS ok FROM invoices WHERE id = ?", [id]);
+            `SELECT workspace_id AS ws, 0 AS out, issue_date AS date, ${voidedToo ? "status <> 'draft'" : "status = 'issued'"} AND kind <> 'quote' AS ok FROM invoices WHERE id = ?`, [id]);
   if (!row) throw new DomainError('not_found', { entity: column.slice(0, -3), id });
   if (Number(row.ok) !== 1) throw new DomainError('already_voided', { id });
   return { workspaceId: row.ws, direction: Number(row.out) === 1 ? 'out' : 'in', date: row.date };
@@ -169,7 +177,7 @@ function assertExtra(extra: NonNullable<VoucherDetails['extra']>): void {
   if (f.concept !== undefined && !['royalties', 'digital', 'other'].includes(f.concept)) throw bad('foreign.concept', f.concept);
 }
 
-function cleanDetails(d: VoucherDetails): VoucherDetails {
+export function cleanDetails(d: VoucherDetails): VoucherDetails {
   const out: VoucherDetails = { ...d };
   if (d.docDate !== undefined && !isIsoDate(d.docDate)) throw new DomainError('invalid_date', { field: 'docDate' });
   if (d.reportMonth !== undefined && !isIsoDate(`${d.reportMonth}-01`)) throw new DomainError('invalid_date', { field: 'reportMonth' });
@@ -179,7 +187,12 @@ function cleanDetails(d: VoucherDetails): VoucherDetails {
     if (v != null && (!Number.isInteger(v) || v < 1 || v > 99)) throw new DomainError('invalid_amount', { field: k, amount: v });
   }
   if (d.source !== undefined && !['typed', 'qr', 'xml'].includes(d.source)) throw new DomainError('invalid_amount', { field: 'source', amount: d.source });
-  if (d.extra !== undefined) assertExtra(d.extra);
+  if (d.extra !== undefined) {
+    assertExtra(d.extra);
+    // Lo apartado es cosa del núcleo: lo que venga de una pantalla abierta hace rato no lo pisa.
+    const { aside: _aside, ...extra } = d.extra;
+    out.extra = extra;
+  }
   if (d.modifies != null) out.modifies = d.modifies.trim() === '' ? null : requireVoucherNumber(d.modifies);
   return out;
 }
@@ -200,48 +213,6 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
     return ctx.tx.run(insertSql('voucher_links'), recordValues('voucher_links', {
       id: ctx.ids.next(), voucher_id: voucherId, transaction_id: null, debt_entry_id: null, invoice_id: null, created_at: at, [column]: id }));
   };
-  const removeLink = async (ctx: UowCtx, voucherId: Id, target: VoucherTarget): Promise<number> => {
-    const { column, id } = targetOf(target);
-    return (await ctx.tx.run(`DELETE FROM voucher_links WHERE voucher_id = ? AND ${column} = ?`, [voucherId, id])).changes;
-  };
-  /** La copia propia que algo soltó al unirse a `v`. */
-  async function twinOf(tx: SqlExecutor, v: Voucher, target: VoucherTarget): Promise<Voucher | null> {
-    const { column, id } = targetOf(target);
-    const found = await loadVouchers(
-      tx,
-      `v.id IN (SELECT voucher_id FROM voucher_links WHERE ${column} = ?) AND v.id <> ? AND v.voided_at IS NOT NULL AND v.void_code IS NULL AND v.void_reason IS NULL AND v.number = ? AND v.side = ?`,
-      [id, v.id, v.number, v.side],
-    );
-    return found.toSorted((a, b) => b.voidedAt!.localeCompare(a.voidedAt!))[0] ?? null;
-  }
-  const revive = async (ctx: UowCtx, v: Voucher, twin: Voucher, now: string) => {
-    await ctx.tx.run('UPDATE vouchers SET voided_at = NULL, updated_at = ? WHERE id = ?', [now, twin.id]);
-    // Lo que entró junto se va junto.
-    for (const l of twin.links) await removeLink(ctx, v.id, targetFrom(l));
-  };
-  /** Lo que se separa no se queda sin su número: recupera su copia o, si el papel era suyo, los demás recuperan la de ellos. */
-  async function giveBack(ctx: UowCtx, v: Voucher, target: VoucherTarget, now: string, restore: boolean): Promise<void> {
-    if (v.number === null || (await ofTarget(ctx.tx, target)).length > 0) return;
-    const own = await twinOf(ctx.tx, v, target);
-    if (own !== null) return revive(ctx, v, own, now);
-    if (restore) return;
-    const rest = (await requireVoucher(ctx.tx, v.id)).links.map(targetFrom);
-    if (rest.length === 0) return;
-    const theirs = await twinOf(ctx.tx, v, rest[0]!);
-    const covered = new Set(theirs?.links.map((l) => targetOf(targetFrom(l)).id));
-    if (theirs !== null && rest.every((r) => covered.has(targetOf(r).id))) {
-      await revive(ctx, v, theirs, now);
-      await addLink(ctx, v.id, target, now);
-      return;
-    }
-    // Sin copia a la que volver: la tiene quien lleva el número escrito, y un cargo, que no tiene dónde más guardarlo.
-    const { column, id } = targetOf(target);
-    if (column === 'invoice_id') return;
-    if (column === 'transaction_id' && !(await ctx.tx.get("SELECT 1 FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'reference' WHERE x.transaction_id = ? AND x.value_text = ?", [id, v.number]))) return;
-    const t = await requireTarget(ctx.tx, target);
-    await insertVouchers(ctx, v.workspaceId, [{ side: v.side, number: v.number, docDate: t.date, target }], { shared: false });
-  }
-
   /** El campo donde se escribe el número de un movimiento, si el espacio lo tiene. */
   const referenceField = async (workspaceId: Id): Promise<Id | null> =>
     (await deps.driver.get<{ id: string }>(
@@ -264,13 +235,8 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
   const listOf = (t: VoucherTarget | readonly VoucherTarget[]): readonly VoucherTarget[] => (Array.isArray(t) ? t : [t as VoucherTarget]);
 
   /** Las líneas del historial salen de lo que el comprobante tenía y tiene: también lo que entró o salió con lo pedido. */
-  const linkChanges = async (tx: SqlExecutor, before: Voucher): Promise<FieldChange[]> => {
-    const of = (v: Voucher) => new Map(v.links.map((l) => targetOf(targetFrom(l))).map((t) => [t.id, t.column]));
-    const [was, is] = [of(before), of(await requireVoucher(tx, before.id))];
-    return [...new Set([...was.keys(), ...is.keys()])]
-      .filter((id) => was.has(id) !== is.has(id))
-      .map((id) => ({ entityId: before.id, path: `link:${id}`, old: was.get(id) ?? null, new: is.get(id) ?? null }));
-  };
+  const linkChanges = (before: Voucher, after: Voucher) => linkLines(before.id, before.links.map(targetFrom), after.links.map(targetFrom));
+  const holds = (v: Voucher, target: VoucherTarget) => v.links.some((l) => targetOf(targetFrom(l)).id === targetOf(target).id);
 
   async function linkOne(ctx: UowCtx, id: Id, target: VoucherTarget, now: string, restore: boolean): Promise<void> {
     const v = await requireVoucher(ctx.tx, id);
@@ -281,10 +247,13 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
     if (current.some((x) => x.id === id)) return;
     const holders = [target];
     // Lo que tenía su propia copia del mismo papel la suelta, con todo lo que respaldaba: ahora comparten uno. La copia
-    // se anula pero conserva sus enlaces, y al separar vuelve tal como estaba.
+    // se anula pero conserva sus enlaces y sus importes, que ahora son del que se queda, y al separar vuelve tal como estaba.
     for (const twin of current.filter((x) => x.number === v.number && x.source !== 'invoice')) {
-      holders.push(...twin.links.map(targetFrom));
+      await wholeVouchers(ctx, [twin.id]);
+      const copy = await requireVoucher(ctx.tx, twin.id);
+      holders.push(...copy.links.map(targetFrom));
       await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, twin.id]);
+      await shiftAmounts(ctx, id, amountsOf(copy), 1);
     }
     const linked = new Set(v.links.map((l) => targetOf(targetFrom(l)).id));
     for (const holder of holders) {
@@ -354,24 +323,33 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
     },
 
     link: (id, targets, opts = {}) =>
-      change(id, 'vouchers.link', async (ctx, v, now) => {
-        for (const target of listOf(targets)) await linkOne(ctx, id, target, now, opts.restore === true);
-        const changes = await linkChanges(ctx.tx, v);
-        if (changes.length > 0) await record(ctx, v, { action: 'edit', message: 'audit.voucher.link', params: labelOf(v), changes });
+      change(id, 'vouchers.link', async (ctx, before, now) => {
+        const asked = listOf(targets);
+        // Sin nada que enlazar no se toca el papel: escribir sin dejar historial no cabe en `compose`.
+        if (asked.every((t) => holds(before, t))) return;
+        await wholeVouchers(ctx, [id]);
+        for (const target of asked) await linkOne(ctx, id, target, now, opts.restore === true);
+        await settleVouchers(ctx, [id]);
+        const after = await requireVoucher(ctx.tx, id);
+        const changes = [...linkChanges(before, after), ...amountLines(before, after)];
+        if (changes.length > 0) await record(ctx, before, { action: 'edit', message: 'audit.voucher.link', params: labelOf(before), changes });
       }),
 
     unlink: (id, targets, opts = {}) =>
-      change(id, 'vouchers.unlink', async (ctx, before, now) => {
-        let removed = 0;
-        for (const target of listOf(targets)) {
-          if (before.source === 'invoice' && targetOf(target).column === 'invoice_id') throw new DomainError('invoice_issued', { id });
-          if ((await removeLink(ctx, id, target)) === 0) continue;
-          removed++;
-          await giveBack(ctx, before, target, now, opts.restore === true);
-        }
-        if (removed === 0) return;
+      change(id, 'vouchers.unlink', async (ctx, before) => {
+        const asked = listOf(targets);
+        if (before.source === 'invoice' && asked.some((t) => targetOf(t).column === 'invoice_id')) throw new DomainError('invoice_issued', { id });
+        if (!asked.some((t) => holds(before, t))) return;
+        const gone = new Set<Id>();
+        await wholeVouchers(ctx, [id]);
+        for (const target of asked) if (await detach(ctx, id, target, { restore: opts.restore === true })) gone.add(targetOf(target).id);
+        await settleVouchers(ctx, [id]);
         ctx.touch('vouchers', 'voucher_links');
-        const changes = await linkChanges(ctx.tx, before);
+        // Lo que salió con lo pedido (o en su lugar) también se vuelve a cuadrar en el papel al que fue.
+        for (const l of linkChanges(before, await requireVoucher(ctx.tx, id))) if (l.new === null) gone.add(l.path.slice('link:'.length));
+        await settleTargets(ctx, [...gone]);
+        const after = await requireVoucher(ctx.tx, id);
+        const changes = [...linkChanges(before, after), ...amountLines(before, after)];
         if (changes.length > 0) await record(ctx, before, { action: 'edit', message: 'audit.voucher.unlink', params: labelOf(before), changes });
       }),
 
@@ -419,10 +397,20 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
           if (old !== now) changes.push({ key: 'extra', column: 'details', old, new: now });
         }
         if (changes.length === 0) return;
+        // La proporcionalidad va dentro de `details`, que no se sabe decir: con línea propia se lee, y se ve si luego la mueve unir o separar.
+        const share = [v.extra.proportionalMinor ?? 0, next.extra !== undefined && 'proportionalMinor' in next.extra ? (next.extra.proportionalMinor ?? 0) : (v.extra.proportionalMinor ?? 0)] as const;
         if (v.source === 'invoice' && changes.some((c) => c.key === 'docDate' || c.key === 'source')) throw new DomainError('invoice_issued', { id });
         await ctx.tx.run(`UPDATE vouchers SET ${changes.map((c) => `${c.column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...changes.map((c) => c.new), now, id]);
         ctx.touch('vouchers');
-        await record(ctx, v, { action: 'edit', message: 'audit.voucher.edit', params: labelOf(v), changes: changes.map((c) => ({ entityId: id, path: c.column, old: c.old, new: c.new })) });
+        await record(ctx, v, {
+          action: 'edit',
+          message: 'audit.voucher.edit',
+          params: labelOf(v),
+          changes: [
+            ...changes.map((c) => ({ entityId: id, path: c.column, old: c.old, new: c.new })),
+            ...(share[0] === share[1] ? [] : [{ entityId: id, path: 'proportional_minor', old: share[0], new: share[1] }]),
+          ],
+        });
       });
     },
 
@@ -432,8 +420,10 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
       return change(id, 'vouchers.void', async (ctx, v, now) => {
         if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
-        await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, input.code ?? null, reason, now, id]);
-        ctx.touch('vouchers');
+        const release = input.release === true;
+        await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, release ? null : (input.code ?? null), release ? null : reason, now, id]);
+        if (release) await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ?', [id]);
+        ctx.touch('vouchers', 'voucher_links');
         await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });
       });
     },

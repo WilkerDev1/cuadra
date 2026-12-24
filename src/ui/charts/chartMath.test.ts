@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceScale, ladderSeries, linePath, niceCeil, sparkPoints, stepPath, turningPoints } from './chartMath';
+import { balanceScale, ladderSeries, linePath, niceCeil, sparkPoints, stepPath, turningPoints, spreadMarks } from './chartMath';
 
 describe('niceCeil', () => {
   it('redondea a un tope legible', () => {
@@ -61,5 +61,15 @@ describe('turningPoints', () => {
     const days = [at('2026-12-01', 5), at('2026-12-02', 5), at('2026-12-03', 3), at('2026-12-04', 3), at('2026-12-05', 3)];
     expect(turningPoints(days).map((d) => d.date)).toEqual(['2026-12-01', '2026-12-03', '2026-12-05']);
     expect(turningPoints(days, ['2026-12-04']).map((d) => d.date)).toEqual(['2026-12-01', '2026-12-03', '2026-12-04', '2026-12-05']);
+  });
+});
+
+describe('spreadMarks', () => {
+  const at = (x: number, weight: number) => ({ x, weight });
+  it('si dos se pisan, queda la que más pesa', () => {
+    expect(spreadMarks([at(0, 1), at(20, 5), at(60, 2)], 36, 5)).toEqual([at(20, 5), at(60, 2)]);
+  });
+  it('no pasa del tope, y salen de izquierda a derecha', () => {
+    expect(spreadMarks([at(0, 3), at(100, 1), at(200, 2)], 36, 2)).toEqual([at(0, 3), at(200, 2)]);
   });
 });

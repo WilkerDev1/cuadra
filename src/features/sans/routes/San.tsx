@@ -1,19 +1,23 @@
-import { ArrowLeft, Ellipsis, Lock, RotateCcw, Users } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Lock, RotateCcw, Users } from 'lucide-react';
+import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useCurrency, useFields, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
+import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { sanPot, sanShare, type SanView } from '../../../core';
+import { sanPot, type SanView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Dialog, HeroAmount, IconButton, List, ListItem, Menu, PageHeader, Skeleton } from '../../../ui';
-import { NumberMark, Track, useSanLine } from '../components/parts';
-import { nextMove } from '../logic';
+import { AmountText, Banner, Detail, DetailData, DetailSection, Dialog, List, ListItem, Skeleton, TintMark, type DetailRow } from '../../../ui';
+import { Givers } from '../components/Givers';
+import { useSanMoves } from '../components/moves';
+import { NumberMark, useSanLine, useTurnName } from '../components/parts';
+import { Wheel } from '../components/Wheel';
+import { nextMove, roundOf } from '../logic';
 import '../sans.css';
 
 export function Component() {
@@ -21,7 +25,7 @@ export function Component() {
   const ws = useWorkspaceId();
   const { sanId = '' } = useParams();
   const q = useCuadraQuery(queryDefs.san(ws, sanId));
-  if (q.isError) return <><PageHeader title={t('sans.one')} /><Banner tone="info">{t('sans.missing')}</Banner></>;
+  if (q.isError) return <Banner tone="info">{t('sans.missing')}</Banner>;
   return q.data === undefined ? <Skeleton rows={8} /> : <San san={q.data} />;
 }
 
@@ -31,96 +35,55 @@ function San({ san }: { san: SanView }) {
   const ws = useWorkspaceId();
   const today = useToday();
   const line = useSanLine();
-  const money = useMoneyFormat();
+  const nameOf = useTurnName();
+  const format = useMoneyFormat();
   const currency = useCurrency();
   const holder = useFields().data?.find((f) => f.role === 'contact')?.options.find((o) => o.id === san.holderId)?.label;
   const [closing, setClosing] = useState(false);
   const { id, name, state, terms } = san;
   const base = `/e/${ws}/personas/sanes`;
-  const share = sanShare(terms);
   const pot = sanPot(terms);
-  const next = nextMove(san, today);
   const position = state === null ? 0 : state.owedMinor - state.owingMinor;
+  const money = (minor: number) => <AmountText minor={minor} currency={currency} neutral />;
 
-  const undoMove = (c: Parameters<Parameters<typeof useCuadraMutation<undefined, SanView>>[0]>[0], s: SanView) => c.sans.undoMove(id, s.moves[0]!.transactionId);
-  const put = useCuadraMutation((c, _: undefined) => c.sans.put(id), { successToast: (s) => ({ key: 'sans.toast.put', params: { amount: money(s.moves[0]?.amountMinor ?? share) } }), undo: undoMove });
-  const receive = useCuadraMutation((c, _: undefined) => c.sans.receive(id), { successToast: (s) => ({ key: 'sans.toast.receive', params: { amount: money(s.moves[0]?.amountMinor ?? pot) } }), undo: undoMove });
+  const moves = useSanMoves(san);
   const close = useCuadraMutation((c, writeOff: boolean) => c.sans.close(id, { writeOff }), { successToast: { key: 'sans.toast.closed', params: { name } }, undo: (c) => c.sans.reopen(id) });
   const reopen = useCuadraMutation((c, _: undefined) => c.sans.reopen(id), { successToast: { key: 'sans.toast.reopened', params: { name } } });
   const askClose = () => (position === 0 ? close.mutate(false) : setClosing(true));
-
-  const putButton = (variant: 'filled' | 'secondary') => (
-    <Button size="lg" variant={variant} loading={put.isPending} onClick={() => put.mutate(undefined)}>
-      {t('sans.put', { amount: money(Math.min(share, state!.toPutMinor)) })}
-    </Button>
-  );
-  const receiveButton = (variant: 'filled' | 'secondary') => (
-    <Button size="lg" variant={variant} loading={receive.isPending} onClick={() => receive.mutate(undefined)}>
-      {t('sans.receive', { amount: money(Math.min(pot, state!.toReceiveMinor)) })}
-    </Button>
-  );
-  const labelOf = (r: SanView['turns'][number]) => (r.mine ? t('sans.turn.you') : (r.name ?? t('sans.turn.number', { n: r.number })));
+  // Terminado, cerrarlo es lo que queda por hacer; antes, está tras ⋯.
+  const done = nextMove(san, today) === 'close';
+  const shut = { id: 'close', label: t('sans.close'), icon: Lock, onSelect: askClose };
+  const facts: DetailRow[] = [
+    { id: 'hand', label: t('sans.hand'), value: money(pot) },
+    { id: 'quota', label: t('sans.fact.quota'), value: money(terms.quotaMinor) },
+    ...(state === null ? [] : [
+      { id: 'put', label: t('sans.fact.put'), value: money(state.putMinor) },
+      ...(state.toPutMinor === 0 ? [] : [{ id: 'toPut', label: t('sans.fact.toPut'), value: money(state.toPutMinor) }]),
+      ...(state.receivedMinor === 0 ? [] : [{ id: 'received', label: t('sans.fact.received'), value: money(state.receivedMinor) }]),
+      ...(state.toReceiveMinor === 0 ? [] : [{ id: 'toReceive', label: t('sans.fact.toReceive'), value: money(state.toReceiveMinor) }]),
+    ]),
+    ...(holder === undefined ? [] : [{ id: 'holder', label: t('sans.fact.holder'), value: holder, href: hrefOf(`/e/${ws}/personas/${san.holderId}`) }]),
+  ];
 
   return (
-    <div className="sans san">
-      <PageHeader
-        lead={<IconButton icon={ArrowLeft} label={t('sans.back')} onClick={() => go(base)} />}
-        title={name}
-        actions={
-          <Menu
-            label={t('sans.more')}
-            icon={Ellipsis}
-            items={[
-              { id: 'numbers', label: t('sans.numbers'), icon: Users, onSelect: () => go(`${base}/${id}/numeros`) },
-              ...(san.closedAt === null
-                ? [{ id: 'close', label: t('sans.close'), icon: Lock, onSelect: askClose }]
-                : [{ id: 'reopen', label: t('sans.reopen'), icon: RotateCcw, onSelect: () => reopen.mutate(undefined) }]),
-            ]}
-          />
-        }
-      />
-      <HeroAmount
-        label={t(state === null ? 'sans.hand' : position > 0 ? 'sans.owed' : position < 0 ? 'sans.owing' : 'sans.even')}
-        minor={state === null ? pot : Math.abs(position)}
-        currency={currency}
-        meta={line(san, today)}
-      >
-        <Track san={san} today={today} />
-      </HeroAmount>
-
-      {next === null ? null : (
-        <div className="san-actions">
-          {next === 'close' ? (
-            <Button size="lg" variant="filled" loading={close.isPending} onClick={askClose}>
-              {t('sans.close')}
-            </Button>
-          ) : next === 'receive' ? (
-            <>
-              {receiveButton('filled')}
-              {state!.toPutMinor > 0 ? putButton('secondary') : null}
-            </>
-          ) : (
-            putButton('filled')
-          )}
-        </div>
-      )}
-
-      <dl className="san-facts">
-        <Fact label={t('sans.fact.quota')}><AmountText minor={terms.quotaMinor} currency={currency} neutral /></Fact>
-        {state === null ? null : (
-          <>
-            <Fact label={t('sans.fact.put')}><AmountText minor={state.putMinor} currency={currency} neutral /></Fact>
-            {state.toPutMinor === 0 ? null : <Fact label={t('sans.fact.toPut')}><AmountText minor={state.toPutMinor} currency={currency} neutral /></Fact>}
-            {state.receivedMinor === 0 ? null : <Fact label={t('sans.fact.received')}><AmountText minor={state.receivedMinor} currency={currency} neutral /></Fact>}
-            {state.toReceiveMinor === 0 ? null : <Fact label={t('sans.fact.toReceive')}><AmountText minor={state.toReceiveMinor} currency={currency} neutral /></Fact>}
-          </>
-        )}
-        {holder === undefined ? null : <Fact label={t('sans.fact.holder')}>{holder}</Fact>}
-      </dl>
+    <Detail
+      face={<TintMark {...thingMark('san')} />}
+      kind={t('sans.one')}
+      code={t('sans.roundOf', { n: roundOf(san), total: terms.numbers })}
+      title={name}
+      {...(position === 0 ? {} : { amount: <AmountText minor={Math.abs(position)} currency={currency} size="l" neutral animate /> })}
+      meta={[position === 0 ? null : t(position > 0 ? 'sans.owed' : 'sans.owing'), line(san, today, true)].filter((x) => x !== null).join(' · ')}
+      actions={[...moves, ...(done ? [{ ...shut, loading: close.isPending }] : [])]}
+      more={[
+        { id: 'numbers', label: t('sans.numbers'), icon: Users, onSelect: () => go(`${base}/${id}/numeros`) },
+        ...(san.closedAt !== null ? [{ id: 'reopen', label: t('sans.reopen'), icon: RotateCcw, onSelect: () => reopen.mutate(undefined) }] : done ? [] : [shut]),
+      ]}
+      media={<Wheel san={san} />}
+    >
+      <Givers san={san} />
 
       {san.board === null || san.board.late.length === 0 ? null : (
-        <section className="sans-part" aria-labelledby="san-late">
-          <h2 id="san-late" className="t-title-lg">{t('sans.late')}</h2>
+        <DetailSection title={t('sans.late')}>
           <List label={t('sans.late')}>
             {san.board.late.map((l) => {
               const turn = san.turns[l.number - 1]!;
@@ -129,7 +92,7 @@ function San({ san }: { san: SanView }) {
                 <ListItem
                   key={l.number}
                   lead={<NumberMark n={l.number} mine={turn.mine} past={false} />}
-                  title={labelOf(turn)}
+                  title={nameOf(turn)}
                   meta={t('sans.late.rounds', { n: l.rounds.length, list: new Intl.ListFormat('es').format(l.rounds.map(String)) })}
                   trailing={<AmountText minor={terms.quotaMinor * l.rounds.length} currency={currency} neutral />}
                   href={hrefOf(to)}
@@ -138,11 +101,12 @@ function San({ san }: { san: SanView }) {
               );
             })}
           </List>
-        </section>
+        </DetailSection>
       )}
 
-      <section className="sans-part" aria-labelledby="san-turns">
-        <h2 id="san-turns" className="t-title-lg">{t('sans.turns')}</h2>
+      <DetailData rows={facts} label={name} />
+
+      <DetailSection title={t('sans.turns')}>
         <List label={t('sans.turns')}>
           {san.turns.map((r) => {
             const round = san.board?.rounds[r.number - 1];
@@ -151,7 +115,7 @@ function San({ san }: { san: SanView }) {
               <ListItem
                 key={r.number}
                 lead={<NumberMark n={r.number} mine={r.mine} past={r.date < today} />}
-                title={labelOf(r)}
+                title={nameOf(r)}
                 meta={r.date === today ? t('sans.turn.today') : formatShortDate(r.date, today)}
                 {...(round !== undefined && round.state !== 'later' ? { trailing: <span className="num">{t('sans.turn.board', { n: terms.numbers - round.missing.length, total: terms.numbers })}</span> } : r.mine ? { trailing: <AmountText minor={pot} currency={currency} neutral /> } : {})}
                 {...(round === undefined ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
@@ -159,11 +123,10 @@ function San({ san }: { san: SanView }) {
             );
           })}
         </List>
-      </section>
+      </DetailSection>
 
       {san.moves.length === 0 ? null : (
-        <section className="sans-part" aria-labelledby="san-moves">
-          <h2 id="san-moves" className="t-title-lg">{t('sans.moves')}</h2>
+        <DetailSection title={t('sans.moves')}>
           <List label={t('sans.moves')}>
             {san.moves.map((m) => (
               <ListItem
@@ -176,7 +139,7 @@ function San({ san }: { san: SanView }) {
               />
             ))}
           </List>
-        </section>
+        </DetailSection>
       )}
 
       <Dialog
@@ -184,21 +147,12 @@ function San({ san }: { san: SanView }) {
         onClose={() => setClosing(false)}
         variant="destructive"
         title={t('sans.close.title', { name })}
-        description={t(position > 0 ? 'sans.close.owed' : 'sans.close.owing', { amount: money(Math.abs(position)) })}
+        description={t(position > 0 ? 'sans.close.owed' : 'sans.close.owing', { amount: format(Math.abs(position)) })}
         confirmLabel={t('sans.close.confirm')}
         cancelLabel={t('sans.close.cancel')}
         confirmLoading={close.isPending}
         onConfirm={() => close.mutate(true, { onSettled: () => setClosing(false) })}
       />
-    </div>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
+    </Detail>
   );
 }

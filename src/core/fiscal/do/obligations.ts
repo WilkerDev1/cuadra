@@ -294,7 +294,7 @@ export function obligationsFor(p: FiscalProfile, month: string): Obligation[] {
   return out.sort(byDue);
 }
 
-const byDue = (a: Obligation, b: Obligation): number => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+export const byDue = (a: Obligation, b: Obligation): number => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
 
 function dueIn(p: FiscalProfile, month: string): Obligation[] {
   // Una fecha de fin de mes puede saltar al siguiente: se miran los dos y manda el día en que vence.
@@ -304,6 +304,23 @@ function dueIn(p: FiscalProfile, month: string): Obligation[] {
     .map(finish)
     .filter((o) => o.dueDate.startsWith(month))
     .sort(byDue);
+}
+
+/**
+ * Todo lo que podría vencer ese mes con otras respuestas, cada cosa una vez y primero con lo más parecido a las suyas: para
+ * poner fecha a algo que se presentó y que hoy ya no tocaría.
+ */
+export function obligationsAnyway(p: FiscalProfile, month: string): Obligation[] {
+  assertMonth(month);
+  const { since: _since, unknown: _unknown, ...rest } = p;
+  const vary = (from: readonly FiscalProfile[], ...keys: ProfileQuestion[]): FiscalProfile[] =>
+    keys.reduce((list, key) => list.flatMap((x) => [x, ...ALTERNATIVES[key].filter((v) => v !== x[key]).map((v): FiscalProfile => ({ ...x, [key]: v }))]), [...from]);
+  const all: FiscalProfile = { ...rest, billing: 'paper', hasEmployees: true, vatPayer: true, paysAbroad: true };
+  // El tamaño y el cierre solo mueven lo anual de una sociedad del régimen ordinario.
+  const others = [...vary([all], 'regime', 'person', 'soleProprietor'), ...vary([{ ...all, regime: 'ordinary', person: 'company' }], 'size', 'fiscalYearEnd')];
+  const out = new Map<string, Obligation>();
+  for (const other of others) for (const o of dueIn(other, month)) if (!out.has(`${o.key}|${o.period}`)) out.set(`${o.key}|${o.period}`, o);
+  return [...out.values()];
 }
 
 /** Lo mismo para varios meses, los dos incluidos. */

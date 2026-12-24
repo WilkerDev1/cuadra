@@ -14,6 +14,7 @@ import { parseVoucher } from '../fiscal/voucher';
 import { invoiceCopy } from '../invoice-copy';
 import { paperOf, type InvoiceDocument, type Issuer } from '../invoice-paper';
 import { AGING_BUCKETS, agingBucket, collectionOf, computeLine, invoiceTotals, type AgingBucket, type InvoiceLineInput, type InvoiceState } from '../invoice-math';
+import { invoiceOutlook, type InvoiceOutlook } from '../invoice-outlook';
 import { MAX_MINOR, Money } from '../money';
 import { assertOpenDates } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
@@ -132,6 +133,8 @@ export interface InvoiceFilter {
   to?: IsoDate;
   /** Nombre, número, comprobante o lo que dicen sus líneas. Sin acentos. */
   text?: string;
+  /** Su número o su comprobante, entero: el 12 no trae el 120. */
+  code?: string;
   limit?: number;
   offset?: number;
 }
@@ -197,6 +200,8 @@ export interface InvoicesService {
   defaults(workspaceId: Id, input?: { kind?: InvoiceKind; contactId?: Id | null; date?: IsoDate; categoryOptionId?: Id | null }): Promise<InvoiceDefaults>;
   /** Lo que ya se facturó antes y se parece a lo escrito, con su último precio. */
   suggestLines(workspaceId: Id, input: { text?: string; contactId?: Id | null; limit?: number }): Promise<LineSuggestion[]>;
+  /** Lo que falta de las facturas, cuánto lleva esperando cada una y cuánto suelen tardar en pagarlas: todas, o las de una persona. */
+  outlook(workspaceId: Id, opts?: { contactId?: Id }): Promise<InvoiceOutlook>;
   /** Lo que falta por cobrar (o por pagar) según lo atrasado que esté. Entra todo: facturas y fiados. */
   aging(workspaceId: Id, opts?: { side?: DebtSide }): Promise<Aging>;
 
@@ -310,6 +315,7 @@ export async function listInvoices(tx: SqlExecutor, workspaceId: Id, filter: Inv
        ${filter.kinds === undefined ? '' : 'AND i.kind IN (SELECT value FROM json_each(:kinds))'}
        ${filter.contactId === undefined ? '' : `AND i.contact_option_id IN ${sameContactSql('contact')}`}
        ${filter.from === undefined ? '' : 'AND i.issue_date >= :from'} ${filter.to === undefined ? '' : 'AND i.issue_date <= :to'}
+       ${filter.code === undefined ? '' : 'AND (i.fiscal_number = :code OR CAST(i.number AS TEXT) = :digits)'}
      ORDER BY i.status <> 'draft', i.issue_date DESC, i.number DESC, i.created_at DESC, i.id DESC`,
     {
       ws: workspaceId,
@@ -317,6 +323,7 @@ export async function listInvoices(tx: SqlExecutor, workspaceId: Id, filter: Inv
       ...(filter.contactId === undefined ? {} : { contact: filter.contactId }),
       ...(filter.from === undefined ? {} : { from: filter.from }),
       ...(filter.to === undefined ? {} : { to: filter.to }),
+      ...(filter.code === undefined ? {} : { code: filter.code.trim().toUpperCase(), digits: filter.code.replace(/\D/g, '') }),
     },
   );
   const issued = rows.some((r) => r.status === 'issued' && r.debt_id !== null);
@@ -713,7 +720,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
       ctx.touch('debt_entries');
       changes.push({ entityId: i.debtId!, path: `entry:${i.debtEntryId}`, old: 'active', new: 'voided' });
     }
-    if (i.fiscalNumber !== null) await releaseVouchers(ctx, { invoiceId: i.id }, { code: input.code ?? null, reason });
+    if (i.fiscalNumber !== null) changes.push(...(await releaseVouchers(ctx, { invoiceId: i.id }, { code: input.code ?? null, reason })));
     return changes;
   }
 
@@ -808,6 +815,14 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         return [...found.values()]
           .sort((a, b) => Number(b.forContact) - Number(a.forContact) || starts(b) - starts(a) || b.uses - a.uses || (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0))
           .slice(0, limit);
+      });
+    },
+
+    async outlook(workspaceId, { contactId } = {}) {
+      return readTx(deps, async (tx) => {
+        const { items } = await listInvoices(tx, workspaceId, { kinds: ['invoice'], ...(contactId === undefined ? {} : { contactId }) }, today());
+        if (items.length === 0) await requireWorkspace(tx, workspaceId);
+        return invoiceOutlook(items, today());
       });
     },
 

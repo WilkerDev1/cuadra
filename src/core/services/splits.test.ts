@@ -298,6 +298,7 @@ describe('impuestos', () => {
   const tax = (id: Id, base: number, amount: number) =>
     mutate({ driver: h.driver, clock: h.clock, ids: h.ids, events: createEventBus(), audit: createAuditWriter(h), locale: 'es-DO' }, ws, 'test', async (ctx) => {
       await ctx.tx.run(insertSql('transaction_taxes'), recordValues('transaction_taxes', { transaction_id: id, tax_id: 'itbis', base_minor: base, amount_minor: amount }));
+      ctx.touch('transaction_taxes');
       await ctx.audit.record(ctx.tx, { workspaceId: ws, action: 'edit', entityType: 'transaction', entityId: id, accountId: cash, batchId: null, message: 'audit.tx.edit', params: {}, changes: [] });
     });
   beforeEach(async () => {

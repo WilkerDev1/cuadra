@@ -4,6 +4,8 @@ import { FileStack, Tags } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible } from '../../../app/data/useReversible';
 import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
@@ -15,7 +17,7 @@ import { Button, EmptyState, Field, FieldGroup, ListItem, Select, Skeleton } fro
 import { useToday } from '../../../app/state/day';
 import { Failed } from '../components/bits';
 import { taxDefs, useTax } from '../data';
-import { sinceMonths, typeOf, typeRows } from '../model';
+import { sinceClosed, sinceMonths, typeOf, typeRows } from '../model';
 import { monthText } from '../words';
 import '../taxes.css';
 
@@ -30,6 +32,7 @@ export function Component() {
   const act = useReversible();
   const q = useTax(taxDefs.profile(ws));
   const p = q.data;
+  const closedThrough = useCuadraQuery(queryDefs.closing(ws)).data?.closing?.throughDate ?? null;
   const save: Save = (input) => {
     const toast: { key: string; params?: { date: string } } = { key: 'taxes.toast.profile' };
     return act(async () => {
@@ -45,7 +48,7 @@ export function Component() {
       {q.isError ? <Failed retry={() => void q.refetch()} /> : p === undefined ? <Skeleton rows={6} /> : p === null ? (
         <EmptyState message={t('taxes.settings.empty')} action={<Button variant="filled" onClick={() => go(resolveTo('workspace', 'impuestos', ws))}>{t('taxes.settings.start')}</Button>} />
       ) : (
-        <Profile p={p} save={save} />
+        <Profile p={p} save={save} closedThrough={closedThrough} />
       )}
       <Lists />
     </SettingsPage>
@@ -59,9 +62,13 @@ function wasOf(p: StoredFiscalProfile | null, k: keyof FiscalProfileInput): unkn
   return p[k] ?? null;
 }
 
-function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
+function Profile({ p, save, closedThrough }: { p: StoredFiscalProfile; save: Save; closedThrough: string | null }) {
   const t = useT();
   const today = useToday();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  // Con el primer mes declarado ya cerrado, ni él ni el saldo con el que se empezó se cambian: se dice antes de tocarlos.
+  const lock = sinceClosed(p.since, closedThrough) ? { lock: t('taxes.settings.sinceClosed', { month: monthText(p.since!) }) } : {};
   const unsure = (k: ProfileQuestion) => p.unknown?.includes(k) === true;
   const options = <V extends string>(name: string, values: readonly V[]) => [...values, 'unknown' as const].map((v) => ({ value: v, label: t(`${name}.${v}`) }));
   const pick = <K extends ProfileQuestion>(k: K, title: string, name: string, values: readonly string[]) => (
@@ -69,7 +76,7 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
   );
   // Cinco respuestas largas no caben en una fila del teléfono: van en su lista.
   const long = (k: ProfileQuestion, title: string, name: string, values: readonly string[]) => (
-    <ControlRow title={t(title)} className="tx-pick">
+    <ControlRow title={t(title)} className="tx-long">
       <Select aria-label={t(title)} options={options(name, values)} value={unsure(k) ? 'unknown' : p[k] == null ? '' : String(p[k])} onChange={(v) => void save({ [k]: v } as FiscalProfileInput)} />
     </ControlRow>
   );
@@ -114,7 +121,7 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
         {company ? long('fiscalYearEnd', 'taxes.profile.yearEnd', 'taxes.yearEnd', ['12-31', '03-31', '06-30', '09-30']) : null}
       </SettingGroup>
       <FieldGroup title={t('taxes.settings.since')}>
-        <Field label={t('taxes.profile.since')} {...(rst ? {} : { half: 'wide' as const })}>
+        <Field label={t('taxes.profile.since')} {...lock} {...(rst ? {} : { half: 'wide' as const })}>
           <Select
             value={p.since ?? ''}
             placeholder={t('taxes.profile.since.none')}
@@ -122,14 +129,15 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
             onChange={(v) => void save({ since: v === '' ? null : v })}
           />
         </Field>
-        {rst ? null : <Credit p={p} save={save} />}
+        {rst ? null : <Credit p={p} save={save} locked={'lock' in lock} />}
       </FieldGroup>
+      {'lock' in lock ? <Button variant="secondary" className="tx-closings" onClick={() => go(resolveTo('workspace', 'cierres', ws))}>{t('taxes.voucher.closings')}</Button> : null}
     </>
   );
 }
 
 /** El saldo a favor del ITBIS que ya traía. */
-function Credit({ p, save }: { p: StoredFiscalProfile; save: Save }) {
+function Credit({ p, save, locked }: { p: StoredFiscalProfile; save: Save; locked: boolean }) {
   const t = useT();
   const kept = p.openingCreditMinor ?? null;
   const [draft, setDraft] = useState<{ minor: Minor | null; ok: boolean }>({ minor: kept, ok: true });
@@ -138,9 +146,9 @@ function Credit({ p, save }: { p: StoredFiscalProfile; save: Save }) {
     if (!writing.current) setDraft({ minor: kept, ok: true });
   }, [kept]);
   return (
-    <Field label={t('taxes.profile.credit')} half="wide" {...(draft.ok ? {} : { error: t('taxes.file.bad.credit') })}>
+    <Field label={t('taxes.profile.credit')} half="wide" {...(locked ? { lock: t('taxes.settings.sinceClosed.credit') } : {})} {...(draft.ok ? {} : { error: t('taxes.file.bad.credit') })}>
       <MoneyInput
-        value={draft.minor}
+        value={draft.minor ?? (locked ? 0 : null)}
         onChange={(minor, ok) => { writing.current = true; setDraft({ minor, ok }); }}
         onBlur={() => {
           writing.current = false;

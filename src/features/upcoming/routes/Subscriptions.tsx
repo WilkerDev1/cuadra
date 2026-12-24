@@ -9,10 +9,11 @@ import { useGo } from '../../../app/registry/navigation';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { COMMON_SERVICES, matchService, type ScheduleRule, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton, spaceInitial } from '../../../ui';
+import { Start, type StartItem } from '../../../app/registry/start';
+import { AmountText, Banner, Button, FEW, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton, spaceInitial } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
 import { useRowParts } from '../components/rowParts';
-import { FEW, MORE, Starts, type StartItem } from '../components/Starts';
+import { MORE } from '../components/Ideas';
 import { useWords } from '../components/words';
 import { newFixedPath } from '../logic/form';
 import { tintOf } from '../logic/subscription';
@@ -46,7 +47,7 @@ export function Component() {
     />
   );
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('subscriptions.retry')}</Button>}>{t('subscriptions.error')}</Banner></div>;
-  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
+  if (q.data === undefined) return <div className="up"><PageHeader title={t('subscriptions.title')} /><Skeleton rows={6} /></div>;
   const { active, cancelled, monthlyMinor, yearlyMinor, savedYearlyMinor } = q.data;
   const all = [...active, ...cancelled];
 
@@ -103,9 +104,9 @@ export function Component() {
         </section>
       )}
       {active.length > 0 ? <List label={t('subscriptions.title')}>{active.map(row)}</List> : ideas.length > 0 || seen.isPending ? null : (
-        <Starts ask={t('subscriptions.empty')} items={[...services([]).slice(0, SERVICES), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws, { subscription: true }) }]} />
+        <Start ask={t('subscriptions.empty')} said={t('subscriptions.none')} items={[...services([]).slice(0, SERVICES), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws, { subscription: true }) }]} />
       )}
-      {active.length === 0 || active.length > FEW || ideas.length > 0 || seen.isPending ? null : <Starts more ask={t('subscriptions.more')} items={services(all).slice(0, MORE)} />}
+      {active.length === 0 || active.length > FEW || ideas.length > 0 || seen.isPending ? null : <Start more ask={t('subscriptions.more')} items={services(all).slice(0, MORE)} />}
       {cancelled.length === 0 ? null : (
         <section className="up-part" aria-labelledby="subs-over">
           <h2 id="subs-over" className="t-title-lg">

@@ -1,20 +1,17 @@
 // Lo que Impuestos lee. El mes sale de casi todo lo que se anota: depende de todas esas tablas.
-import { useCallback, useMemo } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useSpaceClock, useWorkspaceId } from '../../app/data/hooks';
 import { periodDates, useAnalysisPeriod } from '../../app/data/period';
-import { PEOPLE_TABLES, TX_TABLES } from '../../app/data/queryDefs';
+import { FISCAL_TABLES, PEOPLE_TABLES } from '../../app/data/queryDefs';
 import { formatPeriodParam, PARAM, parsePeriodParam } from '../../app/data/txFilterUrl';
 import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
-import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
+import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Minor, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
 import { isForm, monthIn } from './model';
 
 const PROFILE: TableName[] = ['fiscal_profiles', 'settings', 'workspaces'];
-const BOOK: TableName[] = [
-  ...new Set<TableName>([
-    ...TX_TABLES, ...PROFILE, 'period_closings', 'transaction_taxes', 'taxes', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_lines', 'invoice_payments',
-  ]),
-];
+const BOOK = FISCAL_TABLES;
 /** Un comprobante con su movimiento y su persona. */
 const PAPER: TableName[] = [...new Set<TableName>([...BOOK, ...PEOPLE_TABLES, 'schedule_field_values', 'verification_codes'])];
 const def = <T>(ws: Id, name: string, args: unknown, tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key: [`taxes.${name}`, ws, args], tables, fn });
@@ -25,6 +22,16 @@ export interface PaperData {
   taxes: Tax[];
   contact: ContactDetail | null;
   closedThrough: IsoDate | null;
+  /** Lo demás que respalda el mismo papel. null: hay algo que no es un movimiento y no se sabe cuánto suma. */
+  others: { amountMinor: Minor; vatMinor: Minor } | null;
+}
+
+async function othersOf(c: Cuadra, txId: Id, voucher: Voucher | null, taxes: readonly Tax[]): Promise<PaperData['others']> {
+  const links = voucher?.links ?? [];
+  if (links.some((l) => l.transactionId === null)) return null;
+  const vat = new Set(taxes.filter((x) => x.kind === 'vat').map((x) => x.id));
+  const rest = (await Promise.all(links.filter((l) => l.transactionId !== txId).map((l) => c.transactions.get(l.transactionId!)))).filter((x) => x.status === 'active');
+  return { amountMinor: rest.reduce((n, x) => n + x.amountMinor, 0), vatMinor: rest.reduce((n, x) => n + x.taxes.reduce((s, l) => (vat.has(l.taxId) ? s + l.amountMinor : s), 0), 0) };
 }
 
 export const taxDefs = {
@@ -48,7 +55,7 @@ export const taxDefs = {
       const field = fields.find((f) => f.role === 'contact')?.id;
       const value = field === undefined ? undefined : tx.values[field];
       const contactId = voucher?.contactId ?? (value?.type === 'list' ? value.optionId : null);
-      return { tx, voucher, taxes, contact: contactId === null ? null : await c.contacts.get(contactId), closedThrough: closing?.throughDate ?? null };
+      return { tx, voucher, taxes, contact: contactId === null ? null : await c.contacts.get(contactId), closedThrough: closing?.throughDate ?? null, others: await othersOf(c, txId, voucher, taxes) };
     }),
   voucher: (ws: Id, id: Id, contactId: Id | null) =>
     def(ws, 'voucher', { id, contactId }, PAPER, async (c) => ({ voucher: await c.vouchers.get(id), contact: contactId === null ? null : await c.contacts.get(contactId) })),
@@ -57,6 +64,17 @@ export const taxDefs = {
 };
 
 export const useTax = <T>(definition: QueryDef<T>, enabled = true) => useCuadraQuery({ ...definition, enabled, keepPrevious: true });
+
+/**
+ * Para lo que arranca con lo leído (un formulario, o decidir adónde ir): lo que quedó en memoria puede ser de antes del
+ * último cambio, así que se espera a lo de ahora. Una vez dado para `of` no se retira, que se llevaría lo escrito.
+ */
+export function useCurrent<T>(q: Pick<UseQueryResult<T, unknown>, 'data' | 'isStale' | 'isFetching' | 'isPlaceholderData'>, of = ''): T | undefined {
+  const [given, setGiven] = useState<string | null>(null);
+  const current = q.data !== undefined && !q.isPlaceholderData && !(q.isStale && q.isFetching);
+  if (current && given !== of) setGiven(of);
+  return current || given === of ? q.data : undefined;
+}
 
 /** `/e/…/impuestos/606?periodo=…`: todo lo de Impuestos lleva su mes en la dirección. */
 export function taxHref(ws: Id, path: string, month: string, more: Record<string, string> = {}): string {

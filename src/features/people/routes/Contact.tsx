@@ -1,6 +1,7 @@
 // La ficha de una persona: lo que falta entre los dos, qué se hace con eso, su cuenta y sus datos.
+import { useState } from 'react';
 import { useParams } from 'react-router';
-import { BellRing, CalendarClock, Eye, EyeOff, FileText, HandCoins, Handshake, Share2, ShoppingBasket, UserRound, Wallet } from 'lucide-react';
+import { BellRing, CalendarClock, Eye, EyeOff, FileText, HandCoins, Handshake, Plus, Share2, ShoppingBasket, Wallet } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import { EntityHistory } from '../../../app/record/ChangeHistory';
@@ -12,12 +13,13 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
-import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, nextOccurrence, type ContactDetail } from '../../../core';
+import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, type ContactDetail } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Meter, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
+import { formatShortDate, getLocale } from '../../../i18n/format';
+import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Menu, Meter, PersonMark, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { AccountLines } from '../components/AccountLines';
-import { InvoiceList } from '../components/InvoiceList';
+import { Habit } from '../components/Habit';
+import { InvoiceRow } from '../components/InvoiceRow';
 import { MoveList } from '../components/MoveList';
 import { creditTexts, dueText, limitState, positionOf, remindedText } from '../logic/people';
 import { sideWord, usePlace, useRemind, useRetire } from '../use';
@@ -55,14 +57,20 @@ function Person({ c }: { c: ContactDetail }) {
   const collect: DetailAction = { id: 'collect', label: t(position?.side === 'owe' ? 'contacts.pay' : 'contacts.collect'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=${position?.side ?? 'owed'}`) };
   const charge: DetailAction = { id: 'charge', label: t('contacts.charge'), icon: HandCoins, onSelect: () => go(`personas/fiar?persona=${c.id}`) };
   const bill: DetailAction = { id: 'invoice', label: t('contacts.invoice'), icon: FileText, onSelect: () => go(`facturas/nueva?persona=${c.id}`) };
-  const actions = position === null ? [charge, ...(invoicing ? [bill] : [])] : [collect, charge];
+  const send: DetailAction = { id: 'share', label: t('contacts.send'), icon: Share2, onSelect: () => go(`personas/${c.id}/estado`) };
+  const owe: DetailAction = { id: 'owe', label: t('contacts.owe.do'), icon: ShoppingBasket, onSelect: () => go(`personas/fiar?persona=${c.id}&lado=owe`) };
+  // A quien te vende no se le fía: se le queda debiendo.
+  const buys = position === null ? c.kind === 'supplier' : position.side === 'owe';
+  const next = buys ? owe : charge;
+  const actions = position === null ? [next, ...(invoicing && !buys ? [bill] : [])] : buys ? [collect, next] : [collect, next, send];
+  const has = (id: string) => actions.some((a) => a.id === id);
   const more: MenuItem[] = [
     ...(c.owedMinor > 0 ? [{ id: 'remind', label: t('contacts.remind'), icon: BellRing, onSelect: () => remind(c) }] : []),
-    ...(c.debts.length > 0 ? [{ id: 'share', label: t('contacts.share'), icon: Share2, onSelect: () => go(`personas/${c.id}/estado`) }] : []),
-    ...(invoicing && position !== null ? [bill] : []),
+    ...(c.debts.length > 0 && !has('share') ? [send] : []),
+    ...(invoicing && !has('invoice') ? [bill] : []),
     ...(both ? [{ id: 'pay', label: t('contacts.payWhatIOwe'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=owe`) }] : []),
     ...(openDebts.length === 1 && position !== null && openDebts[0]!.scheduleIds.length === 0 ? [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${openDebts[0]!.id}/plazos`) }] : []),
-    { id: 'owe', label: t('contacts.owe.do.long'), icon: ShoppingBasket, onSelect: () => go(`personas/fiar?persona=${c.id}&lado=owe`) },
+    has('owe') ? charge : { ...owe, label: t('contacts.owe.do.long') },
     { id: 'retire', label: t(c.active ? 'contacts.retire' : 'contacts.bring'), icon: c.active ? EyeOff : Eye, onSelect: () => void retire(c) },
   ];
   const meta = [
@@ -75,7 +83,7 @@ function Person({ c }: { c: ContactDetail }) {
 
   return (
     <Detail
-      badge={<UserRound aria-hidden="true" className="ppl-badge" />}
+      face={<PersonMark id={c.id} name={c.name} size="lg" />}
       kind={position === null ? t('contacts.clear') : sideWord(position.side)}
       title={<EditName c={c} />}
       {...(position === null ? {} : { amount: <AmountText minor={position.minor} currency={currency} size="l" neutral animate /> })}
@@ -87,7 +95,7 @@ function Person({ c }: { c: ContactDetail }) {
         : { media: <Meter tone={limit.over ? 'over' : 'ok'} label={t(limit.over ? 'contacts.limit.over' : 'contacts.limit')} value={c.owedMinor / Math.max(limit.limitMinor, 1)} detail={t('contacts.limit.used', { amount: money(c.owedMinor), limit: money(limit.limitMinor) })} /> })}
     >
       {statement === undefined || statement.lines.length === 0 ? null : (
-        <DetailSection title={t('contacts.account')} action={<Button size="sm" variant="ghost" icon={Share2} onClick={() => go(`personas/${c.id}/estado`)}>{t('contacts.share.short')}</Button>}>
+        <DetailSection title={t('contacts.account')}>
           <AccountLines lines={statement.lines.slice(-LINES).toReversed()} currency={currency} label={t('contacts.account')} />
           {statement.lines.length <= LINES && statement.from === null ? null : (
             <Button variant="ghost" onClick={() => go(`personas/${c.id}/estado`)}>{t('contacts.account.all')}</Button>
@@ -106,10 +114,10 @@ function Person({ c }: { c: ContactDetail }) {
       )}
       {c.invoices.count === 0 ? null : (
         <DetailSection title={t('invoices.title')} {...(c.invoices.count > INVOICES ? { action: <Button size="sm" variant="ghost" onClick={() => go(`facturas?persona=${c.id}`)}>{t('contacts.seeAll', { n: c.invoices.count })}</Button> } : {})}>
-          <InvoiceList items={c.invoices.items.slice(0, INVOICES)} currency={currency} label={t('invoices.title')} withPerson={false} />
+          <List label={t('invoices.title')}>{c.invoices.items.slice(0, INVOICES).map((i) => <InvoiceRow key={i.id} i={i} withPerson={false} />)}</List>
         </DetailSection>
       )}
-      <Facts c={c} />
+      <Habit id={c.id} />
       {c.movements.latest.length === 0 ? null : (
         <DetailSection
           title={t('contacts.moves')}
@@ -121,13 +129,13 @@ function Person({ c }: { c: ContactDetail }) {
       {c.schedules.length === 0 ? null : (
         <DetailSection title={t('contacts.schedules')}>
           <List label={t('contacts.schedules')}>
-            {c.schedules.map((s) => {
-              const next = nextOccurrence(s.rule, today)?.date;
-              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} chevron {...open(`fijos/${s.id}`)} />;
-            })}
+            {c.schedules.map((s) => (
+              <ListItem key={s.id} title={s.description} {...(s.nextDate === null ? {} : { meta: t('contacts.next', { date: formatShortDate(s.nextDate, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} chevron {...open(`fijos/${s.id}`)} />
+            ))}
           </List>
         </DetailSection>
       )}
+      <Facts c={c} />
       <EntityHistory entityType="option" id={c.id} />
     </Detail>
   );
@@ -139,7 +147,10 @@ function EditName({ c }: { c: ContactDetail }) {
   return <EditableField label={t('contacts.name')} value={c.name} validate={(v) => (v === '' ? t('contacts.name.missing') : null)} onSave={(name) => cuadra.contacts.update(c.id, { name })} />;
 }
 
-/** Los datos, cada uno se cambia donde está. */
+/** Lo que más se pide de alguien, primero. */
+const ASKED = ['phone', 'taxId', 'email', 'creditDays', 'limit', 'legalName', 'address', 'notes'] as const;
+
+/** Los datos que hay, cada uno se cambia donde está. Los que faltan, en una sola línea. */
 function Facts({ c }: { c: ContactDetail }) {
   const t = useT();
   const cuadra = useCuadra();
@@ -147,9 +158,12 @@ function Facts({ c }: { c: ContactDetail }) {
   const parse = useMoneyParse();
   const { minorDigits } = useCurrency();
   const save = (patch: Parameters<typeof cuadra.contacts.update>[1], opts?: Parameters<typeof cuadra.contacts.update>[2]) => cuadra.contacts.update(c.id, patch, opts);
+  /** El que se acaba de pedir: sale vacío y abierto. */
+  const [adding, setAdding] = useState<string | null>(null);
+  const open = (id: string) => (adding === id ? { startOpen: true } : {});
   const taxId = c.taxId === null ? '' : formatTaxId(c.taxId);
   const text = (id: 'phone' | 'email' | 'address' | 'legalName'): DetailRow => ({
-    id, label: t(`contacts.${id}`), value: <EditableField label={t(`contacts.${id}`)} value={c[id]} placeholder={t(`contacts.${id}.add`)} onSave={(v) => save({ [id]: v })} />,
+    id, label: t(`contacts.${id}`), value: <EditableField label={t(`contacts.${id}`)} value={c[id]} placeholder={t(`contacts.${id}.add`)} {...open(id)} onSave={(v) => save({ [id]: v })} />,
   });
   const rows: DetailRow[] = [
     text('phone'),
@@ -161,6 +175,7 @@ function Facts({ c }: { c: ContactDetail }) {
           label={t('contacts.taxId')}
           value={taxId}
           placeholder={t('contacts.taxId.add')}
+          {...open('taxId')}
           validate={(v) => {
             if (v === '') return null;
             const guess = guessTaxId(v);
@@ -181,6 +196,7 @@ function Facts({ c }: { c: ContactDetail }) {
           label={t('contacts.creditDays')} type="decimal" value={c.creditDays === null ? '' : String(c.creditDays)}
           {...(c.creditDays === null ? {} : { display: t('contacts.days', { n: c.creditDays }) })}
           placeholder={t('contacts.creditDays.add')}
+          {...open('creditDays')}
           say={(v) => t('contacts.days', { n: Number(v) })}
           validate={(v) => (v === '' || (/^\d{1,4}$/.test(v) && Number(v) <= MAX_CREDIT_DAYS) ? null : t('contacts.creditDays.bad'))}
           onSave={(v) => save({ creditDays: v === '' ? null : Number(v) })}
@@ -194,6 +210,7 @@ function Facts({ c }: { c: ContactDetail }) {
           label={t('contacts.limit')} type="decimal" value={moneyText(c.creditLimitMinor, minorDigits)}
           {...(c.creditLimitMinor === null ? {} : { display: money(c.creditLimitMinor) })}
           placeholder={t('contacts.limit.add')}
+          {...open('limit')}
           say={(v) => { const m = parse(v); return m.ok ? money(m.value) : v; }}
           validate={(v) => { const m = parse(v); return v === '' || (m.ok && m.value >= 0) ? null : t('contacts.amount.missing'); }}
           onSave={(v) => { const m = parse(v); return save({ creditLimitMinor: v !== '' && m.ok ? m.value : null }); }}
@@ -203,11 +220,25 @@ function Facts({ c }: { c: ContactDetail }) {
     text('legalName'),
     text('email'),
     text('address'),
-    { id: 'notes', label: t('contacts.notes'), value: <EditableField label={t('contacts.notes')} type="multiline" value={c.notes} placeholder={t('contacts.notes.add')} onSave={(notes) => save({ notes })} /> },
+    { id: 'notes', label: t('contacts.notes'), value: <EditableField label={t('contacts.notes')} type="multiline" value={c.notes} placeholder={t('contacts.notes.add')} {...open('notes')} onSave={(notes) => save({ notes })} /> },
   ];
+  const filled: Record<(typeof ASKED)[number], boolean> = {
+    phone: c.phone !== '', taxId: c.taxId !== null, email: c.email !== '', creditDays: c.creditDays !== null,
+    limit: c.creditLimitMinor !== null, legalName: c.legalName !== '', address: c.address !== '', notes: c.notes !== '',
+  };
+  const missing = ASKED.filter((id) => !filled[id] && id !== adding);
+  const shown = rows.filter((r) => filled[r.id as (typeof ASKED)[number]] || r.id === adding);
+  const words = new Intl.ListFormat(getLocale(), { type: 'disjunction' }).format(missing.slice(0, 3).map((id) => t(`contacts.add.${id}`)));
   return (
     <DetailSection title={t('contacts.facts')}>
-      <DetailData rows={rows} label={t('contacts.facts')} />
+      <DetailData rows={shown} label={t('contacts.facts')} />
+      {missing.length === 0 ? null : (
+        <Menu
+          label={t('contacts.add', { list: words })}
+          items={missing.map((id) => ({ id, label: t(`contacts.${id}`), onSelect: () => setAdding(id) }))}
+          trigger={(props) => <button type="button" className="ui-btn ui-btn--ghost ppl-add" {...props}><Plus aria-hidden="true" className="ui-btn__icon" /><span className="ui-btn__label">{t('contacts.add', { list: words })}</span></button>}
+        />
+      )}
     </DetailSection>
   );
 }

@@ -221,6 +221,7 @@ export const COVERAGE = {
   },
   schedules: {
     agenda: DE_OTRO_MODO('forecast.get, que es la lista de Por venir y no trae lo que está en pausa'),
+    settled: DE_OTRO_MODO('queries.listTransactions con el periodo'),
     list: lee('mirar_adelante'),
     get: lee('mirar_adelante'),
     create: escribe('fijos_y_suscripciones'),
@@ -319,6 +320,8 @@ export const COVERAGE = {
     list: lee('consultar_personas'),
     get: lee('consultar_personas'),
     statement: lee('consultar_personas'),
+    outlook: DE_OTRO_MODO('contacts.list y debts.list, que suman lo mismo y dicen qué vence'),
+    habits: fuera('Es el resumen de costumbre de la ficha; lo que debe y sus movimientos salen de contacts.get.'),
     duplicates: pantalla('Juntar dos personas o categorías cambia todo lo que tenían: lo confirma la persona.'),
     unmerge: pantalla('Juntar dos personas o categorías cambia todo lo que tenían: lo confirma la persona.'),
     create: escribe('guardar_persona'),
@@ -328,6 +331,7 @@ export const COVERAGE = {
     list: lee('consultar_personas'),
     get: lee('consultar_personas'),
     aging: lee('consultar_personas'),
+    outlook: DE_OTRO_MODO('invoices.aging'),
     document: fuera('Es el papel para imprimir: lo que dice sale de invoices.get.'),
     defaults: escribe('facturar'),
     suggestLines: escribe('facturar'),
@@ -347,7 +351,7 @@ export const COVERAGE = {
   vouchers: {
     list: lee('buscar_movimientos'),
     get: DE_OTRO_MODO('vouchers.list'),
-    companions: MIENTRAS_ESCRIBE,
+    companions: escribe('corregir_movimientos'),
     attach: escribe('corregir_movimientos'),
     link: escribe('corregir_movimientos'),
     unlink: escribe('corregir_movimientos'),
@@ -511,11 +515,12 @@ export const COVERAGE = {
   reviews: {
     kindOf: RESPALDO, checkBook: RESPALDO, openBook: RESPALDO, copyOf: RESPALDO, copies: RESPALDO, draft: RESPALDO, export: RESPALDO, read: RESPALDO, apply: RESPALDO,
   },
-  demo: { profiles: EJEMPLO, plan: EJEMPLO, seed: EJEMPLO, seedAll: EJEMPLO },
+  demo: { profiles: EJEMPLO, plan: EJEMPLO, seed: EJEMPLO, seedAll: EJEMPLO, build: EJEMPLO, pending: EJEMPLO, resume: EJEMPLO },
   compose: fuera('No es una herramienta: es por donde pasa todo lo que escriba una.'),
   undo: {
     action: fuera('Deshacer lo hace la persona desde el Historial.'),
     group: fuera('Deshacer lo hace la persona desde el Historial.'),
+    outlook: fuera('Deshacer lo hace la persona desde el Historial: es lo que le dice antes.'),
   },
   subscribe: fuera('Avisa a la pantalla de lo que cambió.'),
   info: {

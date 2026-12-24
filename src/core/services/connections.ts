@@ -1,4 +1,4 @@
-// Conexiones con otras IA (ARCHITECTURE.md 3.20): qué programa de fuera puede leer, de qué espacios, y qué se llevó.
+// Conexiones con otras IA (ARCHITECTURE.md 3.21): qué programa de fuera puede leer, de qué espacios, y qué se llevó.
 // Cada una tiene su clave. Aquí solo queda su huella: la clave se enseña una vez, al conectar.
 //
 // Persistencia: settings con scope_id = '' y claves `sys.connections*`. Son del aparato: no viajan en un respaldo ni los

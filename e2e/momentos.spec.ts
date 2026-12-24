@@ -145,7 +145,7 @@ test('terminar las preguntas: lo oye el lector una vez, sin aviso', async ({ pag
   await forget(page);
   await page.getByRole('button', { name: 'Saltar' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
-  await expect(page.getByRole('region', { name: 'Para empezar' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '¿Cuánto tienes?' })).toBeVisible();
   await page.waitForTimeout(600);
   const h = await heard(page);
   expect(h.toasts).toEqual([]);
@@ -165,7 +165,7 @@ test('un lote que llega a su total: el sello se dibuja una vez por vez que cuadr
   const line = async (n: number, amount: string) => {
     if (mobile) {
       await keypad(page, amount);
-      await main.getByRole('textbox', { name: 'Concepto' }).fill(`Momento ${n}`);
+      await main.getByRole('combobox', { name: 'Concepto' }).fill(`Momento ${n}`);
       await main.getByRole('button', { name: /^Añadir línea/ }).click();
     } else {
       await main.getByRole('textbox', { name: `Concepto, fila ${n}` }).fill(`Momento ${n}`);

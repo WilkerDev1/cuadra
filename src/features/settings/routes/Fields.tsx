@@ -1,47 +1,58 @@
 // ajustes/campos: los campos del espacio, para entrar en cada uno. Cuáles salen y en qué orden se decide en Al anotar.
-import { Plus, SquarePen } from 'lucide-react';
+import { HandCoins, Hash, MapPin, Plus, SquarePen, Users } from 'lucide-react';
 import { useState } from 'react';
-import type { Field } from '../../../core';
+import type { Field, FieldRole, FieldType } from '../../../core';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { Start } from '../../../app/registry/start';
 import { SettingGroup, SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Button, EmptyState, FIELD_TYPE_ICON, List, ListItem, setNavDirection } from '../../../ui';
+import { FIELD_TYPE_ICON, List, ListItem, setNavDirection, type Tint } from '../../../ui';
 import { Load } from '../components/Load';
-import { NewFieldDialog } from '../components/NewFieldDialog';
-import { splitActive } from '../lib/fieldRules';
+import { NewFieldDialog, type FieldStart } from '../components/NewFieldDialog';
+import { findDuplicateLabel, splitActive } from '../lib/fieldRules';
 import '../settings.css';
+
+/** Con más campos que estos, ya se sabe cómo se hacen: no se proponen. */
+const MANY = 6;
 
 export function Component() {
   const t = useT('settings');
   const query = useFields({ includeInactive: true });
-  const [creating, setCreating] = useState(false);
-  const create = { label: t('fields.new'), onSelect: () => setCreating(true) };
-  const none = query.data?.length === 0;
+  const [creating, setCreating] = useState<FieldStart | true | null>(null);
   return (
-    <SettingsPage section="fields" {...(none ? {} : { create })}>
+    <SettingsPage section="fields" create={{ label: t('fields.new'), onSelect: () => setCreating(true) }}>
       <Load query={query}>
         {(fields) => (
           <>
-            {none ? (
-              <EmptyState
-                message={t('fields.empty')}
-                action={
-                  <Button variant="filled" icon={Plus} onClick={create.onSelect}>
-                    {create.label}
-                  </Button>
-                }
-              />
-            ) : (
-              <FieldList fields={fields} />
-            )}
-            <NewFieldDialog open={creating} onClose={() => setCreating(false)} fields={fields} />
+            {fields.length === 0 ? null : <FieldList fields={fields} />}
+            <Suggested fields={fields} onPick={setCreating} />
+            <NewFieldDialog open={creating !== null} initial={creating === true || creating === null ? undefined : creating} onClose={() => setCreating(null)} fields={fields} />
           </>
         )}
       </Load>
     </SettingsPage>
   );
+}
+
+/** Lo que más se quiere apuntar aparte, cada uno con el papel que lo daría ya por puesto. */
+const SUGGESTED: ReadonlyArray<{ id: 'who' | 'where' | 'how' | 'number'; icon: typeof Plus; tint: Tint; type: FieldType; role?: FieldRole }> = [
+  { id: 'who', icon: Users, tint: 5, type: 'list', role: 'contact' },
+  { id: 'where', icon: MapPin, tint: 3, type: 'list' },
+  { id: 'how', icon: HandCoins, tint: 7, type: 'list', role: 'payment_method' },
+  { id: 'number', icon: Hash, tint: 8, type: 'text', role: 'reference' },
+];
+
+function Suggested({ fields, onPick }: { fields: readonly Field[]; onPick: (start: FieldStart) => void }) {
+  const t = useT('settings');
+  const items = SUGGESTED.filter((s) => !findDuplicateLabel(t(`fields.sug.${s.id}`), fields) && !(s.role !== undefined && fields.some((f) => f.active && f.role === s.role))).map((s) => {
+    const label = t(`fields.sug.${s.id}`);
+    return { id: s.id, label, icon: s.icon, tint: s.tint, onOpen: () => onPick({ label, type: s.type, role: s.role }) };
+  });
+  const some = fields.length > 0;
+  if (some && (items.length === 0 || splitActive(fields).active.length > MANY)) return null;
+  return <Start ask={t('fields.suggest')} items={items} {...(some ? { more: true } : { said: t('fields.none') })} />;
 }
 
 function FieldList({ fields }: { fields: Field[] }) {

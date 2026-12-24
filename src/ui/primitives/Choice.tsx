@@ -17,17 +17,20 @@ export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,
   onRemove?: () => void;
   /** Punto de tinta (lomo) delante: `var(--tint-3)`. */
   tint?: string;
+  /** Un distintivo propio delante (`CategoryMark`). */
+  mark?: ReactNode;
 }
 
 /** Filtros y opciones cortas que se combinan. Para elegir una sola entre 2 a 5, `ButtonGroup`. */
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
-  { variant = 'choice', selected = false, icon: Icon, value, onRemove, tint, className, children, type = 'button', ...rest },
+  { variant = 'choice', selected = false, icon: Icon, value, onRemove, tint, mark, className, children, type = 'button', ...rest },
   ref,
 ) {
   const t = useT();
   const content = (
     <>
       {tint === undefined ? null : <span className="ui-chip__dot" style={{ background: tint }} aria-hidden="true" />}
+      {mark}
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-chip__icon" />}
       {children === undefined || children === '' ? null : <span className="ui-chip__label">{children}</span>}
       {value === undefined ? null : <span className="ui-chip__value">{value}</span>}
@@ -96,6 +99,9 @@ export function ButtonGroup<V extends string>({ label, options, value, onChange,
       }
     }
   };
+  // Sin ninguna marcada, con Tab se entra igual: por la primera que se pueda.
+  const chosen = options.findIndex((o) => o.value === value);
+  const entry = chosen >= 0 ? chosen : options.findIndex((o) => o.disabled !== true);
   return (
     <div role="radiogroup" aria-label={label} className={cx('ui-group', fullWidth === true && 'ui-group--full', className)}>
       {options.map((opt, i) => {
@@ -110,7 +116,7 @@ export function ButtonGroup<V extends string>({ label, options, value, onChange,
             type="button"
             role="radio"
             aria-checked={active}
-            tabIndex={active ? 0 : -1}
+            tabIndex={i === entry ? 0 : -1}
             disabled={opt.disabled}
             className="ui-group__opt"
             style={opt.tone === undefined ? undefined : ({ '--seg-tone': opt.tone } as CSSProperties)}

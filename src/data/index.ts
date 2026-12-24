@@ -387,6 +387,16 @@ async function migrateOrClose(driver: SqlDriver, openStore: () => Promise<ByteSt
 }
 
 /**
+ * Una base aparte en memoria, ya migrada, donde armar un libro (wasm/scratch.ts). El SQL corre en el hilo que la
+ * llama: es para un worker propio. Se carga al pedirla, así la app no lleva un segundo SQLite en su bloque.
+ */
+export async function openScratchDatabase(
+  loadSqlite?: Parameters<typeof import('./wasm/scratch').openScratch>[0],
+): Promise<{ driver: SqlDriver; schemaVersion: number }> {
+  return (await import('./wasm/scratch')).openScratch(loadSqlite);
+}
+
+/**
  * Abre una imagen de SQLite suelta en su propio worker, en memoria y puesta al día: es como se lee una copia guardada
  * por una versión anterior. No toca el libro abierto ni guarda nada.
  */

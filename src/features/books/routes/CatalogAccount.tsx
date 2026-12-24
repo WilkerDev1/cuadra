@@ -23,7 +23,7 @@ export function Component() {
   if (accountId === undefined) return <Form account={null} />;
   if (catalog === undefined) return <Skeleton rows={4} />;
   const account = catalog.accounts.find((a) => a.id === accountId);
-  return account === undefined ? <EmptyState variant="no-results" message={t('errors.not_found')} rows={2} /> : <Form key={account.id} account={account} />;
+  return account === undefined ? <EmptyState message={t('errors.not_found')} /> : <Form key={account.id} account={account} />;
 }
 
 function Form({ account }: { account: CatalogAccount | null }) {

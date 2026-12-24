@@ -1,4 +1,4 @@
-// Conexiones con otras IA (ARCHITECTURE.md 3.20): qué programas de este equipo pueden leer el libro. Solo en la app de
+// Conexiones con otras IA (ARCHITECTURE.md 3.21): qué programas de este equipo pueden leer el libro. Solo en la app de
 // escritorio: en el navegador y en Android no hay enlace y la sección no sale.
 import { Cable } from 'lucide-react';
 import { hasAgentLink } from '../../app/data/agentLink';

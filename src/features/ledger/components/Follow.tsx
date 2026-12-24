@@ -2,13 +2,13 @@
 import { MessageCircleQuestion } from 'lucide-react';
 import type { Transaction } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { queryDefs, TX_TABLES } from '../../../app/data/queryDefs';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Button, DetailSection } from '../../../ui';
-import { useBulkApply, useLookups } from '../data';
+import { ledgerDefs, useBulkApply, useLookups } from '../data';
 
 export function Similar({ tx }: { tx: Transaction }) {
   const t = useT();
@@ -17,12 +17,7 @@ export function Similar({ tx }: { tx: Transaction }) {
   const change = useBulkApply();
   const field = fields.find((f) => f.active && f.role === 'category');
   const value = field === undefined ? undefined : tx.values[field.id];
-  const others = useCuadraQuery({
-    key: ['bulk.similar', ws, tx.id, field?.id ?? '', value ?? null],
-    tables: [...TX_TABLES, 'period_closings'],
-    fn: (c) => c.bulk.similar(tx.id, field!.id),
-    enabled: field !== undefined && value !== undefined && tx.status === 'active',
-  }).data;
+  const others = useCuadraQuery({ ...ledgerDefs.similar(ws, tx.id, field?.id, value), enabled: field !== undefined && value !== undefined && tx.status === 'active' }).data;
   if (field === undefined || value?.type !== 'list' || others === undefined || others === null) return null;
   const option = field.options.find((o) => o.id === value.optionId)?.label ?? '';
   const n = others.ids.length;
@@ -47,11 +42,7 @@ export function Asked({ tx }: { tx: Transaction }) {
   const ws = useWorkspaceId();
   const go = useGo();
   const asks = useAsks();
-  const questions = useCuadraQuery({
-    key: ['questions.list', ws, tx.id],
-    tables: ['questions', 'question_items'],
-    fn: (c) => c.questions.list(ws, { state: 'all', transactionId: tx.id }),
-  }).data;
+  const questions = useCuadraQuery(ledgerDefs.asked(ws, tx.id)).data;
   if (questions === undefined || (questions.length === 0 && !asks)) return null;
   return (
     <DetailSection

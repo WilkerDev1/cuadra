@@ -58,7 +58,7 @@ En Android, la copia de seguridad de Google no incluye el libro; el traspaso dir
 
 ## Dos ejecutables
 
-En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el ayudante que usan los programas de IA y la terminal ([ARCHITECTURE.md, 3.20](ARCHITECTURE.md)). Los dos van en la misma carpeta y uno sin el otro no conecta nada.
+En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el ayudante que usan los programas de IA y la terminal ([ARCHITECTURE.md, 3.21](ARCHITECTURE.md)). Los dos van en la misma carpeta y uno sin el otro no conecta nada.
 
 | Sistema | Dónde queda `cuadra` | Estado |
 |---|---|---|

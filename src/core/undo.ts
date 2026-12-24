@@ -8,12 +8,14 @@
 import { createCompose, entriesOf } from './compose';
 import { DomainError } from './errors';
 import type { ComposedCuadra, Services } from './index';
-import type { SqlDriver } from './ports';
+import type { SqlDriver, SqlExecutor } from './ports';
+import type { ObligationKey } from './fiscal/do/obligations';
 import { diffTransaction, undoneGroups } from './services/audit';
+import { filedWith } from './services/fiscal-month';
 import type { VoucherTarget } from './services/voucher-store';
 import { VOUCHER_COLUMNS } from './services/vouchers';
 import type { Actor, AuditEntry, FieldValue, Id, IsoDate, Minor, Mutation, Transaction, Warning } from './types';
-import type { CoreDeps } from './uow';
+import { readTx, type CoreDeps } from './uow';
 
 /** Lo que se deshizo y lo que se quedó como está, con su motivo (los de un cambio en bloque, o `changed_later`). */
 export interface UndoReport {
@@ -30,6 +32,8 @@ export interface UndoOutlook {
   can: boolean;
   why: NoUndo | null;
   leaves: UndoLeaves[];
+  /** Lo que ya se marcó como presentado llevando algo de esto: no impide deshacer, pero el mes dejará de coincidir. */
+  filed?: Array<{ obligation: ObligationKey; period: string }>;
 }
 
 export type GroupUndo = { status: 'undone'; group: Id; entries: AuditEntry[]; warnings: Warning[] } | { status: 'already'; group: Id };
@@ -42,6 +46,8 @@ export interface UndoService {
    * `message` de lo que lo cambió), `not_undoable` si un paso no tiene vuelta. Repetirlo no hace nada.
    */
   group(actor: Actor | null, workspaceId: Id, group: Id): Promise<GroupUndo>;
+  /** Qué pasará al deshacer un grupo, mirando también lo que se presentó con lo suyo (`undoOutlook` no ve la base). */
+  outlook(workspaceId: Id, group: Id): Promise<UndoOutlook>;
 }
 
 // ── Piezas ───────────────────────────────────────────────────────────────────────────
@@ -377,8 +383,28 @@ const targetOf = (e: AuditEntry, l: Line): VoucherTarget => {
   if (column === 'invoice_id') return { invoiceId: id };
   throw stuck(e, 'missing');
 };
+/** El papel que ya no está (se unió a otro, que lo absorbió sin decirlo en el historial de este) es algo tocado después. */
+const assertPaper = async (c: ComposedCuadra, e: AuditEntry, id: Id): Promise<void> => {
+  if ((await c.vouchers.get(id)).voidedAt !== null) throw later(e);
+};
+/** Cambiar el número a algo de un papel unido lo separa (voucher-store, `leaveJoined`): devuelto el número, vuelve a unirse. */
+async function rejoin(c: ComposedCuadra, e: AuditEntry): Promise<void> {
+  if (!/^audit\.(tx|split|bulk)\./.test(e.message)) return;
+  const gone = new Map<Id, VoucherTarget[]>();
+  for (const l of e.changes) if (l.entityId != null && l.path.startsWith('link:') && l.new == null) gone.set(l.entityId, [...(gone.get(l.entityId) ?? []), targetOf(e, l)]);
+  for (const [id, targets] of gone) {
+    await assertPaper(c, e, id);
+    await c.vouchers.link(id, targets, { restore: true });
+    // Al quitarle el número, lo que tenía propio se fue con su papel y no vuelve: a medias no se deshace.
+    const now = await c.vouchers.get(id);
+    const value = (path: string) => (path === 'proportional_minor' ? (now.extra.proportionalMinor ?? 0) : now[VOUCHER[path] as 'tipMinor']);
+    const lines = e.changes.filter((l) => l.entityId === id && l.path.endsWith('_minor'));
+    if (lines.some((l) => lines.find((first) => first.path === l.path) === l && value(l.path) !== l.old)) throw stuck(e, 'differs');
+  }
+}
 /** Suelta lo que se enlazó y vuelve a enlazar lo que se soltó, todo lo que la acción movió, y lo comprueba. */
 const relink: Step = async (c, e) => {
+  await assertPaper(c, e, own(e));
   const lines = e.changes.filter((l) => l.path.startsWith('link:'));
   const [added, removed] = [lines.filter((l) => l.old == null), lines.filter((l) => l.old != null)];
   if (added.length > 0) await c.vouchers.unlink(own(e), added.map((l) => targetOf(e, l)), { restore: true });
@@ -388,11 +414,15 @@ const relink: Step = async (c, e) => {
 };
 const VOUCHER = Object.fromEntries(Object.entries(VOUCHER_COLUMNS).map(([key, column]) => [column, key]));
 const restoreVoucher: Step = async (c, e) => {
-  const patch = olds(e, { ...VOUCHER, details: 'extra' });
+  await assertPaper(c, e, own(e));
+  // La proporcionalidad ya va en `details`: su línea es para leerla.
+  const patch = olds(e, { ...VOUCHER, details: 'extra' }, (l) => l.path === 'proportional_minor');
   const now = e.changes.find((l) => l.path === 'details');
   if (now !== undefined) {
     const [was, is] = [now.old, now.new].map((x) => JSON.parse((x as string | null) ?? '{}') as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>];
-    patch['extra'] = { ...Object.fromEntries(Object.keys(is).map((k) => [k, undefined])), ...was };
+    // Solo lo que la acción cambió: lo demás puede haberlo movido unir o separar.
+    const keys = Object.keys({ ...was, ...is }).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(is[k]));
+    patch['extra'] = Object.fromEntries(keys.map((k) => [k, was[k]]));
   }
   await c.vouchers.update(own(e), patch);
 };
@@ -457,10 +487,16 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.batch.void': back(restoreBatch),
   ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
   'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
-  ...all('voucher', 'add none', back((c, e) => c.vouchers.void(own(e), { reason: 'Se deshizo' }))),
+  // Quitar lo que se puso no es anularlo ante la DGII: el número queda libre y no va al 608.
+  ...all('voucher', 'add none', back(async (c, e) => {
+    await assertPaper(c, e, own(e));
+    await c.vouchers.void(own(e), { reason: 'Se deshizo', release: true });
+  })),
   'audit.voucher.edit': back(restoreVoucher),
   'audit.voucher.link': back(relink),
   'audit.voucher.unlink': back(relink),
+  // Anular un comprobante, presentar (también de nuevo, o quitar la marca) y dar por perdidos unos números van a la DGII o
+  // cierran algo: lo decide la persona en Impuestos.
   'audit.voucher.void': never('person'),
 
   // ── Personas, campos, cuentas y vistas ──
@@ -566,6 +602,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.statement.start': back((c, e) => c.reconciliation.discard(own(e))),
   'audit.statement.ignore': back((c, e) => c.reconciliation.unignore(own(e), idsAt(e, 'line'))),
   'audit.statement.group': back((c, e) => c.reconciliation.unmatch(own(e), idsAt(e, 'line'))),
+  // Devolver lo creado desde el extracto ya es la vuelta atrás de `record`: se vuelve a registrar desde su línea.
   'audit.statement.takeBack': never('undo'),
   ...all('statement', 'done reopen discard', never('person')),
   'audit.question.ask': back((c, e) => c.questions.close([own(e)])),
@@ -594,7 +631,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
 };
 
 /** Qué hará deshacer estas acciones. Puro: sirve también con las de un ensayo, para decirlo antes de aceptar. */
-export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 'undoes'>>): UndoOutlook {
+export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 'undoes'>>, filed: NonNullable<UndoOutlook['filed']> = []): UndoOutlook {
   const leaves = new Set<UndoLeaves>();
   let why: NoUndo | null = entries.length === 0 ? 'missing' : null;
   for (const e of entries) {
@@ -605,7 +642,7 @@ export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 
     else if (inverse.leaves !== undefined) leaves.add(inverse.leaves);
   }
   if (why === null && entries.every((e) => (INVERSES[e.message] as { empty?: true }).empty === true)) why = 'nothing';
-  return { can: why === null, why, leaves: [...leaves] };
+  return { can: why === null, why, leaves: [...leaves], ...(why === null && filed.length > 0 ? { filed } : {}) };
 }
 
 // ── Lo que cambió después ────────────────────────────────────────────────────────────
@@ -634,6 +671,23 @@ const madeBy = async (driver: SqlDriver, entries: readonly AuditEntry[]): Promis
   ...entries.flatMap((e) => (e.message === 'audit.tx.move' || e.message === 'audit.bulk.account' ? [] : born(e))),
   ...(await batchRows(driver, entries)),
 ];
+
+/**
+ * Los movimientos (y cargos o facturas) cuyo comprobante movió el grupo: lo que enlazó o soltó, lo que comparte papel con
+ * ello y a lo que le escribió o quitó el número. `references` son las rutas del campo del número.
+ */
+async function tiedToPapers(driver: SqlDriver, workspaceId: Id, entries: readonly AuditEntry[]): Promise<{ tied: ReadonlySet<Id>; references: ReadonlySet<string> }> {
+  const fields = await driver.all<{ id: Id }>("SELECT id FROM fields WHERE workspace_id = ? AND role = 'reference'", [workspaceId]);
+  const references = new Set(fields.map((f) => `field:${f.id}`));
+  const lines = entries.filter((e) => /^audit\.(voucher|tx|split|bulk)\./.test(e.message)).flatMap((e) => e.changes);
+  const linked = lines.filter((l) => l.path.startsWith('link:'));
+  const members = await driver.all<{ id: Id }>(
+    'SELECT COALESCE(transaction_id, debt_entry_id, invoice_id) AS id FROM voucher_links WHERE voucher_id IN (SELECT value FROM json_each(?))',
+    [JSON.stringify(linked.flatMap((l) => l.entityId ?? []))],
+  );
+  const tied = new Set([...linked.map((l) => after(l.path, 'link:')), ...members.map((m) => m.id), ...lines.flatMap((l) => (references.has(l.path) ? (l.entityId ?? []) : []))]);
+  return { tied, references };
+}
 
 /**
  * Si algo de lo que tocó el grupo ya no está como lo dejó, o si alguien se apoyó después en ello. De lo que nació con él
@@ -666,6 +720,7 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
     [workspaceId, last],
   );
   const changed = (entityId: Id, path: string | null, message: string) => new DomainError('changed_later', { entityId, path, message });
+  const { tied, references } = await tiedToPapers(driver, workspaceId, entries);
   // Lo que cambió y volvió a como estaba no estorba.
   const moved = new Map<string, { first: string | null; last: (typeof since)[number] }>();
   for (const l of since) {
@@ -682,11 +737,26 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
       const used = named.find((x) => x !== null && things.has(x));
       if (used != null) throw changed(used, l.path, l.message);
     }
-    if (l.entity_id === null || l.path === null || !ids.has(l.entity_id) || (!fresh.has(l.entity_id) && !paths.has(`${l.entity_id} ${l.path}`))) continue;
+    if (l.entity_id === null || l.path === null) continue;
+    const mine = ids.has(l.entity_id) && (fresh.has(l.entity_id) || paths.has(`${l.entity_id} ${l.path}`));
+    // Unir, separar o cambiar el número de algo que va en un papel del grupo: deshacer lo dejaría con dos, o sin lo suyo.
+    const paper = l.path.startsWith('link:') ? tied.has(after(l.path, 'link:')) : references.has(l.path) && tied.has(l.entity_id);
+    if (!mine && !paper) continue;
     const key = `${l.entity_id} ${l.path}`;
     moved.set(key, { first: moved.has(key) ? moved.get(key)!.first : l.old_value, last: l });
   }
   for (const { first, last: l } of moved.values()) if (first !== l.new_value) throw changed(l.entity_id!, l.path, l.message);
+
+  // Corregir el saldo o la fecha de una conciliación no deja historial: se comparan con los que el grupo le puso.
+  for (const e of entries) {
+    if (e.message !== 'audit.statement.start') continue;
+    const now = await driver.get<{ closingMinor: number; openingMinor: number | null; through: string }>(
+      'SELECT closing_minor AS closingMinor, opening_minor AS openingMinor, through_date AS through FROM statements WHERE id = ?',
+      [e.entityId],
+    );
+    const column = (['closingMinor', 'openingMinor', 'through'] as const).find((k) => e.params?.[k] !== undefined && now![k] !== e.params[k]);
+    if (column !== undefined) throw changed(e.entityId!, column, e.message);
+  }
 
   // Marcar en el extracto no deja historial, ni emparejar una línea a solas: se mira lo que hay. También en las líneas que
   // el grupo juntó u omitió, que la persona pudo soltar y emparejar a su manera.
@@ -712,6 +782,16 @@ async function settleAgain(c: ComposedCuadra, entries: readonly AuditEntry[]): P
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
+/** Las acciones de un grupo, en el orden en que se hicieron, y la posición de la última. */
+async function groupOf(driver: SqlExecutor, workspaceId: Id, group: Id): Promise<{ entries: AuditEntry[]; last: number }> {
+  const rows = await driver.all<{ id: Id; pos: number }>(
+    "SELECT a.id, k.pos FROM audit_log a JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.meta ->> '$.grupo' = ? ORDER BY k.pos",
+    [workspaceId, group],
+  );
+  if (rows.length === 0) throw new DomainError('not_found', { entity: 'group', id: group });
+  return { entries: await entriesOf(driver, rows.map((r) => r.id)), last: Number(rows.at(-1)!.pos) };
+}
+
 export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Services): UndoService {
   const own = services(deps);
   return {
@@ -731,27 +811,30 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
       return { ...m, value: { done: m.value.done.length, kept: kept === 0 ? [] : [{ reason: 'changed_later', count: kept }] } };
     },
 
+    outlook: (workspaceId, group) =>
+      readTx(deps, async (tx) => {
+        const { entries, last } = await groupOf(tx, workspaceId, group);
+        const things = new Set(entries.flatMap((e) => [e.entityId, ...e.changes.flatMap((l) => [l.entityId ?? null, l.path.startsWith('entry:') ? after(l.path, 'entry:') : null])]).filter((x) => x !== null));
+        return undoOutlook(entries, undoOutlook(entries).can ? await filedWith(tx, workspaceId, things, last, deps.clock.today()) : []);
+      }),
+
     async group(actor, workspaceId, group) {
       const compose = createCompose(deps, (core) => ({ cuadra: services(core), driver: core.driver }), { undoes: group });
       const run = await compose(
         actor,
         async ({ cuadra, driver }) => {
-          const rows = await driver.all<{ id: Id; pos: number }>(
-            "SELECT a.id, k.pos FROM audit_log a JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.meta ->> '$.grupo' = ? ORDER BY k.pos",
-            [workspaceId, group],
-          );
-          if (rows.length === 0) throw new DomainError('not_found', { entity: 'group', id: group });
+          const { entries, last } = await groupOf(driver, workspaceId, group);
           if ((await undoneGroups(driver, workspaceId, [group])).has(group)) return 'already' as const;
-          const entries = await entriesOf(driver, rows.map((r) => r.id));
           const { why } = undoOutlook(entries);
           if (why !== null) throw new DomainError('not_undoable', { reason: why, message: (entries.find((e) => undoOutlook([e]).why !== null) ?? entries[0]!).message });
-          await assertUntouched(driver, workspaceId, entries, Number(rows.at(-1)!.pos));
+          await assertUntouched(driver, workspaceId, entries, last);
           const made = await madeBy(driver, entries);
           const renames = createRenames();
           for (const e of [...entries].reverse()) {
             const inverse = INVERSES[e.message] as { step: Step; moved?: Step };
             const now = renames.apply(e);
             await ((now !== e && inverse.moved) || inverse.step)(cuadra as ComposedCuadra, now, driver, renames);
+            await rejoin(cuadra as ComposedCuadra, now);
           }
           await settleAgain(cuadra as ComposedCuadra, entries);
           // Lo que anotó el grupo no puede quedar contando, ni con otro número.

@@ -3,15 +3,15 @@ import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../app/data/hooks';
 import { periodText } from '../../app/data/period';
-import { TX_TABLES } from '../../app/data/queryDefs';
-import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
+import { CLOSING_TABLES, LINKED_TABLES, tablesOf, TX_TABLES } from '../../app/data/queryDefs';
+import { useCuadraQuery, type PagedQueryDef, type QueryDef } from '../../app/data/useCuadraQuery';
 import type { CompareWith, Cuadra, DomainError, Id, IsoDate, JournalBook, LedgerBook, TableName } from '../../core';
 import { t } from '../../i18n';
 import { formatDate } from '../../i18n/format';
 import type { Compare, LedgerView } from './open';
 
-const CHART: TableName[] = ['ledger_accounts', 'ledger_links', 'accounts', 'fields', 'field_options', 'taxes', 'period_closings'];
-const BOOK_TABLES: TableName[] = [...new Set<TableName>([...TX_TABLES, ...CHART, 'transaction_taxes', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_payments', 'cash_counts', 'journal_entries', 'journal_lines', 'settings', 'sans'])];
+/** El catálogo, los asientos y cada libro salen de recorrer el libro entero: dependen de lo mismo. */
+const BOOK_TABLES: TableName[] = tablesOf(TX_TABLES, LINKED_TABLES, 'ledger_accounts', 'ledger_links', 'period_closings', 'debts', 'debt_entry_taxes', 'invoices', 'invoice_lines', 'journal_entries', 'journal_lines', 'fiscal_profiles', 'sans');
 const PAGE = 100;
 /** «Desde siempre» para lo que exige una fecha. */
 const EVER: IsoDate = '1900-01-01';
@@ -33,6 +33,9 @@ export const asOfText = (date: IsoDate): string => t('books.asOf', { date: forma
 /** Comparar necesita un principio. Sin él, solo la cifra de ahora. */
 const withCompare = (range: Range, compare: Compare): { compare?: CompareWith } => (compare === 'none' || range.from === null ? {} : { compare });
 
+const paged = <T>(ws: Id, name: string, args: unknown, fn: (c: Cuadra, cursor?: string) => Promise<T>): PagedQueryDef<T> => ({ key: [`books.${name}`, ws, args], tables: BOOK_TABLES, fn });
+const ledgerOptions = (view: LedgerView) => ({ accountIds: view.accountIds, from: view.from, to: view.to, ...(view.cashOnly ? { cashOnly: true } : {}), ...(view.loans ? { loans: true } : {}) });
+
 export const booksDefs = {
   income: (ws: Id, range: Range, compare: Compare) => def(ws, 'income', { ...range, compare }, BOOK_TABLES, (c) => c.books.incomeStatement(ws, { from: range.from, to: endOf(range), ...withCompare(range, compare) })),
   /** Con el periodo anterior, el balance se compara con el del día antes de empezar. */
@@ -45,34 +48,35 @@ export const booksDefs = {
   trial: (ws: Id, range: Range) => def(ws, 'trial', range, BOOK_TABLES, (c) => c.books.trialBalance(ws, range)),
   /** El paquete del contador, con las mismas fechas que las pantallas. */
   pack: (ws: Id, range: Range) => (c: Cuadra) => c.books.pack(ws, { from: range.from, to: endOf(range), ...(range.from === null ? {} : { compare: 'last_year' }) }),
-  check: (ws: Id, { from, to }: Range) => def(ws, 'check', { from, to }, BOOK_TABLES, (c) => c.books.check(ws, { from, asOf: to })),
-  catalog: (ws: Id) => def(ws, 'catalog', null, CHART, (c) => c.books.catalog(ws)),
-  links: (ws: Id) => def(ws, 'links', null, CHART, (c) => c.books.links(ws)),
+  check: (ws: Id, { from, to }: Range) => def(ws, 'check', { from, to }, tablesOf(BOOK_TABLES, 'schedules'), (c) => c.books.check(ws, { from, asOf: to })),
+  catalog: (ws: Id) => def(ws, 'catalog', null, BOOK_TABLES, (c) => c.books.catalog(ws)),
+  links: (ws: Id) => def(ws, 'links', null, BOOK_TABLES, (c) => c.books.links(ws)),
   /** El último cierre: los cambios de cuenta valen desde el día siguiente. */
-  closed: (ws: Id) => def(ws, 'closed', null, ['period_closings'], (c) => c.closings.current(ws)),
+  closed: (ws: Id) => def(ws, 'closed', null, CLOSING_TABLES, (c) => c.closings.current(ws)),
   adjustments: (ws: Id, range: Range) =>
-    def(ws, 'adjustments', range, ['journal_entries', 'journal_lines', ...CHART], (c) => c.books.adjustments(ws, { ...(range.from === null ? {} : { from: range.from }), to: endOf(range), includeVoided: true, limit: 1_000 })),
-  adjustment: (ws: Id, id: Id) => def(ws, 'adjustment', id, ['journal_entries', 'journal_lines', ...CHART], (c) => c.books.adjustment(id)),
+    def(ws, 'adjustments', range, BOOK_TABLES, (c) => c.books.adjustments(ws, { ...(range.from === null ? {} : { from: range.from }), to: endOf(range), includeVoided: true, limit: 1_000 })),
+  adjustment: (ws: Id, id: Id) => def(ws, 'adjustment', id, BOOK_TABLES, (c) => c.books.adjustment(id)),
+  /** Los dos largos, por páginas. */
+  journal: (ws: Id, range: Range): PagedQueryDef<JournalBook> => paged(ws, 'journal', range, (c, cursor) => c.books.journal(ws, { ...range, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) })),
+  ledger: (ws: Id, view: LedgerView): PagedQueryDef<LedgerBook> => paged(ws, 'ledger', view, (c, cursor) => c.books.ledger(ws, { ...ledgerOptions(view), limit: PAGE, ...(cursor === undefined ? {} : { cursor }) })),
 };
 
 export const useBook = <T>(definition: QueryDef<T>, enabled = true) => useCuadraQuery({ ...definition, enabled, keepPrevious: true });
 
 /** Páginas de un libro largo. La cabecera y los totales vienen iguales en todas. */
-function usePages<T extends JournalBook | LedgerBook>(name: string, args: unknown, fetch: (c: Cuadra, ws: Id, cursor: string | undefined) => Promise<T>) {
+function usePages<T extends JournalBook | LedgerBook>(book: PagedQueryDef<T>) {
   const cuadra = useCuadra();
-  const ws = useWorkspaceId();
   return useInfiniteQuery<T, DomainError, { pages: T[] }, readonly unknown[], string | undefined>({
-    queryKey: [`books.${name}`, ws, args],
-    queryFn: ({ pageParam }) => fetch(cuadra, ws, pageParam),
+    queryKey: book.key,
+    queryFn: ({ pageParam }) => book.fn(cuadra, pageParam),
     initialPageParam: undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
-    meta: { tables: BOOK_TABLES },
+    meta: { tables: book.tables },
   });
 }
-export const useJournal = (range: Range) => usePages<JournalBook>('journal', range, (c, ws, cursor) => c.books.journal(ws, { ...range, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) }));
-const ledgerOptions = (view: LedgerView) => ({ accountIds: view.accountIds, from: view.from, to: view.to, ...(view.cashOnly ? { cashOnly: true } : {}), ...(view.loans ? { loans: true } : {}) });
-export const useLedger = (view: LedgerView) => usePages<LedgerBook>('ledger', view, (c, ws, cursor) => c.books.ledger(ws, { ...ledgerOptions(view), limit: PAGE, ...(cursor === undefined ? {} : { cursor }) }));
+export const useJournal = (range: Range) => usePages(booksDefs.journal(useWorkspaceId(), range));
+export const useLedger = (view: LedgerView) => usePages(booksDefs.ledger(useWorkspaceId(), view));
 
 /** Enteros, para exportar e imprimir. */
 const WHOLE = 1_000;

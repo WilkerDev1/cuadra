@@ -35,7 +35,7 @@ export function Component() {
   if (c === undefined) {
     return (
       <SettingsPage section="connections" back={back}>
-        {list.data === undefined ? <Skeleton label={t('connections.title')} rows={5} /> : <EmptyState variant="no-results" message={t('connections.detail.missing')} />}
+        {list.data === undefined ? <Skeleton label={t('connections.title')} rows={5} /> : <EmptyState kind="none" message={t('connections.detail.missing')} />}
       </SettingsPage>
     );
   }
@@ -155,7 +155,7 @@ function Out({ connection: c }: { connection: Connection }) {
         {c.total.calls === 0 ? null : <span className="cx-total num">{t(c.total.rows === 0 ? 'connections.detail.calls' : 'connections.detail.total', { rows: c.total.rows, calls: c.total.calls })}</span>}
       </div>
       {out.length === 0 ? (
-        <EmptyState variant="no-results" rows={2} message={t('connections.detail.nothing')} />
+        <EmptyState kind="none" message={t('connections.detail.nothing')} />
       ) : (
         <List label={t('connections.detail.out')}>
           {byDay(out).map(({ day, rows }) => (

@@ -1,5 +1,5 @@
 // La lógica de la pantalla de Impuestos, sin React y sin cuentas: las cifras las da `cuadra.fiscal`.
-import { addDays, isIsoDate, shiftMonth, outsideFormats, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox } from '../../core';
+import { addDays, isIsoDate, shiftMonth, outsideFormats, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type Filing, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox, type StoredFiscalProfile } from '../../core';
 
 // ── El mes ───────────────────────────────────────────────────────────────────────────
 
@@ -139,6 +139,29 @@ export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, a
   return open.find((f) => fixKey(f) === asked) ?? open.find((f) => fixKey(f) === here?.key) ?? open.find((f) => paperOf(f) === here?.paper) ?? open[0] ?? null;
 }
 
+/**
+ * Se le retuvo ISR: en un pago al exterior, el concepto decide la casilla del IR-17. A crédito el ISR va en el pago y no
+ * en la factura, así que también vale lo retenido a esa persona en el mes.
+ */
+export const heldIsr = (m: Pick<FiscalMonth, 'withheld'>, f: Pick<FiscalIssue, 'ref' | 'contact'>): boolean =>
+  m.withheld.made.isr.some((l) => l.ref.id === f.ref?.id || (f.contact !== null && l.contact?.id === f.contact.id));
+
+/** Lo que cambia un papel, los impuestos de un movimiento, el 608 o el IT-1: en un periodo cerrado ya no se puede. */
+const LOCKS: ReadonlySet<Fix['fix']['do']> = new Set(['add_voucher', 'edit_number', 'set_modifies', 'vat_to_cost', 'confirm_estimate', 'set_withholding_box', 'voucher_data', 'edit_tax', 'void_unused', 'card_withheld']);
+export const locksWhenClosed = (action: Fix['fix']['do']): boolean => LOCKS.has(action);
+/** Lo escrito en el papel no cabe en lo que se pagó. El ITBIS es de este movimiento; la propina y lo demás, del papel entero. */
+export function paperOver(own: { amountMinor: Minor; vatMinor: Minor }, extrasMinor: Minor, others: { amountMinor: Minor; vatMinor: Minor } | null): boolean {
+  return own.vatMinor > own.amountMinor || (others !== null && own.vatMinor + others.vatMinor + extrasMinor > own.amountMinor + others.amountMinor);
+}
+/** El primer mes declarado ya está cerrado: ni él ni el saldo con el que se empieza se cambian. */
+export const sinceClosed = (since: string | null | undefined, closedThrough: IsoDate | null): boolean => since != null && closedThrough !== null && closedThrough >= `${since}-01`;
+
+/** Volver a marcar empieza por lo que se declaró. Si se dijo que no tocaba, no se declaró nada. */
+export function markStart(filing: Filing | undefined, bookCreditMinor: Minor, today: IsoDate): { date: IsoDate; reference: string; creditMinor: Minor } {
+  if (filing === undefined || filing.status === 'not_applicable') return { date: today, reference: '', creditMinor: bookCreditMinor };
+  return { date: filing.filedAt, reference: filing.reference, creditMinor: filing.figures?.['newCreditMinor'] ?? bookCreditMinor };
+}
+
 /** Los comprobantes que esa nota puede estar corrigiendo: los de la misma persona, del mismo lado y no posteriores. */
 export function correctable(docs: readonly FiscalDocument[], note: Pick<FiscalIssue, 'ref' | 'contact' | 'date'>): FiscalDocument[] {
   const side = docs.find((d) => d.ref.id === note.ref?.id)?.side;
@@ -168,7 +191,20 @@ export function ir17Total(boxes: readonly SheetBox[], box: string): number {
 /** Una nota de crédito resta. */
 export const signed = (d: FiscalDocument, measure: Measure): Minor => (/^[BE](04|34)/.test(d.number ?? '') ? -d[measure] : d[measure]);
 
+export type PaidColumn = keyof It1Sheet['paid'];
+const COLUMNS: readonly PaidColumn[] = ['local', 'services', 'imports'];
 const PAID = { '22': 'local', '23': 'services', '24': 'imports' } as const;
+/** Del 45 al 56 del Anexo A, lo pagado en compras: cada casilla tiene sus tres columnas. */
+export const isPaidBox = (box: string): boolean => box.startsWith('A') && num(box) >= 45;
+
+/** La casilla, por su número. La del pagado, sumando sus columnas. */
+export function it1Box(sheet: Pick<It1Sheet, 'annex' | 'boxes' | 'paid'>, id: string): SheetBox | undefined {
+  if (!isPaidBox(id)) return (id.startsWith('A') ? sheet.annex : sheet.boxes).find((b) => b.box === id);
+  const found = COLUMNS.flatMap((c) => sheet.paid[c].filter((b) => b.box === id));
+  if (found.length === 0) return undefined;
+  return { ...found[0]!, amountMinor: found.reduce((n, b) => n + b.amountMinor, 0), ids: [...new Set(found.flatMap((b) => b.ids))], confirmed: found.every((b) => b.confirmed) };
+}
+
 /** Los `ids` que hay detrás de una casilla del IT-1, bajando por las casillas de las que sale. */
 export function it1Ids(sheet: Pick<It1Sheet, 'annex' | 'boxes' | 'paid'>, box: string): Set<string> {
   const out = new Set<string>();
@@ -183,30 +219,65 @@ export function it1Ids(sheet: Pick<It1Sheet, 'annex' | 'boxes' | 'paid'>, box: s
       else walk(list.some((b) => b.box === part) ? list : sheet.annex, part, next);
     }
   };
-  walk(box.startsWith('A') ? sheet.annex : sheet.boxes, box, new Set());
+  const roots = isPaidBox(box) ? COLUMNS.map((c) => sheet.paid[c]) : [box.startsWith('A') ? sheet.annex : sheet.boxes];
+  for (const list of roots) walk(list, box, new Set());
   return out;
 }
 export const cited = (documents: readonly FiscalDocument[], ids: ReadonlySet<string>): FiscalDocument[] => documents.filter((d) => d.ids.some((id) => ids.has(id)));
 
-/** Las partes del IT-1 en el orden del formulario, solo con lo que hay que escribir. */
+// ── Qué se escribe ───────────────────────────────────────────────────────────────────
+
+/** hand: se escribe. form: la calcula el formulario. sent: la trae de un formato de envío ya subido. */
+export type Filled = 'hand' | 'form' | 'sent';
+
+/** Del instructivo y la hoja de la DGII (docs/FISCAL.md). Lo que no está aquí lo calcula el formulario. */
+const TYPED: ReadonlySet<string> = new Set([
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 43, 45, 46, 47, 49, 50, 51, 53, 54].map((n) => `A${n}`),
+  ...[2, 3, 4, 5, 8, 11, 12, 13, 14, 15, 28, 29, 31, 32, 37, 39, 40, 42, 43, 44, 45, 47, 48, 61, 66].map(String),
+]);
+export function it1Filled(box: string, sent607: boolean): Filled {
+  if (box === 'A44' || (sent607 && /^A[1-8]$/.test(box))) return 'sent';
+  return TYPED.has(box) ? 'hand' : 'form';
+}
+/** Quien factura en papel y sube su 607 no escribe del 1 al 8 del Anexo A. Sin saberlo, se escriben. */
+export const from607 = (p: Pick<StoredFiscalProfile, 'billing' | 'unknown'> | null): boolean => p !== null && p.billing === 'paper' && p.unknown?.includes('billing') !== true;
+/** Del 1 al 10 del Anexo A se escribe también cuántos comprobantes son. */
+export const it1Count = (b: Pick<SheetBox, 'box' | 'ids'>): number | null => (/^A([1-9]|10)$/.test(b.box) ? b.ids.length : null);
+
+/** Del IR-17 se escriben los conceptos y, de la liquidación, lo compensable, lo pagado a cuenta, el saldo y los cargos. */
+const IR17_TYPED: readonly number[] = [5, 6, 7, 10, 11];
+export const ir17Filled = (boxes: readonly SheetBox[], b: SheetBox): Filled => (b.from === 'entries' || IR17_TYPED.includes(ir17Total(boxes, b.box)) ? 'hand' : 'form');
+
+/** Las partes del IT-1 en el orden del formulario, solo con lo que lleva algo. */
+export type PartRow = SheetBox & { column?: PaidColumn };
 export interface SheetPart {
-  id: 'sales' | 'how' | 'kind' | 'withheld' | 'advance' | 'income' | 'settle' | 'others' | 'total';
-  rows: SheetBox[];
+  id: 'sales' | 'how' | 'kind' | 'withheld' | 'info' | 'paid' | 'income' | 'settle' | 'others' | 'total';
+  rows: PartRow[];
+  /** La casilla 54 del Anexo A, en puntos básicos, cuando hay que escribirla. */
+  coefficientBp: number | null;
 }
 const between = (list: readonly SheetBox[], from: number, to: number) => list.filter((b) => num(b.box) >= from && num(b.box) <= to);
-export function it1Parts(sheet: Pick<It1Sheet, 'annex' | 'boxes' | 'paid'>, all: boolean): SheetPart[] {
-  const parts: SheetPart[] = [
-    { id: 'sales', rows: between(sheet.annex, 1, 11) },
-    { id: 'how', rows: between(sheet.annex, 12, 19) },
-    { id: 'kind', rows: between(sheet.annex, 20, 26) },
-    { id: 'withheld', rows: between(sheet.annex, 27, 33) },
-    { id: 'income', rows: between(sheet.boxes, 1, 15) },
-    { id: 'settle', rows: between(sheet.boxes, 16, 38) },
-    { id: 'others', rows: between(sheet.boxes, 39, 67) },
-    { id: 'total', rows: between(sheet.boxes, 68, 68) },
+export function it1Parts(sheet: Pick<It1Sheet, 'annex' | 'boxes' | 'paid' | 'proportionBp'>, all: boolean): SheetPart[] {
+  const paid = COLUMNS.flatMap((column) => sheet.paid[column].map((b): PartRow => ({ ...b, column })));
+  // Se declara con ventas gravadas y exentas a la vez, o con ITBIS en proporcionalidad.
+  const bp = sheet.proportionBp;
+  const asksBp = bp !== null && (all || (bp > 0 && bp < 10_000) || paid.some((b) => b.box === 'A53' && b.amountMinor !== 0));
+  const parts: Array<[SheetPart['id'], PartRow[]]> = [
+    ['sales', between(sheet.annex, 1, 11)],
+    ['how', between(sheet.annex, 12, 19)],
+    ['kind', between(sheet.annex, 20, 26)],
+    ['withheld', between(sheet.annex, 27, 33)],
+    ['info', between(sheet.annex, 43, 44)],
+    ['paid', paid],
+    ['income', between(sheet.boxes, 1, 15)],
+    ['settle', between(sheet.boxes, 16, 38)],
+    ['others', between(sheet.boxes, 39, 67)],
+    ['total', between(sheet.boxes, 68, 68)],
   ];
-  // La hoja las calcula en el orden en que las necesita; el formulario las lleva por su número.
-  return parts.map((p) => ({ ...p, rows: (all ? p.rows : p.rows.filter((b) => b.amountMinor !== 0 || b.box === '68')).toSorted((a, b) => num(a.box) - num(b.box)) })).filter((p) => p.rows.length > 0);
+  return parts
+    // La hoja las calcula en el orden en que las necesita; el formulario las lleva por su número.
+    .map(([id, rows]) => ({ id, rows: (all ? rows : rows.filter((b) => b.amountMinor !== 0 || b.box === '68')).toSorted((a, b) => num(a.box) - num(b.box)), coefficientBp: id === 'paid' && asksBp ? bp : null }))
+    .filter((p) => p.rows.length > 0 || p.coefficientBp !== null);
 }
 
 /** Lo que se pega en la casilla de la Oficina Virtual: sin moneda y sin miles. */

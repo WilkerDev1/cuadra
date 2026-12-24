@@ -77,6 +77,8 @@ export interface SheetProps {
   unsaved?: { title: string; body: string; discard: string; keep: string };
   /** Acción a la derecha de la barra superior, antes de la ×. */
   headerAction?: ReactNode;
+  /** Un hueco en el sitio del título. Mientras lleva algo, el título solo se lee; si no caben, van en dos renglones. */
+  slot?: (el: HTMLElement | null) => void;
   /** Pie fijo (acciones). */
   footer?: ReactNode;
   /** Tinte del tipo de movimiento (`var(--c-out-container)`): se mezcla con el fondo de la hoja. */
@@ -88,7 +90,7 @@ export interface SheetProps {
 }
 
 /** Hoja sobre `<dialog>` + `showModal()`; entra con muelle, sale con fundido, guarda cambios sin guardar. */
-export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', height = 'tall', dirty = false, unsaved, headerAction, footer, tint, hideTitle, children, className }: SheetProps) {
+export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', height = 'tall', dirty = false, unsaved, headerAction, slot, footer, tint, hideTitle, children, className }: SheetProps) {
   const t = useT();
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -147,6 +149,7 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
         <h1 id={titleId} ref={titleRef} tabIndex={-1} className={cx('ui-sheet__title', hideTitle === true && 'visually-hidden')}>
           {title}
         </h1>
+        {slot === undefined ? null : <div className="ui-sheet__slot" ref={slot} />}
         {headerAction === undefined ? null : <div className="ui-sheet__action">{headerAction}</div>}
         <button type="button" className="ui-iconbtn ui-iconbtn--ghost ui-sheet__close" aria-label={t('ui.close')} onClick={() => request(onClose)}>
           <X aria-hidden="true" />

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { Transaction } from '../types';
 import type { Id } from '../types';
+import { createEventBus } from '../events';
 import { mutate, type CoreDeps } from '../uow';
 import { createAuditWriter, diffTransaction, type AuditFilter } from './audit';
 import { codeOf, seedAccount, seedWorkspace } from './movements.testkit';
@@ -111,7 +112,7 @@ describe('AuditService', () => {
   it('forEntity encuentra la acción por su entidad y por las entidades de sus líneas', async () => {
     const deps: CoreDeps = {
       driver: t.driver, clock: t.clock, ids: t.ids,
-      events: { subscribe: () => () => undefined, emit: () => undefined, size: 0 },
+      events: createEventBus(),
       audit: createAuditWriter({ clock: t.clock, ids: t.ids }), locale: 'es-DO',
     };
     const m = await mutate(deps, ws, 'fields.mergeOptions', async (ctx) => {

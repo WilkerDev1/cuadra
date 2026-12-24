@@ -1,4 +1,4 @@
-// La puerta por la que entra una IA de fuera (ARCHITECTURE.md 3.20). Cada llamada pasa entera por aquí, venga del
+// La puerta por la que entra una IA de fuera (ARCHITECTURE.md 3.21). Cada llamada pasa entera por aquí, venga del
 // protocolo o de la terminal: de quién es la clave, si la conexión puede, y qué se apunta. Lo que no pasa no se lleva nada:
 // ni un dato, ni el nombre de un espacio.
 //

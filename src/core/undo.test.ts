@@ -759,6 +759,24 @@ describe('lo que la persona hizo encima de lo del grupo', () => {
       (c, v) => c.vouchers.update(v, { contactId: k.supplier, tipMinor: 300 }),
     );
   });
+  const openStatement = async (c: ComposedCuadra) =>
+    (await c.reconciliation.start({ accountId: k.acc['caja']!, source: { kind: 'text', text: 'Fecha,Descripción,Débito,Crédito,Balance\n2026-06-12,Retiro,175.00,,499825.00' } })).value.statement.id;
+  it.each<[string, (c: Person, id: Id) => Promise<unknown>]>([
+    ['el saldo final', (c, id) => c.reconciliation.update(id, { closingMinor: 1 })],
+    ['el saldo inicial', (c, id) => c.reconciliation.update(id, { openingMinor: 1 })],
+    ['hasta qué día llega', (c, id) => c.reconciliation.update(id, { throughDate: '2026-06-20' })],
+  ])('en una conciliación que abrió, la persona corrige %s', async (_, act) => {
+    await refused(openStatement, act);
+  });
+
+  it('un saldo que se corrigió y se devolvió no estorba', async () => {
+    const done = await save(openStatement);
+    const { closingMinor } = (await k.cuadra.reconciliation.get(done.value)).statement;
+    await k.cuadra.reconciliation.update(done.value, { closingMinor: 1 });
+    await k.cuadra.reconciliation.update(done.value, { closingMinor: closingMinor! });
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+
   it('un campo suyo, ya con datos', async () => {
     await refused(
       async (c) => (await c.fields.create({ workspaceId: k.ws, label: 'Obra', type: 'text' })).value.id,
@@ -999,5 +1017,201 @@ describe('deshacer no deja de más ni de menos', () => {
     const done = await later(async (c) => (await spend(c)).value.id);
     await k.cuadra.transactions.split(done.value, { parts: [{ amountMinor: 6_000 }, { amountMinor: 4_000 }] });
     expect(await codeOf(undo(done.group))).toBe('changed_later');
+  });
+});
+
+describe('deshacer con un papel unido', () => {
+  const N = ncf('B01', 7);
+  const OTHER = ncf('B01', 8);
+  const buy = (amount: number, voucher = N, date = '2026-06-10') => k.buy(amount, { who: k.supplier, voucher, date });
+  const paperOf = async (id: Id) => (await k.cuadra.vouchers.list(k.ws, { target: { transactionId: id } }))[0]!.id;
+  /** Cada papel vivo con sus importes propios y lo que respalda. */
+  const papers = () =>
+    k.driver.all(`SELECT v.number, v.tip_minor AS tip, v.details, (SELECT group_concat(t.amount_minor) FROM (SELECT t.amount_minor FROM voucher_links l
+      JOIN transactions t ON t.id = l.transaction_id AND t.status = 'active' WHERE l.voucher_id = v.id ORDER BY t.amount_minor) t) AS covers
+      FROM vouchers v WHERE v.voided_at IS NULL ORDER BY covers, v.number`);
+  /** El mismo NCF anotado en dos gastos, cada copia con lo suyo. `joined`: ya unidas en el papel del primero. */
+  const pair = async (joined: boolean) => {
+    const a = await buy(10_000);
+    const b = await buy(5_000, N, '2026-06-20');
+    await k.cuadra.vouchers.update(await paperOf(a), { tipMinor: 100 });
+    await k.cuadra.vouchers.update(await paperOf(b), { tipMinor: 30, extra: { proportionalMinor: 7 } });
+    const v = await paperOf(a);
+    if (joined) await k.cuadra.vouchers.link(v, { transactionId: b });
+    return { a, b, v };
+  };
+  type Pair = Awaited<ReturnType<typeof pair>>;
+  type Person = ComposeKit['cuadra'];
+  const renumber = (c: Person | ComposedCuadra, id: Id, number = OTHER) => c.transactions.update(id, { values: { [k.field.reference]: { type: 'text', value: number } } });
+
+  it.each<[string, boolean, (c: ComposedCuadra, x: Pair) => Promise<unknown>]>([
+    ['unir', false, (c, x) => c.vouchers.link(x.v, { transactionId: x.b })],
+    ['separar la otra mitad', true, (c, x) => c.vouchers.unlink(x.v, { transactionId: x.b })],
+    ['separar la del papel', true, (c, x) => c.vouchers.unlink(x.v, { transactionId: x.a })],
+    ['anular una mitad', true, (c, x) => c.transactions.void(x.b)],
+    ['cambiar de cuenta una mitad', true, (c, x) => c.transactions.moveToAccount(x.b, k.acc['caja']!)],
+    ['cambiar el número de una mitad', true, (c, x) => renumber(c, x.b)],
+    ['cambiar el número de la del papel', true, (c, x) => renumber(c, x.a)],
+    ['unir y corregir los datos del papel', false, async (c, x) => {
+      await c.vouchers.link(x.v, { transactionId: x.b });
+      await c.vouchers.update(x.v, { tipMinor: 999, extra: { proportionalMinor: 20 } });
+    }],
+    ['unir y anular', false, async (c, x) => {
+      await c.vouchers.link(x.v, { transactionId: x.b });
+      await c.transactions.void(x.b);
+    }],
+  ])('%s: cada papel vuelve con lo suyo', async (_, joined, op) => {
+    const x = await pair(joined);
+    const before = await papers();
+    const done = await save((c) => op(c, x));
+    await clean();
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await papers()).toEqual(before);
+    await clean();
+  });
+
+  const cases: Array<[string, boolean, (c: ComposedCuadra, x: Pair) => Promise<unknown>, (c: Person, x: Pair) => Promise<unknown>]> = [
+    ['unió, y la persona cambia el número de lo que se unió', false, (c, x) => c.vouchers.link(x.v, { transactionId: x.b }), (c, x) => renumber(c, x.b)],
+    ['unió, y la persona cambia la proporcionalidad', false, (c, x) => c.vouchers.link(x.v, { transactionId: x.b }), (c, x) => c.vouchers.update(x.v, { extra: { proportionalMinor: 500 } })],
+    ['separó, y la persona cambia el número de lo que salió', true, (c, x) => c.vouchers.unlink(x.v, { transactionId: x.b }), (c, x) => renumber(c, x.b)],
+    ['separó, y la persona cambia el número de lo que se quedó', true, (c, x) => c.vouchers.unlink(x.v, { transactionId: x.b }), (c, x) => renumber(c, x.a)],
+    ['corrigió la proporcionalidad, y la persona une las dos copias', false, (c, x) => c.vouchers.update(x.v, { extra: { proportionalMinor: 20 } }), (c, x) => c.vouchers.link(x.v, { transactionId: x.b })],
+    ['corrigió la propina, y la persona unió ese papel al otro', false, (c, x) => c.vouchers.update(x.v, { tipMinor: 999 }), async (c, x) => c.vouchers.link(await paperOf(x.b), { transactionId: x.a })],
+    ['corrigió el ITBIS al costo, y la persona unió ese papel al otro', false, (c, x) => c.vouchers.update(x.v, { vatToCostMinor: 40 }), async (c, x) => c.vouchers.link(await paperOf(x.b), { transactionId: x.a })],
+  ];
+  it.each(cases)('%s: no se pisa', async (_, joined, group, person) => {
+    const x = await pair(joined);
+    const done = await save((c) => group(c, x));
+    k.clock.advance(60_000);
+    await person(k.cuadra, x);
+    const before = await dump(k.driver);
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+    expect(await dump(k.driver)).toEqual(before);
+  });
+
+  // Al quitar el número se anula el papel de lo que sale, con lo propio: deshacer no lo puede devolver y lo dice.
+  it('quitar el número a una mitad con importes propios no se deshace a medias', async () => {
+    const x = await pair(true);
+    const done = await save((c) => c.transactions.update(x.b, { values: { [k.field.reference]: null } }));
+    k.clock.advance(60_000);
+    const before = await dump(k.driver);
+    expect(await codeOf(undo(done.group))).toBe('not_undoable');
+    expect(await dump(k.driver)).toEqual(before);
+  });
+
+  it('quitar el número a una mitad sin nada propio se deshace y vuelve a unirse', async () => {
+    const a = await buy(10_000);
+    const b = await buy(5_000, N, '2026-06-20');
+    await k.cuadra.vouchers.link(await paperOf(a), { transactionId: b });
+    const before = await papers();
+    const done = await save((c) => c.transactions.update(b, { values: { [k.field.reference]: null } }));
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await papers()).toEqual(before);
+    await clean();
+  });
+
+  it('le puso el número a un gasto, y la persona lo unió con el que ya lo tenía: no se deshace la unión por detrás', async () => {
+    const a = await buy(10_000);
+    const b = (await spend(k.cuadra)).value.id;
+    const done = await save((c) => renumber(c, b, N));
+    k.clock.advance(60_000);
+    await k.cuadra.vouchers.link(await paperOf(a), { transactionId: b });
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+  });
+});
+
+describe('lo de Conciliar e Impuestos que no se deshace desde aquí', () => {
+  const refusal = (group: Id) => k.cuadra.undo.group(null, k.ws, group).then(() => 'deshecho', (e: { code: string; details?: { reason?: string } }) => [e.code, e.details?.reason ?? null]);
+  const record = (c: ComposedCuadra | ComposeKit['cuadra']) => c.reconciliation.record(k.statement, [{ lineId: k.line, as: 'movement', values: { [k.categoryField]: list(k.cat['electricidad']!) } }]);
+
+  it('devolver lo creado desde el extracto ya era una vuelta atrás', async () => {
+    const { done: made } = (await record(k.cuadra)).value;
+    const done = await save((c) => c.reconciliation.takeBack(k.statement, made));
+    expect(done.entries.map((e) => e.message)).toEqual(['audit.statement.takeBack']);
+    expect(await refusal(done.group)).toEqual(['not_undoable', 'undo']);
+  });
+
+  it('si la persona devolvió lo que el grupo creó desde el extracto, el grupo ya no se deshace', async () => {
+    const done = await save(record);
+    k.clock.advance(60_000);
+    await k.cuadra.reconciliation.takeBack(k.statement, done.value.value.done);
+    expect(await refusal(done.group)).toEqual(['changed_later', null]);
+  });
+
+  it.each<[string, string[], (c: ComposedCuadra) => Promise<unknown>]>([
+    ['presentar', ['audit.filing.file'], (c) => c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' })],
+    ['volver a presentar', ['audit.filing.file', 'audit.filing.file'], async (c) => {
+      await c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' });
+      await c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' });
+    }],
+    ['quitar la marca de presentado', ['audit.filing.file', 'audit.filing.void'], async (c) => {
+      const filing = (await c.fiscal.file(k.ws, { obligation: '607', period: '2026-05' })).value;
+      await c.fiscal.unfile(filing.id, 'Se marcó por error');
+    }],
+    ['anular números que se perdieron', ['audit.fiscal.unused'], (c) => c.fiscal.voidUnused(k.ws, { from: ncf('B01', 50), to: ncf('B01', 51), date: '2026-06-20', code: 5 })],
+    ['anular un comprobante', ['audit.debt.charge', 'audit.voucher.add', 'audit.voucher.void'], async (c) => {
+      const { entry } = (await c.debts.addCharge(k.debt, { amountMinor: 100_000, date: '2026-06-20' })).value;
+      const v = (await c.vouchers.attach({ debtEntryId: entry.id }, { number: ncf('B01', 60) })).value.id;
+      await c.vouchers.void(v, { reason: 'Se emitió mal' });
+    }],
+  ])('%s es de la persona', async (_, messages, op) => {
+    const done = await save(op);
+    expect(done.entries.map((e) => e.message)).toEqual(messages);
+    expect(await refusal(done.group)).toEqual(['not_undoable', 'person']);
+    await clean();
+  });
+});
+
+describe('deshacer el comprobante que se puso', () => {
+  // Quitarlo no es anularlo ante la DGII: ni va al 608 ni se queda con el número.
+  it('el número de una venta queda libre y no sale en el 608', async () => {
+    const debt = (await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owed', name: 'Cliente de prueba' })).value.id;
+    const done = await save(async (c) => {
+      const { entry } = (await c.debts.addCharge(debt, { amountMinor: 100_000, date: '2026-06-20' })).value;
+      await c.vouchers.attach({ debtEntryId: entry.id }, { number: ncf('B01', 62) });
+    });
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect((await k.cuadra.fiscal.preview(k.ws, '608', '2026-06')).count).toBe(0);
+    expect(await k.driver.all('SELECT v.void_code AS code, v.void_reason AS reason, (SELECT count(*) FROM voucher_links l WHERE l.voucher_id = v.id) AS links FROM vouchers v WHERE v.number = ?', [ncf('B01', 62)]))
+      .toEqual([{ code: null, reason: null, links: 0 }]);
+    await clean();
+  });
+});
+
+describe('deshacer lo que ya va en un formulario presentado', () => {
+  const N = ncf('B01', 21);
+  const buy = (c: ComposedCuadra) =>
+    c.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 118_000, date: '2026-06-20', description: 'Con comprobante', values: { [k.categoryField]: list(k.cat['mercancia']!), [k.field.contact]: list(k.supplier), [k.field.reference]: { type: 'text', value: N } } });
+  const outlook = (group: Id) => k.cuadra.undo.outlook(k.ws, group);
+  const file = (obligation: '606' | '607' | 'it1', status?: 'not_applicable') => k.cuadra.fiscal.file(k.ws, { obligation, period: '2026-06', ...(status === undefined ? {} : { status }) });
+
+  it('no se impide, pero se dice en cuáles va', async () => {
+    const done = await save(buy);
+    expect(await outlook(done.group)).toEqual({ can: true, why: null, leaves: [] });
+    k.clock.advance(60_000);
+    await file('606');
+    await file('607');
+    await file('it1');
+    expect((await outlook(done.group)).filed).toEqual([{ obligation: '606', period: '2026-06' }, { obligation: 'it1', period: '2026-06' }]);
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+
+  it('no dice nada de lo presentado antes, de lo que se quitó ni de lo que no tocaba', async () => {
+    await buy(k.cuadra as unknown as ComposedCuadra);
+    k.clock.advance(60_000);
+    await file('606');
+    k.clock.advance(60_000);
+    const done = await save((c) => spend(c));
+    expect((await outlook(done.group)).filed).toBeUndefined();
+    const second = await save((c) => c.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 1_000, date: '2026-06-20', description: 'x', values: { [k.categoryField]: list(k.cat['mercancia']!), [k.field.contact]: list(k.supplier), [k.field.reference]: { type: 'text', value: ncf('B01', 22) } } }));
+    k.clock.advance(60_000);
+    const filing = (await file('606')).value;
+    expect((await outlook(second.group)).filed).toEqual([{ obligation: '606', period: '2026-06' }]);
+    await k.cuadra.fiscal.unfile(filing.id, 'Era otra');
+    // La marca que queda de ese mes es la de antes del grupo.
+    expect((await outlook(second.group)).filed).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-// Atiende a las IA de fuera mientras Cuadra está abierta (ARCHITECTURE.md 3.20): junta el enlace de la cáscara con la
+// Atiende a las IA de fuera mientras Cuadra está abierta (ARCHITECTURE.md 3.21): junta el enlace de la cáscara con la
 // puerta del núcleo y con las pantallas de la app. Sin ninguna conexión no se abre nada.
 import type { DataRouter } from 'react-router';
 import { systemClock, type AgentLink, type Cuadra } from '../core';

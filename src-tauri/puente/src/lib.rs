@@ -1,4 +1,4 @@
-//! El puente entre la Cuadra abierta y las IA de fuera (ARCHITECTURE.md 3.20). Un ejecutable con dos caras, `cuadra mcp`
+//! El puente entre la Cuadra abierta y las IA de fuera (ARCHITECTURE.md 3.21). Un ejecutable con dos caras, `cuadra mcp`
 //! y los comandos de la terminal, y el enlace por el que le pregunta a la app. Nunca abre el libro: todo lo contesta la
 //! app, que mira la clave, el bloqueo y los permisos en cada llamada.
 

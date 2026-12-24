@@ -1,4 +1,4 @@
-//! El lado de la app del puente con otras IA (ARCHITECTURE.md 3.20). Atiende el enlace local y le pasa cada pregunta,
+//! El lado de la app del puente con otras IA (ARCHITECTURE.md 3.21). Atiende el enlace local y le pasa cada pregunta,
 //! tal cual, a la página, que es quien sabe de claves, permisos y bloqueo (src/core/agent/gateway.ts). Además escribe en
 //! los programas la entrada de Cuadra: la página dice cuál; las rutas las pone `cuadra-puente`.
 

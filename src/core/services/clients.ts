@@ -64,15 +64,15 @@ export function createClientsService(deps: CoreDeps): ClientsService {
           // Lo mismo que cerraría la lista de cierre: desde el último cierre hasta el fin del mes.
           spaces.map((s) => ({ workspaceId: s.id, from: s.closed === null ? null : s.closed >= to ? first : addDays(s.closed, 1), to })),
         );
-        const filers = await readFilers(tx, ids, to, month);
+        const filers = await readFilers(tx, ids, month);
         const rows = spaces.map((s): ClientRow & { sort: number } => {
           const p = pending.get(s.id)!;
           const filer = filers.get(s.id);
           let next: Obligation | null = null;
           for (let i = 0; filer !== undefined && next === null && i < LOOK_AHEAD; i += 1) {
-            next = obligationsOfMonth(filer.profile, shiftMonth(month, i)).find((o) => !isFiled(filer.filed, o)) ?? null;
+            next = obligationsOfMonth(filer, shiftMonth(month, i)).find((o) => !isFiled(filer.filed, o)) ?? null;
           }
-          const due = filer === undefined ? [] : obligationsOfMonth(filer.profile, month);
+          const due = filer === undefined ? [] : obligationsOfMonth(filer, month);
           const closed = s.closed !== null && s.closed >= to;
           const waiting = Number(s.any) === 0 && !(s.copy !== null && s.copy.slice(0, 10) > to);
           const step: MonthStep = closed

@@ -100,7 +100,7 @@ export interface DebtLedger {
   contactId: Id | null;
   settledAs: Debt['settledAs'];
   settledAt: Debt['settledAt'];
-  charges: Array<LedgerCharge & { dueDate: IsoDate | null; note: string; invoiceNumber: number | null }>;
+  charges: Array<LedgerCharge & { dueDate: IsoDate | null; note: string; invoiceNumber: number | null; /** El préstamo que salió de una cuenta. null: fiado o facturado. */ transactionId: Id | null }>;
   payments: Array<LedgerPayment & { transactionId: Id | null; note: string; creditNote: { id: Id; number: number | null } | null }>;
   settlement: Settlement;
 }
@@ -173,7 +173,7 @@ export async function loadLedgers(
       out.set(r.debt_id, l);
     }
     const common = { id: r.id, date: r.date, createdAt: r.created_at, amountMinor: Number(r.amount) };
-    if (r.kind === 'charge') l.charges.push({ ...common, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number === null ? null : Number(r.invoice_number), dueDate: r.invoice_id === null ? r.debt_due : r.due_date, note: r.note });
+    if (r.kind === 'charge') l.charges.push({ ...common, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number === null ? null : Number(r.invoice_number), dueDate: r.invoice_id === null ? r.debt_due : r.due_date, note: r.note, transactionId: r.transaction_id });
     else l.payments.push({ ...common, links: JSON.parse(r.links) as LedgerPayment['links'], transactionId: r.transaction_id, note: r.note, creditNote: r.invoice_id === null ? null : { id: r.invoice_id, number: r.invoice_number === null ? null : Number(r.invoice_number) } });
   }
   for (const l of out.values()) l.settlement = settleLedger(l.charges, l.payments);

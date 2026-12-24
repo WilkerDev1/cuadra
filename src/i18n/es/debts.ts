@@ -1,8 +1,16 @@
 // Deudas (features/people).
 export default {
   'debts.title': 'Deudas',
+  'debts.start.more': '¿Qué más se debe?',
+  'debts.start.said': 'Ninguna deuda',
+  'debts.start.bank': 'Un banco',
+  'debts.start.bankName': 'Préstamo del banco',
+  'debts.start.card': 'Una tarjeta',
+  'debts.start.someone': 'Alguien',
+  'debts.lines': 'Cuenta de {name}',
+  'debts.clear': 'Nadie debe nada',
+  'debts.filter.off': 'Ver todas',
   'debts.one': 'Deuda',
-  'debts.first': 'Anotar la primera deuda',
   'debts.line.closed': 'mes cerrado',
   'debts.new.title': 'Nueva deuda',
   'debts.create': 'Guardar',
