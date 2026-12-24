@@ -43,6 +43,7 @@ import { useReceipts } from './useReceipts';
 import { useRepeated } from './useRepeated';
 import { useSaveSheet } from './useSaveSheet';
 import { useSmallRoom } from './useSmallRoom';
+import { useToastAbove } from './useToastAbove';
 import { PasteSheet, Ways } from './Ways';
 import { WriteBar } from './WriteBar';
 import './many.css';
@@ -99,6 +100,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
   const [columns, setColumns] = useWorkspaceSetting('capture.columns');
   const chosen = useMemo(() => new Set(columns), [columns]);
   useSmallRoom(root);
+  useToastAbove(root, wide ? '.bt-side > .bt-save' : '.bt-dock');
 
   const written = useMemo(() => data.rows.filter((r) => !isBlank(r)), [data.rows]);
   const selection = useSelection(useMemo(() => written.map((r) => r.id), [written]));

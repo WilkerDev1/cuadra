@@ -149,12 +149,10 @@ button.bt-line__open { cursor: pointer; }
 .bt-save { display: grid; gap: var(--s-2); }
 .bt-after { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
 
-/* En el teléfono y la tableta el aviso («Guardados 6») va encima de donde se escribe: arriba tapaba la cifra. Donde no
-   hay anclas se queda arriba, como en cualquier hoja. */
-@supports (position-area: block-start) {
-  .bt--slim > .bt-dock { anchor-name: --bt-dock; }
-  dialog.ui-sheet[open]:has(.bt--slim > .bt-dock) > .ui-toasts { position-anchor: --bt-dock; inset-block: auto anchor(top); margin-block-end: var(--s-2); }
-}
+/* El aviso («Guardados 6») va abajo: arriba tapaba la cifra o el encabezado de la tabla. En estrecho, encima de donde se
+   escribe; en ancho, en la columna de la suma y encima del botón, que la tabla queda entera. Lo mide `useToastAbove`. */
+dialog.ui-sheet[open][data-toast-above] > .ui-toasts.ui-toasts { inset-block: auto calc(var(--above-bottom) + var(--s-2)); }
+dialog.ui-sheet[open][data-toast-above='side'] > .ui-toasts.ui-toasts { inset-inline: var(--above-left) auto; margin: 0; inline-size: var(--above-width); }
 
 /* Empezar con algo hecho */
 .bt-ways { padding: var(--s-2) 0; }
