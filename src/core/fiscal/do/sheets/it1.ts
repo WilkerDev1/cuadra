@@ -104,6 +104,7 @@ export type It1Check =
   | { code: 'withheld_differs'; boxMinor: Minor; withheldMinor: Minor; blocks: boolean } // casilla 60 contra el 606
   | { code: 'withheld_rounded'; box: string; addedMinor: Minor } // centavos sumados a una base para que la 60 cuadre
   | { code: 'withheld_reduced'; box: string; id: string } // se retuvo sobre ITBIS del 16 % y la casilla supone el 18 %
+  | { code: 'withheld_no_voucher'; amountMinor: Minor } // retenido sin comprobante: no entra en la 60. Lo pone quien arma el mes
   | { code: 'withholding_box_missing'; id: string }
   | { code: 'withheld_by_missing'; id: string }
   | { code: 'note_date_missing'; id: string }

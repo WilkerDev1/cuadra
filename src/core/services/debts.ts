@@ -667,13 +667,13 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE debt_entries SET voided_at = ? WHERE id = ?', [now, entryId]);
         ctx.touch('debt_entries');
-        await releaseVouchers(ctx, { debtEntryId: entryId });
+        const papers = await releaseVouchers(ctx, { debtEntryId: entryId });
         await record(ctx, debt, {
           action: 'void',
           message: line.kind === 'payment' ? 'audit.debt.void_payment' : 'audit.debt.void_charge',
           accountId: line.movement?.accountId ?? null,
           params: { name: debt.name, side: debt.side, amountMinor: line.amountMinor, date: line.date },
-          changes: [{ entityId: debt.id, path: `entry:${entryId}`, old: 'active', new: 'voided' }],
+          changes: [{ entityId: debt.id, path: `entry:${entryId}`, old: 'active', new: 'voided' }, ...papers],
         });
         return requireDebt(ctx.tx, debt.id);
       });
