@@ -2423,6 +2423,7 @@ cuadra.undo.group(actor, workspaceId, group)                                    
 - Cambiar o quitar el número de algo de un papel unido lo separa, y la entrada de ese cambio lleva también las líneas `link:` y de importes del papel. Deshacerlo vuelve a unir y comprueba los importes: si no vuelven (al quitar el número, lo propio se fue con el papel anulado) no se deshace nada (`not_undoable`).
 - Lo que la persona una, separe o renumere después en un papel que el grupo tocó, o una corrección de su proporcionalidad, cuenta como cambiado: `changed_later`.
 - Corregir el saldo o la fecha de una conciliación que el grupo abrió no deja historial: se comparan con los que quedaron anotados al empezarla. Lo desemparejado o desmarcado a mano después no deja rastro y se va con la conciliación.
+- Deshacer el haber puesto un comprobante (`audit.voucher.add` o `none`) no es anularlo ante la DGII: `vouchers.void` con `release` lo deja sin código ni motivo y sin enlaces, así que no va al 608 y el número queda libre.
 - Lo que ya va en algo marcado como presentado después se deshace igual, pero se dice antes: `undo.outlook(workspaceId, group)` es `undoOutlook` más `filed` (obligación y mes). `GroupUndo` no lo repite.
 - `undo.action(id)` es lo de siempre para lo hecho a varias cosas de una vez (`bulk.revert`, `schedules.undo`, `allocation.undo`): deshace lo que puede y cuenta lo que no.
 
