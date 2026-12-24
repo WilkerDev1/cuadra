@@ -23,11 +23,14 @@ const TYPES: Record<string, string> = {
   '.xml': 'application/xml', '.txt': 'text/plain', '.avif': 'image/avif', '.webp': 'image/webp',
 };
 
-/** Con intérprete de por medio: `pnpm` puede ser un guion de shell. Si falla, dice qué paso era y qué contestó. */
+/**
+ * Con intérprete de por medio: `pnpm` puede ser un guion de shell. Si falla, dice qué paso era y qué contestó. Compila como al
+ * publicar: Playwright pone `NODE_ENV=test`, y con eso el service worker sale distinto.
+ */
 const run = promisify(exec);
 async function sh(step: string, command: string, cwd = resolve('.'), env: Record<string, string> = {}): Promise<void> {
   try {
-    await run(command, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
+    await run(command, { cwd, env: { ...process.env, NODE_ENV: 'production', ...env }, maxBuffer: 64 * 1024 * 1024 });
   } catch (err) {
     const { stdout = '', stderr = '', code, signal } = err as { stdout?: string; stderr?: string; code?: unknown; signal?: unknown };
     const output = `${stdout}\n${stderr}`.trim().split('\n').slice(-30).join('\n');

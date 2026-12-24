@@ -179,8 +179,10 @@ jobs:
           if-no-files-found: error
 
   borrador:
-    needs: [escritorio, android]
-    if: github.ref_type == 'tag'
+    needs: [comprobar, escritorio, android]
+    # GitHub no siempre tiene una máquina libre, sobre todo de macOS: lo que falte no frena a los demás. Al relanzar lo
+    # que falló, este paso se repite y añade lo que faltaba.
+    if: github.ref_type == 'tag' && !cancelled() && needs.comprobar.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -189,6 +191,11 @@ jobs:
         with:
           path: salida
           merge-multiple: true
+      - name: Los sistemas que faltan
+        run: |
+          for par in Linux:AppImage Windows:exe macOS:dmg Android:apk; do
+            compgen -G "salida/*.${par#*:}" > /dev/null || echo "::warning::Sin instalador de ${par%:*}"
+          done
       - name: Sumas SHA-256
         working-directory: salida
         run: |
@@ -211,5 +218,9 @@ jobs:
 
           Para comprobar una descarga: `sha256sum -c SHA256SUMS.txt --ignore-missing`.
           NOTAS
-          gh release create "$GITHUB_REF_NAME" salida/* --draft --verify-tag "${prueba[@]}" \
-            --title "Cuadra ${GITHUB_REF_NAME#v}" --notes-file notas.md
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" salida/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" salida/* --draft --verify-tag "${prueba[@]}" \
+              --title "Cuadra ${GITHUB_REF_NAME#v}" --notes-file notas.md
+          fi
