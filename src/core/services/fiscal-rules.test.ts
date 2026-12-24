@@ -357,6 +357,18 @@ describe('unir y separar', () => {
   });
 });
 
+describe('lo retenido sin comprobante', () => {
+  it('no está en la casilla 60, y la hoja lo dice con su monto', async () => {
+    const k = await fiscalKit();
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const id = await k.buy(1_000_000, { who, category: 'contador', taxes: ['itbis_18', 'ret_itbis_30'] });
+    expect(await boxes(k, '2026-06', '60')).toEqual([0]);
+    expect((await month(k, '2026-06')).vat.sheet.checks).toContainEqual({ code: 'withheld_no_voucher', amountMinor: 54_000 });
+    await k.cuadra.transactions.update(id, { values: { [k.field.reference]: { type: 'text', value: ncf('B01', 1) } } });
+    expect(await checks(k, '2026-06')).not.toContain('withheld_no_voucher');
+  });
+});
+
 describe('anular algo de un papel unido', () => {
   // El mismo papel pagado en dos veces, cada mitad anotada con lo suyo antes de unirlas.
   const halves = async (o: { parts?: number } = {}) => {

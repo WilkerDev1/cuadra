@@ -308,8 +308,12 @@ export function fileOfMonth(form: FilingForm, { month, today, profile, rows }: M
 }
 
 /** Lo que se retuvo al adelantar un pago se declara ese mes, aunque la compra se informe en otro. */
-export const it1Of = ({ month, rows }: MonthBook, previousCreditMinor: Minor): It1Sheet =>
-  it1Sheet({ period: month, sales: rows.sales, purchases: [...purchasesFor(month, rows.purchases), ...rows.purchases.filter((p) => p.reportMonth > month)], withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
+export function it1Of({ month, rows }: MonthBook, previousCreditMinor: Minor): It1Sheet {
+  const sheet = it1Sheet({ period: month, sales: rows.sales, purchases: [...purchasesFor(month, rows.purchases), ...rows.purchases.filter((p) => p.reportMonth > month)], withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
+  // Lo retenido sin comprobante no cabe en la hoja: se dice, para que no parezca que está en la 60.
+  const bare = rows.outside.reduce((n, o) => (o.reason === 'withheld_no_voucher' ? n + o.amountMinor : n), 0);
+  return bare === 0 ? sheet : { ...sheet, checks: [...sheet.checks, { code: 'withheld_no_voucher', amountMinor: bare }] };
+}
 /** null: el formulario de ese mes no se conoce. */
 export const ir17Of = ({ month, rows }: MonthBook): Ir17Sheet | null => ir17Sheet({ period: month, entries: rows.isr });
 
