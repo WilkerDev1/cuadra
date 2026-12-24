@@ -14,8 +14,22 @@ export interface UuidV7GenOptions {
   random?: (bytes: Uint8Array<ArrayBuffer>) => void;
 }
 
+const RAND_POOL_SIZE = 4096;
+const randPool = new Uint8Array(RAND_POOL_SIZE);
+let randPoolPos = RAND_POOL_SIZE;
+
 function cryptoRandom(bytes: Uint8Array<ArrayBuffer>): void {
-  globalThis.crypto.getRandomValues(bytes);
+  const n = bytes.length;
+  if (n > RAND_POOL_SIZE) {
+    globalThis.crypto.getRandomValues(bytes);
+    return;
+  }
+  if (randPoolPos + n > RAND_POOL_SIZE) {
+    globalThis.crypto.getRandomValues(randPool);
+    randPoolPos = 0;
+  }
+  bytes.set(randPool.subarray(randPoolPos, randPoolPos + n));
+  randPoolPos += n;
 }
 
 function bytesToBigInt(bytes: Uint8Array): bigint {

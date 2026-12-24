@@ -980,6 +980,22 @@ export function createDemoService(deps: CoreDeps): DemoService {
     },
     seedAll: (opts = {}) => seedMany(DEMO_PROFILES.map((p) => p.id), opts),
     async build(profile, opts = {}) {
+      // Base temporal en memoria que se descarta tras exportar: quitar índices secundarios que no se consultan aquí
+      // evita mantener 10 árboles extra fila a fila (todas las restricciones UNIQUE y PK siguen activas).
+      if (!deps.driver.info.persistent) {
+        await deps.driver.exec(`
+          DROP INDEX IF EXISTS tx_ws_date;
+          DROP INDEX IF EXISTS tx_ws_status;
+          DROP INDEX IF EXISTS tx_ws_book;
+          DROP INDEX IF EXISTS tfv_field_option;
+          DROP INDEX IF EXISTS tfv_option;
+          DROP INDEX IF EXISTS audit_ws_at;
+          DROP INDEX IF EXISTS audit_entity;
+          DROP INDEX IF EXISTS audit_account;
+          DROP INDEX IF EXISTS audit_action;
+          DROP INDEX IF EXISTS audit_changes_entity;
+        `);
+      }
       const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];
       return readTx(deps, async (tx) => {
         const verified = await tx.get<{ value: string; updated_at: Timestamp }>(
@@ -987,7 +1003,11 @@ export function createDemoService(deps: CoreDeps): DemoService {
         );
         return {
           result,
-          tables: await readTables(tx, { scope: 'workspace', workspaceId: result.value.workspace.id }),
+          tables: await readTables(
+            tx,
+            { scope: 'workspace', workspaceId: result.value.workspace.id },
+            { unordered: true, singleWorkspace: true },
+          ),
           backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
         };
       });

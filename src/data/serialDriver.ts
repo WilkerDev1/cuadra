@@ -1,7 +1,7 @@
 // SqlDriver común a todos los adaptadores: mutex, transacciones BEGIN IMMEDIATE/COMMIT/ROLLBACK,
 // normalización de errores y cierre. Cada adaptador solo aporta un SqlBackend que ejecuta SQL
 // sobre su única conexión (node:sqlite, worker WASM, invoke de Tauri).
-import type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep } from '../core/ports';
+import type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from '../core/ports';
 import { DataError, type DataErrorCode, normalizeSqlError } from './errors';
 import { Mutex } from './mutex';
 
@@ -9,6 +9,7 @@ import { Mutex } from './mutex';
 export interface SqlBackend {
   readonly info: SqlDriverInfo;
   all(sql: string, params?: SqlParams): Promise<Row[]>;
+  allArrays?(sql: string, params?: SqlParams): Promise<SqlValue[][]>;
   get(sql: string, params?: SqlParams): Promise<Row | undefined>;
   run(sql: string, params?: SqlParams): Promise<{ changes: number }>;
   /** Atómico: o se aplican todas las filas o ninguna (el backend usa un SAVEPOINT). */
@@ -66,6 +67,9 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
     },
     all: <T extends Row = Row>(sql: string, params?: SqlParams) =>
       serial(() => backend.all(sql, params) as Promise<T[]>, false),
+    ...(backend.allArrays
+      ? { allArrays: (sql: string, params?: SqlParams) => serial(() => backend.allArrays!(sql, params), false) }
+      : {}),
     get: <T extends Row = Row>(sql: string, params?: SqlParams) =>
       serial(() => backend.get(sql, params) as Promise<T | undefined>, false),
     run: (sql, params) => serial(() => backend.run(sql, params), true),
@@ -88,6 +92,9 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
         const tx: SqlExecutor = {
           all: <R extends Row = Row>(sql: string, params?: SqlParams) =>
             inTx(() => backend.all(sql, params) as Promise<R[]>),
+          ...(backend.allArrays
+            ? { allArrays: (sql: string, params?: SqlParams) => inTx(() => backend.allArrays!(sql, params)) }
+            : {}),
           get: <R extends Row = Row>(sql: string, params?: SqlParams) =>
             inTx(() => backend.get(sql, params) as Promise<R | undefined>),
           run: (sql, params) => inTx(() => backend.run(sql, params)),

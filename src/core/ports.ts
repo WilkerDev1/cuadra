@@ -10,6 +10,8 @@ export type Row = Record<string, SqlValue>;
 /** Lo mínimo para ejecutar SQL. Dentro de una transacción se recibe uno de estos. */
 export interface SqlExecutor {
   all<T extends Row = Row>(sql: string, params?: SqlParams): Promise<T[]>;
+  /** Opcional: devuelve las filas como arrays posicionales sin construir objetos por fila (para readTables). */
+  allArrays?(sql: string, params?: SqlParams): Promise<SqlValue[][]>;
   get<T extends Row = Row>(sql: string, params?: SqlParams): Promise<T | undefined>;
   run(sql: string, params?: SqlParams): Promise<{ changes: number }>;
   /** Mismo SQL con muchas filas de parámetros, en una sola ida al worker. */

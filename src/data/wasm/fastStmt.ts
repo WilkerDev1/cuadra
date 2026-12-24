@@ -14,7 +14,7 @@ const SQLITE_BLOB = 4;
 const SQLITE_NULL = 5;
 const SQLITE_STATIC = 0;
 
-const INITIAL_SCRATCH_BYTES = 64 * 1024;
+const INITIAL_SCRATCH_BYTES = 128 * 1024;
 const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -51,7 +51,7 @@ interface NamedParam {
 
 export interface WasmRunner {
   all(stmt: PreparedStatement, params: SqlParams | undefined): Row[];
-  allArrays(stmt: PreparedStatement, params: SqlParams | undefined): { columns: string[]; rows: SqlValue[][] };
+  allArrays(stmt: PreparedStatement, params: SqlParams | undefined): SqlValue[][];
   get(stmt: PreparedStatement, params: SqlParams | undefined): Row | undefined;
   run(stmt: PreparedStatement, params: SqlParams | undefined): number;
   runManyRows(stmt: PreparedStatement, rows: readonly SqlParams[]): number;
@@ -78,6 +78,26 @@ function readUtf8(heap: Uint8Array, ptr: number, len: number): string {
 export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database): WasmRunner {
   const ex = sqlite3.wasm.exports as unknown as RawWasmExports;
   const { capi, wasm } = sqlite3;
+
+  // Funciones WASM extraídas una vez para evitar búsquedas de propiedad en el bucle caliente.
+  const bindInt = ex.sqlite3_bind_int;
+  const bindInt64 = ex.sqlite3_bind_int64;
+  const bindDouble = ex.sqlite3_bind_double;
+  const bindText = ex.sqlite3_bind_text;
+  const bindBlob = ex.sqlite3_bind_blob;
+  const stepFn = ex.sqlite3_step;
+  const resetFn = ex.sqlite3_reset;
+  const clearBindingsFn = ex.sqlite3_clear_bindings;
+  const colCountFn = ex.sqlite3_column_count;
+  const colTypeFn = ex.sqlite3_column_type;
+  const colInt64Fn = ex.sqlite3_column_int64;
+  const colDoubleFn = ex.sqlite3_column_double;
+  const colTextFn = ex.sqlite3_column_text;
+  const colBlobFn = ex.sqlite3_column_blob;
+  const colBytesFn = ex.sqlite3_column_bytes;
+  const changesFn = ex.sqlite3_changes;
+  const readonlyFn = ex.sqlite3_stmt_readonly;
+  const paramCountFn = ex.sqlite3_bind_parameter_count;
 
   let scratchPtr = wasm.alloc(INITIAL_SCRATCH_BYTES) as number;
   let scratchCap = INITIAL_SCRATCH_BYTES;
@@ -113,7 +133,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
     let list = namedParamsCache.get(stmt);
     if (list !== undefined) return list;
     const pStmt = stmt.pointer! as number;
-    const count = ex.sqlite3_bind_parameter_count(pStmt);
+    const count = paramCountFn(pStmt);
     list = [];
     for (let i = 1; i <= count; i++) {
       const raw = capi.sqlite3_bind_parameter_name(stmt.pointer!, i);
@@ -124,18 +144,13 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
     return list;
   }
 
-  function bindValue(pStmt: number, idx: number, value: unknown, heap: Uint8Array, pos: number): number {
-    if (value === null || value === undefined) {
-      const rc = ex.sqlite3_bind_null(pStmt, idx);
-      if (rc !== 0) throwRc(rc);
-      return pos;
-    }
+  function bindNonNull(pStmt: number, idx: number, value: unknown, heap: Uint8Array, pos: number): number {
     const t = typeof value;
     if (t === 'string') {
       const s = value as string;
       const len = s.length;
       if (len === 0) {
-        const rc = ex.sqlite3_bind_text(pStmt, idx, scratchPtr, 0, SQLITE_STATIC);
+        const rc = bindText(pStmt, idx, scratchPtr, 0, SQLITE_STATIC);
         if (rc !== 0) throwRc(rc);
         return pos;
       }
@@ -152,58 +167,50 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       if (!ascii) {
         written = encoder.encodeInto(s, heap.subarray(pos)).written;
       }
-      const rc = ex.sqlite3_bind_text(pStmt, idx, pos, written, SQLITE_STATIC);
+      const rc = bindText(pStmt, idx, pos, written, SQLITE_STATIC);
       if (rc !== 0) throwRc(rc);
       return pos + written;
     }
     if (t === 'number') {
       const n = value as number;
-      let rc: number;
-      if (Number.isInteger(n)) {
-        rc = n >= -2147483648 && n <= 2147483647
-          ? ex.sqlite3_bind_int(pStmt, idx, n)
-          : ex.sqlite3_bind_int64(pStmt, idx, BigInt(n));
-      } else {
-        rc = ex.sqlite3_bind_double(pStmt, idx, n);
-      }
+      const rc = Number.isInteger(n)
+        ? (n >= -2147483648 && n <= 2147483647 ? bindInt(pStmt, idx, n) : bindInt64(pStmt, idx, BigInt(n)))
+        : bindDouble(pStmt, idx, n);
       if (rc !== 0) throwRc(rc);
       return pos;
     }
     if (value instanceof Uint8Array) {
       const len = value.byteLength;
       if (len === 0) {
-        const rc = ex.sqlite3_bind_blob(pStmt, idx, scratchPtr, 0, SQLITE_STATIC);
+        const rc = bindBlob(pStmt, idx, scratchPtr, 0, SQLITE_STATIC);
         if (rc !== 0) throwRc(rc);
         return pos;
       }
       heap.set(value, pos);
-      const rc = ex.sqlite3_bind_blob(pStmt, idx, pos, len, SQLITE_STATIC);
+      const rc = bindBlob(pStmt, idx, pos, len, SQLITE_STATIC);
       if (rc !== 0) throwRc(rc);
       return pos + len;
     }
     if (value instanceof ArrayBuffer) {
-      return bindValue(pStmt, idx, new Uint8Array(value), heap, pos);
+      return bindNonNull(pStmt, idx, new Uint8Array(value), heap, pos);
     }
     if (t === 'bigint') {
-      const rc = ex.sqlite3_bind_int64(pStmt, idx, value as bigint);
+      const rc = bindInt64(pStmt, idx, value as bigint);
       if (rc !== 0) throwRc(rc);
       return pos;
     }
     if (t === 'boolean') {
-      const rc = ex.sqlite3_bind_int(pStmt, idx, value ? 1 : 0);
+      const rc = bindInt(pStmt, idx, value ? 1 : 0);
       if (rc !== 0) throwRc(rc);
       return pos;
     }
     throw new SqlError(`Tipo de parámetro no admitido: ${t}`);
   }
 
-  function measureBytes(v: unknown): number {
-    if (typeof v === 'string') return v.length * 3;
-    if (v instanceof Uint8Array) return v.byteLength;
-    if (v instanceof ArrayBuffer) return v.byteLength;
-    return 0;
-  }
-
+  /**
+   * Enlaza `params` asumiendo que los parámetros de `stmt` parten en NULL (recién preparada o tras clear_bindings).
+   * Así los NULL no hacen ninguna llamada WASM (en transaction_field_values 4 de cada 7 columnas son NULL).
+   */
   function bindParams(stmt: PreparedStatement, params: SqlParams | undefined): void {
     if (params === undefined) return;
     const pStmt = stmt.pointer! as number;
@@ -211,57 +218,65 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       const len = params.length;
       if (len === 0) return;
       let maxBytes = 0;
-      for (let i = 0; i < len; i++) maxBytes += measureBytes(params[i]);
+      for (let i = 0; i < len; i++) {
+        const v = params[i];
+        if (typeof v === 'string') maxBytes += v.length * 3;
+        else if (v instanceof Uint8Array || v instanceof ArrayBuffer) maxBytes += v.byteLength;
+      }
       if (maxBytes > scratchCap) ensureScratch(maxBytes);
       const heap = wasm.heap8u();
       let pos = scratchPtr;
       for (let i = 0; i < len; i++) {
-        pos = bindValue(pStmt, i + 1, params[i], heap, pos);
+        const v = params[i];
+        if (v === null || v === undefined) continue;
+        pos = bindNonNull(pStmt, i + 1, v, heap, pos);
       }
       return;
     }
     const record = params as Readonly<Record<string, SqlValue>>;
     const named = getNamedParams(stmt);
+    const n = named.length;
     let maxBytes = 0;
-    for (let i = 0; i < named.length; i++) {
+    for (let i = 0; i < n; i++) {
       const p = named[i]!;
       const value = Object.hasOwn(record, p.bare) ? record[p.bare] : record[p.raw];
       if (value === undefined) throw new SqlError(`Falta el parámetro ${p.raw}`);
-      maxBytes += measureBytes(value);
+      if (typeof value === 'string') maxBytes += value.length * 3;
+      else if (value instanceof Uint8Array) maxBytes += value.byteLength;
     }
     if (maxBytes > scratchCap) ensureScratch(maxBytes);
     const heap = wasm.heap8u();
     let pos = scratchPtr;
-    for (let i = 0; i < named.length; i++) {
+    for (let i = 0; i < n; i++) {
       const p = named[i]!;
       const value = Object.hasOwn(record, p.bare) ? record[p.bare] : record[p.raw];
-      pos = bindValue(pStmt, p.index, value, heap, pos);
+      if (value === null || value === undefined) continue;
+      pos = bindNonNull(pStmt, p.index, value, heap, pos);
     }
   }
 
   function readColumn(pStmt: number, col: number, heap: Uint8Array): SqlValue {
-    switch (ex.sqlite3_column_type(pStmt, col)) {
+    switch (colTypeFn(pStmt, col)) {
       case SQLITE_NULL:
         return null;
       case SQLITE_INTEGER: {
-        const v = ex.sqlite3_column_int64(pStmt, col);
+        const v = colInt64Fn(pStmt, col);
         if (v > MAX_SAFE_BIGINT || v < MIN_SAFE_BIGINT) {
           throw new SqlError(`integer_out_of_range: ${v.toString()}`);
         }
         return Number(v);
       }
       case SQLITE_FLOAT:
-        return ex.sqlite3_column_double(pStmt, col);
+        return colDoubleFn(pStmt, col);
       case SQLITE_TEXT: {
-        const len = ex.sqlite3_column_bytes(pStmt, col);
+        const len = colBytesFn(pStmt, col);
         if (len === 0) return '';
-        const ptr = ex.sqlite3_column_text(pStmt, col);
-        return readUtf8(heap, ptr, len);
+        return readUtf8(heap, colTextFn(pStmt, col), len);
       }
       case SQLITE_BLOB: {
-        const len = ex.sqlite3_column_bytes(pStmt, col);
+        const len = colBytesFn(pStmt, col);
         if (len === 0) return new Uint8Array(0);
-        const ptr = ex.sqlite3_column_blob(pStmt, col);
+        const ptr = colBlobFn(pStmt, col);
         return heap.slice(ptr, ptr + len);
       }
       default:
@@ -270,7 +285,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
   }
 
   function stepRow(pStmt: number): boolean {
-    const rc = ex.sqlite3_step(pStmt);
+    const rc = stepFn(pStmt);
     if (rc === SQLITE_ROW) return true;
     if (rc === SQLITE_DONE) return false;
     throwRc(rc);
@@ -295,8 +310,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
     allArrays(stmt, params) {
       bindParams(stmt, params);
       const pStmt = stmt.pointer! as number;
-      const columns = getColumnNames(stmt);
-      const n = columns.length;
+      const n = colCountFn(pStmt);
       const rows: SqlValue[][] = [];
       while (stepRow(pStmt)) {
         const heap = wasm.heap8u();
@@ -304,7 +318,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
         for (let i = 0; i < n; i++) row[i] = readColumn(pStmt, i, heap);
         rows.push(row);
       }
-      return { columns, rows };
+      return rows;
     },
 
     get(stmt, params) {
@@ -325,7 +339,7 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       while (stepRow(pStmt)) {
         // consume RETURNING si lo hay
       }
-      return ex.sqlite3_changes(getDb().pointer! as number);
+      return changesFn(getDb().pointer! as number);
     },
 
     runManyRows(stmt, rows) {
@@ -333,24 +347,27 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
       const pDb = getDb().pointer! as number;
       let total = 0;
       for (let r = 0; r < rows.length; r++) {
-        if (r > 0) ex.sqlite3_reset(pStmt);
+        if (r > 0) {
+          resetFn(pStmt);
+          clearBindingsFn(pStmt);
+        }
         bindParams(stmt, rows[r]);
         while (stepRow(pStmt)) {
           // consume RETURNING si lo hay
         }
-        total += ex.sqlite3_changes(pDb);
+        total += changesFn(pDb);
       }
       return total;
     },
 
     mayWrite(stmt) {
-      return ex.sqlite3_stmt_readonly(stmt.pointer! as number) === 0;
+      return readonlyFn(stmt.pointer! as number) === 0;
     },
 
     reset(stmt) {
       const pStmt = stmt.pointer! as number;
-      ex.sqlite3_reset(pStmt);
-      ex.sqlite3_clear_bindings(pStmt);
+      resetFn(pStmt);
+      clearBindingsFn(pStmt);
     },
 
     dispose() {

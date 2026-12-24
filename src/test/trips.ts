@@ -8,7 +8,7 @@ export interface Trips {
   reset(): void;
 }
 
-const METHODS = ['all', 'get', 'run', 'runMany', 'runSeries'] as const;
+const METHODS = ['all', 'allArrays', 'get', 'run', 'runMany', 'runSeries'] as const;
 const head = (sql: unknown): string => String(typeof sql === 'string' ? sql : (sql as Array<{ sql: string }> | undefined)?.[0]?.sql).replace(/\s+/g, ' ').slice(0, 90);
 
 /** Cambia los métodos de `driver` para que cuenten. BEGIN y COMMIT de cada transacción son dos idas más. */
@@ -28,6 +28,7 @@ export function countTrips(driver: SqlDriver): Trips {
   const count = <A extends unknown[], R>(m: string, f: (...a: A) => R) => (...args: A): R => (note(`${m} ${head(args[0])}`), f(...args));
   const wrap = (target: SqlExecutor): SqlExecutor => ({
     all: count('all', target.all.bind(target)) as SqlExecutor['all'],
+    ...(target.allArrays ? { allArrays: count('allArrays', target.allArrays.bind(target)) } : {}),
     get: count('get', target.get.bind(target)) as SqlExecutor['get'],
     run: count('run', target.run.bind(target)),
     runMany: count('runMany', target.runMany.bind(target)),

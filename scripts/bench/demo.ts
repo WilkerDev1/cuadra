@@ -61,6 +61,16 @@ export function wrapProfiler(driver: SqlDriver): ProfiledDriver {
       record('all', sql, performance.now() - t0, res.length);
       return res;
     },
+    ...(ex.allArrays
+      ? {
+          async allArrays(sql: string, params?: SqlParams) {
+            const t0 = performance.now();
+            const res = await ex.allArrays!(sql, params);
+            record('allArrays', sql, performance.now() - t0, res.length);
+            return res;
+          },
+        }
+      : {}),
     async get<T extends Row = Row>(sql: string, params?: SqlParams): Promise<T | undefined> {
       const t0 = performance.now();
       const res = await ex.get<T>(sql, params);

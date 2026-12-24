@@ -384,6 +384,10 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         return {
           result: withStatement(body.sql, (stmt, r) => r.all(stmt, body.params)),
         };
+      case 'allArrays':
+        return {
+          result: withStatement(body.sql, (stmt, r) => r.allArrays(stmt, body.params)),
+        };
       case 'get':
         return {
           result: withStatement(body.sql, (stmt, r) => r.get(stmt, body.params)),

@@ -142,6 +142,7 @@ export async function openWasmDriver(
   const backend: SqlBackend = {
     info: opened.info,
     all: (sql, params) => client.request({ op: 'all', sql, ...(params ? { params } : {}) }) as Promise<Row[]>,
+    allArrays: (sql, params) => client.request({ op: 'allArrays', sql, ...(params ? { params } : {}) }),
     get: (sql, params) => client.request({ op: 'get', sql, ...(params ? { params } : {}) }),
     run: (sql, params) => client.request({ op: 'run', sql, ...(params ? { params } : {}) }),
     runMany: (sql, rows) => client.request({ op: 'runMany', sql, rows }),

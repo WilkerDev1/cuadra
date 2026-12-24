@@ -3,7 +3,7 @@
 // sentencia una sola vez. La imagen vacía ya migrada se guarda en memoria para no repetir las migraciones al
 // abrir el segundo, tercer y cuarto libro.
 import sqlite3InitModule, { type Database, type PreparedStatement, type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import type { Row, SqlDriver, SqlExecutor, SqlParams, SqlStep } from '../../core/ports';
+import type { Row, SqlDriver, SqlExecutor, SqlParams, SqlStep, SqlValue } from '../../core/ports';
 import { assertSqliteVersion, DataError, normalizeSqlError } from '../errors';
 import { migrate } from '../migrate';
 import { LATEST_SCHEMA_VERSION } from '../migrations';
@@ -76,6 +76,14 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
     }
   }
 
+  function runAllArrays(sql: string, params?: SqlParams): Promise<SqlValue[][]> {
+    try {
+      return Promise.resolve(withStatement(sql, (stmt) => runner.allArrays(stmt, params)));
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
   function runGet<T extends Row = Row>(sql: string, params?: SqlParams): Promise<T | undefined> {
     try {
       return Promise.resolve(withStatement(sql, (stmt) => runner.get(stmt, params)) as T | undefined);
@@ -139,6 +147,7 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
       sqliteVersion: sqlite3.version.libVersion,
     },
     all: runAll,
+    allArrays: runAllArrays,
     get: runGet,
     run: runOne,
     runMany,
@@ -164,6 +173,10 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
         all: <R extends Row = Row>(sql: string, params?: SqlParams) => {
           guard();
           return runAll<R>(sql, params);
+        },
+        allArrays: (sql: string, params?: SqlParams) => {
+          guard();
+          return runAllArrays(sql, params);
         },
         get: <R extends Row = Row>(sql: string, params?: SqlParams) => {
           guard();
