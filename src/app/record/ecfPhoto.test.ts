@@ -104,6 +104,14 @@ describe('la factura electrónica de una foto', () => {
     expect(await k.cuadra.vouchers.list(k.ws, { target: { transactionId: id } })).toEqual([]);
   });
 
+  it('una factura de un mes cerrado se pone a lo anotado después, y se informa en ese mes', async () => {
+    const k = await fiscalKit();
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    const id = await k.buy(1_180_000, { taxes: [], date: '2026-06-07' });
+    const { voucher } = await backWithEcf(k.cuadra, id, (await ecfAmong(k.cuadra, k.ws, [LINK.replaceAll('05-06-2026', '05-05-2026')]))!, { contactId: null });
+    expect(voucher).toMatchObject({ number: 'E310000000001', docDate: '2026-05-05', reportMonth: '2026-06' });
+  });
+
   it('la misma factura se reconoce aunque la ficha elegida tenga otro RNC', async () => {
     const k = await fiscalKit();
     const other = await k.contact('Colmado de Prueba', '999000047');
