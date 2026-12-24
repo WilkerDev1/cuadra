@@ -87,7 +87,8 @@ export default {
   'sans.form.priorPaid': 'Y las puse todas',
   'sans.form.account': 'De dónde sale la cuota',
   'sans.form.accountNone': 'Hace falta una cuenta de efectivo o de banco.',
-  'sans.form.total': 'La mano es de {amount}, y la tuya cae el {date}',
-  'sans.form.totalOnly': 'La mano es de {amount}',
-  'sans.form.save': 'Guardar',
+  'sans.form.pot': 'La mano',
+  'sans.form.potMine': 'Tu mano, el {date}',
+  'sans.form.create': 'Crear san',
+  'sans.numbers.save': 'Guardar nombres',
 } as const;

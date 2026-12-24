@@ -335,7 +335,10 @@
 @media (forced-colors: active) { [data-drop]::after { background: Highlight; } }
 
 /* ---------- Varias de una tira fija: casillas que se encienden ---------- */
-.ui-toggles { display: grid; grid-template-columns: repeat(var(--cols, auto-fill), minmax(var(--cell-min, 0px), 1fr)); gap: var(--seg-gap); border-radius: var(--shape-lg); overflow: clip; }
+.ui-toggles { display: grid; grid-template-columns: repeat(var(--cols, auto-fill), minmax(var(--cell-min, 0px), 1fr)); gap: var(--seg-gap); }
+/* Con las filas enteras es un bloque, redondo por fuera; con la última a medias, cada casilla es la suya. */
+.ui-toggles[data-full] { border-radius: var(--shape-lg); overflow: clip; }
+.ui-toggles:not([data-full]) > .ui-toggle:not([aria-pressed="true"]) { border-radius: var(--shape-md); }
 .ui-toggle {
   display: grid; place-items: center; min-inline-size: 0; min-block-size: var(--touch); padding: 0;
   border-radius: var(--seg-inner); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-surface-container-high));

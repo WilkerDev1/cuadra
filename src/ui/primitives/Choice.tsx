@@ -92,7 +92,7 @@ export function ToggleGrid<V extends string | number>({ label, options, value, o
     cells.current[to]?.focus();
   };
   return (
-    <div id={control.id} role="group" aria-label={label} aria-describedby={control['aria-describedby']} className="ui-toggles" style={{ [columns === undefined ? '--cell-min' : '--cols']: columns ?? 'var(--touch)' } as CSSProperties}>
+    <div id={control.id} role="group" aria-label={label} aria-describedby={control['aria-describedby']} className="ui-toggles" data-full={columns !== undefined && options.length % columns === 0 ? '' : undefined} style={{ [columns === undefined ? '--cell-min' : '--cols']: columns ?? 'var(--touch)' } as CSSProperties}>
       {options.map((o, i) => {
         const on = value.includes(o.value);
         return (
