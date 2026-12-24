@@ -56,13 +56,19 @@ export const persona = defineWrite({
     const options = optionsOf(roleField(await desk.fields(), 'contact'));
     const plan: Step[] = [];
     const unsure: Said[] = [];
+    /** Las que se crean en esta llamada: entre ellas también pueden ser la misma. */
+    const added: Array<{ id: string; name: string }> = [];
     for (const [i, p] of items.entries()) {
       const at = atItem('personas', items.length > 1, i);
       const name = clean(p.nombre);
       const patch = sheet(desk, p, at);
       if (p.persona !== undefined) {
         const found = pick(desk, 'persona', at('persona'), options, p.persona);
-        if (name !== '' && name !== found.name) patch.name = name;
+        if (name !== '' && name !== found.name) {
+          patch.name = name;
+          const other = looksLike(name, options.filter((o) => o.id !== found.id));
+          if (other.length > 0) unsure.push(phrase`${quote(name)} se parece a ${joined(other.slice(0, 3).map((n) => quote(n.name)))}: mira que no sea la misma.`);
+        }
         if (Object.keys(patch).length === 0) throw badInput(at('persona'), own('Di qué cambiar de su ficha.'));
         plan.push(['contacts.update', found.id, patch]);
         continue;
@@ -73,7 +79,9 @@ export const persona = defineWrite({
         const offered = near.slice(0, 5).map((n) => phrase`${quote(n.name)} (${desk.ref('persona', n.id)})`);
         throw new ToolFault('ambiguo', phrase`Ya hay alguien que se parece a ${quote(name)}: ${joined(offered)}. Pregunta a la persona si es esa. Si es, úsala o cámbiala con persona; si es otra, repite con es_otra: true.`, { field: at('nombre'), options: offered });
       }
-      if (near.length > 0) unsure.push(phrase`${quote(name)} se parece a ${joined(near.slice(0, 3).map((n) => quote(n.name)))}: mira que no sea la misma.`);
+      const alike = [...near, ...looksLike(name, added)];
+      if (alike.length > 0) unsure.push(phrase`${quote(name)} se parece a ${joined(alike.slice(0, 3).map((n) => quote(n.name)))}: mira que no sea la misma.`);
+      added.push({ id: `nueva_${i}`, name });
       plan.push(['contacts.create', { workspaceId: desk.ws, name, ...patch }]);
     }
     return { plan, unsure };

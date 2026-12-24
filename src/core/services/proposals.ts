@@ -56,6 +56,8 @@ export type AgentProposalReview =
   | { status: 'ready'; print: string; preview: AgentProposalPreview; changed: Id[] }
   /** El libro cambió y esa ya no se puede hacer. */
   | { status: 'broken'; id: Id; error: DomainError }
+  /** Ya está así en el libro (la persona lo hizo a mano): no queda nada que aceptar, solo descartar. */
+  | { status: 'nothing' }
   /** Alguna ya no está esperando. */
   | { status: 'gone' };
 export type AgentProposalAccept =
@@ -64,6 +66,7 @@ export type AgentProposalAccept =
   | { status: 'changed'; print: string; preview: AgentProposalPreview }
   | { status: 'already'; group: Id | null }
   | { status: 'broken'; id: Id; error: DomainError }
+  | { status: 'nothing' }
   | { status: 'gone' };
 
 export interface NewAgentProposal {
@@ -140,6 +143,9 @@ export async function insertProposal(tx: SqlExecutor, id: Id, input: NewAgentPro
     },
   );
 }
+
+/** Lo que se iba a aceptar no escribe nada. */
+class Nothing extends Error {}
 
 /** Las que esperan en un libro, para Pendientes. */
 export const waitingProposals = (tx: SqlExecutor, workspaceId: Id, now: Date): Promise<Array<{ id: Id; connectionId: Id | null; actor: string; tool: string; createdAt: Timestamp }>> =>
@@ -219,6 +225,7 @@ export function createAgentProposalsService(deps: CoreDeps, compose: Compose<Ser
       }
       const all = await rehearse(found.rows);
       if ('broken' in all) return { status: 'broken', ...all.broken };
+      if (all.done.entries.length === 0) return { status: 'nothing' };
       return { status: 'ready', print: all.done.print, preview: previewOf(all.done, stored.unsure, stored.notes), changed };
     },
     async accept(ids, print) {
@@ -234,7 +241,9 @@ export function createAgentProposalsService(deps: CoreDeps, compose: Compose<Ser
           workspaceId: first.workspace_id,
           mode: 'commit',
           expect: print,
-          also: async (tx, { group }) => {
+          also: async (tx, { group, entries }) => {
+            // Aceptada sin escribir nada diría «anotado» de algo que no hizo ella, con un grupo que no se puede deshacer.
+            if (entries.length === 0) throw new Nothing();
             // Si entre medias se aceptó o se descartó, no entra nada.
             for (const r of rows) {
               const done = await tx.run("UPDATE agent_proposals SET status = 'accepted', group_id = ?, decided_at = ? WHERE id = ? AND status = 'pending'", [group, now().toISOString(), r.id]);
@@ -245,11 +254,13 @@ export function createAgentProposalsService(deps: CoreDeps, compose: Compose<Ser
         });
         if (out.status === 'already') return { status: 'already', group: out.group };
         if (out.status === 'changed') {
+          if (out.entries.length === 0) return { status: 'nothing' };
           const stored = words(rows);
           return { status: 'changed', print: out.print, preview: previewOf(out, stored.unsure, stored.notes) };
         }
         return { status: 'accepted', group: out.group, entries: out.entries, balances: out.balances };
       } catch (error) {
+        if (error instanceof Nothing) return { status: 'nothing' };
         if (!isDomainError(error)) throw error;
         if (error.code === 'not_found' && error.details?.['entity'] === 'proposal') return { status: 'gone' };
         return { status: 'broken', id: at.id, error };

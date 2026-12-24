@@ -68,8 +68,9 @@ function fieldValue(desk: Desk, field: Field, at: Said, value: string): FieldVal
       return { type: 'bool', value: word === 'si' };
     }
     case 'number': {
-      const n = Number(value.replace(/,/g, ''));
-      if (value === '' || !Number.isFinite(n)) throw badInput(at, own('Este campo es un número.'));
+      // Las comas solo separan miles: «1,5» no es quince.
+      const n = /^-?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(value) ? Number(value.replace(/,/g, '')) : NaN;
+      if (!Number.isFinite(n)) throw badInput(at, own('Este campo es un número, con punto para los decimales: "1.5".'));
       return { type: 'number', value: n };
     }
     case 'date':
@@ -104,7 +105,7 @@ export interface PersonPick {
   known: Id | null;
 }
 export class People {
-  private readonly made = new Map<string, number>();
+  private readonly made = new Map<string, { step: number; name: string }>();
   constructor(
     private readonly desk: Desk,
     private readonly fields: readonly Field[],
@@ -118,7 +119,7 @@ export class People {
     const field = roleField(this.fields, 'contact');
     const options = optionsOf(field);
     const made = this.made.get(normalizeSearch(name));
-    if (made !== undefined) return { id: fromStep(made), field: field?.id ?? CONTACT_FIELD, name, known: null };
+    if (made !== undefined) return { id: fromStep(made.step), field: field?.id ?? CONTACT_FIELD, name, known: null };
     try {
       const found = pick(this.desk, 'persona', at, options, said);
       return { id: found.id, field: field!.id, name: found.name, known: found.id };
@@ -130,10 +131,11 @@ export class People {
         throw error;
       }
     }
-    const near = looksLike(name, options);
+    // Con las que ya se crean en esta llamada: dos casi iguales también son una duda.
+    const near = looksLike(name, [...options, ...[...this.made.values()].map((m) => ({ id: `nueva_${m.step}`, name: m.name }))]);
     if (near.length > 0) this.unsure.push(phrase`${quote(name)} es nueva y se parece a ${joined(near.slice(0, 3).map((n) => quote(n.name)))}: mira que no sea la misma.`);
     const step = this.plan.push(['contacts.create', { workspaceId: this.desk.ws, name }]) - 1;
-    this.made.set(normalizeSearch(name), step);
+    this.made.set(normalizeSearch(name), { step, name });
     this.notes.push(phrase`Se crea la persona ${quote(name)}.`);
     return { id: fromStep(step), field: field?.id ?? CONTACT_FIELD, name, known: null };
   }
