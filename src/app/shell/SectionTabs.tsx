@@ -46,7 +46,7 @@ export function SectionTabs({ destination, sections, current, wsId, actions }: S
       resize.disconnect();
       ul.removeEventListener('scroll', edges);
     };
-  }, [current]);
+  }, [current, sections.length]);
   return (
     <nav className="sections" aria-label={t('common.nav.sections', { name: t(destination.labelKey) })} data-many={sections.length > 4 ? '' : undefined}>
       <ul ref={list}>
