@@ -1,6 +1,6 @@
 // Lo que la pantalla de traer calcula sin React: qué es cada columna, lo que se está revisando y las filas por días. Se
 // prueba en logic.test.ts.
-import { decide, startReview, type Cell, type ColumnMapping, type DateFormat, type Decision, type Direction, type Doubt, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type RawTable, type Review } from '../../core';
+import { decide, startReview, type Cell, type ColumnMapping, type Cuadra, type DateFormat, type Decision, type Direction, type Doubt, type ExpectedMatch, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type RawTable, type Review } from '../../core';
 import type { Source } from './source';
 
 // ── Qué es cada columna ─────────────────────────────────────────────────────────────
@@ -30,7 +30,9 @@ export function targetsFromMapping(width: number, mapping: Partial<ColumnMapping
     put(amount.column, amount.mode === 'signed' && (amount.positive === 'in' || amount.positive === 'out') ? amount.positive : 'amount');
     if (amount.mode === 'with_type') put(amount.typeColumn, 'type');
   }
-  if (mapping.description !== undefined && 'column' in mapping.description) put(mapping.description.column, 'description');
+  // Una columna que es dato y concepto a la vez («Categoría», sin otra con palabras) se queda como dato: `wordsColumn` recuerda lo otro.
+  const words = wordsOf(mapping);
+  if (!Object.values(mapping.fields ?? {}).some((f) => f.column === words)) put(words, 'description');
   for (const key of ['notes', 'account', 'counterpart', 'status'] as const) put(mapping[key]?.column, key);
   for (const [fieldId, { column }] of Object.entries(mapping.fields ?? {})) put(column, `field:${fieldId}`);
   return out;
@@ -42,15 +44,20 @@ export interface MapOptions {
   amountLocale: string;
   /** Un monto sin signos: todos entran, todos salen o lo que diga cada fila. null: el archivo trae los signos. */
   positive: Direction | 'each' | null;
-  /** Valores de la columna de tipo que son entradas. */
-  inValues: readonly string[];
+  /** Valores de la columna de tipo que son entradas; puede no haber ninguna. null: no se sabe. */
+  inValues: readonly string[] | null;
+  /** De dónde sale el concepto si ninguna columna lo es. */
+  wordsColumn?: number | undefined;
 }
+
+const wordsOf = ({ description }: Partial<ColumnMapping>): number | undefined => (description !== undefined && 'column' in description ? description.column : undefined);
 
 export const optionsOf = (mapping: Partial<ColumnMapping>): MapOptions => ({
   dateFormat: 'auto',
   amountLocale: 'auto',
   positive: mapping.amount?.mode === 'one_side' ? mapping.amount.side : mapping.amount?.mode === 'signed' && mapping.amount.positive === 'each' ? 'each' : null,
-  inValues: mapping.amount?.mode === 'with_type' ? mapping.amount.inValues : [],
+  inValues: mapping.amount?.mode === 'with_type' ? mapping.amount.inValues : null,
+  wordsColumn: wordsOf(mapping),
 });
 
 /** Lo que falta para poder leer. */
@@ -65,9 +72,10 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
   const [date, amount, inColumn, outColumn, typeColumn] = [at('date'), at('amount'), at('in'), at('out'), at('type')];
   const fields = Object.fromEntries(targets.flatMap((t, column) => (t.startsWith('field:') ? [[t.slice('field:'.length), { column }]] : [])));
   // Sin concepto vale lo que haya con palabras: la persona o la categoría.
-  const description = at('description') ?? Object.values(fields)[0]?.column;
+  const named = Object.values(fields).map((f) => f.column);
+  const description = at('description') ?? named.find((c) => c === opts.wordsColumn) ?? named[0];
   let money: ColumnMapping['amount'] | undefined;
-  if (amount !== undefined && typeColumn !== undefined) money = { mode: 'with_type', column: amount, typeColumn, inValues: [...opts.inValues] };
+  if (amount !== undefined && typeColumn !== undefined) money = { mode: 'with_type', column: amount, typeColumn, inValues: [...(opts.inValues ?? [])] };
   // «Todos entran» o «Todos salen» dicho sobre el monto es literal; una columna Entra o Sale sigue la mayoría.
   else if (amount !== undefined && (opts.positive === 'in' || opts.positive === 'out')) money = { mode: 'one_side', column: amount, side: opts.positive };
   else if (amount !== undefined) money = { mode: 'signed', column: amount, ...(opts.positive === 'each' ? { positive: 'each' } : {}) };
@@ -76,7 +84,7 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
   const missing: Missing[] = [
     ...(date === undefined ? (['date'] as const) : []),
     ...(money === undefined ? (['amount'] as const) : []),
-    ...(money?.mode === 'with_type' && money.inValues.length === 0 ? (['type_values'] as const) : []),
+    ...(money?.mode === 'with_type' && opts.inValues === null ? (['type_values'] as const) : []),
     ...(description === undefined ? (['description'] as const) : []),
   ];
   if (missing.length > 0 || date === undefined || money === undefined || description === undefined) return { ok: false, missing };
@@ -194,3 +202,34 @@ export function byDay(rows: readonly ImportPreviewRow[], include: ReadonlySet<nu
 const NUMBER_CELL = /^\s*[-+(]?\s*(?:RD|US)?\$?\s*[-+(]?\d[\d.,\s]*\)?-?\s*$/;
 /** Una celda del archivo tal cual, salvo que se hayan escondido los montos: entonces `mask` tapa los suyos. */
 export const shownCell = (text: string, mask: string | null): string => (mask !== null && NUMBER_CELL.test(text) ? mask : text);
+
+// ── Pagos de lo que ya se esperaba ──────────────────────────────────────────────────
+
+/** Un movimiento traído y el fijo o la deuda que paga. */
+export interface ExpectedPayment {
+  transactionId: Id;
+  match: ExpectedMatch;
+}
+/** Lo ya enlazado, con la acción que marcó su fijo como pagado: al deshacer hay que volver a pedirlo, y anular no basta. */
+export type Linked = Map<Id, Id | null>;
+
+/**
+ * Enlaza lo que falte y lo apunta en `linked` según entra. Uno que no se pueda no frena a los demás: vuelve su error, y
+ * otra pasada solo intenta los que quedan.
+ */
+export async function linkExpected({ schedules, debts }: Pick<Cuadra, 'schedules' | 'debts'>, expected: readonly ExpectedPayment[], linked: Linked): Promise<unknown[]> {
+  const failed: unknown[] = [];
+  for (const { transactionId, match } of expected) {
+    if (linked.has(transactionId)) continue;
+    try {
+      if (match.as === 'schedule') linked.set(transactionId, (await schedules.link(match.scheduleId, match.dueDate, transactionId)).auditActionId);
+      else {
+        await debts.addPayment(match.debtId, { transactionId });
+        linked.set(transactionId, null);
+      }
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  return failed;
+}

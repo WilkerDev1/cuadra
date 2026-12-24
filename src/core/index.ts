@@ -601,7 +601,7 @@ export type {
   StatedTotal,
 } from './services/importCsv';
 export { rowTotals } from './services/importCsv';
-export { conceptOf, isComplete, statementTable } from './importing/table';
+export { conceptOf, entryTypes, isComplete, statementTable } from './importing/table';
 export { alikeFields, canBring, decide, DOUBT_ISSUES, doubtsOf, equalRows, newOptionsOf, startReview, valueOf } from './importing/review';
 export type { Decision, Doubt, Review, RowChange, RowValue } from './importing/review';
 export { wasCancelled, type PaceOptions, type Progress } from './pace';

@@ -129,12 +129,43 @@ describe('revisar lo leído', () => {
     expect(done.value.imported).toBe(1);
   });
 
+  it('al decir que entró deja de ser el pago del fijo que se esperaba', async () => {
+    await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 200_000, description: 'Edeeste', rule: { freq: 'month', startDate: '2026-06-05' } });
+    const p = await previewOf('Fecha,Concepto,Monto\n06/06/2026,PAGO EDEESTE 5512,-2000\n');
+    expect(p.rows[0]!.match).toMatchObject({ as: 'schedule' });
+    const say = (kind: 'income' | 'expense') => run(startReview(p), { do: 'change', rows: [0], change: { kind } }).rows[0]!.match ?? null;
+    expect(say('expense')).toMatchObject({ as: 'schedule' });
+    expect(say('income')).toBeNull();
+  });
+
+  it('al decir que es de otra persona deja de ser el pago de su deuda', async () => {
+    const c = h.cuadra;
+    const pedro = (await c.contacts.create({ workspaceId: ws, name: 'Pedro Rosario' })).value.id;
+    const ana = (await c.contacts.create({ workspaceId: ws, name: 'Ana Beltré' })).value.id;
+    await c.debts.create({ workspaceId: ws, side: 'owe', name: 'Arreglo del techo', contactId: pedro, initial: { amountMinor: 80_000, date: '2026-05-01' } });
+    fields = await c.fields.list(ws);
+    const person = fields.find((f) => f.role === 'contact')!.id;
+    const p = await previewOf('Fecha,Concepto,Monto\n06/06/2026,PAGO PEDRO ROSARIO,-500\n');
+    expect(p.rows[0]!.match).toMatchObject({ as: 'debt', contactId: pedro });
+    const say = (fieldId: Id, value: ReturnType<typeof list> | null) => run(startReview(p), { do: 'change', rows: [0], change: { fieldId, value } }).rows[0]!.match ?? null;
+    expect(say(person, list(ana))).toBeNull();
+    expect(say(person, null)).toBeNull();
+    expect(say(person, list(pedro))).toMatchObject({ as: 'debt' });
+    expect(say(cat.id, list(cat.options['Comida']!))).toMatchObject({ as: 'debt' });
+  });
+
   it('decir de qué lado es una transferencia le da la vuelta', async () => {
     const bank = await seedAccount(h, ws, { name: 'Banco' });
     const p = await previewOf('Fecha,Concepto,Tipo,Monto,Cuenta destino\n01/06/2026,a,Transferencia,40,Banco\n');
     expect(p.rows[0]).toMatchObject({ issues: ['unclear_kind'], transfer: { fromAccountId: cash, toAccountId: bank } });
     const review = run(startReview(p), { do: 'change', rows: [0], change: { kind: 'income' } });
     expect(review.rows[0]).toMatchObject({ issues: [], transfer: { fromAccountId: bank, toAccountId: cash } });
+  });
+
+  it('cada transferencia se corrige sola, aunque otra fila diga lo mismo', async () => {
+    await seedAccount(h, ws, { name: 'Banco' });
+    const p = await previewOf('Fecha,Concepto,Tipo,Monto,Cuenta destino\n01/06/2026,Pase,Transferencia,40,Banco\n02/06/2026,Pase,Transferencia,60,Banco\n03/06/2026,Pase,Gasto,60,\n');
+    expect(equalRows(p.rows, 0, { kind: 'income' })).toEqual([0]);
   });
 
   it('los impuestos que se enseñan son los que se guardan, también al corregir', async () => {

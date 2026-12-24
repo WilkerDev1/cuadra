@@ -94,10 +94,13 @@ export function createNativeShell(deps: NativeShellDeps = {}): NativeShell {
     },
     onSharedFile(handler) {
       if (bridge === null) return;
-      const take = (): void => {
+      // De uno en uno: la copia es siempre el mismo archivo, y pedir otro a media lectura la cambiaría por la suya.
+      let reading = Promise.resolve();
+      const next = async (): Promise<void> => {
         const info = bridge.takeSharedFile();
-        if (info !== '') void readShared(bridge, JSON.parse(info) as SharedFileInfo).then(handler, () => handler(null));
+        if (info !== '') handler(await readShared(bridge, JSON.parse(info) as SharedFileInfo).catch(() => null));
       };
+      const take = (): void => void (reading = reading.then(next, next));
       target.addEventListener(SHARED_EVENT, take);
       take();
     },

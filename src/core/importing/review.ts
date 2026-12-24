@@ -70,12 +70,12 @@ const sameValue = (a: RowValue | null, b: RowValue | null): boolean =>
 
 /**
  * La fila y las que son como ella: mismo concepto, mismo lado y lo mismo puesto en lo que se corrige. Una que ya se
- * corrigió de otro modo no se toca. Una fecha es de su fila.
+ * corrigió de otro modo no se toca. Una fecha es de su fila, y el lado de una transferencia también.
  */
 export function equalRows(rows: readonly ImportPreviewRow[], index: number, change: RowChange): number[] {
   const one = rows.find((r) => r.index === index);
   if (one?.draft == null) return [];
-  if ('date' in change) return [index];
+  if ('date' in change || one.transfer !== null) return [index];
   const concept = conceptOf(one.draft.description);
   const mine = 'fieldId' in change ? valueOf(one, change.fieldId) : null;
   return rows.flatMap((r) =>
@@ -101,6 +101,13 @@ function fits(fields: readonly Field[], fieldId: Id, v: FieldValue, kind: 'incom
   return applies === undefined || applies === 'both' || applies === (kind === 'income' ? 'in' : 'out');
 }
 
+/** Lo que se esperaba era de otra persona: ofrecer su pago le bajaría la deuda a quien no es. */
+function ofAnother({ match }: ImportPreviewRow, fieldId: Id, value: FieldValue | null, fields: readonly Field[]): boolean {
+  if (match == null || fields.find((f) => f.id === fieldId)?.role !== 'contact') return false;
+  const own = match.as === 'debt' ? match.contactId : (match.values[fieldId]?.type === 'list' ? match.values[fieldId].optionId : null);
+  return own !== null && !(value?.type === 'list' && value.optionId === own);
+}
+
 function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[]): ImportPreviewRow {
   if (r.draft === null) return r;
   if ('date' in change) return calm({ ...r, draft: { ...r.draft, date: change.date } }, ['date_from_above', 'date_assumed', 'far_date']);
@@ -108,14 +115,16 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
     if (r.transfer !== null) {
       // Decir que entró o salió en una transferencia es decir de qué lado está la cuenta de la fila.
       const { fromAccountId, toAccountId } = r.transfer;
-      const turned = change.kind === r.draft.kind ? {} : { transfer: { fromAccountId: toAccountId, toAccountId: fromAccountId }, draft: { ...r.draft, kind: change.kind } };
+      const turned = change.kind === r.draft.kind ? {} : { match: null, transfer: { fromAccountId: toAccountId, toAccountId: fromAccountId }, draft: { ...r.draft, kind: change.kind } };
       return calm({ ...r, ...turned }, ['unclear_kind']);
     }
     // Lo propuesto que ya no encaja se va; lo que dice el archivo, no.
     const filled = r.filled && r.draft.kind !== change.kind
       ? { ...r.filled, taxIds: null, values: Object.fromEntries(Object.entries(r.filled.values).filter(([id, v]) => v.source === 'said' || fits(fields, id, v.value, change.kind))) }
       : r.filled;
-    return calm({ ...r, draft: { ...r.draft, kind: change.kind }, ...(filled === undefined ? {} : { filled }) }, ['unclear_kind']);
+    // Lo que se esperaba era del otro lado: ya no es su pago.
+    const match = r.match && r.draft.kind !== change.kind ? { match: null } : {};
+    return calm({ ...r, ...match, draft: { ...r.draft, kind: change.kind }, ...(filled === undefined ? {} : { filled }) }, ['unclear_kind']);
   }
   const { fieldId, value } = change;
   // Repetido sobre otra lectura, puede tocar una fila que ahora es del otro lado.
@@ -126,6 +135,7 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
     ...r,
     pendingOptions: r.pendingOptions.filter((p) => p.fieldId !== fieldId),
     draft: { ...r.draft, values: value === null ? values : { ...values, [fieldId]: value } },
+    ...(ofAnother(r, fieldId, value, fields) ? { match: null } : {}),
     ...(filled === undefined ? {} : { filled }),
   };
 }

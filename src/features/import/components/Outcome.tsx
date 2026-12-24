@@ -1,5 +1,5 @@
 import { Undo2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCurrency, usePushToast, useWorkspaceId } from '../../../app/data/hooks';
@@ -7,9 +7,10 @@ import { useReversible } from '../../../app/data/useReversible';
 import { useMoment } from '../../../app/moments';
 import { entityPath } from '../../../app/registry/entities';
 import { useGo } from '../../../app/registry/navigation';
-import type { ExpectedMatch, Id, ImportResult } from '../../../core';
+import type { ImportResult } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, DoneMark, InOut, List, ListItem, Stamp } from '../../../ui';
+import { linkExpected, type ExpectedPayment, type Linked } from '../logic';
 
 export interface Brought {
   result: ImportResult;
@@ -18,7 +19,7 @@ export interface Brought {
   /** Lo que la revisión dijo que no entraba, también totales y líneas ilegibles. */
   leftOut: number;
   /** Pagos de lo que ya se esperaba: un fijo o una deuda. Se enlazan si se acepta. */
-  expected: ReadonlyArray<{ transactionId: Id; match: ExpectedMatch }>;
+  expected: readonly ExpectedPayment[];
 }
 
 /** Cómo terminó. El sello solo sale si el archivo y el libro suman lo mismo. */
@@ -31,10 +32,9 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
   const reversible = useReversible();
   const pushToast = usePushToast();
   const [busy, setBusy] = useState<'undo' | 'link' | null>(null);
-  const [linked, setLinked] = useState(false);
-  /** Las acciones que marcaron un fijo como pagado: al deshacer hay que volver a pedirlo, y anular no basta. */
-  const marks = useRef<Id[]>([]);
+  const [linked, setLinked] = useState<Linked>(new Map());
   const { result, expected } = brought;
+  const waiting = expected.filter((e) => !linked.has(e.transactionId));
   const play = useMoment('import_done', result.batchId, { spoken: true }) === 'play';
   const matches = result.check?.matches === true;
   const title = t('import.done.title', { n: result.imported });
@@ -42,38 +42,30 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
   const undo = async () => {
     setBusy('undo');
     const done = await reversible(async () => {
-      const marked = marks.current;
-      for (const id of marked) await cuadra.schedules.undo(id);
+      const paid = expected.filter((e) => e.match.as === 'schedule' && linked.has(e.transactionId));
+      for (const { transactionId } of paid) {
+        const action = linked.get(transactionId);
+        if (action != null) await cuadra.schedules.undo(action);
+      }
       await cuadra.batches.void(result.batchId);
       return async () => {
         await cuadra.batches.restore(result.batchId);
-        if (marked.length > 0) await mark('schedule');
+        // Anular el lote ya devolvió la deuda a su saldo, y restaurarlo la vuelve a abonar: solo faltan los fijos.
+        const [error] = await linkExpected(cuadra, paid, new Map());
+        if (error !== undefined) throw error;
       };
     }, { key: 'import.undone', params: { n: result.imported } });
     setBusy(null);
     if (done) onAgain();
   };
-  // Anular el lote ya devuelve la deuda a su saldo, y restaurarlo la vuelve a abonar.
-  const mark = async (as: ExpectedMatch['as'] | 'all') => {
-    marks.current = [];
-    for (const { transactionId, match } of expected) {
-      if (match.as === 'schedule') {
-        const { auditActionId } = await cuadra.schedules.link(match.scheduleId, match.dueDate, transactionId);
-        if (auditActionId !== null) marks.current.push(auditActionId);
-      }
-      if (match.as === 'debt' && as === 'all') await cuadra.debts.addPayment(match.debtId, { transactionId });
-    }
-  };
   // No hace falta otro «Deshacer»: el de lo traído deja el fijo pendiente y la deuda como estaba.
   const link = async () => {
     setBusy('link');
-    try {
-      await mark('all');
-      setLinked(true);
-      pushToast({ message: 'import.expected.done', params: { n: expected.length } });
-    } catch (error) {
-      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
-    }
+    const now: Linked = new Map(linked);
+    const [error] = await linkExpected(cuadra, expected, now);
+    setLinked(now);
+    if (error === undefined) pushToast({ message: 'import.expected.done', params: { n: expected.length } });
+    else pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     setBusy(null);
   };
 
@@ -89,13 +81,13 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
         </div>
       </div>
       <InOut inMinor={brought.inMinor} outMinor={brought.outMinor} currency={currency} />
-      {expected.length === 0 || linked ? null : (
+      {waiting.length === 0 ? null : (
         <List>
           <ListItem
-            title={t('import.expected', { n: expected.length })}
-            meta={[...new Set(expected.map(({ match }) => (match.as === 'schedule' ? match.description : match.name)))].join(', ')}
+            title={t('import.expected', { n: waiting.length })}
+            meta={[...new Set(waiting.map(({ match }) => (match.as === 'schedule' ? match.description : match.name)))].join(', ')}
             control={
-              <Button size="sm" loading={busy === 'link'} onClick={() => void link()}>
+              <Button size="sm" loading={busy === 'link'} disabled={busy === 'undo'} onClick={() => void link()}>
                 {t('import.expected.link')}
               </Button>
             }
@@ -106,10 +98,11 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
         <Button variant="primary" size="lg" onClick={() => go(entityPath(ws, 'batch', result.batchId) ?? `/e/${ws}/movimientos`)}>
           {t('import.done.open')}
         </Button>
-        <Button size="lg" icon={Undo2} loading={busy === 'undo'} onClick={() => void undo()}>
+        {/* Deshacer a mitad de enlazar dejaría pagado un fijo sin su movimiento. */}
+        <Button size="lg" icon={Undo2} loading={busy === 'undo'} disabled={busy === 'link'} onClick={() => void undo()}>
           {t('import.done.undo')}
         </Button>
-        <Button size="lg" variant="ghost" onClick={onAgain}>
+        <Button size="lg" variant="ghost" disabled={busy !== null} onClick={onAgain}>
           {t('import.done.another')}
         </Button>
       </div>

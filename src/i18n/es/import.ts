@@ -116,6 +116,7 @@ export default {
   'import.why.said': 'Lo dice el archivo',
   'import.unread.title': 'No se trae',
   'import.kind': 'Entró o salió',
+  'import.kind.of': 'Entró o salió de {account}',
   'import.kind.income': 'Entró',
   'import.kind.expense': 'Salió',
   'import.date': 'Fecha',

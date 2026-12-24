@@ -100,4 +100,28 @@ describe('nativeShell', () => {
     expect(seen[3]).toBe('big');
     expect(bridge.dropSharedFile).toHaveBeenCalledTimes(4);
   });
+
+  it('otro archivo compartido a media lectura espera su turno: ninguno sale mezclado', async () => {
+    const target = new EventTarget();
+    // Como en Android: una sola copia en disco, que se pisa al pedir la siguiente.
+    const waiting = ['AAAAAA'];
+    let copy = '';
+    const bridge = {
+      setBars: vi.fn(), takeSharedText: () => '', print: vi.fn(), haptic: vi.fn(),
+      takeSharedFile: () => {
+        const text = waiting.shift();
+        if (text === undefined) return '';
+        copy = text;
+        return JSON.stringify({ name: `${text[0]}.csv`, type: 'text/csv', size: text.length });
+      },
+      readSharedFile: (offset: number) => btoa(copy.slice(offset, offset + 2)),
+      dropSharedFile: () => void (copy = ''),
+    };
+    const seen: string[] = [];
+    createNativeShell({ bridge, target, app: fakeApp().load }).onSharedFile((file) => void (file as File).text().then((text) => seen.push(text)));
+    await Promise.resolve();
+    waiting.push('BBBBBB');
+    target.dispatchEvent(new Event(SHARED_EVENT));
+    await vi.waitFor(() => expect(seen).toEqual(['AAAAAA', 'BBBBBB']));
+  });
 });

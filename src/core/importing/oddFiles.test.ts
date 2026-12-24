@@ -368,6 +368,23 @@ describe('una transferencia vista desde los dos lados', () => {
   ])('%s', async (_, second, date, want) => {
     expect((await read(file(second, date))).rows.map((r) => r.issues)).toEqual(want);
   });
+
+  it('lo mismo a otra cuenta no está repetido; a la misma, sí', async () => {
+    await seedAccount(h, ws, { name: 'Ahorro' });
+    const to = (...names: string[]) => read(imp().parse(`Fecha,Concepto,Monto,Cuenta,Cuenta destino\n${names.map((n) => `01/06/2026,Traspaso,-500,Banco,${n}\n`).join('')}`));
+    const first = await to('Caja');
+    await imp().commit(ws, cash, first, { include: [0], fileName: 'uno.csv' });
+    const again = await to('Caja', 'Ahorro');
+    expect(again.rows.map((r) => [r.status, r.issues])).toEqual([['duplicate', []], ['ok', []]]);
+    await imp().commit(ws, cash, again, { include: [1], fileName: 'dos.csv' });
+    expect(await Promise.all([bank, cash].map((id) => balanceOf(h.driver, id)))).toEqual([-100_000, 50_000]);
+  });
+
+  it('el movimiento de la cuenta, visto sin decir a dónde fue, sigue siendo el mismo', async () => {
+    await imp().commit(ws, cash, await read(file('-500,Banco,Caja', '09/06/2026')), { include: [0], fileName: 'uno.csv' });
+    const alone = await read(imp().parse('Fecha,Concepto,Monto,Cuenta\n01/06/2026,Envío a caja,-500,Banco\n'));
+    expect(alone.rows.map((r) => r.status)).toEqual(['duplicate']);
+  });
 });
 
 describe('fechas y pegados', () => {
@@ -542,6 +559,17 @@ describe('el mismo archivo dos veces', () => {
     expect(p.earlier).toMatchObject({ batchId: first.batchId, label: 'junio.csv' });
     expect(p.rows.map((r) => [r.status, r.duplicateOf?.transactionId])).toEqual(first.rows.map((r) => ['duplicate', r.transactionId]));
     expect(p.totals.count).toBe(0);
+  });
+
+  it('a otra cuenta entra entero, y a cada una una sola vez', async () => {
+    await bring(csv(latin1(FILE)));
+    const raw = csv(latin1(FILE));
+    const mapping = imp().suggestMapping(raw, await h.cuadra.fields.list(ws)) as ColumnMapping;
+    const into = (account: string) => imp().preview(ws, account, raw, mapping);
+    const p = await into(bank);
+    expect(p.rows.map((r) => r.status)).toEqual(['ok', 'ok', 'ok']);
+    await imp().commit(ws, bank, p, { include: [0, 1, 2], fileName: 'junio.csv', mapping });
+    for (const account of [cash, bank]) expect((await into(account)).rows.map((r) => r.status)).toEqual(['duplicate', 'duplicate', 'duplicate']);
   });
 
   it('deshecho, vuelve a entrar; y las categorías que creó se van con él', async () => {

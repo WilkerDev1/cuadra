@@ -217,6 +217,7 @@ export async function readFile(ctx: ReadContext, file: File): Promise<ReadResult
       if (book !== null) return book;
     }
     if (file.size > MAX_IMPORT_BYTES) return { ok: false, reason: 'tooBig' };
+    if (zip && !workbook) return { ok: false, reason: 'unsupported' };
     if (zip) return pickSheet(ctx, filledSheets(await readWorkbook(file)), file, file.name);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { text } = ctx.cuadra.importCsv.decode(bytes);

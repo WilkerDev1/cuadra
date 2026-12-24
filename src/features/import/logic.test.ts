@@ -5,12 +5,13 @@ import { mkdtemp, readFile as readDisk, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sheetsToXlsxBlob } from '../../app/data/sheets';
-import { reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
+import { entryTypes, reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import importTexts from '../../i18n/es/import';
+import { seedAccount, seedWorkspace } from '../../core/services/movements.testkit';
 import { issueKey } from './components/Rows';
 import { feature } from './index';
-import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Reading, type Target } from './logic';
+import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
@@ -52,7 +53,21 @@ describe('qué es cada columna', () => {
   it('dice lo que falta, y sin concepto vale la persona o la categoría', () => {
     expect(mappingFromTargets(['ignore', 'type'], optionsOf({}))).toEqual({ ok: false, missing: ['date', 'amount', 'description'] });
     expect(mappingFromTargets(['date', 'amount', 'type', 'description'], optionsOf({}))).toEqual({ ok: false, missing: ['type_values'] });
+    // Un archivo solo de gastos no tiene entradas que marcar.
+    expect(mappingFromTargets(['date', 'amount', 'type', 'description'], { ...optionsOf({}), inValues: [] })).toMatchObject({ ok: true, mapping: { amount: { inValues: [] } } });
     expect(mappingFromTargets(['date', 'amount', 'field:quien'], optionsOf({}))).toMatchObject({ ok: true, mapping: { description: { column: 2 } } });
+  });
+
+  it('la columna que da el concepto sigue siendo su dato', () => {
+    const mapping: ColumnMapping = {
+      date: { column: 0, format: 'auto' }, amount: { mode: 'signed', column: 1 }, amountLocale: 'auto', description: { column: 3 },
+      fields: { ref: { column: 2 }, cat: { column: 3 } }, createMissingOptions: true,
+    };
+    const targets = targetsFromMapping(4, mapping);
+    expect(targets).toEqual(['date', 'amount', 'field:ref', 'field:cat']);
+    expect(mappingFromTargets(targets, optionsOf(mapping))).toEqual({ ok: true, mapping });
+    // Al dejar de ser un dato, el concepto sale del que queda.
+    expect(mappingFromTargets(assignTarget(targets, 3, 'ignore'), optionsOf(mapping))).toMatchObject({ ok: true, mapping: { description: { column: 2 }, fields: { ref: { column: 2 } } } });
   });
 });
 
@@ -157,6 +172,12 @@ describe('reconocer lo que llega', () => {
   };
   const workspaceId = async () => (await ctx.cuadra.accounts.get(ctx.accountId)).workspaceId;
   const inBook = async () => (await ctx.cuadra.queries.listTransactions(await workspaceId(), { filter: {} })).items.map((t) => [t.accountId, t.description]).sort();
+
+  it('una columna Tipo sin ninguna entrada se lee sin preguntar', async () => {
+    const source = await tableOf('gastos.csv', 'Fecha,Concepto,Tipo,Monto\n01/06/2026,Pan,Gasto,40\n02/06/2026,Luz,Gasto,60\n');
+    expect(mappingOf(source).amount).toMatchObject({ mode: 'with_type', inValues: [] });
+    expect([entryTypes(source.raw, 2), entryTypes(source.raw, 1)]).toEqual([[], null]);
+  });
 
   it.each([
     ['con contraseña', 'cuentas.xlsx', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'password'],
@@ -458,6 +479,7 @@ describe('reconocer lo que llega', () => {
     const saved = new File([blob], 'cuadra.zip');
     expect(await readFile(ctx, saved)).toEqual({ ok: false, book: saved, review: false });
     expect(await readFile(ctx, file('recibo.jpg', 'x', 'image/jpeg'))).toEqual({ ok: false, reason: 'image' });
+    expect(await readFile(ctx, file('fotos.zip', new Uint8Array([0x50, 0x4b, 3, 4, ...new Array<number>(40).fill(0)])))).toEqual({ ok: false, reason: 'unsupported' });
     expect(await readFile(ctx, file('informe.pdf', '%PDF-1.7 …'))).toEqual({ ok: false, reason: 'unsupported' });
     expect(await readFile(ctx, file('viejo.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])))).toEqual({ ok: false, reason: 'xls' });
   });
@@ -466,4 +488,31 @@ describe('reconocer lo que llega', () => {
 it('con los montos escondidos, los del archivo también', () => {
   expect(['1,800.00', '-50', 'RD$ 300', '(1.200,50)', '02/05/2026', 'Flete 20'].map((c) => shownCell(c, '•••'))).toEqual(['•••', '•••', '•••', '•••', '02/05/2026', 'Flete 20']);
   expect(shownCell('50', null)).toBe('50');
+});
+
+it('enlazar lo esperado: uno que no se puede no frena a los demás, se reintenta solo lo que falta y todo se puede soltar', async () => {
+  const h = await createTestCuadra(); // hoy: 2026-06-15
+  const { schedules, debts, transactions } = h.cuadra;
+  const ws = await seedWorkspace(h);
+  const accountId = await seedAccount(h, ws, { name: 'Caja' });
+  const fixed = async (description: string) => (await schedules.create({ workspaceId: ws, kind: 'expense', accountId, amountMinor: 5_000, description, rule: { freq: 'month', startDate: '2026-06-05' } })).value.id;
+  const paid = async (kind: 'income' | 'expense') => (await transactions.create({ accountId, kind, amountMinor: 5_000, date: '2026-06-05', description: 'Pago' })).value.id;
+  const [light, water] = [await fixed('Luz'), await fixed('Agua')];
+  const debt = (await debts.create({ workspaceId: ws, side: 'owe', name: 'Horno', initial: { amountMinor: 20_000, date: '2026-05-01' } })).value.id;
+  const schedule = (scheduleId: string) => ({ as: 'schedule', scheduleId, dueDate: '2026-06-05' }) as never;
+  const expected = [
+    { transactionId: await paid('expense'), match: schedule(light) },
+    { transactionId: await paid('income'), match: schedule(water) }, // al revisar se dijo que entró
+    { transactionId: await paid('expense'), match: { as: 'debt', debtId: debt } as never },
+  ];
+  const linked: Linked = new Map();
+  expect(await linkExpected(h.cuadra, expected, linked)).toMatchObject([{ code: 'link_mismatch' }]);
+  expect([...linked.keys()]).toEqual([expected[0]!.transactionId, expected[2]!.transactionId]);
+  const action = linked.get(expected[0]!.transactionId);
+  expect(await linkExpected(h.cuadra, expected, linked)).toHaveLength(1);
+  expect(linked.get(expected[0]!.transactionId)).toBe(action);
+  expect((await debts.get(debt)).balanceMinor).toBe(15_000); // un solo abono
+  await schedules.undo(action!);
+  expect((await schedules.get(light)).occurrences.filter((o) => o.status === 'posted')).toEqual([]);
+  await h.driver.close();
 });
