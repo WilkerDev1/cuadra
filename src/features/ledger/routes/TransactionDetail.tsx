@@ -16,6 +16,7 @@ import { ChangeHistory, useChangeContext } from '../../../app/record/ChangeHisto
 import { Receipts, useAttach, useFileDrop } from '../../../app/record/Receipts';
 import { useRelations } from '../../../app/record/relations';
 import { SameReceipt } from '../../../app/record/SameReceipt';
+import { useBackMovement } from '../../../app/record/useBackMovement';
 import { entityPath } from '../../../app/registry/entities';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
@@ -64,7 +65,8 @@ function Movement({ tx }: { tx: Transaction }) {
   const { askVoid, voidDialog } = useVoid();
   const restore = useCuadraMutation((c, id: string) => c.transactions.restore(id), { successToast: 'ledger.toast.restored', undo: (c, x) => c.transactions.void(x.id) });
   const { attach, busy } = useAttach();
-  const add = (files: File[]) => void attach(tx.id, files);
+  const backWith = useBackMovement();
+  const add = (files: File[]) => void attach(tx.id, files).then(() => backWith(tx.id, files));
   const voided = tx.status === 'voided';
   const { over, drop } = useFileDrop(add, !voided);
   const noticeText = useNoticeText();

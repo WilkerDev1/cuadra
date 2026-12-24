@@ -139,6 +139,12 @@ export default {
   'common.receipt.next': 'Siguiente',
   'common.receipt.position': '{n} de {total}',
   'common.receipt.missing': 'No se pudo abrir este archivo.',
+  'common.ecf.put': 'Factura {number} puesta de comprobante',
+  'common.ecf.other': 'La factura {number} de la foto es de {amount}, no de lo anotado.',
+  'common.ecf.putAnyway': 'Ponerla igual',
+  'common.ecf.known': 'La factura {number} ya está en otro movimiento.',
+  'common.ecf.see': 'Verla',
+  'common.ecf.offline': 'El lector de QR se descarga la primera vez, y ahora no hay conexión. Copia los datos mirando la foto.',
 
   'common.related.title': 'Relacionado',
   'common.related.number': 'n.º {n}',

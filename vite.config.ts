@@ -46,6 +46,13 @@ function firstScreenChunks(bundle: NonNullable<IndexHtmlTransformContext['bundle
 }
 
 /**
+ * Lectores que solo hacen falta con un PDF o una foto en la mano: 2,8 MB (1 MB comprimidos) que mucha gente no usa nunca.
+ * Fuera de lo que la app instalada se descarga de entrada; se guardan la primera vez que se abre su pantalla
+ * (src/app/data/readers.ts), y desde ahí valen sin conexión.
+ */
+const READERS = /\/assets\/(lector-pdf|pdf\.worker|qr\.worker|zxing_reader)-[\w-]+\.(js|wasm)$/;
+
+/**
  * Arranque sin cascada: el worker de SQLite y su .wasm se piden desde el HTML, a la vez que el bloque principal, en
  * lugar de esperar a que este se ejecute y cree el worker. Y la CSP de arriba.
  */
@@ -133,10 +140,11 @@ export default defineConfig({
               {
                 name: 'archivos',
                 accept: [
+                  'image/*', 'application/pdf',
                   'text/csv', 'text/comma-separated-values', 'text/tab-separated-values', 'text/plain', 'text/xml',
                   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
                   'application/json', 'application/zip', 'application/xml', 'application/x-ofx', 'application/octet-stream',
-                  '.csv', '.tsv', '.txt', '.xlsx', '.ofx', '.qfx', '.qif', '.sta', '.mt940', '.xml', '.json', '.zip', '.cuadra',
+                  '.pdf', '.csv', '.tsv', '.txt', '.xlsx', '.ofx', '.qfx', '.qif', '.sta', '.mt940', '.xml', '.json', '.zip', '.cuadra',
                 ],
               },
             ],
@@ -164,7 +172,8 @@ export default defineConfig({
         // sqlite-wasm emite su worker1 y el proxy del VFS "opfs"; Cuadra usa su propio worker con
         // opfs-sahpool, así que no hacen falta sin conexión.
         // Los juegos vietnamita y aborigen de la fuente nunca se descargan para texto en español (unicode-range).
-        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*'],
+        globIgnores: ['compartir-sw.js', '**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*', '**/lector-pdf-*', '**/pdf.worker-*', '**/qr.worker-*', '**/zxing_reader-*'],
+        runtimeCaching: [{ urlPattern: READERS, handler: 'CacheFirst', options: { cacheName: 'cuadra-lectores', expiration: { maxEntries: 8 } } }],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         importScripts: ['compartir-sw.js'],
         navigateFallback: 'index.html',
@@ -189,6 +198,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
+            { name: 'lector-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/, priority: 20 },
             // Los libros de ejemplo quedan fuera: solo se piden al cargar uno (src/core/services/demo.ts).
             { name: 'core', test: /src[\\/]core[\\/](?!demo[\\/](?!plan|profiles))|node_modules[\\/]papaparse[\\/]/, priority: 10 },
           ],

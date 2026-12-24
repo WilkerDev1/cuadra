@@ -1,4 +1,5 @@
 // Campos dinámicos del formulario (los cinco tipos) desde `useFormSchema`. Las listas buscan y crean en el sitio.
+import type { ReactNode } from 'react';
 import { OptionPicker } from '../../../app/data/pickers';
 import type { Field as FieldDef, FieldOption, FieldValue, FieldValues, Id } from '../../../core';
 import { useT } from '../../../i18n';
@@ -18,9 +19,11 @@ export interface FieldsPanelProps {
   missing?: ReadonlySet<Id>;
   /** Campos que rellenó la costumbre, y no la persona. */
   usual?: ReadonlySet<Id>;
+  /** Lo que va a la derecha de un rótulo y debajo de su valor, si hay algo que decir de ese campo. */
+  notes?: (fieldId: Id) => { aside?: ReactNode; help?: string };
 }
 
-export function FieldsPanel({ fields, values, onChange, today, kind, exclude, missing, usual }: FieldsPanelProps) {
+export function FieldsPanel({ fields, values, onChange, today, kind, exclude, missing, usual, notes }: FieldsPanelProps) {
   const t = useT('capture');
   const shown = fields.filter((f) => f.active && exclude?.has(f.id) !== true);
   if (shown.length === 0) return null;
@@ -28,7 +31,7 @@ export function FieldsPanel({ fields, values, onChange, today, kind, exclude, mi
     <div className="cap-fields">
       {shown.map((f) => {
         const value = values[f.id];
-        const note = { ...(missing?.has(f.id) === true ? { error: t('fields.missing') } : {}), ...(usual?.has(f.id) === true ? { help: t('fill.usual') } : {}) };
+        const note = { ...notes?.(f.id), ...(missing?.has(f.id) === true ? { error: t('fields.missing') } : {}), ...(usual?.has(f.id) === true ? { help: t('fill.usual') } : {}) };
         return (
           <div key={f.id} data-part={`field:${f.id}`}>
             {f.type === 'list' ? (

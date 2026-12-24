@@ -36,6 +36,8 @@ export interface AmountEntryProps {
   autoFocus?: boolean;
   /** Pide enfocar el monto (tras «Guardar y otro»). Cambia el número para volver a enfocar. */
   focusSignal?: number;
+  /** Escritorio: a la derecha del rótulo del monto. */
+  aside?: ReactNode;
 }
 
 export function AmountEntry(props: AmountEntryProps) {
@@ -73,7 +75,7 @@ function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabe
   );
 }
 
-function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, children, autoFocus, focusSignal }: AmountEntryProps) {
+function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, children, autoFocus, focusSignal, aside }: AmountEntryProps) {
   const t = useT('capture');
   const currency = useCurrency();
   const locale = getLocale();
@@ -124,7 +126,7 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
   const message = parsed.status === 'invalid' ? t('amount.invalid') : t('amount.zero');
   return (
     <div className="cap-form" onKeyDown={onKey}>
-      <Field id={inputId} label={t('amount.label')} {...(invalid ? { error: message } : {})}>
+      <Field id={inputId} label={t('amount.label')} aside={aside} {...(invalid ? { error: message } : {})}>
         <Input
           ref={inputRef}
           className="cap-form__amount num"

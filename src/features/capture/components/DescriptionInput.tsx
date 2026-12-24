@@ -1,5 +1,5 @@
 // Concepto con sugerencias de conceptos recientes (`transactions.suggestDescriptions`) como chips debajo.
-import { forwardRef, useState } from 'react';
+import { forwardRef, useState, type ReactNode } from 'react';
 import { useT } from '../../../i18n';
 import { Chip, Field, Input } from '../../../ui';
 import type { DescriptionSuggestion } from '../../../core';
@@ -14,6 +14,7 @@ export interface DescriptionInputProps {
   label?: string;
   placeholder?: string;
   error?: string | null;
+  aside?: ReactNode;
   /** Enter: en móvil devuelve el teclado propio. */
   onDone?: () => void;
   onFocusChange?: (focused: boolean) => void;
@@ -25,7 +26,7 @@ export interface DescriptionInputProps {
 }
 
 export const DescriptionInput = forwardRef<HTMLInputElement, DescriptionInputProps>(function DescriptionInput(
-  { value, onChange, onPick, kind, label, placeholder, error, onDone, onFocusChange, suggestWhenIdle = true },
+  { value, onChange, onPick, kind, label, placeholder, error, aside, onDone, onFocusChange, suggestWhenIdle = true },
   ref,
 ) {
   const t = useT('capture');
@@ -50,7 +51,7 @@ export const DescriptionInput = forwardRef<HTMLInputElement, DescriptionInputPro
         onFocusChange?.(false);
       }}
     >
-      <Field label={label ?? t('description.label')} {...(error === null || error === undefined ? {} : { error })}>
+      <Field label={label ?? t('description.label')} aside={aside} {...(error === null || error === undefined ? {} : { error })}>
         <Input
           ref={ref}
           value={value}

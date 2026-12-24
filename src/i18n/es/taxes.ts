@@ -162,8 +162,7 @@ export default {
   'taxes.fix.again': 'Verlas ahora',
   'taxes.fix.see': 'Ver {name}',
   'taxes.fix.close': 'Cerrar',
-  'taxes.ecf.pick': 'Elegir el XML',
-  'taxes.ecf.pickBoth': 'Elegir el XML o la foto del QR',
+  'taxes.ecf.pick': 'Elegir el XML o la foto del QR',
   'taxes.ecf.noQr': 'En esa foto no se ve un QR. Prueba más cerca y con luz.',
   'taxes.ecf.other': 'El total no es el que anotaste: mira que sea este papel.',
 

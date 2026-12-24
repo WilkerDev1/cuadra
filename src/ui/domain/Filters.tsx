@@ -35,11 +35,13 @@ export interface FieldInputProps {
   uses?: ReadonlyMap<string, number>;
   error?: ReactNode;
   help?: ReactNode;
+  /** A la derecha del rótulo: de dónde salió, o que falta. */
+  aside?: ReactNode;
 }
 
 /** Renderiza un campo personalizable según su tipo: texto, número, fecha, lista (con búsqueda) o sí/no. */
-export function FieldInput({ field, value, onChange, today, onCreateOption, uses, error, help }: FieldInputProps) {
-  const common = { ...(error === undefined ? {} : { error }), ...(help === undefined ? {} : { help }) };
+export function FieldInput({ field, value, onChange, today, onCreateOption, uses, error, help, aside }: FieldInputProps) {
+  const common = { ...(error === undefined ? {} : { error }), ...(help === undefined ? {} : { help }), ...(aside === undefined ? {} : { aside }) };
   switch (field.type) {
     case 'text':
       return (

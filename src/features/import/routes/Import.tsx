@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { keepPdfReader } from '../../../app/data/pdf';
 import { AccountPicker } from '../../../app/data/pickers';
 import { importDone, playMoment } from '../../../app/moments';
 import { entityPath } from '../../../app/registry/entities';
@@ -178,6 +179,9 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     if (asks && isDomainError(reason)) setFailure(null);
     setOpening(false);
   };
+
+  // Un estado de cuenta en PDF se trae más de una vez al mes, y no siempre hay conexión.
+  useEffect(keepPdfReader, []);
 
   // Lo que se compartió con Cuadra espera aquí desde antes de abrir esta pantalla.
   useEffect(() => {

@@ -4,6 +4,8 @@
 // La compilación «legacy» no es por navegadores viejos: la moderna usa funciones que el WebView de Android aún no trae.
 import { fileInvalid, hasText, type PdfText } from '../../core';
 import type { PDFDocumentLoadingTask, PDFWorker } from 'pdfjs-dist';
+import workerUrl from './pdf.worker.ts?worker&url';
+import { keepForLater } from './readers';
 
 /** Un extracto de un año no llega; más es un libro escaneado o un archivo hecho para colgar. */
 export const MAX_PDF_PAGES = 400;
@@ -11,10 +13,15 @@ export const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 type PdfJs = typeof import('pdfjs-dist');
 
+/** Deja el lector en el aparato, para que el primer PDF se abra también sin conexión. */
+export const keepPdfReader = (): void => keepForLater('pdf', async () => {
+  await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), fetch(workerUrl)]);
+});
+
 async function openWorker(lib: PdfJs): Promise<{ worker: PDFWorker; port: Worker } | null> {
   if (typeof Worker === 'undefined') return null;
   // Un `Worker` nuestro y no el que pdf.js haría de un blob: la CSP solo admite los archivos de la propia app.
-  const port = new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' });
+  const port = new Worker(workerUrl, { type: 'module' });
   return { worker: lib.PDFWorker.create({ port }), port };
 }
 

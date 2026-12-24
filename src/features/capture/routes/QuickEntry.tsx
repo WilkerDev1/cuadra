@@ -10,7 +10,8 @@ import { useAccounts, useAuth, useFormSchema, useTransaction, useWorkspaceId } f
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { linesOfDraft } from '../../../app/record/split';
-import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
+import { forgetFile, peekFile } from '../../../app/state/openedFile';
+import { clearSharedText, isPhoto, peekSharedText } from '../../../app/state/sharedText';
 import type { Transaction } from '../../../core';
 import { EntryForm } from '../components/EntryForm';
 import { OpeningForm } from '../components/OpeningForm';
@@ -54,7 +55,13 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
   // Lo que trae otra pantalla o comparte otra app. Lo compartido se olvida cuando ya se leyó, no antes.
   const [delivered] = useState(() => peekInbox(ws, 'entry'));
   const [incoming] = useState(() => (delivered === null ? (peekSharedText() ?? text) : null));
+  // Una foto compartida, o el papel que Traer no pudo leer.
+  const [file] = useState(() => {
+    const left = peekFile();
+    return left !== null && (isPhoto(left) || left.type === 'application/pdf' || /\.pdf$/i.test(left.name)) ? left : null;
+  });
   useEffect(() => clearInbox(delivered), [delivered]);
+  useEffect(() => forgetFile(file), [file]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
   if (accounts.isPending || defaults.isPending) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
@@ -67,7 +74,7 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
       key={textMode ? 'texto' : 'campos'}
       initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
       accountSaid={params.accountId === accountId}
-      quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, open: textMode }}
+      quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, file, open: textMode }}
     />
   );
 }

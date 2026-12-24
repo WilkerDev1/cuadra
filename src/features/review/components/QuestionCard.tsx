@@ -10,6 +10,7 @@ import { TX_TABLES } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
+import { useBackMovement } from '../../../app/record/useBackMovement';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
@@ -47,6 +48,7 @@ export function QuestionCard({ question: q, book, currency, onDone }: { question
   const go = useGo();
   const cuadra = useCuadra();
   const toast = usePushToast();
+  const backWith = useBackMovement();
   const titleId = useId();
   const [open, setOpen] = useState<'none' | 'other' | 'text'>('none');
   const [missing, setMissing] = useState(false);
@@ -66,6 +68,7 @@ export function QuestionCard({ question: q, book, currency, onDone }: { question
     setSending(true);
     try {
       await cuadra.attachments.add(first.id, [await prepareAttachment(file)]);
+      void backWith(first.id, [file]);
       reply({ text: t('review.questions.photoAnswer') });
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });

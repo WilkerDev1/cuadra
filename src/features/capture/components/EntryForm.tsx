@@ -2,10 +2,10 @@
 // vista y con cómo quitarlo (`logic/propose`). Móvil: teclado propio; tocar la cuenta, la fecha, «Otra» o «Más campos» pone
 // su panel en el sitio de las teclas. Escritorio: una columna de campos, con Ctrl+Enter / Ctrl+Mayús+Enter.
 import { CalendarDays, Search, SlidersHorizontal, Split } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useAuth, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useFormSchema, usePushToast, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -17,7 +17,9 @@ import { TaxChips } from '../../../app/record/TaxChips';
 import { useModule } from '../../../app/registry/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
-import { addDays, electronicExempts, isOpenAccount, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { backWithEcf } from '../../../app/record/ecfPhoto';
+import { useCuadra } from '../../../app/data/CuadraProvider';
+import { addDays, electronicExempts, formatTaxId, isOpenAccount, type EcfReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AccountChip, Button, Chip, Field, Segmented, Textarea, cx, evaluateExpression, type SegmentedOption } from '../../../ui';
@@ -39,6 +41,7 @@ import {
   type EntryState,
 } from '../logic/entry';
 import { exprFromMinor } from '../logic/amount';
+import { fillInvoice, invoiceMarks, NO_MARKS, type PaperPart } from '../logic/invoice';
 import { propose, type ProposedPart } from '../logic/propose';
 import { fillEntry, unfill, type QuickPart, type Reading } from '../logic/quick';
 import { AmountEntry } from './AmountEntry';
@@ -46,9 +49,11 @@ import { DateGroup } from './DateGroup';
 import { DescriptionInput } from './DescriptionInput';
 import { FieldsPanel } from './FieldsPanel';
 import { focusPart } from './focusPart';
+import { PaperMark, PhotoBeside } from './PhotoBeside';
 import { QuickText } from './QuickText';
 import { MiniTape, type TapeLine } from './Tape';
 import { SoftWarnings } from './SoftWarnings';
+import { usePhotoInvoice } from './usePhotoInvoice';
 import { useTransferTax } from './useTransferTax';
 
 type Panel = 'account' | 'date' | 'category' | 'fields' | 'split' | null;
@@ -74,6 +79,8 @@ export interface EntryQuick {
   onIncomingRead: () => void;
   /** Leído en otra pantalla (una salida pegada en Transferencia). */
   reading: Reading | null;
+  /** Un archivo que llegó de fuera: la foto de una factura, casi siempre. */
+  file: File | null;
   /** Abrir con el campo de texto enfocado. */
   open: boolean;
 }
@@ -103,7 +110,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const [accountSaid, setAccountSaid] = useState(asked || said.accountId !== initial.accountId);
   const [declined, setDeclined] = useState<ReadonlySet<ProposedPart>>(NOTHING);
   const [lines, setLines] = useState<readonly PartLine[] | null>(parts ?? null);
-  const [files, setFiles] = useState<readonly File[]>([]);
+  const [files, setFiles] = useState<readonly File[]>(() => (quick?.file == null ? [] : [quick.file]));
   /** El formulario antes y después de la última lectura, para poder quitarla. */
   const filledBy = useRef(reading === null ? null : { before: initial, after: said });
   const [quickOpen, setQuickOpen] = useState(takesText && quick !== undefined && (quick.open || quick.incoming !== null));
@@ -127,6 +134,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const [focusSignal, setFocusSignal] = useState(0);
   // `busy` llega un render tarde: dos toques seguidos anotaban el movimiento dos veces.
   const saving = useRef(false);
+  const cuadra = useCuadra();
+  const pushToast = usePushToast();
   const [, saveLastAccount] = useWorkspaceSetting('capture.lastAccountId');
   const { attach } = useAttach();
 
@@ -134,21 +143,24 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const fields = useMemo(() => (lent ? lentFields(schema.data?.fields ?? []) : (schema.data?.fields ?? [])), [schema.data, lent]);
   const category = categoryField(fields);
   const taxesOn = useModule('taxes');
+  /** Sin la fecha del papel, lo que depende del día se calcula con hoy. No se guarda así: antes hay que ponerla. */
+  const day = said.date === '' ? today : said.date;
   const ctx = useFillContext(quick !== undefined);
   // Con un comprobante electrónico escrito, la retención de siempre del 30 % ya no se propone (Norma 02-26).
   const referenceId = fields.find((f) => f.role === 'reference')?.id;
+  const contactId = fields.find((f) => f.role === 'contact')?.id;
   const typed = referenceId === undefined ? undefined : said.values[referenceId];
   const voucher = typed?.type === 'text' ? typed.value : '';
   const allTaxes = useCuadraQuery({ ...queryDefs.allTaxes(ws), enabled: taxesOn }).data;
   const unwanted = useMemo(
-    () => (electronicExempts(voucher.trim().toUpperCase(), said.date) ? new Set((allTaxes ?? []).filter((x) => x.key === 'ret_itbis_30').map((x) => x.id)) : undefined),
-    [allTaxes, voucher, said.date],
+    () => (electronicExempts(voucher.trim().toUpperCase(), day) ? new Set((allTaxes ?? []).filter((x) => x.key === 'ret_itbis_30').map((x) => x.id)) : undefined),
+    [allTaxes, voucher, day],
   );
   const proposal = useMemo(
-    () => propose(said, { ctx: quick === undefined ? undefined : ctx, fields: lines === null ? fields : fields.filter((f) => f.id !== category?.id), accountSaid, declined, taxes: taxesOn, ...(unwanted === undefined ? {} : { drop: unwanted }) }),
-    [said, ctx, quick, fields, lines, category, accountSaid, declined, taxesOn, unwanted],
+    () => propose({ ...said, date: day }, { ctx: quick === undefined ? undefined : ctx, fields: lines === null ? fields : fields.filter((f) => f.id !== category?.id), accountSaid, declined, taxes: taxesOn, ...(unwanted === undefined ? {} : { drop: unwanted }) }),
+    [said, day, ctx, quick, fields, lines, category, accountSaid, declined, taxesOn, unwanted],
   );
-  const { state } = proposal;
+  const state: EntryState = { ...proposal.state, date: said.date };
   const word = tGlobal(`ui.kind.${state.kind}`);
 
   // Editar y cambiar de tipo: el formulario del tipo original dice qué valores dejan de aplicar (se vacían al guardar).
@@ -197,7 +209,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       errorToast: false,
     },
   );
-  const tax = useTransferTax({ enabled: !editing && lines === null, state, minor, fields, account: accounts.find((a) => a.id === state.accountId) });
+  const tax = useTransferTax({ enabled: !editing && lines === null, state: { ...state, date: day }, minor, fields, account: accounts.find((a) => a.id === state.accountId) });
   const busy = create.isPending || createSplit.isPending || update.isPending || tax.busy;
 
   const patch = (next: Partial<EntryState>) => {
@@ -260,6 +272,25 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     },
     [currency.minorDigits, minorOf],
   );
+
+  // ── Factura electrónica leída de su foto ──
+  /** El formulario antes y después de leerla: al quitar la foto se va con ella lo que puso. */
+  const paperBy = useRef<{ before: EntryState; after: EntryState } | null>(null);
+  const putPaper = (reading: EcfReading | null, force = false) => {
+    const last = paperBy.current;
+    const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
+    const after = reading === null || reading.known !== null ? before : fillInvoice(before, reading, { fields, currency, openedOn: baseline.date, force });
+    paperBy.current = after === before ? null : { before, after };
+    setSaid(after);
+    setMinor(minorOf(after.expr));
+    setErrors([]);
+    setSaveError(null);
+  };
+  const invoice = usePhotoInvoice({ files, ready: !editing && schema.data !== undefined, wanted: !editing && currency.code === 'DOP', onReading: putPaper });
+  const paper = invoice.reading !== null && invoice.reading.known === null ? invoice.reading : null;
+  const marks = paper === null ? NO_MARKS : invoiceMarks(state, paper, { fields, currency, taxes: taxesOn });
+  const mark = (part: PaperPart) => (paper === null ? undefined : <PaperMark part={part} marks={marks} />);
+
   /** El nombre y el valor de un campo, tal como se ve. */
   const valueText = (id: Id): { name: string; value: string } => {
     const field = fields.find((f) => f.id === id);
@@ -274,7 +305,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       case 'kind':
         return { name: t('kind.label'), value: word };
       case 'date':
-        return { name: t('date.label'), value: formatDate(state.date) };
+        return { name: t('date.label'), value: state.date === '' ? '' : formatDate(state.date) };
       case 'account':
       case 'to_account':
         return { name: t('account.label'), value: accountName(state.accountId) };
@@ -284,18 +315,18 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         return valueText(part.slice('field:'.length));
     }
   };
-  const goToPart = (part: QuickPart) => {
+  const goToPart = (part: QuickPart | 'taxes') => {
     if (part === 'amount') {
       back();
       return;
     }
-    if (keypad) setPanel(part === 'account' || part === 'date' ? part : part === `field:${category?.id}` ? 'category' : part.startsWith('field:') ? 'fields' : null);
+    if (keypad) setPanel(part === 'account' || part === 'date' ? part : part === `field:${category?.id}` ? 'category' : part === 'taxes' || part.startsWith('field:') ? 'fields' : null);
     requestAnimationFrame(() => focusPart(root.current, part));
   };
   const often = keypad ? frequent(usual, state) : [];
   // En el móvil es un atajo para empezar: con el monto puesto, su sitio es de las teclas.
   const quickView =
-    quick === undefined || !takesText || (keypad && state.expr !== '' && !quickOpen && reading === null) ? null : (
+    quick === undefined || !takesText || (invoice.reading !== null && reading === null) || (keypad && state.expr !== '' && !quickOpen && reading === null) ? null : (
       <QuickText
         key={quickRev}
         form="entry"
@@ -340,6 +371,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     setErrors(errs);
     if (errs.length > 0) {
       if (errs.includes('account')) setPanel('account');
+      else if (errs.includes('date')) goToPart('date');
       else if (missingOf(errs).size > 0) {
         const first = errs.find((e) => e.startsWith('field:')) as QuickPart;
         if (keypad) setPanel(first === `field:${category?.id}` ? 'category' : 'fields');
@@ -374,8 +406,11 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       if (accountSaid) void saveLastAccount(d.accountId).catch(() => undefined);
       // La foto se prepara después: nunca frena el guardado.
       void attach(saved.id, files, { quiet: true });
+      if (paper !== null) backWithPaper(saved.id, paper);
       if (another) {
-        const next = nextEntry(said);
+        // Lo que puso una factura no sirve para la siguiente: su número, el que menos.
+        const next = nextEntry(paperBy.current === null ? said : unfill(said, paperBy.current.before, paperBy.current.after));
+        paperBy.current = null;
         setTape((list) => [...list, { id: saved.id, minor: amount, kind: saved.kind, description: d.description }]);
         setSaid(next);
         setBaseline(next);
@@ -403,6 +438,17 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     }
   };
 
+  /** El número ya va en su campo; esto dice que salió del QR, la fecha del papel y de quién es. */
+  const backWithPaper = (id: Id, reading: EcfReading) => {
+    const written = referenceId === undefined ? undefined : state.values[referenceId];
+    // Se corrigió a mano: manda lo escrito.
+    if (written !== undefined && (written.type !== 'text' || written.value.trim().toUpperCase() !== reading.draft.voucher)) return;
+    const who = contactId === undefined ? undefined : state.values[contactId];
+    backWithEcf(cuadra, id, reading, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: proposal.parts.includes('taxes') && (state.taxes ?? []).length > 0 }).catch((error: unknown) =>
+      pushToast({ message: 'capture.invoice.unbacked', params: { message: errorMessage(error, tGlobal) }, tone: 'warn' }),
+    );
+  };
+
   const kindOptions: SegmentedOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },
     { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
@@ -425,6 +471,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         kind={state.kind}
         {...(keypad ? { onDone: () => setFocusSignal((n) => n + 1), suggestWhenIdle: false } : {})}
         onFocusChange={setDescFocused}
+        aside={keypad ? undefined : mark('description')}
       />
     </div>
   );
@@ -451,7 +498,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const missing = new Set(fields.filter((f) => missingOf(errors).has(f.id) && state.values[f.id] === undefined).map((f) => f.id));
   const saveErr =
     saveError ??
-    (errors.includes('account') ? t('account.required') : missing.size > 0 ? t('fields.required', { list: fields.filter((f) => missing.has(f.id)).map((f) => f.label).join(', ') }) : null);
+    (errors.includes('account') ? t('account.required') : errors.includes('date') && state.date === '' ? t('date.required') : missing.size > 0 ? t('fields.required', { list: fields.filter((f) => missing.has(f.id)).map((f) => f.label).join(', ') }) : null);
   const submitLabel = editing ? t('saveChanges') : keypad ? tGlobal(`ui.keypad.submit.${state.kind}`) : t('save');
 
   const catValue = category === undefined ? undefined : state.values[category.id];
@@ -489,23 +536,26 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     ) : null;
   const unchanged = original !== undefined && minor === original.amountMinor && (state.taxes ?? []).join() === original.taxes.map((x) => x.taxId).join();
   const taxesView = taxesOn ? (
-    <TaxChips
-      reveal={!editing}
-      kind={state.kind}
-      date={state.date}
-      amountMinor={minor}
-      taxIds={state.taxes ?? []}
-      onChange={setTaxes}
-      voucher={voucher}
-      {...(unchanged ? { saved: original.taxes } : {})}
-      {...(proposed('taxes') ? { help: t('fill.usual') } : {})}
-    />
+    <div data-part="taxes">
+      <TaxChips
+        reveal={!editing}
+        kind={state.kind}
+        date={day}
+        amountMinor={minor}
+        taxIds={state.taxes ?? []}
+        onChange={setTaxes}
+        voucher={voucher}
+        {...(unchanged ? { saved: original.taxes } : {})}
+        {...(proposed('taxes') ? { help: t('fill.usual') } : marks.missing.includes('taxes') ? { help: t('invoice.noVat') } : {})}
+      />
+    </div>
   ) : null;
   const addFiles = (more: readonly File[]) => setFiles((now) => [...now, ...more]);
   const { over, drop } = useFileDrop(addFiles, !editing);
   const receiptView = editing ? null : (
     <div className="cap-receipt">
-      <PendingReceipts files={files} onChange={setFiles} />
+      {/* La que ya se ve al lado del formulario no se repite. */}
+      <PendingReceipts files={files.filter((f) => keypad || f !== invoice.photo)} onChange={(rest) => setFiles(files.filter((f) => rest.includes(f) || (!keypad && f === invoice.photo)))} />
       <AddReceipt onFiles={addFiles} over={over} more={files.length > 0} />
     </div>
   );
@@ -518,56 +568,88 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       kind={state.kind}
       missing={missing}
       usual={usualFields}
+      notes={(id) => ({
+        ...(paper === null || keypad ? {} : { aside: mark(`field:${id}`) }),
+        ...(id === contactId && paper?.contact === null && paper.draft.counterparty.taxId !== null ? { help: t('invoice.taxId', { id: formatTaxId(paper.draft.counterparty.taxId) }) } : {}),
+      })}
       {...(category !== undefined && (keypad || lines !== null) ? { exclude: new Set([category.id]) } : {})}
     />
   );
   const notes = <NotesField value={state.notes} onChange={(text) => patch({ notes: text })} />;
+  const nameOfPart = (part: PaperPart) => (part === 'taxes' ? t('invoice.vat') : describePart(part).name);
+  const onPaper = (part: PaperPart) => (paper === null ? '' : part === 'amount' ? money(paper.amountMinor) : part === 'date' ? formatDate(paper.draft.date ?? '') : part === `field:${referenceId ?? ''}` ? paper.draft.voucher : (paper.contact?.name ?? ''));
+  const photoView = editing ? null : (
+    <PhotoBeside
+      invoice={invoice}
+      marks={marks}
+      wide={!keypad}
+      nameOf={nameOfPart}
+      paper={marks.other.map(onPaper).join(' · ')}
+      onUsePaper={() => putPaper(paper, true)}
+      onPart={goToPart}
+      onRemove={() => setFiles(files.filter((f) => f !== invoice.photo))}
+      canOpen={!lent}
+    />
+  );
+  /** Pegar una captura de pantalla o un archivo copiado, esté donde esté el cursor. */
+  const onPaste = (e: ClipboardEvent) => {
+    const pasted = [...e.clipboardData.files];
+    if (editing || pasted.length === 0) return;
+    e.preventDefault();
+    addFiles(pasted);
+  };
 
   if (!keypad) {
     return (
-      <div className="cap-entry cap-entry--form" ref={root} {...drop}>
-        {quickView}
-        {segmented}
-        <AmountEntry
-          keypad={false}
-          kind={state.kind}
-          expr={state.expr}
-          onExprChange={(expr, m) => {
-            patch({ expr });
-            setMinor(m);
-          }}
-          onSubmit={(m) => void save(m, false)}
-          {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
-          submitLabel={submitLabel}
-          busy={busy}
-          error={saveErr}
-          autoFocus={!takesText || quick?.open !== true}
-          focusSignal={focusSignal}
-        >
-          {tape.length === 0 ? null : <MiniTape lines={tape} />}
-          {description}
-          <div className="cap-group" data-part="account">
-            <Field label={t('account.label')} {...(moves !== null ? { help: moves } : proposed('account') ? { help: t('fill.usual') } : {})}>
-              <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
-            </Field>
+      <div className="cap-entry cap-entry--form" ref={root} onPaste={onPaste} {...drop}>
+        <div className="cap-beside" data-photo={(!editing && invoice.photo !== null) || undefined}>
+          {photoView}
+          <div className="cap-beside__form">
+            {quickView}
+            {segmented}
+            <AmountEntry
+              keypad={false}
+              kind={state.kind}
+              expr={state.expr}
+              onExprChange={(expr, m) => {
+                patch({ expr });
+                setMinor(m);
+              }}
+              onSubmit={(m) => void save(m, false)}
+              {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
+              submitLabel={submitLabel}
+              busy={busy}
+              error={saveErr}
+              autoFocus={!takesText || quick?.open !== true}
+              focusSignal={focusSignal}
+              aside={mark('amount')}
+            >
+              {tape.length === 0 ? null : <MiniTape lines={tape} />}
+              {description}
+              <div className="cap-group" data-part="account">
+                <Field label={t('account.label')} {...(moves !== null ? { help: moves } : proposed('account') ? { help: t('fill.usual') } : {})}>
+                  <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
+                </Field>
+              </div>
+              <div data-part="date">
+                <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} aside={mark('date')} error={errors.includes('date') && state.date === '' ? t('date.required') : null} />
+              </div>
+              {splitView}
+              {fieldsView}
+              {splitButton}
+              {taxesView}
+              {receiptView}
+              {notes}
+              {warningsView}
+            </AmountEntry>
           </div>
-          <div data-part="date">
-            <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
-          </div>
-          {splitView}
-          {fieldsView}
-          {splitButton}
-          {taxesView}
-          {receiptView}
-          {notes}
-          {warningsView}
-        </AmountEntry>
+        </div>
       </div>
     );
   }
 
   // ── Móvil: teclado propio ───────────────────────────────────────────────────────────
-  const dateLabel = state.date === today ? tGlobal('ui.date.today') : state.date === addDays(today, -1) ? tGlobal('ui.date.yesterday') : formatDate(state.date);
+  const dateLabel = state.date === '' ? t('date.missing') : state.date === today ? tGlobal('ui.date.today') : state.date === addDays(today, -1) ? tGlobal('ui.date.yesterday') : formatDate(state.date);
   const filled = fields.filter((f) => f.id !== category?.id && state.values[f.id] !== undefined).length + (state.notes.trim() === '' ? 0 : 1) + ((state.taxes ?? []).length > 0 ? 1 : 0);
   const toggle = (p: Exclude<Panel, null>) => {
     setQuickOpen(false);
@@ -584,7 +666,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const list = proposal.parts.map((p) => (p === 'account' ? accountName(state.accountId) : p === 'taxes' ? tGlobal('common.tax.label') : valueText(p.slice('field:'.length)).value)).filter((x) => x !== '');
 
   return (
-    <div className="cap-entry cap-entry--keypad" data-kind={state.kind} ref={root}>
+    <div className="cap-entry cap-entry--keypad" data-kind={state.kind} ref={root} onPaste={onPaste}>
+      {photoView}
       {segmented}
       {tape.length === 0 ? null : <MiniTape lines={tape} />}
       <AmountEntry
@@ -641,7 +724,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
             aria-label={t('account.change', { name: account?.name ?? '' })}
             onClick={() => toggle('account')}
           />
-          <Chip icon={CalendarDays} aria-expanded={panel === 'date'} aria-label={t('date.change', { date: formatDate(state.date) })} onClick={() => toggle('date')} className={cx(state.date > today && 'cap-chip--warn')}>
+          <Chip icon={CalendarDays} aria-expanded={panel === 'date'} aria-label={t('date.change', { date: state.date === '' ? dateLabel : formatDate(state.date) })} onClick={() => toggle('date')} className={cx((state.date === '' || state.date > today) && 'cap-chip--warn')}>
             {dateLabel}
           </Chip>
           {editing ? null : <PhotoChip count={files.length} onFiles={addFiles} />}

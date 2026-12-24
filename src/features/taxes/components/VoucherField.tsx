@@ -4,17 +4,12 @@ import { FileUp } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { readQr } from '../../../app/data/qr';
 import { formatTaxId, parseVoucher, type EcfReading, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Button, Field, FieldGroup, Input } from '../../../ui';
 import { looksLikeEcf } from '../model';
-
-interface QrReader {
-  detect(image: ImageBitmap): Promise<Array<{ rawValue: string }>>;
-}
-type QrReaderClass = new (options: { formats: string[] }) => QrReader;
-const qrReader = (): QrReaderClass | undefined => (globalThis as { BarcodeDetector?: QrReaderClass }).BarcodeDetector;
 
 export interface VoucherEntry {
   text: string;
@@ -59,15 +54,18 @@ export function useVoucherEntry(initial = ''): VoucherEntry {
   };
   const pick = async (file: File) => {
     if (!file.type.startsWith('image/')) return setText(await file.text());
-    const Reader = qrReader();
+    setError(null);
+    setBusy(true);
     try {
-      const image = await createImageBitmap(file);
-      const found = Reader === undefined ? undefined : (await new Reader({ formats: ['qr_code'] }).detect(image))[0]?.rawValue;
-      image.close();
-      if (found === undefined) setError(t('taxes.ecf.noQr'));
-      else setText(found);
+      const found = await readQr(file);
+      // Una factura lleva a veces otro QR, para pagar o para seguirlos.
+      const text = found.find((x) => /dgii\.gov\.do/i.test(x)) ?? found[0];
+      if (text === undefined) setError(t('taxes.ecf.noQr'));
+      else setText(text);
     } catch {
-      setError(t('taxes.ecf.noQr'));
+      setError(t('common.ecf.offline'));
+    } finally {
+      setBusy(false);
     }
   };
   return { text, setText, reading, number: parsed?.ok === true ? parsed.value.value : null, error, setError, busy, pick };
@@ -78,7 +76,6 @@ export function VoucherField({ entry, label, expectedMinor, autoFocus }: { entry
   const file = useRef<HTMLInputElement>(null);
   const parsed = entry.reading === null && entry.text.trim() !== '' && !looksLikeEcf(entry.text) ? parseVoucher(entry.text) : null;
   const suggestion = parsed !== null && !parsed.ok ? parsed.error.suggestion : null;
-  const canPhoto = qrReader() !== undefined;
   return (
     <div className="tx-voucher">
       <FieldGroup>
@@ -89,12 +86,12 @@ export function VoucherField({ entry, label, expectedMinor, autoFocus }: { entry
       {suggestion === null ? null : <Button size="sm" className="tx-suggest" onClick={() => entry.setText(suggestion)}>{t('taxes.fix.use', { value: suggestion })}</Button>}
       {entry.reading === null ? (
         <>
-          <Button size="sm" variant="ghost" icon={FileUp} loading={entry.busy} onClick={() => file.current?.click()}>{t(canPhoto ? 'taxes.ecf.pickBoth' : 'taxes.ecf.pick')}</Button>
+          <Button size="sm" variant="ghost" icon={FileUp} loading={entry.busy} onClick={() => file.current?.click()}>{t('taxes.ecf.pick')}</Button>
           <input
             ref={file}
             type="file"
             hidden
-            accept={`.xml,text/xml,application/xml${canPhoto ? ',image/*' : ''}`}
+            accept=".xml,text/xml,application/xml,image/*"
             onChange={(e) => {
               const picked = e.currentTarget.files?.[0];
               e.currentTarget.value = '';
