@@ -1,7 +1,7 @@
 // Nuevo movimiento y editar (RECORRIDOS R1 y R5). Basta el monto: lo demás es opcional y lo habitual se rellena solo, a la
 // vista y con cómo quitarlo (`logic/propose`). Móvil: teclado propio; tocar la cuenta, la fecha, «Otra» o «Más campos» pone
 // su panel en el sitio de las teclas. Escritorio: una columna de campos, con Ctrl+Enter / Ctrl+Mayús+Enter.
-import { CalendarDays, Search, SlidersHorizontal, Split } from 'lucide-react';
+import { CalendarDays, SlidersHorizontal, Split } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -20,8 +20,8 @@ import { useGo } from '../../../app/registry/navigation';
 import { addDays, electronicExempts, isOpenAccount, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AccountChip, Button, Chip, Field, Segmented, Textarea, cx, evaluateExpression, type SegmentedOption } from '../../../ui';
-import { useCurrency, useFillContext, useKeypadMode, useOptionCounts, useRequiredFields, useSignedAmount, useSoftWarnings, useSuggestions, useToday } from '../hooks';
+import { AccountChip, ButtonGroup, Button, Chip, Field, FieldAction, FieldGroup, PickGrid, Textarea, cssColor, cx, evaluateExpression, type GroupOption } from '../../../ui';
+import { useCurrency, useFillContext, useKeypadMode, useOptionCounts, useRequiredFields, useSignedAmount, useSoftWarnings, useSuggestions, useToday, useWhenReady } from '../hooks';
 import {
   buildPatch,
   buildTxDraft,
@@ -134,7 +134,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const fields = useMemo(() => (lent ? lentFields(schema.data?.fields ?? []) : (schema.data?.fields ?? [])), [schema.data, lent]);
   const category = categoryField(fields);
   const taxesOn = useModule('taxes');
-  const ctx = useFillContext(quick !== undefined);
+  const fill = useFillContext(quick !== undefined);
+  const ctx = fill.ctx;
   // Con un comprobante electrónico escrito, la retención de siempre del 30 % ya no se propone (Norma 02-26).
   const referenceId = fields.find((f) => f.role === 'reference')?.id;
   const typed = referenceId === undefined ? undefined : said.values[referenceId];
@@ -156,7 +157,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const fromSchema = useFormSchema(originalKind);
   const fromFields = fromSchema.data?.fields;
   const stale = editing && state.kind !== originalKind && fromFields !== undefined && schema.data !== undefined ? staleValues(state.values, fromFields, fields) : [];
-  const required = useRequiredFields();
+  const { required, pending: requiredPending } = useRequiredFields();
   const counts = useOptionCounts(category?.id, state.kind);
   const usual = useSuggestions('', state.kind);
 
@@ -198,7 +199,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     },
   );
   const tax = useTransferTax({ enabled: !editing && lines === null, state, minor, fields, account: accounts.find((a) => a.id === state.accountId) });
-  const busy = create.isPending || createSplit.isPending || update.isPending || tax.busy;
+  // Cuentas, campos y costumbres llegan después que la pantalla: guardar antes de tenerlos dejaría el movimiento a medias.
+  const waiting = all === undefined || schema.isPending || (editing && fromSchema.isPending) || requiredPending || fill.pending || tax.loading;
 
   const patch = (next: Partial<EntryState>) => {
     setSaid((s) => ({ ...s, ...next }));
@@ -321,12 +323,14 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         beside={often.map((s) => (
           <Chip
             key={s.description}
+            className="cap-chip--suggest"
+            value={money(s.usualMinor)}
             onClick={() => {
               patch({ description: s.description, expr: exprFromMinor(s.usualMinor, currency.minorDigits) });
               setMinor(s.usualMinor);
             }}
           >
-            {t('frequent.one', { name: s.description, amount: money(s.usualMinor) })}
+            {s.description}
           </Chip>
         ))}
       />
@@ -342,7 +346,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       if (errs.includes('account')) setPanel('account');
       else if (missingOf(errs).size > 0) {
         const first = errs.find((e) => e.startsWith('field:')) as QuickPart;
-        if (keypad) setPanel(first === `field:${category?.id}` ? 'category' : 'fields');
+        // La categoría ya está a la vista, en sus piezas; lo demás, en «Más campos».
+        if (keypad) setPanel(first === `field:${category?.id}` ? null : 'fields');
         requestAnimationFrame(() => focusPart(root.current, first));
       }
       return;
@@ -403,36 +408,38 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     }
   };
 
-  const kindOptions: SegmentedOption<SegValue>[] = [
+  const later = useWhenReady(!waiting, (another: boolean) => {
+    if (minor !== null) void save(minor, another);
+  });
+  const submit = (amount: Minor, another: boolean) => (waiting ? later.ask(another) : void save(amount, another));
+  const busy = create.isPending || createSplit.isPending || update.isPending || tax.busy || later.waiting;
+
+  const kindOptions: GroupOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },
     { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
     ...(editing || lent ? [] : [{ value: 'transfer' as const, label: tGlobal('ui.kind.transfer'), tone: 'var(--xfer)' }]),
   ];
   const lockedKind = original !== undefined && original.kind !== 'income' && original.kind !== 'expense';
   const segmented = lockedKind ? null : (
-    <Segmented<SegValue> label={t('kind.label')} options={kindOptions} value={state.kind} onChange={changeKind} fullWidth />
+    <ButtonGroup<SegValue> label={t('kind.label')} options={kindOptions} value={state.kind} onChange={changeKind} fullWidth />
   );
 
   const description = (
-    <div data-part="description">
-      <DescriptionInput
-        value={state.description}
-        onChange={(text) => patch({ description: text })}
-        onPick={(s) => {
-          patch({ description: s.description });
-          if (keypad) setFocusSignal((n) => n + 1);
-        }}
-        kind={state.kind}
-        {...(keypad ? { onDone: () => setFocusSignal((n) => n + 1), suggestWhenIdle: false } : {})}
-        onFocusChange={setDescFocused}
-      />
-    </div>
+    <DescriptionInput
+      value={state.description}
+      onChange={(text) => patch({ description: text })}
+      onPick={(picked) => {
+        patch({ description: picked.description });
+        if (keypad) setFocusSignal((n) => n + 1);
+      }}
+      kind={state.kind}
+      {...(keypad ? { onDone: () => setFocusSignal((n) => n + 1), limit: 4 } : {})}
+      onFocusChange={setDescFocused}
+    />
   );
 
   const account = accounts.find((a) => a.id === state.accountId);
   const moves = original !== undefined && state.accountId !== original.accountId ? t('account.moves', { from: accountName(original.accountId), to: accountName(state.accountId) }) : null;
-  const usualFields = new Set(proposal.parts.flatMap((p) => (p.startsWith('field:') ? [p.slice('field:'.length)] : [])));
-  const proposed = (part: ProposedPart) => proposal.parts.includes(part);
 
   const warningsView = (
     <>
@@ -449,10 +456,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     </>
   );
   const missing = new Set(fields.filter((f) => missingOf(errors).has(f.id) && state.values[f.id] === undefined).map((f) => f.id));
-  const saveErr =
-    saveError ??
-    (errors.includes('account') ? t('account.required') : missing.size > 0 ? t('fields.required', { list: fields.filter((f) => missing.has(f.id)).map((f) => f.label).join(', ') }) : null);
-  const submitLabel = editing ? t('saveChanges') : keypad ? tGlobal(`ui.keypad.submit.${state.kind}`) : t('save');
+  const submitLabel = editing ? t('saveChanges') : tGlobal(`ui.keypad.submit.${state.kind}`);
 
   const catValue = category === undefined ? undefined : state.values[category.id];
   const selectedCat = catValue?.type === 'list' ? catValue.optionId : null;
@@ -465,6 +469,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       { key: 'second', optionId: null, minor: null },
     ]);
     setPanel('split');
+    // Con teclado físico, la acción desaparece: el foco pasa a la primera parte.
+    if (!keypad) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.cap-split input')?.focus());
   };
   const join = () => {
     setLines(null);
@@ -481,11 +487,11 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         </Button>
       </div>
     );
-  const splitButton =
+  const divide =
     canSplit && lines === null ? (
-      <Button variant="secondary" icon={Split} className="cap-split__open" onClick={startSplit}>
-        {t('split.open')}
-      </Button>
+      <FieldAction aria-label={t('split.open')} onClick={startSplit}>
+        {t('split.short')}
+      </FieldAction>
     ) : null;
   const unchanged = original !== undefined && minor === original.amountMinor && (state.taxes ?? []).join() === original.taxes.map((x) => x.taxId).join();
   const taxesView = taxesOn ? (
@@ -498,7 +504,6 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       onChange={setTaxes}
       voucher={voucher}
       {...(unchanged ? { saved: original.taxes } : {})}
-      {...(proposed('taxes') ? { help: t('fill.usual') } : {})}
     />
   ) : null;
   const addFiles = (more: readonly File[]) => setFiles((now) => [...now, ...more]);
@@ -509,25 +514,29 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       <AddReceipt onFiles={addFiles} over={over} more={files.length > 0} />
     </div>
   );
-  const fieldsView = (
-    <FieldsPanel
-      fields={fields}
-      values={state.values}
-      onChange={setValue}
-      today={today}
-      kind={state.kind}
-      missing={missing}
-      usual={usualFields}
-      {...(category !== undefined && (keypad || lines !== null) ? { exclude: new Set([category.id]) } : {})}
-    />
-  );
+  const panelProps = { fields, values: state.values, onChange: setValue, today, kind: state.kind, missing };
+  /** La categoría, con «Dividir» junto a su rótulo; dividida, va en cada parte. */
+  const categoryView =
+    category === undefined || lines !== null ? null : <FieldsPanel {...panelProps} only={category.id} aside={divide === null ? undefined : { fieldId: category.id, node: divide }} />;
+  const restView = <FieldsPanel {...panelProps} exclude={category === undefined ? undefined : new Set([category.id])} />;
   const notes = <NotesField value={state.notes} onChange={(text) => patch({ notes: text })} />;
+  const list = proposal.parts.map((p) => (p === 'account' ? accountName(state.accountId) : p === 'taxes' ? tGlobal('common.tax.label') : valueText(p.slice('field:'.length)).value)).filter((x) => x !== '');
+  const usualLine =
+    list.length === 0 ? null : (
+      <p className="cap-usual" role="status">
+        <span>{t('fill.line', { list: list.join(', ') })}</span>
+        <button type="button" onClick={() => decline(proposal.parts)}>
+          {t('fill.remove')}
+        </button>
+      </p>
+    );
 
   if (!keypad) {
     return (
       <div className="cap-entry cap-entry--form" ref={root} {...drop}>
         {quickView}
         {segmented}
+        {tape.length === 0 ? null : <MiniTape lines={tape} />}
         <AmountEntry
           keypad={false}
           kind={state.kind}
@@ -536,30 +545,38 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
             patch({ expr });
             setMinor(m);
           }}
-          onSubmit={(m) => void save(m, false)}
-          {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
+          onSubmit={(m) => submit(m, false)}
+          {...(editing ? {} : { onAnother: (m: Minor) => submit(m, true) })}
           submitLabel={submitLabel}
           busy={busy}
-          error={saveErr}
+          error={saveError}
           autoFocus={!takesText || quick?.open !== true}
           focusSignal={focusSignal}
+          fields={
+            <>
+              {description}
+              <Field
+                label={t('account.label')}
+                part="account"
+                half={moves === null}
+                error={errors.includes('account') ? t('account.required') : undefined}
+                {...(moves === null ? {} : { help: moves })}
+              >
+                <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
+              </Field>
+              <DateGroup label={t('date.label')} part="date" half={moves === null} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
+              {categoryView}
+            </>
+          }
         >
-          {tape.length === 0 ? null : <MiniTape lines={tape} />}
-          {description}
-          <div className="cap-group" data-part="account">
-            <Field label={t('account.label')} {...(moves !== null ? { help: moves } : proposed('account') ? { help: t('fill.usual') } : {})}>
-              <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
-            </Field>
-          </div>
-          <div data-part="date">
-            <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
-          </div>
+          {usualLine}
           {splitView}
-          {fieldsView}
-          {splitButton}
+          <FieldGroup>
+            {restView}
+            {notes}
+          </FieldGroup>
           {taxesView}
           {receiptView}
-          {notes}
           {warningsView}
         </AmountEntry>
       </div>
@@ -573,15 +590,14 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     setQuickOpen(false);
     setPanel((cur) => (cur === p ? null : p));
   };
-  const top = category === undefined ? [] : topOptions(category.options, counts, 9);
+  const top = category === undefined ? [] : topOptions(category.options, counts, 5);
   const chosen = category?.options.find((o) => o.id === selectedCat);
-  const cats = chosen === undefined || top.includes(chosen) ? top : [chosen, ...top.slice(0, 8)];
+  const cats = chosen === undefined || top.includes(chosen) ? top : [chosen, ...top.slice(0, 4)];
   const done = (
     <Button variant="secondary" onClick={back}>
       {t('done')}
     </Button>
   );
-  const list = proposal.parts.map((p) => (p === 'account' ? accountName(state.accountId) : p === 'taxes' ? tGlobal('common.tax.label') : valueText(p.slice('field:'.length)).value)).filter((x) => x !== '');
 
   return (
     <div className="cap-entry cap-entry--keypad" data-kind={state.kind} ref={root}>
@@ -595,43 +611,17 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           patch({ expr });
           setMinor(m);
         }}
-        onSubmit={(m) => void save(m, false)}
-        {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
+        onSubmit={(m) => submit(m, false)}
+        {...(editing ? {} : { onAnother: (m: Minor) => submit(m, true) })}
         submitLabel={submitLabel}
         busy={busy}
         hideKeys={panel !== null || quickOpen}
         dimKeys={descFocused}
-        error={saveErr}
+        error={saveError ?? (errors.includes('account') ? t('account.required') : null)}
         focusSignal={focusSignal}
       >
         {quickView}
         {description}
-        {category === undefined || panel === 'category' || panel === 'split' ? null : lines !== null ? (
-          <div className="cap-chips">
-            <Chip selected icon={Split} aria-expanded={false} aria-label={t('split.change', { n: lines.length })} onClick={() => toggle('split')}>
-              {t('split.count', { n: lines.length })}
-            </Chip>
-          </div>
-        ) : (
-          <div className="cap-chips cap-chips--scroll cap-cats" role="group" aria-label={category.label}>
-            {cats.map((o) => (
-              <Chip key={o.id} selected={selectedCat === o.id} onClick={() => setValue(category.id, selectedCat === o.id ? undefined : { type: 'list', optionId: o.id })}>
-                {o.label}
-              </Chip>
-            ))}
-            <Chip icon={Search} aria-expanded={false} onClick={() => toggle('category')}>
-              {t('category.other')}
-            </Chip>
-          </div>
-        )}
-        {list.length === 0 ? null : (
-          <p className="cap-usual" role="status">
-            <span>{t('fill.line', { list: list.join(', ') })}</span>
-            <button type="button" onClick={() => decline(proposal.parts)}>
-              {t('fill.remove')}
-            </button>
-          </p>
-        )}
         <div className="cap-chips cap-chips--scroll cap-context" role="group" aria-label={t('context.label')}>
           <AccountChip
             name={account?.name ?? t('account.choose')}
@@ -650,6 +640,25 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           </Chip>
         </div>
         {moves === null ? null : <p className="cap-meta">{moves}</p>}
+        {usualLine}
+        {panel !== null || category === undefined ? null : lines !== null ? (
+          <div className="cap-chips">
+            <Chip selected icon={Split} aria-expanded={false} aria-label={t('split.change', { n: lines.length })} onClick={() => toggle('split')}>
+              {t('split.count', { n: lines.length })}
+            </Chip>
+          </div>
+        ) : (
+          <div data-part={`field:${category.id}`}>
+            <PickGrid
+              label={category.label}
+              options={cats.map((o) => ({ value: o.id, label: o.label, mark: o.color === null ? undefined : cssColor(o.color) }))}
+              value={selectedCat}
+              onChange={(optionId) => setValue(category.id, optionId === null ? undefined : { type: 'list', optionId })}
+              more={{ label: t('category.other'), expanded: false, onPress: () => toggle('category') }}
+              error={missing.has(category.id) ? t('fields.missing') : undefined}
+            />
+          </div>
+        )}
         {panel === 'account' ? (
           <div className="cap-panel" data-part="account">
             <AccountPicker
@@ -682,7 +691,17 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         ) : null}
         {panel === 'date' ? (
           <div className="cap-panel" data-part="date">
-            <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
+            <DateGroup
+              label={t('date.label')}
+              value={state.date}
+              onChange={(date) => {
+                if (date === '') return;
+                patch({ date });
+                // Elegida la fecha, las teclas vuelven solas.
+                back();
+              }}
+              today={today}
+            />
             {done}
           </div>
         ) : null}
@@ -694,11 +713,13 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         ) : null}
         {panel === 'fields' ? (
           <div className="cap-panel">
-            {splitButton}
-            {fieldsView}
+            <FieldGroup>
+              {categoryView}
+              {restView}
+              {notes}
+            </FieldGroup>
             {taxesView}
             {receiptView}
-            {notes}
             {done}
           </div>
         ) : null}
