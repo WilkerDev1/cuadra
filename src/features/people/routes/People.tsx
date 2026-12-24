@@ -93,7 +93,8 @@ export function Component() {
       />
     );
   };
-  if (crowd !== 'many' && everyone.data !== undefined) {
+  // Quien llega por un lado (desde Inicio: «Debes») ve ese lado, aunque sean pocos: las piezas enseñan los dos.
+  if (everyone.data !== undefined && (crowd === 'blank' || (crowd === 'few' && side === null))) {
     const inPiece = everyone.data.items.filter((c) => positionOf(c) !== null);
     const others = everyone.data.items.filter((c) => positionOf(c) === null);
     return (

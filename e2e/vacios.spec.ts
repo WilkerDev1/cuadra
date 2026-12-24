@@ -306,6 +306,30 @@ test('sin un mes terminado, Cierres enseña el que va corriendo y lo que le falt
   await expect(main.getByText(/^Se cierra desde el /)).toBeVisible();
 });
 
+test('con pocas personas, quien llega por «Debes» ve lo que debe y no lo que le deben', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  const id = /personas\/([^/?]+)$/.exec(page.url())![1]!;
+  for (const [side, title, button, amount] of [['owed', 'Fiar', 'Fiar', '300'], ['owe', 'Quedar debiendo', 'Anotar deuda', '120']] as const) {
+    await go(page, `/e/${ws}/personas/fiar?persona=${id}&lado=${side}`);
+    const charge = sheet(page, mobile, title);
+    if (mobile) await keypad(page, amount);
+    else await charge.getByRole('textbox', { name: 'Monto' }).fill(amount);
+    await charge.getByRole('button', { name: button, exact: true }).click();
+    await expect(charge).toBeHidden();
+  }
+  const main = page.getByRole('main');
+  await go(page, `/e/${ws}/personas`);
+  await expect(main.getByRole('article').filter({ hasText: 'Carmen Peralta' })).toContainText('300.00');
+  await go(page, `/e/${ws}/personas?lado=owe`);
+  await expect(main.getByRole('button', { name: 'Pagar a Carmen Peralta' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Cobrar a Carmen Peralta' })).toHaveCount(0);
+});
+
 test('el estado de cuenta de quien no tiene nada es su papel en blanco, y de ahí se fía', async ({ page, mobile }) => {
   const ws = await fresh(page);
   await go(page, `/e/${ws}/personas/nueva`);
