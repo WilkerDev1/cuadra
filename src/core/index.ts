@@ -376,6 +376,7 @@ export {
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
 export type { DomainFact } from './facts';
+export { PAPER_MODES, paperAccounts, paperGap, paperHint, paperSum, type PaperHint, type PaperHintRow, type PaperItem, type PaperMode, type PaperRule, type PaperSense, type PaperSum } from './paper-sum';
 export {
   cashEnd,
   describeFilter,
@@ -527,6 +528,8 @@ export type {
 export type { CopyReason, CopyStore, SafetyCopy } from './services/copies';
 export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type { BatchRepeat, RecurringBatch, RepeatIssue, RepeatRow } from './services/batch-repeat';
+export type { BatchCounts, BatchInput, BatchMissing, BatchPreview, BatchRow, BatchRowCheck, BatchRowError, BatchRowProblem, BatchRowState, BatchSaveResult } from './services/batch-save';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
 export { paceOf } from './services/budgets';
@@ -750,7 +753,7 @@ export { PLAN_DAYS, ringDays, type Ring } from './notices/rings';
 export type { NoticesService } from './services/notices';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
-export type { CaptureDrafts, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { CaptureDrafts, CaptureSheetDraft, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,

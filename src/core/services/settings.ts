@@ -5,7 +5,9 @@ import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates
 import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import { Money } from '../money';
+import { PAPER_MODES, type PaperMode } from '../paper-sum';
 import type { StatementLayout } from '../statements/types';
+import type { TaxInput } from '../tax-math';
 import { parseProfile, PAY_CADENCES, type PayCadence, type Profile } from '../profile';
 import { CALENDAR, isIsoDate, LAST_MONTH_START } from '../dates';
 import type { FieldValues, Id, InvoiceKind, IsoDate, Minor, Timestamp } from '../types';
@@ -45,6 +47,8 @@ export interface WorkspaceSettingsMap {
   'capture.transferTax': 'ask' | 'on' | 'off';
   /** Un lote a medio anotar. Se retoma donde se dejó y se vacía al guardarlo o descartarlo. */
   'capture.draft': CaptureDrafts;
+  /** Columnas de «Anotar varios» que se quieren siempre, además de las de siempre. */
+  'capture.columns': string[];
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
   /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
@@ -101,10 +105,30 @@ export interface WorkspaceSettingsMap {
   'contacts.distinct': string[];
 }
 
-/** Uno por forma de anotar: con el teclado del móvil o en la tabla. */
+/** Lo que queda a medias en «Anotar varios». `keypad` y `grid` son de versiones anteriores: al abrirla pasan a la hoja. */
 export interface CaptureDrafts {
-  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[] };
-  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>> };
+  sheet?: CaptureSheetDraft;
+  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[]; /** El lote que ya se guardó a medias: lo que queda se le añade. */ batchId?: Id };
+  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>>; batchId?: Id };
+}
+/** La hoja de varios: lo dicho para todas, las filas como se escribieron y qué papel se tenía al lado. */
+export interface CaptureSheetDraft {
+  accountId: Id;
+  date: IsoDate;
+  /** El tipo de lo que no dice si entra o sale. */
+  kind: 'income' | 'expense' | 'transfer';
+  label: string;
+  /** Lo que suma el papel, como se escribió. */
+  paper: string;
+  /** Qué se compara con el papel: todo, solo lo que entró o solo lo que salió. */
+  mode: PaperMode;
+  /** Lo que se repite en todas, por campo. */
+  values: Record<Id, string>;
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[] }>;
+  /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
+  papers: Array<{ id: string; name: string; text?: string }>;
+  /** El lote que ya se guardó a medias: lo que queda se le añade. */
+  batchId?: Id;
 }
 export interface CaptureDraftLine {
   minor: Minor;
@@ -205,8 +229,19 @@ const isDraft = (v: unknown, list: 'lines' | 'rows', each: (x: Record<string, un
   const items = v[list];
   return Array.isArray(items) && items.length <= MAX_DRAFT && items.every((x) => isRecord(x) && each(x));
 };
+const isTexts = (v: unknown): boolean => isRecord(v) && Object.values(v).every((x) => typeof x === 'string');
+const isOneOf = (v: unknown, ...options: string[]): boolean => typeof v === 'string' && options.includes(v);
+const isSheetDraft = (v: unknown): boolean =>
+  v === undefined ||
+  (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') && (v['batchId'] === undefined || typeof v['batchId'] === 'string') &&
+    isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], ...PAPER_MODES) && isTexts(v['values']) &&
+    Array.isArray(v['rows']) && v['rows'].length <= MAX_DRAFT &&
+    v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line'])) && (r['paper'] === undefined || typeof r['paper'] === 'string')) &&
+    Array.isArray(v['papers']) && v['papers'].length <= 50 &&
+    v['papers'].every((p) => isRecord(p) && typeof p['id'] === 'string' && typeof p['name'] === 'string' && (p['text'] === undefined || typeof p['text'] === 'string')));
 const isDrafts = (v: unknown): v is CaptureDrafts =>
   isRecord(v) &&
+  isSheetDraft(v['sheet']) &&
   isDraft(v['keypad'], 'lines', (x) => Money.isValidAmount(x['minor']) && typeof x['description'] === 'string' && isRecord(x['values'])) &&
   isDraft(v['grid'], 'rows', (x) => Object.values(x).every((cell) => typeof cell === 'string'));
 
@@ -236,6 +271,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'capture.required': { fallback: [], valid: isStringArray },
   'capture.transferTax': { fallback: 'ask', valid: (v): v is WorkspaceSettingsMap['capture.transferTax'] => v === 'ask' || v === 'on' || v === 'off' },
   'capture.draft': { fallback: {}, valid: isDrafts },
+  'capture.columns': { fallback: [], valid: isStringArray },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
   'reconciliation.accounts': {

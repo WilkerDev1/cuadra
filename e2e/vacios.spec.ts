@@ -58,10 +58,11 @@ test('con algo que se repite y ningún fijo, también se crea uno que no está e
   });
   await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
   await page.keyboard.press('ControlOrMeta+V');
-  const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
-  await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
+  const many = page.getByRole('dialog', { name: 'Anotar varios' });
+  await many.locator('[data-save]').click();
+  await expect(many.getByRole('region', { name: 'Anotado' })).toContainText('3 anotados');
 
+  const main = page.getByRole('main');
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('button', { name: /^Sí, .+ se repite/ })).toBeVisible();
   await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otra cosa', exact: true }).click();

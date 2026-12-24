@@ -1,12 +1,12 @@
-// Cuadre de un lote: suma de los activos contra el total de control (mismo criterio que el panel del núcleo:
-// suma de montos de los movimientos activos del lote, sin signo).
-import { Money, type Batch, type Minor, type Totals } from '../../../core';
+// Cómo se enseña un lote: lo que suma su papel y cómo queda contra su total. La cuenta la trae hecha el núcleo
+// (`batch.paper`, core/paper-sum.ts): aquí solo se decide qué se dice.
+import { paperGap, type Batch, type Minor } from '../../../core';
 
 export interface BatchBalance {
   sumMinor: Minor;
   controlMinor: Minor | null;
-  /** suma − control; `null` sin total de control. */
-  differenceMinor: Minor | null;
+  /** `null` sin total de control. */
+  gap: ReturnType<typeof paperGap> | null;
   balanced: boolean;
   canVoid: boolean;
   /**
@@ -18,15 +18,14 @@ export interface BatchBalance {
   restorableCount: number;
 }
 
-export function batchBalance(batch: Batch, totals: Totals): BatchBalance {
-  const sumMinor = Money.sum([totals.inMinor, totals.outMinor, totals.openingsMinor, totals.transfersOutMinor]);
-  const controlMinor = batch.controlTotalMinor;
-  const differenceMinor = controlMinor === null ? null : Money.sub(sumMinor, controlMinor);
+export function batchBalance(batch: Batch): BatchBalance {
+  const { sumMinor, controlMinor } = batch.paper;
+  const gap = controlMinor === null ? null : paperGap(sumMinor, controlMinor);
   return {
     sumMinor,
     controlMinor,
-    differenceMinor,
-    balanced: differenceMinor === null || differenceMinor === 0,
+    gap,
+    balanced: gap === null || gap.status === 'balanced',
     canVoid: batch.activeCount > 0,
     canRestore: batch.restorableCount > 0,
     restorableCount: batch.restorableCount,
@@ -36,25 +35,29 @@ export function batchBalance(batch: Batch, totals: Totals): BatchBalance {
 export type BatchStatus = 'voided' | 'noControl' | 'balanced' | 'missing' | 'extra';
 
 export interface BatchRowSummary {
-  /** Cifra con signo para la lista: neto entradas − salidas; sin entradas ni salidas, la suma neutra. */
+  /** La cifra de la lista: con el color de lo que dice el papel; sin él (solo movido, o saldos iniciales), neutra. */
   amount: { minor: Minor; kind: 'income' | 'expense' | null } | null;
   status: BatchStatus;
-  /** |suma − control| cuando falta o sobra. */
+  /** Cuánto falta o sobra. */
   gapMinor: Minor | null;
 }
 
-/** Fila de la página Lotes: monto con signo y si cuadra contra el control (mismo criterio que `batchBalance`). */
-export function batchRowSummary(batch: Batch, totals: Totals): BatchRowSummary {
+function shownAmount({ paper }: Batch): BatchRowSummary['amount'] {
+  const { sumMinor, sense, rule, inMinor, outMinor, items } = paper;
+  // Los lotes de antes con mezcla comprueban sin signo, pero en la lista se enseña, como entonces, entradas menos salidas.
+  const net = rule === 'unsigned' && sense === 'mixed' ? inMinor - outMinor : sumMinor;
+  if (net === 0 && sumMinor === 0) return null;
+  if (sense === 'moved' || sense === 'none' || items.every((i) => i.kind === 'opening')) return { minor: sumMinor, kind: null };
+  const kind = sense === 'out' || (sense === 'mixed' && net < 0) ? 'expense' : 'income';
+  return { minor: Math.abs(net), kind };
+}
+
+/** Fila de la página Lotes (mismo criterio que `batchBalance`). */
+export function batchRowSummary(batch: Batch): BatchRowSummary {
   if (batch.activeCount === 0) return { amount: null, status: 'voided', gapMinor: null };
-  const b = batchBalance(batch, totals);
-  const net = Money.sub(totals.inMinor, totals.outMinor);
-  const amount =
-    totals.inMinor !== 0 || totals.outMinor !== 0
-      ? { minor: Math.abs(net), kind: net >= 0 ? ('income' as const) : ('expense' as const) }
-      : b.sumMinor !== 0
-        ? { minor: b.sumMinor, kind: null }
-        : null;
-  if (b.differenceMinor === null) return { amount, status: 'noControl', gapMinor: null };
-  if (b.differenceMinor === 0) return { amount, status: 'balanced', gapMinor: null };
-  return { amount, status: b.differenceMinor < 0 ? 'missing' : 'extra', gapMinor: Math.abs(b.differenceMinor) };
+  const { gap } = batchBalance(batch);
+  const amount = shownAmount(batch);
+  if (gap === null) return { amount, status: 'noControl', gapMinor: null };
+  if (gap.status === 'balanced') return { amount, status: 'balanced', gapMinor: null };
+  return { amount, status: gap.status, gapMinor: gap.gapMinor };
 }

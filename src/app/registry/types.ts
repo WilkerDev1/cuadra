@@ -18,8 +18,8 @@
 //     routes: [
 //       { path: 'nuevo', scope: 'workspace', presentation: 'sheet', titleKey: 'capture.new.title',
 //         lazy: () => import('./routes/QuickEntry') },                // el módulo exporta `Component`
-//       { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title',
-//         lazy: () => import('./routes/TableCapture') },
+//       { path: 'captura', scope: 'workspace', titleKey: 'capture.many.title',
+//         lazy: () => import('./routes/Many') },
 //     ],
 //
 //     // Navegación. La app tiene ocho destinos fijos (`destinations.ts`); una feature no crea destinos, registra
@@ -153,7 +153,7 @@ export interface QuickAction {
   /** Relativo al espacio: `nuevo?tipo=entrada`. */
   to: string;
   order: number;
-  /** Una letra, fuera de campos de texto: `e` entrada, `s` salida, `t` transferencia, `r` ráfaga. */
+  /** Una letra, fuera de campos de texto: `e` entrada, `s` salida, `t` transferencia, `r` anotar varios. */
   shortcut?: string;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;

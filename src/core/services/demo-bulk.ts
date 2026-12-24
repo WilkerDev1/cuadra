@@ -10,7 +10,8 @@ import type { Id } from '../types';
 import type { CoreDeps } from '../uow';
 import { auditRecordsOf, type AuditRecordInput } from './audit';
 import { enterMaintenance, MAINTENANCE_KEY } from './backup';
-import { captureAuditEntry, captureBatch, parseCaptureInContext, type CaptureInput } from './batches';
+import { planCapture } from './batch-save';
+import { asBatch, type CaptureInput } from './batches';
 import { advanceContext, batchAuditEntry, buildRows, planBatch, type CreateManyInput, type PlannedBatch } from './transactions';
 import { loadWorkspaceContext } from './validation';
 import { insertVouchers, vouchersOf, type NewVoucher } from './voucher-store';
@@ -53,14 +54,9 @@ export async function saveInBulk(
         const planned = await planBatch({ tx, clock, ids }, ws, batch.input);
         return { planned, entry: batchAuditEntry(batch.input, planned) };
       }
-      const { input } = batch;
-      const parsed = parseCaptureInContext(ws, deps.locale, input);
-      if (parsed.valid.length === 0 || parsed.rowErrors.length > 0) {
-        throw new Error(`demo: la captura «${input.label ?? ''}» tiene errores (${parsed.rowErrors.length})`);
-      }
-      const mismatch = parsed.control !== null && parsed.control !== parsed.sumMinor;
-      const planned = await planBatch({ tx, clock, ids }, ws, captureBatch(input, parsed, mismatch && input.acceptControlMismatch === true));
-      return { planned, entry: captureAuditEntry(workspaceId, input.accountId, planned.batchId, input, parsed, mismatch) };
+      const capture = planCapture(ws, deps.locale, asBatch(batch.input));
+      const planned = await planBatch({ tx, clock, ids }, ws, capture.batch);
+      return { planned, entry: capture.entry(planned.batchId, planned.sumMinor) };
     };
 
     for (const batch of batches) {
