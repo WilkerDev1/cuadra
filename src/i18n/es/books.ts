@@ -57,7 +57,9 @@ export default {
   'books.how.none': 'Sin clasificar',
 
   // ── Antes de usar los libros ──
-  'books.check.ready': 'Los libros están listos',
+  'books.check.ready': 'Listo para cerrar',
+  'books.check.close': 'Cierres',
+  'books.check.none': 'Nada que revisar',
   'books.check.unclassified_movements': '{count, plural, one {# movimiento sin categoría} other {# movimientos sin categoría}}',
   'books.check.unclassified_movements.help': 'Van a «Sin clasificar». Ponles una categoría.',
   'books.check.unclassified_charges': '{count, plural, one {# fiado sin decir de qué fue} other {# fiados sin decir de qué fueron}}',

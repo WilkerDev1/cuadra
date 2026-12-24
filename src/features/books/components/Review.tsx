@@ -1,8 +1,9 @@
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf } from '../../../app/registry/links';
+import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
-import { AmountText, EmptyState, List, ListItem, Skeleton } from '../../../ui';
+import { AmountText, Button, EmptyState, List, ListItem, Skeleton } from '../../../ui';
 import { booksDefs, useBook, type Range } from '../data';
 import { reviewsOf } from '../model';
 import { openHref } from '../open';
@@ -16,13 +17,24 @@ export function Review({ range }: { range: Range }) {
   const go = useGo();
   const query = useBook(booksDefs.check(ws, range));
   const check = query.data;
+  // Un libro donde no se ha anotado nada no está «listo para cerrar»: no tiene qué.
+  const today = useToday();
+  const ever = useBook(booksDefs.trial(ws, { from: null, to: today, open: true })).data;
   if (query.isError) return <Frame book="review"><Failed retry={() => void query.refetch()} /></Frame>;
-  if (check === undefined) return <Frame book="review"><Skeleton rows={4} /></Frame>;
+  if (check === undefined || ever === undefined) return <Frame book="review"><Skeleton rows={4} /></Frame>;
   const reviews = reviewsOf(check);
   return (
     <Frame book="review">
       <Fixes check={check} all />
-      {check.ready && reviews.length === 0 ? <EmptyState message={t('books.check.ready')} /> : null}
+      {!check.ready || reviews.length > 0 ? null : ever.rows.length === 0 ? (
+        <EmptyState message={t('books.check.none')} />
+      ) : (
+        <EmptyState kind="clear" message={t('books.check.ready')}>
+          <Button variant="filled" onClick={() => go(resolveTo('workspace', 'cierres', ws))}>
+            {t('books.check.close')}
+          </Button>
+        </EmptyState>
+      )}
       {reviews.map((issue) => (
         <section key={issue.code} className="lb-part lb-list" aria-labelledby={`lb-${issue.code}`}>
           <div>
