@@ -1,6 +1,6 @@
 // ajustes/barra: los cuatro sitios de la barra del teléfono y lo que queda detrás del nombre del espacio. El orden vale también para el riel.
 import { ArrowUp, Plus } from 'lucide-react';
-import { useWorkspaceId } from '../../../app/data/hooks';
+import { useSpaceProfileReady, useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useBottomBar, useSpaceWriter } from '../../../app/registry/hooks';
@@ -44,6 +44,9 @@ export function Component() {
   const home = tabs.find((d) => d.id === 'home');
   const settings = tabs.find((d) => d.id === 'settings');
   const layout = useUiStore((s) => s.prefs.phoneBar);
+  const ready = useSpaceProfileReady(ws);
+
+  if (!ready) return <SettingsPage section="bar">{null}</SettingsPage>;
 
   /** Los sitios, en su orden, con «Anotar» donde lo pone la barra de verdad: en medio o al final. */
   const slots = [
