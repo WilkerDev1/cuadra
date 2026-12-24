@@ -70,21 +70,22 @@
 .set-home { display: grid; gap: var(--s-8); justify-content: start; align-items: start; }
 @container ajpage (width >= 42rem) { .set-home { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-10); } }
 .set-home__phone { padding-block-end: var(--s-6); }
+/* Con sitio, el teléfono se ve casi a su tamaño: pequeño dejaba media pantalla en blanco. */
+@container ajpage (width >= 42rem) { .set-home__phone { --mini-z: .9; } }
 .set-home__row { position: relative; display: grid; grid-template-columns: calc(390px * var(--mini-z)) var(--touch); align-items: center; gap: var(--s-1); }
 .set-home__rest { display: grid; gap: var(--s-3); }
 .set-home__card { position: relative; border-radius: var(--shape-md); transition: border-radius var(--motion-spatial-fast); }
 .set-home__card { box-shadow: 0 0 0 1px var(--c-outline-variant); }
 .set-home__row[data-off] .ajmini__live { opacity: .55; filter: saturate(.3); }
-/* En la miniatura no se va a ninguna parte, y «Ver todo» quedaba tapado a medias por el botón de quitar. */
-.set-home__card .home-link { visibility: hidden; }
 .set-home__tap {
   position: absolute; inset: 0; border: 0; padding: 0; border-radius: inherit; cursor: pointer;
   background: color-mix(in srgb, var(--c-on-surface) var(--state, 0%), transparent); transition: --state var(--motion-effects-fast);
 }
 @media (hover: hover) { .set-home__tap:hover { --state: var(--state-hover); } }
 .set-home__tap:active { --state: var(--state-press); }
+/* En la esquina, medio fuera: dentro tapaba «Ver todo» y las cifras de la tarjeta. */
 .set-home__badge {
-  position: absolute; inset-block-start: var(--s-2); inset-inline-end: var(--s-2);
+  position: absolute; inset-block-start: calc(-1 * var(--s-2)); inset-inline-end: calc(-1 * var(--s-3));
   display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%;
   background: var(--c-surface-container-highest); color: var(--c-on-surface); box-shadow: 0 0 0 2px var(--page);
 }
