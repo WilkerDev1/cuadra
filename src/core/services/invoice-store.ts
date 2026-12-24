@@ -116,11 +116,9 @@ export function standingOf(i: Standable, ledger: DebtLedger | undefined, today: 
   const state = invoiceState({ ...i, pendingMinor, forgiven: ledger?.settledAs === 'forgiven' }, today);
   let paidDate: IsoDate | null = null;
   if (state === 'paid' && i.kind === 'invoice') {
-    const dateOf = new Map((ledger?.payments ?? []).flatMap((p) => (p.creditNote === null ? [[p.id, p.date]] : [])));
-    for (const a of ledger?.settlement.applications ?? []) {
-      const date = a.chargeId === i.debtEntryId ? dateOf.get(a.paymentId) : undefined;
-      if (date !== undefined && (paidDate === null || date > paidDate)) paidDate = date;
-    }
+    const onIt = new Set((ledger?.settlement.applications ?? []).filter((a) => a.chargeId === i.debtEntryId).map((a) => a.paymentId));
+    const last = (ledger?.payments ?? []).filter((p) => onIt.has(p.id)).reduce<DebtLedger['payments'][number] | null>((l, p) => (l === null || p.date >= l.date ? p : l), null);
+    if (last !== null && last.creditNote === null) paidDate = last.date;
   }
   return { state, paidMinor, pendingMinor, daysLate: state === 'overdue' && i.dueDate !== null ? diffDays(i.dueDate, today) : 0, paidDate };
 }
