@@ -1,14 +1,14 @@
 // Galería del sistema de diseño (#/_ui): cada pieza con sus estados, en claro y en oscuro a la vez.
 // Los datos son de ejemplo. Si cambias una pieza de src/ui, compruébala aquí.
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Layers, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, EyeOff, History, House, Layers, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  IconButton, InfoTip, InOut, Input,
+  IconButton, InfoTip, InOut, Input, InputTool,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, PersonMark, PickGrid, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   StartTiles, Switch, Table, Textarea, TextList, ToastProvider, ToggleGrid, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
@@ -241,6 +241,7 @@ function Fields() {
   const [note, setNote] = useState('Entregar en la obra antes del mediodía.\nPreguntar por el encargado.');
   const [on, setOn] = useState(true);
   const [picking, setPicking] = useState(false);
+  const [shown, setShown] = useState(false);
   const [usual, setUsual] = useState<string | null>('c0');
   const [day, setDay] = useState('15');
   const [days, setDays] = useState<number[]>([1, 3]);
@@ -319,6 +320,9 @@ function Fields() {
             </Field>
             <Field label="Desde" aside={picking ? 'Lista abierta' : undefined}>
               <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
+            </Field>
+            <Field label="Contraseña">
+              <Input type={shown ? 'text' : 'password'} defaultValue="una frase de ejemplo" suffix={<InputTool icon={shown ? EyeOff : Eye} label={shown ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={shown} onClick={() => setShown((v) => !v)} />} />
             </Field>
           </FieldGroup>
           <FieldGroup title="En rejilla">
