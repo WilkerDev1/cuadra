@@ -1,5 +1,5 @@
 // Ráfaga (DESIGN §10.9): líneas anotadas con el teclado que se guardan juntas como un lote al «Cerrar lote».
-import type { CaptureRow, FieldValues, Minor } from '../../../core';
+import type { CaptureRow, FieldValues, Id, Minor, PaperItem } from '../../../core';
 
 export interface BurstLine {
   id: string;
@@ -18,10 +18,9 @@ export function removeLine(lines: readonly BurstLine[], index: number): BurstLin
   return lines.filter((_, i) => i !== index);
 }
 
-export function sumLines(lines: readonly BurstLine[]): Minor {
-  let s = 0n;
-  for (const l of lines) s += BigInt(l.minor);
-  return s > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(s);
+/** Las líneas como las lee la cuenta del papel (core/paper-sum.ts): todas de la misma clase y cuenta. */
+export function burstItems(lines: ReadonlyArray<{ minor: Minor }>, kind: 'income' | 'expense', accountId: Id): PaperItem[] {
+  return lines.map((l) => ({ kind, accountId, amountMinor: l.minor }));
 }
 
 /** Diferencia contra el control: positiva = falta, negativa = sobra, `null` sin control. */

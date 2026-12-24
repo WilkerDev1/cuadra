@@ -1,6 +1,6 @@
 // Guardar un lote de captura (tabla o Ráfaga) con aviso «Deshacer» y su nombre automático.
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
-import type { CaptureInput, CaptureResult } from '../../../core';
+import { paperSum, type CaptureInput, type CaptureResult } from '../../../core';
 import { t as tGlobal } from '../../../i18n';
 import { formatDayMonth, getLocale } from '../../../i18n/format';
 import { useSignedAmount } from '../hooks';
@@ -29,11 +29,11 @@ export function useSaveBatch() {
     },
     {
       successToast: (r, input) => {
-        let sum = 0;
-        for (const i of r.savedRowIndexes) {
+        const saved = r.savedRowIndexes.flatMap((i) => {
           const a = input.rows[i]?.amount;
-          if (typeof a === 'number') sum += a;
-        }
+          return typeof a === 'number' ? [{ kind: input.kind, accountId: input.accountId, amountMinor: a }] : [];
+        });
+        const sum = paperSum(saved, input.accountId, 'net').sumMinor;
         return { key: 'capture.toast.batch', params: { n: r.savedRowIndexes.length, amount: money(sum, input.kind) } };
       },
       undo: (c, r) => c.batches.void(r.batchId, tGlobal('capture.undoReason')),

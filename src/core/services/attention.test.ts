@@ -259,14 +259,20 @@ describe('tarjetas', () => {
 });
 
 describe('movimientos', () => {
-  it('un lote que no cuadra dice por cuánto, y se calla en cuanto cuadra', async () => {
+  it('un descuadre aceptado al guardar no avisa; si el lote se descuadra después, sí, hasta que cuadre', async () => {
     const saved = await h.cuadra.batches.capture({
       workspaceId: ws, accountId: cash, kind: 'income', date: '2026-06-10', controlTotalMinor: 5_000, acceptControlMismatch: true,
       rows: [{ amount: 1_000, description: 'uno' }, { amount: 3_500, description: 'dos' }],
     } as never);
     if (saved.status !== 'saved') throw new Error(saved.status);
-    expect(await list()).toMatchObject([{ key: `batch_unbalanced:${saved.batchId}`, destination: 'movements', urgency: 'soon', amountMinor: -500 }]);
+    expect(await list()).toEqual([]);
+    // La ficha lo sigue diciendo.
+    expect((await h.cuadra.batches.get(saved.batchId)).paper).toMatchObject({ sumMinor: 4_500, differenceMinor: -500, accepted: true });
     const row = (await h.driver.get<{ id: string }>('SELECT id FROM transactions WHERE batch_id = ? AND amount_minor = 3500', [saved.batchId]))!.id;
+    await h.cuadra.transactions.void(row);
+    expect(await list()).toMatchObject([{ key: `batch_unbalanced:${saved.batchId}`, destination: 'movements', urgency: 'soon', amountMinor: -4_000 }]);
+    await h.cuadra.transactions.restore(row);
+    expect(await list()).toEqual([]);
     await h.cuadra.transactions.update(row, { amountMinor: 4_000 });
     expect(await list()).toEqual([]);
   });

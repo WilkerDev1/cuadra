@@ -6,14 +6,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker } from '../../../app/data/pickers';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
 import { useUiStore } from '../../../app/state/uiStore';
-import { isOpenAccount } from '../../../core';
+import { isOpenAccount, paperSum } from '../../../core';
 import type { CaptureDrafts, FieldValues, Id, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { AccountChip, Button, ButtonGroup, CategoryMark, Chip, Dialog, Field, FieldGroup, Input } from '../../../ui';
 import { useCurrency, useOptionCounts, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { exprFromMinor, parseAmountText } from '../logic/amount';
-import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from '../logic/burst';
+import { burstItems, controlGate, removeLine, remaining, toCaptureRows, upsertLine, type BurstLine } from '../logic/burst';
 import { categoryField, missingFields, resolveDescription, topOptions, type EntryKind } from '../logic/entry';
 import { AmountEntry } from './AmountEntry';
 import { DescriptionInput } from './DescriptionInput';
@@ -74,7 +74,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
 
   const control = parseAmountText(controlText, locale, currency.minorDigits);
   const controlMinor = control.status === 'ok' ? control.minor : null;
-  const sum = sumLines(lines);
+  const sum = paperSum(burstItems(lines, kind, accountId), accountId, 'net').sumMinor;
   const diff = remaining(controlMinor, sum);
   const account = accounts.find((a) => a.id === accountId);
   const save = useSaveBatch();
@@ -226,7 +226,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
         </div>
       )}
       {lines.length === 0 ? null : (
-        <MiniTape lines={tapeLines} controlMinor={controlMinor} onSelect={edit} selected={editing} />
+        <MiniTape lines={tapeLines} sumMinor={sum} controlMinor={controlMinor} onSelect={edit} selected={editing} />
       )}
       <AmountEntry
         keypad

@@ -98,7 +98,7 @@ export function Tape({ lines, sumMinor, controlMinor, title, empty, className }:
 }
 
 /** Minicinta: lo último anotado en esta hoja y su suma (Ráfaga y «+ otro»). Lo que se puede corregir sale entero y se desliza; si no, las tres últimas. */
-export function MiniTape({ lines, controlMinor = null, onSelect, selected }: { lines: readonly TapeLine[]; controlMinor?: Minor | null; onSelect?: (index: number) => void; selected?: number | null }) {
+export function MiniTape({ lines, sumMinor, controlMinor = null, onSelect, selected }: { lines: readonly TapeLine[]; /** Lo que suma el papel, cuando la cinta es de un lote. */ sumMinor?: Minor; controlMinor?: Minor | null; onSelect?: (index: number) => void; selected?: number | null }) {
   const t = useT('capture');
   const currency = useCurrency();
   let sum = 0;
@@ -127,7 +127,7 @@ export function MiniTape({ lines, controlMinor = null, onSelect, selected }: { l
           );
         })}
       </ol>
-      <TapeTotals sumMinor={sum} controlMinor={controlMinor} count={lines.length} />
+      <TapeTotals sumMinor={sumMinor ?? sum} controlMinor={controlMinor} count={lines.length} />
     </section>
   );
 }

@@ -316,25 +316,19 @@ export function evaluateRow(row: GridRow, index: number, columns: readonly GridC
 
 export interface GridSummary {
   results: RowResult[];
-  /** Suma de las filas válidas (las que se guardarían). */
-  sumMinor: Minor;
   validCount: number;
   errorCount: number;
 }
 
 export function evaluateGrid(rows: readonly GridRow[], columns: readonly GridColumn[], ctx: EvalContext): GridSummary {
   const results = rows.map((r, i) => evaluateRow(r, i, columns, ctx));
-  let sum = 0n;
   let validCount = 0;
   let errorCount = 0;
   for (const r of results) {
-    if (r.capture !== null && r.minor !== null) {
-      sum += BigInt(r.minor);
-      validCount += 1;
-    } else if (!r.blank) errorCount += 1;
+    if (r.capture !== null && r.minor !== null) validCount += 1;
+    else if (!r.blank) errorCount += 1;
   }
-  const sumMinor = sum > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(sum);
-  return { results, sumMinor, validCount, errorCount };
+  return { results, validCount, errorCount };
 }
 
 /** Texto que la celda muestra al salir de ella: fechas a `dd/mm/aaaa`, listas al nombre completo de la opción. */

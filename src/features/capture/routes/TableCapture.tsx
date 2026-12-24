@@ -1,6 +1,6 @@
 // /e/:wsId/captura?cuenta=&tipo= — Captura en tabla (escritorio primero, DESIGN §10.8) y, en móvil, la Ráfaga
 // (§10.9). Lo que quede a medias se retoma al volver. Los lotes guardados viven en su página.
-import { isOpenAccount } from '../../../core';
+import { isOpenAccount, paperSum } from '../../../core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Layers } from 'lucide-react';
@@ -27,7 +27,7 @@ import { captureDefs } from '../data';
 import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
-import { controlGate } from '../logic/burst';
+import { burstItems, controlGate } from '../logic/burst';
 import { parseEntryParams, pickAccount, type EntryKind } from '../logic/entry';
 import { buildColumns, emptyRow, ensureTrailingRow, evaluateGrid, isRowBlank, keepUnsaved, type GridRow } from '../logic/grid';
 import { clearInbox, peekInbox, useInbox } from '../logic/inbox';
@@ -135,7 +135,8 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
   const summary = evaluateGrid(rows, columns, ctx);
   const control = parseAmountText(controlText, locale, currency.minorDigits);
   const controlMinor = control.status === 'ok' ? control.minor : null;
-  const diff = controlMinor === null ? null : controlMinor - summary.sumMinor;
+  const sumMinor = paperSum(burstItems(summary.results.flatMap((r) => (r.capture === null || r.minor === null ? [] : [{ minor: r.minor }])), kind, accountId), accountId, 'net').sumMinor;
+  const diff = controlMinor === null ? null : controlMinor - sumMinor;
 
   const input: CaptureInput = {
     workspaceId: ws,
@@ -287,7 +288,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
             focusErrorSignal={focusError}
           />
         </div>
-        <Tape className="cap-work__tape" title={t('tape.title')} lines={tapeLines} sumMinor={summary.sumMinor} controlMinor={controlMinor} empty={t('tape.empty')} />
+        <Tape className="cap-work__tape" title={t('tape.title')} lines={tapeLines} sumMinor={sumMinor} controlMinor={controlMinor} empty={t('tape.empty')} />
       </div>
 
       <div className="cap-actions">

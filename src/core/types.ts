@@ -5,6 +5,7 @@
 // core/dates (regla 1.3). Sus módulos de origen (recipes.ts, services/*.ts) las reexportan, así que
 // `import type { TxFilter } from './recipes'` y `from './types'` son equivalentes.
 
+import type { PaperItem, PaperRule, PaperSum } from './paper-sum';
 import type { DomainFact } from './facts';
 
 export type Id = string; // uuidv7
@@ -144,6 +145,19 @@ export interface FieldOption {
   mergedIntoId: Id | null;
 }
 
+/** El papel de un lote como está ahora: lo que suma (core/paper-sum.ts) y cómo queda contra su total. */
+export interface BatchPaper extends PaperSum {
+  rule: PaperRule;
+  /** El total del papel; negativo si en una mezcla salió más de lo que entró. `null` sin total. */
+  controlMinor: Minor | null;
+  /** suma − total; `null` sin total. */
+  differenceMinor: Minor | null;
+  /** Alguien aceptó que no cuadraba con esta misma suma: ya no es un aviso. */
+  accepted: boolean;
+  /** Las líneas vivas, para sumar encima lo que se esté por añadir. */
+  items: PaperItem[];
+}
+
 export interface Batch {
   id: Id;
   workspaceId: Id;
@@ -152,6 +166,7 @@ export interface Batch {
   label: string;
   controlTotalMinor: Minor | null;
   controlMismatchAccepted: boolean;
+  paper: BatchPaper;
   createdAt: Timestamp;
   activeCount: number;
   voidedCount: number;

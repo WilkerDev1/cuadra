@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Money, type AccountWithBalance, type Field, type FieldOption, type Transaction } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
-import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from './burst';
+import { burstItems, controlGate, removeLine, remaining, toCaptureRows, upsertLine, type BurstLine } from './burst';
 import { isoToDmy, parseLooseDate } from './dates';
 import {
   buildPatch,
@@ -452,9 +452,8 @@ describe('tabla de captura', () => {
     expect(evaluateRow(row({ description: 'Clavos', amount: '100', cat: 'mat' }), 0, columns, must).issues).toEqual([]);
   });
 
-  it('suma en vivo solo de las válidas', () => {
+  it('cuenta las válidas y las que tienen error', () => {
     const s = evaluateGrid([row({ description: 'A', amount: '100' }), row({ description: 'B', amount: 'uno' }), row({}), row({ description: 'C', amount: '50.25' })], columns, ctx);
-    expect(s.sumMinor).toBe(15_025);
     expect(s.validCount).toBe(2);
     expect(s.errorCount).toBe(1);
   });
@@ -487,12 +486,12 @@ describe('tabla de captura', () => {
 
 describe('ráfaga', () => {
   const l = (id: string, minor: number): BurstLine => ({ id, minor, description: id, values: {} });
-  it('añadir, corregir, quitar y sumar', () => {
+  it('añadir, corregir, quitar y lo que entra en la cuenta del papel', () => {
     let lines = upsertLine([], l('a', 100), null);
     lines = upsertLine(lines, l('b', 250), null);
     lines = upsertLine(lines, l('c', 50), 0);
     expect(lines.map((x) => x.id)).toEqual(['c', 'b']);
-    expect(sumLines(lines)).toBe(300);
+    expect(burstItems(lines, 'expense', 'caja')).toEqual([{ kind: 'expense', accountId: 'caja', amountMinor: 50 }, { kind: 'expense', accountId: 'caja', amountMinor: 250 }]);
     expect(remaining(1000, 300)).toBe(700);
     expect(remaining(null, 300)).toBeNull();
     expect(removeLine(lines, 0).map((x) => x.id)).toEqual(['b']);

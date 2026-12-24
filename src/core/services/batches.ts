@@ -12,6 +12,7 @@ import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
 import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
+import { papersOf } from './batch-paper';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
 import { countOptionUses } from './option-links';
@@ -187,10 +188,23 @@ const BATCH_SELECT = `SELECT ${selectColumns('batches', 'b')},
 
 type BatchRow = BatchRecord & { active_count: number; voided_count: number; restorable_count: number };
 
+/** Cada lote con su papel, como está ahora. */
+async function withPaper(ex: SqlExecutor, workspaceId: Id, rows: readonly BatchRow[]): Promise<Batch[]> {
+  const papers = await papersOf(
+    ex,
+    workspaceId,
+    rows.map((r) => ({ id: r.id, accountId: r.account_id, control: r.control_total_minor, accepted: Number(r.control_mismatch_accepted) === 1, meta: r.meta })),
+  );
+  return rows.map((r) => {
+    const paper = papers.get(r.id)!;
+    return { ...toBatch(r), controlTotalMinor: paper.controlMinor, controlMismatchAccepted: paper.accepted, paper };
+  });
+}
+
 async function loadBatch(ex: SqlExecutor, id: Id): Promise<Batch> {
   const r = await ex.get<BatchRow>(`${BATCH_SELECT} WHERE b.id = ?`, [id]);
   if (!r) throw new DomainError('not_found', { entity: 'batch', id });
-  return toBatch(r);
+  return (await withPaper(ex, r.workspace_id, [r]))[0]!;
 }
 
 async function workspaceOfBatch(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<Id> {
@@ -386,7 +400,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
            ORDER BY b.created_at DESC, b.id DESC LIMIT ?`,
           opts.source ? [workspaceId, opts.source, limit] : [workspaceId, limit],
         );
-        return rows.map(toBatch);
+        return withPaper(tx, workspaceId, rows);
       });
     },
 
