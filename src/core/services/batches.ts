@@ -91,7 +91,7 @@ function isEmptyRow(row: CaptureRow): boolean {
   );
 }
 
-interface ParsedCapture {
+export interface ParsedCapture {
   ws: WorkspaceContext;
   valid: Array<{ index: number; draft: TxDraft }>;
   rowErrors: CaptureRowError[];
@@ -99,13 +99,11 @@ interface ParsedCapture {
   control: Minor | null;
 }
 
-/** Validación de cabecera (lanza) y de filas (se recogen). No escribe. */
-async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput, withVolume = false): Promise<ParsedCapture> {
+/** Validación de cabecera y filas en memoria sobre un `WorkspaceContext` ya cargado. No escribe. */
+export function parseCaptureInContext(ws: WorkspaceContext, locale: string, input: CaptureInput): ParsedCapture {
   if (input.kind !== 'income' && input.kind !== 'expense') {
     throw new DomainError('kind_change_forbidden', { kind: input.kind });
   }
-  const ws = await loadWorkspaceContext(tx, input.workspaceId, { withVolume });
-  await resolveForeignAccounts(tx, ws, [input.accountId]);
   assertAccount(ws, input.accountId, { isNew: true });
   const control = input.controlTotalMinor ?? null;
   if (control !== null) assertAmount(control, { field: 'controlTotalMinor' });
@@ -129,7 +127,7 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
       }
       amountMinor = row.amount;
     } else {
-      const parsed = Money.parseExpression(typeof row.amount === 'string' ? row.amount : '', { locale: deps.locale, currency });
+      const parsed = Money.parseExpression(typeof row.amount === 'string' ? row.amount : '', { locale, currency });
       if (!parsed.ok) {
         rowErrors.push({ index, error: parsed.error });
         return;
@@ -167,6 +165,45 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
     valid.push({ index, draft });
   });
   return { ws, valid, rowErrors, sumMinor: Number(running), control };
+}
+
+/** Validación de cabecera (lanza) y de filas (se recogen). No escribe. */
+async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput, withVolume = false): Promise<ParsedCapture> {
+  if (input.kind !== 'income' && input.kind !== 'expense') {
+    throw new DomainError('kind_change_forbidden', { kind: input.kind });
+  }
+  const ws = await loadWorkspaceContext(tx, input.workspaceId, { withVolume });
+  await resolveForeignAccounts(tx, ws, [input.accountId]);
+  return parseCaptureInContext(ws, deps.locale, input);
+}
+
+/** Entrada de historial de una captura guardada (un solo sitio para batches.capture y demo). */
+export function captureAuditEntry(
+  workspaceId: Id,
+  accountId: Id,
+  batchId: Id,
+  input: Pick<CaptureInput, 'kind'>,
+  parsed: Pick<ParsedCapture, 'valid' | 'sumMinor' | 'control'>,
+  mismatch: boolean,
+): AuditRecordInput {
+  return {
+    workspaceId,
+    action: 'batch_create',
+    entityType: 'batch',
+    entityId: batchId,
+    accountId,
+    batchId,
+    message: 'audit.batch.capture',
+    params: {
+      count: parsed.valid.length,
+      sumMinor: parsed.sumMinor,
+      kind: input.kind,
+      source: 'capture',
+      controlTotalMinor: parsed.control,
+      controlMismatchAccepted: mismatch,
+    },
+    changes: [],
+  };
 }
 
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
@@ -328,24 +365,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           undefined,
           { ws: parsed.ws, rowWarnings: true },
         );
-        await ctx.audit.record(ctx.tx, {
-          workspaceId: input.workspaceId,
-          action: 'batch_create',
-          entityType: 'batch',
-          entityId: result.batchId,
-          accountId: input.accountId,
-          batchId: result.batchId,
-          message: 'audit.batch.capture',
-          params: {
-            count: parsed.valid.length,
-            sumMinor: parsed.sumMinor,
-            kind: input.kind,
-            source: 'capture',
-            controlTotalMinor: parsed.control,
-            controlMismatchAccepted: mismatch,
-          },
-          changes: [],
-        });
+        await ctx.audit.record(ctx.tx, captureAuditEntry(input.workspaceId, input.accountId, result.batchId, input, parsed, mismatch));
         return {
           status: 'saved',
           batchId: result.batchId,

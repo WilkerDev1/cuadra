@@ -13,9 +13,9 @@ import { DomainError } from '../errors';
 import { looksLikeVoucher } from '../fiscal/voucher';
 import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
-import { Money } from '../money';
+import { MAX_MINOR, Money } from '../money';
 import type { Pace } from '../pace';
-import { ROWS_PER_TRIP, runSeries, type SqlExecutor, type SqlStep } from '../ports';
+import { ROWS_PER_TRIP, runSeries, type Clock, type IdGen, type SqlExecutor, type SqlStep } from '../ports';
 import {
   fieldValueToRecord,
   groupFieldValues,
@@ -28,6 +28,7 @@ import {
   taxesJsonSql,
   toJson,
   toTransaction,
+  type BatchRecord,
   type FieldValueRecord,
   type TransactionRecord,
   type TransactionTaxRecord,
@@ -84,7 +85,7 @@ import {
   type WorkspaceContext,
   type WorkspaceContextRow,
 } from './validation';
-import { canonicalVouchers, insertVouchers, syncVouchers, vouchersOf } from './voucher-store';
+import { canonicalVouchers, insertVouchers, syncVouchers, vouchersOf, type NewVoucher } from './voucher-store';
 
 export interface TxDraft {
   accountId: Id;
@@ -411,9 +412,8 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
   return { type: 'tx', rawValues, taxInputs: draft.taxes ?? [], rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
 }
 
-/** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales) y cálculo de sus impuestos. */
-async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Promise<void> {
-  await resolveForeignAccounts(tx, ctx, items.flatMap((it) => it.rows.map((r) => r.accountId)));
+/** Valida todos los elementos en memoria sobre `ctx` y calcula sus impuestos; devuelve qué cuentas piden saldo inicial. */
+function validateItemsInContext(ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Set<Id> {
   const openingAccounts = new Set<Id>();
   items.forEach((it, index) => {
     try {
@@ -436,6 +436,13 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
       throw error;
     }
   });
+  return openingAccounts;
+}
+
+/** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales) y cálculo de sus impuestos. */
+async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Promise<void> {
+  await resolveForeignAccounts(tx, ctx, items.flatMap((it) => it.rows.map((r) => r.accountId)));
+  const openingAccounts = validateItemsInContext(ctx, items, opts);
   if (openingAccounts.size > 0) {
     const ids = [...openingAccounts];
     const existing = await tx.get<{ id: string; account_id: string }>(
@@ -728,11 +735,136 @@ export async function insertBatch(
   };
 }
 
-/** La acción de historial de un lote guardado con insertBatch. */
-export async function recordBatch(ctx: UowCtx, input: Pick<CreateManyInput, 'workspaceId' | 'batch' | 'drafts' | 'audit'>, result: InsertBatchResult, changes: AuditRecordInput['changes'] = []): Promise<void> {
+export interface PreparedBatch {
+  batchId: Id;
+  batchRecord: BatchRecord;
+  ids: Id[];
+  records: TransactionRecord[];
+  fieldValues: FieldValueRecord[];
+  taxes: TransactionTaxRecord[];
+  vouchers: NewVoucher[];
+  sumMinor: Minor;
+  touchedAccounts: Id[];
+}
+
+/**
+ * Calcula y valida un lote en memoria sobre un `WorkspaceContext` con `volume` cargado (sin SQL).
+ * Comparte las mismas reglas de validación, impuestos, comprobantes y numeración (`next_seq`) que `insertBatch`.
+ * Actualiza `ws.accounts[*].next_seq` y `ws.volume` para poder encadenar varios lotes en una misma transacción.
+ */
+export function prepareBatchInContext(
+  ws: WorkspaceContext,
+  ids: IdGen,
+  clock: Clock,
+  input: Omit<CreateManyInput, 'audit'>,
+): PreparedBatch {
+  if (input.drafts.length === 0) throw new DomainError('batch_empty');
+  if (input.batch.accountId !== null) assertAccount(ws, input.batch.accountId, { isNew: true });
+  const items = input.drafts.map((d) => normalizeItem(d, ids));
+  const openingAccounts = validateItemsInContext(ws, items);
+  if (openingAccounts.size > 0) throw new DomainError('opening_exists', { accountId: [...openingAccounts][0] });
+  const totalAdded = sumAmountsOrThrow(items.flatMap((it) => it.rows.map((r) => r.amountMinor)));
+  if (ws.volume !== undefined && ws.volume + BigInt(totalAdded) > BigInt(MAX_MINOR)) {
+    throw new DomainError('invalid_amount', { reason: 'workspace_total_too_large', max: MAX_MINOR });
+  }
+
+  const sumMinor = sumAmountsOrThrow(items.map((it) => it.rows[0]!.amountMinor));
+  const control = input.batch.controlTotalMinor ?? null;
+  let mismatch = false;
+  if (control !== null) {
+    assertAmount(control, { field: 'controlTotalMinor' });
+    mismatch = control !== sumMinor;
+    if (mismatch && input.batch.controlMismatchAccepted !== true) {
+      throw new DomainError('control_total_mismatch', {
+        sumMinor,
+        controlTotalMinor: control,
+        differenceMinor: Money.sub(sumMinor, control),
+      });
+    }
+  }
+  for (const v of input.voids ?? []) {
+    const item = items[v.index];
+    if (!Number.isInteger(v.index) || item === undefined) throw new DomainError('not_found', { entity: 'draft', index: v.index });
+    const reason = typeof v.reason === 'string' && v.reason.trim() !== '' ? v.reason.trim() : null;
+    for (const row of item.rows) {
+      row.status = 'voided';
+      row.voidReason = reason;
+    }
+  }
+
+  const now = clock.now().toISOString();
+  const batchId = ids.next();
+  const batchRecord: BatchRecord = {
+    id: batchId,
+    workspace_id: input.workspaceId,
+    account_id: input.batch.accountId,
+    source: input.batch.source,
+    label: input.batch.label ?? '',
+    control_total_minor: control,
+    control_mismatch_accepted: mismatch && input.batch.controlMismatchAccepted === true ? 1 : 0,
+    meta: input.batch.meta === undefined ? null : toJson(input.batch.meta),
+    created_at: now,
+  };
+
+  const rows = items.flatMap((it) => it.rows);
+  const touchedAccounts = new Set<Id>();
+  const records: TransactionRecord[] = [];
+  const fieldValues: FieldValueRecord[] = [];
+  const taxes: TransactionTaxRecord[] = [];
+  for (const row of rows) {
+    const acc = ws.accounts.get(row.accountId);
+    if (acc === undefined) throw new DomainError('not_found', { entity: 'account', id: row.accountId });
+    const seq = Number(acc.next_seq);
+    ws.accounts.set(row.accountId, { ...acc, next_seq: seq + 1 });
+    touchedAccounts.add(row.accountId);
+    records.push({
+      id: row.id,
+      workspace_id: input.workspaceId,
+      account_id: row.accountId,
+      seq,
+      kind: row.kind,
+      direction: row.direction,
+      amount_minor: row.amountMinor,
+      date: row.date,
+      description: row.description,
+      notes: row.notes,
+      search_text: buildSearchText(row.description, row.notes),
+      status: row.status,
+      void_reason: row.status === 'voided' ? row.voidReason : null,
+      voided_at: row.status === 'voided' ? now : null,
+      voided_with_batch: 0,
+      batch_id: batchId,
+      transfer_group_id: row.transferGroupId,
+      recorded_at: now,
+      updated_at: now,
+    });
+    for (const [fieldId, v] of Object.entries(row.values)) fieldValues.push(fieldValueToRecord(row.id, fieldId, v));
+    for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
+  }
+  if (ws.volume !== undefined) ws.volume += BigInt(totalAdded);
+
+  return {
+    batchId,
+    batchRecord,
+    ids: items.map((it) => it.rows[0]!.id),
+    records,
+    fieldValues,
+    taxes,
+    vouchers: vouchersOf(ws, rows),
+    sumMinor,
+    touchedAccounts: [...touchedAccounts],
+  };
+}
+
+/** Entrada de historial de un lote guardado (un solo sitio para recordBatch y demo). */
+export function batchAuditEntry(
+  input: Pick<CreateManyInput, 'workspaceId' | 'batch' | 'drafts' | 'audit'>,
+  result: Pick<InsertBatchResult, 'batchId' | 'sumMinor'>,
+  changes: AuditRecordInput['changes'] = [],
+): AuditRecordInput {
   const { params } = input.audit;
   const extra = params !== null && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : params === undefined ? {} : { value: params };
-  await ctx.audit.record(ctx.tx, {
+  return {
     workspaceId: input.workspaceId,
     action: input.audit.action,
     entityType: 'batch',
@@ -742,7 +874,12 @@ export async function recordBatch(ctx: UowCtx, input: Pick<CreateManyInput, 'wor
     message: input.audit.message,
     params: { count: input.drafts.length, sumMinor: result.sumMinor, source: input.batch.source, ...extra },
     changes,
-  });
+  };
+}
+
+/** La acción de historial de un lote guardado con insertBatch. */
+export async function recordBatch(ctx: UowCtx, input: Pick<CreateManyInput, 'workspaceId' | 'batch' | 'drafts' | 'audit'>, result: InsertBatchResult, changes: AuditRecordInput['changes'] = []): Promise<void> {
+  await ctx.audit.record(ctx.tx, batchAuditEntry(input, result, changes));
 }
 
 // ── Actualizaciones ──────────────────────────────────────────────────────────────────

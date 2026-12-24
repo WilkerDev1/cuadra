@@ -25,15 +25,17 @@ import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type D
 import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
 import { TABLE_NAMES, type ChangeListener, type EventBus, type TableName } from '../events';
+import { chainHash, chainHead, groupBy, sealOf, type SealedTax, type SealedValue, type SealPair } from '../integrity/seal';
 import { Money } from '../money';
-import type { Clock, SqlExecutor, SqlValue } from '../ports';
+import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
+import { multiInsertSteps, recordValues, toJson, type AuditLogRecord } from '../sql/rows';
 import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
-import { createAuditWriter } from './audit';
+import { createAuditWriter, type AuditRecordInput } from './audit';
 import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, readTables, type BackupFile } from './backup';
-import { createBatchesService } from './batches';
+import { captureAuditEntry, createBatchesService, parseCaptureInContext, type CaptureInput } from './batches';
 import { createDebtsService } from './debts';
 import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
 import { fieldValue, lookup, taxOn, toValues, type Keys } from './demo-keys';
@@ -46,8 +48,16 @@ import { createSubscriptionsService } from './subscriptions';
 import { createCardsService } from './cards';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
-import { createTransactionsService, type CreateManyDraft } from './transactions';
+import {
+  batchAuditEntry,
+  createTransactionsService,
+  prepareBatchInContext,
+  type CreateManyDraft,
+  type CreateManyInput,
+} from './transactions';
+import { loadWorkspaceContext } from './validation';
 import { createViewsService } from './views';
+import { insertVouchers, type NewVoucher } from './voucher-store';
 import { createWorkspacesService } from './workspaces';
 
 export type { DemoProfileId } from '../demo/plan';
@@ -398,10 +408,145 @@ export function createDemoService(deps: CoreDeps): DemoService {
       let block: Array<Extract<DemoItem, { t: 'tx' | 'transfer' }>> = [];
       let blockWeek = '';
       let minute = 0;
+      // Las capturas y bloques seguidos comparten una sola transacción: validan y construyen con las mismas funciones
+      // de batches.ts y transactions.ts, calculan los sellos y la cadena reales con seal.ts, y entran en bloque.
+      type QueuedBatch =
+        | { kind: 'capture'; date: IsoDate; minutes: number; input: CaptureInput; ref?: string; rows: number }
+        | { kind: 'block'; date: IsoDate; minutes: number; input: CreateManyInput; refIndexes: Array<{ index: number; ref: string }>; rows: number };
+      let queued: QueuedBatch[] = [];
+
+      const flushRun = async () => {
+        if (queued.length === 0) return;
+        const run = queued;
+        queued = [];
+        await deps.driver.transaction(async (tx) => {
+          const wsCtx = await loadWorkspaceContext(tx, workspaceId, { withVolume: true });
+          let head = await chainHead(tx, workspaceId);
+          const batchRows: SqlValue[][] = [];
+          const txRows: SqlValue[][] = [];
+          const fvRows: SqlValue[][] = [];
+          const taxRows: SqlValue[][] = [];
+          const voucherBatches: Array<{ at: string; items: NewVoucher[] }> = [];
+          const auditLogRows: SqlValue[][] = [];
+          const auditSealRows: SqlValue[][] = [];
+          const auditChainRows: SqlValue[][] = [];
+          const touchedAccounts = new Set<Id>();
+
+          const recordSealedBatch = (
+            prepared: ReturnType<typeof prepareBatchInContext>,
+            auditEntry: AuditRecordInput,
+            at: string,
+          ) => {
+            batchRows.push(recordValues('batches', prepared.batchRecord));
+            for (const r of prepared.records) txRows.push(recordValues('transactions', r));
+            for (const v of prepared.fieldValues) fvRows.push(recordValues('transaction_field_values', v));
+            for (const x of prepared.taxes) taxRows.push(recordValues('transaction_taxes', x));
+            if (prepared.vouchers.length > 0) voucherBatches.push({ at, items: prepared.vouchers });
+            for (const accId of prepared.touchedAccounts) touchedAccounts.add(accId);
+
+            const actionId = deps.ids.next();
+            const auditRecord: AuditLogRecord = {
+              id: actionId,
+              workspace_id: auditEntry.workspaceId,
+              at,
+              action: auditEntry.action,
+              entity_type: auditEntry.entityType,
+              entity_id: auditEntry.entityId,
+              account_id: auditEntry.accountId,
+              batch_id: auditEntry.batchId,
+              message: auditEntry.message,
+              params: auditEntry.params === null ? null : toJson(auditEntry.params),
+              meta: null,
+            };
+            auditLogRows.push(recordValues('audit_log', auditRecord));
+
+            const fvByTx = groupBy(prepared.fieldValues, (v) => v.transaction_id);
+            const taxByTx = groupBy(prepared.taxes, (x) => x.transaction_id);
+            const seals: SealPair[] = prepared.records.map((r) => {
+              const vals: SealedValue[] = fvByTx.get(r.id) ?? [];
+              const txs: SealedTax[] = (taxByTx.get(r.id) ?? []).map((x) => [x.tax_id, x.base_minor, x.amount_minor]);
+              const seal = sealOf(r, vals, txs);
+              auditSealRows.push([r.id, actionId, seal]);
+              return [r.id, seal];
+            });
+            const pos = (head?.pos ?? 0) + 1;
+            const prevHash = head?.hash ?? '';
+            const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, [], seals);
+            auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
+            head = { pos, hash };
+          };
+
+          for (const item of run) {
+            clock.at(item.date, item.minutes);
+            const at = clock.now().toISOString();
+            if (item.kind === 'capture') {
+              const parsed = parseCaptureInContext(wsCtx, deps.locale, item.input);
+              if (parsed.valid.length === 0 || parsed.rowErrors.length > 0) {
+                throw new Error(`demo: la captura «${item.input.label ?? ''}» tiene errores (${parsed.rowErrors.length})`);
+              }
+              const mismatch = parsed.control !== null && parsed.control !== parsed.sumMinor;
+              if (mismatch && item.input.acceptControlMismatch !== true) {
+                throw new Error(`demo: la captura «${item.input.label ?? ''}» no se guardó (control_mismatch)`);
+              }
+              const prepared = prepareBatchInContext(wsCtx, deps.ids, clock, {
+                workspaceId,
+                batch: {
+                  source: 'capture',
+                  accountId: item.input.accountId,
+                  label: (item.input.label ?? '').trim(),
+                  controlTotalMinor: parsed.control,
+                  controlMismatchAccepted: mismatch,
+                },
+                drafts: parsed.valid.map((v) => v.draft),
+              });
+              if (item.ref !== undefined) refs.set(item.ref, prepared.batchId);
+              recordSealedBatch(prepared, captureAuditEntry(workspaceId, item.input.accountId, prepared.batchId, item.input, parsed, mismatch), at);
+            } else {
+              const prepared = prepareBatchInContext(wsCtx, deps.ids, clock, item.input);
+              for (const { index, ref } of item.refIndexes) refs.set(ref, prepared.ids[index] as Id);
+              recordSealedBatch(prepared, batchAuditEntry(item.input, prepared), at);
+            }
+            transactionCount += item.rows;
+            batchCount += 1;
+            done += item.rows;
+          }
+
+          const now = clock.now().toISOString();
+          await enterMaintenance(tx, now);
+          const steps: SqlStep[] = [
+            ...multiInsertSteps('batches', batchRows, 200),
+            ...[...touchedAccounts].map((id) => ({
+              sql: 'UPDATE accounts SET next_seq = ? WHERE id = ?',
+              params: [Number(wsCtx.accounts.get(id)!.next_seq), id] as SqlValue[],
+            })),
+            ...multiInsertSteps('transactions', txRows, 200),
+            ...multiInsertSteps('transaction_field_values', fvRows, 200),
+            ...multiInsertSteps('transaction_taxes', taxRows, 200),
+          ];
+          for (let at = 0; at < steps.length; at += 20) await runSeries(tx, steps.slice(at, at + 20));
+
+          for (const vb of voucherBatches) {
+            await insertVouchers({ tx, clock: new FixedClock(vb.at), ids: deps.ids, touch: (...t) => bus.emit({ tables: t }) }, workspaceId, vb.items, { shared: false });
+          }
+
+          const auditSteps: SqlStep[] = [
+            ...multiInsertSteps('audit_log', auditLogRows, 200),
+            ...multiInsertSteps('audit_seals', auditSealRows, 500),
+            ...multiInsertSteps('audit_chain', auditChainRows, 200),
+            { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
+          ];
+          for (let at = 0; at < auditSteps.length; at += 20) await runSeries(tx, auditSteps.slice(at, at + 20));
+        });
+        bus.emit({
+          tables: ['batches', 'accounts', 'transactions', 'transaction_field_values', 'transaction_taxes', 'audit_log'],
+        });
+        report('movements', done, total);
+      };
+
       // Lo de un conteo de caja se anota antes de contar, aunque su semana no haya acabado.
       const counts = [...p.counts].sort((a, b) => (a.date < b.date ? -1 : 1));
       let recordBy: IsoDate = p.anchor;
-      const flush = async () => {
+      const flush = () => {
         if (block.length === 0) return;
         const first = block[0]!.date;
         const last = block[block.length - 1]!.date;
@@ -409,28 +554,34 @@ export function createDemoService(deps: CoreDeps): DemoService {
         // 20:00 y pico del día en que se anota el bloque (el domingo de su semana, o hoy): la historia del plan
         // empieza después (recordedOn).
         const sunday = recordedOn(block[block.length - 1]!, p.anchor);
-        clock.at(sunday < recordBy ? sunday : recordBy, 8 * 60 + (minute++ % 50));
-        const r = await transactions.createMany({
-          workspaceId,
-          batch: { source: 'demo', accountId: null, label: first === last ? `Anotado el ${ddmm(first)}` : `Anotado del ${ddmm(first)} al ${ddmm(last)}` },
-          drafts: block.map((it) => draftOf(keys, it, taxes)),
-          audit: { action: 'demo_seed', message: 'audit.demo.seed', params: { profile: p.profile, name: info.name, transactions: rows } },
+        const date = sunday < recordBy ? sunday : recordBy;
+        const minutes = 8 * 60 + (minute++ % 50);
+        const refIndexes: Array<{ index: number; ref: string }> = [];
+        block.forEach((it, index) => {
+          if (it.ref !== undefined) refIndexes.push({ index, ref: it.ref });
         });
-        block.forEach((it, i) => {
-          if (it.ref !== undefined) refs.set(it.ref, r.value.ids[i] as Id);
+        queued.push({
+          kind: 'block',
+          date,
+          minutes,
+          rows,
+          refIndexes,
+          input: {
+            workspaceId,
+            batch: { source: 'demo', accountId: null, label: first === last ? `Anotado el ${ddmm(first)}` : `Anotado del ${ddmm(first)} al ${ddmm(last)}` },
+            drafts: block.map((it) => draftOf(keys, it, taxes)),
+            audit: { action: 'demo_seed', message: 'audit.demo.seed', params: { profile: p.profile, name: info.name, transactions: rows } },
+          },
         });
-        transactionCount += rows;
-        batchCount += 1;
-        done += rows;
         block = [];
-        report('movements', done, total);
       };
 
       const countUpTo = async (before: IsoDate | null) => {
         while (counts.length > 0 && (before === null || counts[0]!.date < before)) {
           const c = counts.shift()!;
           recordBy = c.date;
-          await flush();
+          flush();
+          await flushRun();
           recordBy = p.anchor;
           const made = await seedCount({ ...extras, step: () => undefined }, c);
           transactionCount += made;
@@ -443,59 +594,65 @@ export function createDemoService(deps: CoreDeps): DemoService {
         await countUpTo(it.date);
         if (it.t === 'tx' || it.t === 'transfer') {
           const week = weekOf(it.date);
-          if (block.length > 0 && (week !== blockWeek || block.length >= DEMO_BLOCK_MAX)) await flush();
+          if (block.length > 0 && (week !== blockWeek || block.length >= DEMO_BLOCK_MAX)) flush();
           blockWeek = week;
           block.push(it);
           continue;
         }
         const accountId = lookup(keys.accounts, it.account, 'account');
         if (it.t === 'capture') {
-          clock.at(it.date, 9 * 60 + (minute++ % 50)); // al cerrar la caja
-          const r = await batches.capture({
-            workspaceId,
-            accountId,
-            kind: it.kind,
+          queued.push({
+            kind: 'capture',
             date: it.date,
-            label: it.label,
-            controlTotalMinor: it.controlTotalMinor,
-            acceptControlMismatch: it.mismatchNote !== undefined,
-            rows: it.rows.map((row) => withNotes({ amount: row.amountMinor, description: row.description, values: toValues(keys, row.values) }, row.notes)),
+            minutes: 9 * 60 + (minute++ % 50), // al cerrar la caja
+            rows: it.rows.length,
+            ...(it.ref === undefined ? {} : { ref: it.ref }),
+            input: {
+              workspaceId,
+              accountId,
+              kind: it.kind,
+              date: it.date,
+              label: it.label,
+              controlTotalMinor: it.controlTotalMinor,
+              acceptControlMismatch: it.mismatchNote !== undefined,
+              rows: it.rows.map((row) => withNotes({ amount: row.amountMinor, description: row.description, values: toValues(keys, row.values) }, row.notes)),
+            },
           });
-          if (r.status !== 'saved' || r.rowErrors.length > 0) throw new Error(`demo: la captura «${it.label}» no se guardó (${r.status})`);
-          if (it.ref !== undefined) refs.set(it.ref, r.batchId);
-        } else {
-          clock.at(it.date, 4 * 60 + (minute++ % 50));
-          // La hoja se arma con las etiquetas de ESE momento (una opción renombrada después sale con el nombre viejo).
-          const sheet = buildStatementSheet(it, await fields.list(workspaceId), ws.currency, optionOf);
-          const raw = importCsv.fromRows(sheet.rows);
-          const at = (h: string) => sheet.headers.indexOf(h);
-          const mapping: ColumnMapping = {
-            date: { column: at('Fecha'), format: 'dd/MM/yyyy' },
-            amount: { mode: 'split', inColumn: at('Crédito'), outColumn: at('Débito') },
-            amountLocale: 'es-DO',
-            description: { column: at('Descripción') },
-            ...(sheet.notesColumn === null ? {} : { notes: { column: sheet.notesColumn } }),
-            fields: Object.fromEntries(sheet.fieldColumns.map((c) => [c.field.id, { column: c.column }])),
-            createMissingOptions: false,
-          };
-          const inMinor = Money.sum(it.rows.filter((r) => r.kind === 'income').map((r) => r.amountMinor));
-          const outMinor = Money.sum(it.rows.filter((r) => r.kind === 'expense').map((r) => r.amountMinor));
-          const preview = await importCsv.preview(workspaceId, accountId, raw, mapping);
-          const include = preview.rows.filter((r) => r.draft !== null && r.status !== 'error' && r.status !== 'opening_suspect').map((r) => r.index);
-          if (include.length !== it.rows.length || preview.fileTotals.inMinor !== inMinor || preview.fileTotals.outMinor !== outMinor) {
-            const issues = preview.rows.filter((r) => r.status === 'error').slice(0, 3).map((r) => r.issues.join('+'));
-            throw new Error(`demo: «${it.fileName}» se leyó con ${include.length} de ${it.rows.length} filas (${issues.join(', ')})`);
-          }
-          const committed = await importCsv.commit(workspaceId, accountId, preview, { include, fileName: it.fileName, mapping });
-          if (it.ref !== undefined) refs.set(it.ref, committed.value.batchId);
+          continue;
         }
+        await flushRun();
+        clock.at(it.date, 4 * 60 + (minute++ % 50));
+        // La hoja se arma con las etiquetas de ESE momento (una opción renombrada después sale con el nombre viejo).
+        const sheet = buildStatementSheet(it, await fields.list(workspaceId), ws.currency, optionOf);
+        const raw = importCsv.fromRows(sheet.rows);
+        const at = (h: string) => sheet.headers.indexOf(h);
+        const mapping: ColumnMapping = {
+          date: { column: at('Fecha'), format: 'dd/MM/yyyy' },
+          amount: { mode: 'split', inColumn: at('Crédito'), outColumn: at('Débito') },
+          amountLocale: 'es-DO',
+          description: { column: at('Descripción') },
+          ...(sheet.notesColumn === null ? {} : { notes: { column: sheet.notesColumn } }),
+          fields: Object.fromEntries(sheet.fieldColumns.map((c) => [c.field.id, { column: c.column }])),
+          createMissingOptions: false,
+        };
+        const inMinor = Money.sum(it.rows.filter((r) => r.kind === 'income').map((r) => r.amountMinor));
+        const outMinor = Money.sum(it.rows.filter((r) => r.kind === 'expense').map((r) => r.amountMinor));
+        const preview = await importCsv.preview(workspaceId, accountId, raw, mapping);
+        const include = preview.rows.filter((r) => r.draft !== null && r.status !== 'error' && r.status !== 'opening_suspect').map((r) => r.index);
+        if (include.length !== it.rows.length || preview.fileTotals.inMinor !== inMinor || preview.fileTotals.outMinor !== outMinor) {
+          const issues = preview.rows.filter((r) => r.status === 'error').slice(0, 3).map((r) => r.issues.join('+'));
+          throw new Error(`demo: «${it.fileName}» se leyó con ${include.length} de ${it.rows.length} filas (${issues.join(', ')})`);
+        }
+        const committed = await importCsv.commit(workspaceId, accountId, preview, { include, fileName: it.fileName, mapping });
+        if (it.ref !== undefined) refs.set(it.ref, committed.value.batchId);
         transactionCount += it.rows.length;
         batchCount += 1;
         done += it.rows.length;
         report('movements', done, total);
       }
       await countUpTo(null);
-      await flush();
+      flush();
+      await flushRun();
 
       // ── Historia ──
       const ref = (r: string): Id => {
