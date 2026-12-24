@@ -26,7 +26,7 @@ describe('una factura leída de su foto', () => {
     expect(s).toMatchObject({ kind: 'expense', expr: '11800', date: '2026-11-05', description: '', values: { ref: { type: 'text', value: 'E310000000451' } } });
     expect(s.values['who']).toBeUndefined();
     expect(s.taxes).toBeUndefined();
-    expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), missing: ['description', 'field:who', 'taxes'], other: [] });
+    expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), missing: ['description', 'field:who', 'taxes'], other: [], pesos: null });
   });
 
   it('si el libro lleva la fecha de la factura, también la pone; y si el QR no la trae, no la pide dos veces', () => {
@@ -78,11 +78,15 @@ describe('una factura leída de su foto', () => {
     expect(fill(entrada, reading({ warnings: ['own_unknown'] }))).toMatchObject({ kind: 'income', values: { cat: { optionId: 'ventas' } } });
   });
 
-  it('en un libro en otra moneda no pone el total: son pesos', () => {
+  it('en un libro en otra moneda no pone el total, pero lo dice: son pesos', () => {
     const usd = { code: 'USD', minorDigits: 2 };
     const s = fillInvoice(said(), reading(), { fields, currency: usd, openedOn: TODAY });
     expect(s.expr).toBe('');
-    expect(invoiceMarks(s, reading(), { fields, currency: usd, taxes: false }).missing).toContain('amount');
+    // El QR sí trae el total: no puede salir entre lo que falta.
+    const m = invoiceMarks(s, reading(), { fields, currency: usd, taxes: false });
+    expect(m.missing).not.toContain('amount');
+    expect(m.pesos).toBe(1_180_000);
+    expect(invoiceMarks({ ...s, expr: '200' }, reading(), { fields, currency: usd, taxes: false }).other).toEqual([]);
   });
 
   it('al quitar la foto se va lo que puso y queda lo escrito', () => {

@@ -71,9 +71,11 @@ export interface InvoiceMarks {
   missing: readonly PaperPart[];
   /** Hay escrita otra cosa que la del papel. */
   other: readonly PaperPart[];
+  /** El total del papel cuando el libro va en otra moneda: no se pone, pero se dice. */
+  pesos: Minor | null;
 }
 
-export const NO_MARKS: InvoiceMarks = { read: new Set(), missing: [], other: [] };
+export const NO_MARKS: InvoiceMarks = { read: new Set(), missing: [], other: [], pesos: null };
 
 /** Cómo va el formulario frente al papel. Sale de lo que hay puesto ahora: al rellenar o corregir algo, su marca cambia. */
 export function invoiceMarks(state: EntryState, r: EcfReading, { fields, currency, taxes }: InvoiceContext & { /** El espacio lleva impuestos. */ taxes: boolean }): InvoiceMarks {
@@ -88,11 +90,11 @@ export function invoiceMarks(state: EntryState, r: EcfReading, { fields, currenc
   };
   const amount = amountOf(r, currency);
   const written = state.expr === '' ? null : evaluateExpression(state.expr, currency.minorDigits);
-  compare('amount', amount !== null, state.expr === '', written?.ok === true && written.minor === amount);
+  if (amount !== null) compare('amount', true, state.expr === '', written?.ok === true && written.minor === amount);
   compare('date', r.draft.date !== null, state.date === '', state.date === r.draft.date);
   if (state.description.trim() === '') missing.push('description');
   for (const { id, value } of paperValues(r, fields)) compare(`field:${id}`, value !== null, state.values[id] === undefined, value !== null && fieldValueEquals(state.values[id], value));
   // El de una factura de consumo no se adelanta: no hace falta copiarlo.
   if (taxes && r.draft.vatMinor > 0 && !r.draft.warnings.includes('no_credit') && (state.taxes ?? []).length === 0) missing.push('taxes');
-  return { read, missing, other };
+  return { read, missing, other, pesos: amount === null ? r.amountMinor : null };
 }

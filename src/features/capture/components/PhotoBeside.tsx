@@ -8,6 +8,7 @@ import { knownPath } from '../../../app/record/ecfPhoto';
 import { PendingViewer, usePhotoUrl } from '../../../app/record/Receipts';
 import type { EcfWarning } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatMoney } from '../../../i18n/format';
 import { IconButton, LoadingIndicator } from '../../../ui';
 import type { InvoiceMarks, PaperPart } from '../logic/invoice';
 import type { PhotoInvoice } from './usePhotoInvoice';
@@ -69,6 +70,7 @@ export function PhotoBeside({ invoice, marks, wide, nameOf, paper, onUsePaper, o
             </p>
           )}
           {warning === undefined ? null : <p className="cap-photo__warn"><CircleAlert aria-hidden="true" /><span>{t(`fiscal.ecf.${warning}`)}</span></p>}
+          {known !== null || marks.pesos === null ? null : <p className="cap-photo__note">{t('invoice.differs', { paper: formatMoney(marks.pesos, { currency: 'DOP' }) })}</p>}
           {problem === null ? null : <p className="cap-photo__note">{problem}</p>}
         </div>
         {known !== null || marks.other.length === 0 ? null : (
