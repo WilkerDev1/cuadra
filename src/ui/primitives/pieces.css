@@ -12,9 +12,6 @@
 /* Eligiendo, la fila entera marca: ni deslizar ni ⋯. */
 .ui-row-swipe[data-picking] { overflow: hidden; }
 .ui-row-swipe[data-picking] .ui-row__more { display: none; }
-/* La fila se ilumina entera, casilla incluida. */
-.ui-row-swipe[data-picking] .ui-row__main { background-image: none; }
-@media (hover: hover) { .ui-row-swipe[data-picking]:hover > .ui-row { background-image: linear-gradient(color-mix(in srgb, currentColor var(--state-hover), transparent) 0 0); } }
 .ui-row-swipe[data-picking] .ui-row__main { padding-inline-end: var(--s-4); }
 /* En una lista estrecha la casilla ocupa el sitio del distintivo: el nombre no pierde sitio. El signo y el color ya dicen el tipo. */
 @container (width < 30rem) { .ui-row-swipe[data-picking] .ui-row__lead { display: none; } }
