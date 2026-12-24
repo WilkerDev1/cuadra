@@ -6,6 +6,8 @@ import type { ShownList } from '../state/listKeys';
 export interface ShortcutHelpRow {
   keys: string[];
   labelKey: string;
+  /** Una u otra: no se pulsan seguidas. */
+  either?: boolean;
 }
 
 export function buildShortcutHelp(ctx: { quickActions: readonly QuickAction[]; goEntries: readonly NavEntry[]; list?: ShownList | null }): ShortcutHelpRow[] {
@@ -22,7 +24,7 @@ export function buildShortcutHelp(ctx: { quickActions: readonly QuickAction[]; g
   }
   if (ctx.list != null) {
     rows.push({ keys: ['J'], labelKey: 'common.shortcuts.rowDown' }, { keys: ['K'], labelKey: 'common.shortcuts.rowUp' });
-    if (ctx.list.accepts) rows.push({ keys: ['↓', '↑'], labelKey: 'common.shortcuts.arrows' }, { keys: ['Enter'], labelKey: 'common.shortcuts.accept' });
+    if (ctx.list.accepts) rows.push({ keys: ['↓', '↑'], either: true, labelKey: 'common.shortcuts.arrows' }, { keys: ['Enter'], labelKey: 'common.shortcuts.accept' });
     if (ctx.list.marks) rows.push({ keys: ['X'], labelKey: 'common.shortcuts.mark' }, { keys: ['Ctrl', 'A'], labelKey: 'common.shortcuts.markAll' });
     for (const key of ctx.list.actions) rows.push({ keys: [key.toUpperCase()], labelKey: `common.shortcuts.row.${key}` });
   }
