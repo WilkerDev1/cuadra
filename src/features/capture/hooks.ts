@@ -6,6 +6,7 @@ import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useAuth, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useToday } from '../../app/state/day';
+import { useUiStore } from '../../app/state/uiStore';
 import { parseQuickText, type Currency, type DescriptionSuggestion, type FillContext, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
@@ -33,6 +34,14 @@ export function useDebounced<T>(value: T, ms = 300): T {
     return () => clearTimeout(id);
   }, [key, ms, shown.key]);
   return shown.value;
+}
+
+/** Al empezar el siguiente, el aviso del anterior ya se vio: se quita de encima del monto. Lo que falló se queda. */
+export function useClearToasts(): () => void {
+  const dismiss = useUiStore((s) => s.dismissToast);
+  return useCallback(() => {
+    for (const toast of useUiStore.getState().toasts) if (toast.tone !== 'warn') dismiss(toast.id);
+  }, [dismiss]);
 }
 
 export function useCurrency(): Currency {

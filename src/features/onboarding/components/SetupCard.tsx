@@ -134,7 +134,6 @@ function AmountSheet({ workspaceId, task, name, onClose, after, onLater }: { wor
           locale={getLocale()}
           expression={expr}
           onExpressionChange={(e) => setExpr(e)}
-          showKindWord={false}
           label={title}
           submitLabel={t('onboarding.setup.save')}
           systemKeyboard={systemKeyboard}

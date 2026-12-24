@@ -16,7 +16,7 @@ export interface AmountEntryProps {
   expr: string;
   onExprChange: (expr: string, minor: Minor | null) => void;
   onSubmit: (minor: Minor) => void;
-  /** «Guardar y otro» / «+ otro». Sin él no aparece. */
+  /** «Anotar y otro». Sin él no aparece. */
   onAnother?: (minor: Minor) => void;
   submitLabel: string;
   anotherLabel?: string;
@@ -25,9 +25,13 @@ export interface AmountEntryProps {
   hideKeys?: boolean;
   /**
    * Teclado: oculta las teclas sin quitarles el sitio mientras se escribe el concepto con el teclado del sistema.
-   * No cambia el layout al salir del campo: el toque que sigue (p. ej. «+ otro») cae donde se ve.
+   * No cambia el layout al salir del campo: el toque que sigue (p. ej. «Añadir línea») cae donde se ve.
    */
   dimKeys?: boolean;
+  /** Teclado: en el sitio de «Anotar y otro» mientras un panel ocupa el de las teclas. */
+  aside?: ReactNode;
+  /** Junto al monto: en el teléfono, lo que ya va anotado; en escritorio, una acción sobre el formulario entero. */
+  beside?: ReactNode;
   /** Error de guardado en línea (no en un toast). */
   error?: ReactNode;
   /** Escritorio: los campos que van en el mismo bloque que el monto. */
@@ -44,7 +48,7 @@ export function AmountEntry(props: AmountEntryProps) {
   return props.keypad ? <KeypadEntry {...props} /> : <FieldEntry {...props} />;
 }
 
-function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel, busy, hideKeys, dimKeys, error, children, focusSignal }: AmountEntryProps) {
+function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel, busy, hideKeys, dimKeys, aside, beside, error, children, focusSignal }: AmountEntryProps) {
   const currency = useCurrency();
   const ref = useRef<AmountKeypadHandle>(null);
   useEffect(() => {
@@ -62,20 +66,22 @@ function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabe
         {...(onAnother === undefined ? {} : { onAnother })}
         submitLabel={submitLabel}
         busy={busy === true}
+        aside={aside}
+        beside={beside}
         {...(hideKeys === true ? { hideKeys: 'collapse' as const } : dimKeys === true ? { hideKeys: 'reserve' as const } : {})}
       >
-        {children}
         {error === undefined || error === null ? null : (
           <p className="cap-error" role="alert">
             {error}
           </p>
         )}
+        {children}
       </AmountKeypad>
     </div>
   );
 }
 
-function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, fields, children, autoFocus, focusSignal }: AmountEntryProps) {
+function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, beside, error, fields, children, autoFocus, focusSignal }: AmountEntryProps) {
   const t = useT('capture');
   const currency = useCurrency();
   const locale = getLocale();
@@ -134,7 +140,7 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
       }}
     >
       <FieldGroup>
-        <Field label={t('amount.label')} lead {...(invalid ? { error: message } : {})}>
+        <Field label={t('amount.label')} lead aside={beside} {...(invalid ? { error: message } : {})}>
           <Input
             ref={inputRef}
             className="num"

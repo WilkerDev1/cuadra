@@ -245,11 +245,15 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 
 /* ---------- Teclado de montos ---------- */
 .ui-keypad { display: flex; flex-direction: column; gap: var(--s-3); container-type: inline-size; }
-.ui-keypad__display { display: grid; gap: var(--s-1); min-block-size: 9rem; align-content: end; padding-block: var(--s-2); }
+.ui-keypad__display { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); min-block-size: 9rem; padding-block: var(--s-2); }
+.ui-keypad__out { flex: 1 1 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); min-inline-size: 0; container-type: inline-size; }
+.ui-keypad__beside { flex: none; max-inline-size: 45%; }
 .ui-keypad__expr { justify-self: end; color: var(--c-on-surface-variant); font: var(--type-body-md); min-block-size: 1.25rem; }
-.ui-keypad__row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); min-inline-size: 0; container-type: inline-size; }
-.ui-keypad__kind { font: var(--type-headline-sm-em); color: var(--kind-tone); padding-block-end: 0.35em; flex-shrink: 0; }
-.ui-keypad__value { min-inline-size: 0; flex: 1 1 auto; display: flex; justify-content: flex-end; container-type: inline-size; }
+.ui-keypad__value { min-inline-size: 0; display: flex; justify-content: flex-end; container-type: inline-size; }
+/* El tipo lo dicen el signo y su color; las cifras, en tinta. */
+.ui-keypad__value .ui-amount { color: var(--c-on-surface); }
+.ui-keypad__value :is(.ui-amount__sign, .ui-amount__glyph) { color: var(--kind-tone); }
+.ui-keypad__display[data-empty] .ui-amount :is(.ui-amount__symbol, .ui-amount__int, .ui-amount__frac) { color: var(--c-outline); }
 .ui-keypad__value.is-shaking { animation: ui-shake 240ms ease-in-out; }
 @keyframes ui-shake { 0%, 100% { translate: 0; } 16%, 50%, 83% { translate: -4px; } 33%, 66% { translate: 4px; } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-shake {} }
@@ -278,7 +282,7 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 .ui-key svg { inline-size: 1.5rem; block-size: 1.5rem; }
 .ui-key:active { border-radius: var(--shape-lg); }
 .ui-key--op, .ui-key--del { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
-.ui-keypad__actions { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, 3fr); gap: var(--s-1); }
+.ui-keypad__actions { display: grid; grid-template-columns: minmax(min-content, 2fr) minmax(min-content, 3fr); gap: var(--s-1); }
 .ui-keypad__actions.is-single { grid-template-columns: minmax(0, 1fr); }
 .ui-keypad__actions .ui-btn { inline-size: 100%; }
 /* Letra al 200 %: el aire de los lados es para las palabras. */
