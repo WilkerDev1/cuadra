@@ -9,7 +9,7 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import type { FillContext, Habit } from '../autofill';
-import { DomainError } from '../errors';
+import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { looksLikeVoucher } from '../fiscal/voucher';
 import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
@@ -150,6 +150,8 @@ export interface CreateManyInput {
     controlMismatchAccepted?: boolean;
     /** Qué suma el papel (core/paper-sum.ts). Sin decirlo, lo de siempre. */
     mode?: PaperMode;
+    /** Guardar aunque no cuadre y sin darlo por aceptado: quedaron filas fuera. */
+    keepMismatch?: boolean;
     meta?: Record<string, unknown>;
   };
   /** Borradores, por su posición, que se anotan en el lote y no están en el papel (el 0.15 % del banco). */
@@ -364,26 +366,42 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
   return { type: 'tx', rawValues, taxInputs: draft.taxes ?? [], rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
 }
 
+/** Las reglas de un elemento nuevo, sin consultar nada; deja sus comprobantes en limpio y sus impuestos calculados. */
+function assertItem(ctx: WorkspaceContext, it: PendingItem, opts: { inherited?: boolean } = {}): void {
+  if (it.type === 'transfer' && it.rows[0]!.accountId === it.rows[1]!.accountId) {
+    throw new DomainError('transfer_same_account', { accountId: it.rows[0]!.accountId });
+  }
+  for (const row of it.rows) {
+    assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues, ...(opts.inherited === true ? { previousValues: row.values } : {}) });
+    row.values = canonicalVouchers(ctx, row.values);
+    row.taxes = resolveTaxes({ ...row, taxes: it.taxInputs }, ctx.taxes);
+  }
+}
+
+/** ¿Entraría? Las mismas reglas que al escribirlo, sin escribir: el motivo, o `null`. */
+export function draftProblem(ctx: WorkspaceContext, draft: CreateManyDraft): ErrorCode | null {
+  try {
+    assertItem(ctx, normalizeItem(draft, { next: () => '' }));
+    return null;
+  } catch (error) {
+    if (isDomainError(error)) return error.code;
+    throw error;
+  }
+}
+
 /** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales) y cálculo de sus impuestos. */
 async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Promise<void> {
   await resolveForeignAccounts(tx, ctx, items.flatMap((it) => it.rows.map((r) => r.accountId)));
   const openingAccounts = new Set<Id>();
   items.forEach((it, index) => {
     try {
-      if (it.type === 'transfer' && it.rows[0]!.accountId === it.rows[1]!.accountId) {
-        throw new DomainError('transfer_same_account', { accountId: it.rows[0]!.accountId });
-      }
       if (it.type === 'opening') {
         const row = it.rows[0]!;
         if (row.direction !== 'in' && row.direction !== 'out') throw new DomainError('invalid_amount', { direction: row.direction });
         if (openingAccounts.has(row.accountId)) throw new DomainError('opening_exists', { accountId: row.accountId });
         openingAccounts.add(row.accountId);
       }
-      for (const row of it.rows) {
-        assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues, ...(opts.inherited === true ? { previousValues: row.values } : {}) });
-        row.values = canonicalVouchers(ctx, row.values);
-        row.taxes = resolveTaxes({ ...row, taxes: it.taxInputs }, ctx.taxes);
-      }
+      assertItem(ctx, it, opts);
     } catch (error) {
       if (error instanceof DomainError && items.length > 1) throw new DomainError(error.code, { ...error.details, index });
       throw error;
@@ -644,7 +662,8 @@ export async function insertBatch(
   const ws = await loadWorkspaceContext(ctx.tx, input.workspaceId);
   if (input.batch.accountId !== null) {
     await resolveForeignAccounts(ctx.tx, ws, [input.batch.accountId]);
-    assertAccount(ws, input.batch.accountId, { isNew: true });
+    // Que la cuenta se pueda usar lo exige cada fila que la use; aquí solo, que sea de este espacio.
+    assertAccount(ws, input.batch.accountId, { isNew: false });
   }
   const items = input.drafts.map((d) => normalizeItem(d, ctx.ids));
   await assertItems(ctx.tx, ws, items);
@@ -667,7 +686,7 @@ export async function insertBatch(
   const aside = new Set(input.aside ?? []);
   const sumMinor = paperSum(paperOfItems(items, aside), input.batch.accountId, mode).sumMinor;
   const mismatch = control !== null && control !== sumMinor;
-  if (mismatch && input.batch.controlMismatchAccepted !== true) {
+  if (mismatch && input.batch.controlMismatchAccepted !== true && input.batch.keepMismatch !== true) {
     throw new DomainError('control_total_mismatch', {
       sumMinor,
       controlTotalMinor: control,
@@ -678,7 +697,7 @@ export async function insertBatch(
   const remember: ControlMeta = {
     mode,
     ...(control !== null && control < 0 ? { negative: true } : {}),
-    ...(mismatch ? { accepted: [sumMinor] } : {}),
+    ...(mismatch && input.batch.controlMismatchAccepted === true ? { accepted: [sumMinor] } : {}),
     ...(asideIds.length > 0 ? { aside: asideIds } : {}),
   };
   const meta = control === null && mode === 'net' && asideIds.length === 0 ? (input.batch.meta ?? null) : { ...input.batch.meta, control: remember };

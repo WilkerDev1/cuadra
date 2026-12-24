@@ -143,10 +143,11 @@ function swapped(amountMinor: Minor): Minor[] {
 
 /**
  * Si hay una sola forma de que el lote cuadre cambiando una fila, cuál es; con dos o más, nada. `rows`: todas las que
- * cuentan (quien llama no pide pista mientras quede alguna sin contar).
+ * cuentan (quien llama no pide pista mientras quede alguna sin contar). `saved`: lo ya guardado del lote, que suma y no
+ * se toca.
  */
-export function paperHint(rows: readonly PaperHintRow[], accountId: Id | null, rule: PaperRule, controlMinor: Minor): PaperHint | null {
-  const items = rows.map((r) => r.item);
+export function paperHint(rows: readonly PaperHintRow[], accountId: Id | null, rule: PaperRule, controlMinor: Minor, saved: readonly PaperItem[] = []): PaperHint | null {
+  const items = [...saved, ...rows.map((r) => r.item)];
   const own = paperAccounts(items, accountId);
   const all = tally(items, own);
   const control = BigInt(controlMinor);

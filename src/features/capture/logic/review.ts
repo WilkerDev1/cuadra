@@ -1,7 +1,7 @@
 // Revisión de varias filas leídas de un texto. Reutiliza la tabla de captura con tres columnas más (Tipo, Cuenta y,
 // si hay transferencias, Hacia), porque aquí cada fila puede ser de un tipo y una cuenta distintos. Lo dudoso llega
 // vacío o señalado y una fila con algo pendiente no se guarda.
-import type { Account, CreateManyDraft, Field, FieldValue, Id, IsoDate, Minor, QuickDraft, QuickDoubt, QuickKind, QuickTextResult } from '../../../core';
+import { paperSum, type Account, type BatchRow, type CreateManyDraft, type Field, type FieldValue, type Id, type IsoDate, type Minor, type QuickDraft, type QuickDoubt, type QuickKind, type QuickTextResult } from '../../../core';
 import { exprFromMinor } from './amount';
 import { isoToDmy } from './dates';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, evaluateRow, isRowBlank, optionLabel, resolveChoice, resolveOption, type EvalContext, type GridChoice, type GridColumn, type GridRow, type RowResult } from './grid';
@@ -117,9 +117,12 @@ export interface ReviewContext extends EvalContext {
   transferDescription: (from: string, to: string) => string;
 }
 
+/** Lo que puede salir de un texto: nunca un saldo inicial. */
+export type ReviewDraft = Exclude<CreateManyDraft, { kind: 'opening' }>;
+
 export interface ReviewResult extends RowResult {
   kind: QuickKind | null;
-  draft: CreateManyDraft | null;
+  draft: ReviewDraft | null;
 }
 
 export interface ReviewSummary {
@@ -174,7 +177,7 @@ export function evaluateReviewRow(row: GridRow, index: number, columns: readonly
   const c = base.capture;
   if (all.length > 0 || c === null || base.minor === null || kind === null || account === undefined) return { ...base, capture: null, issues: all, kind, draft: null };
   const common = { amountMinor: base.minor, date: c.date ?? ctx.defaults.date, description: c.description };
-  const draft: CreateManyDraft =
+  const draft: ReviewDraft =
     kind === 'transfer'
       ? { kind, fromAccountId: account.id, toAccountId: to!.id, ...common }
       : { kind, accountId: account.id, ...common, ...(c.values === undefined ? {} : { values: c.values }) };
@@ -183,11 +186,29 @@ export function evaluateReviewRow(row: GridRow, index: number, columns: readonly
 
 export function evaluateReview(rows: readonly GridRow[], columns: readonly GridColumn[], ctx: ReviewContext): ReviewSummary {
   const results = rows.map((r, i) => evaluateReviewRow(r, i, columns, ctx));
-  const sum = { income: 0n, expense: 0n, transfer: 0n };
-  for (const r of results) if (r.draft !== null && r.kind !== null && r.minor !== null) sum[r.kind] += BigInt(r.minor);
-  const safe = (v: bigint) => (v > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(v));
-  const validCount = results.filter((r) => r.draft !== null).length;
-  return { results, inMinor: safe(sum.income), outMinor: safe(sum.expense), validCount, errorCount: results.filter((r) => !r.blank).length - validCount };
+  const drafts = results.flatMap((r) => (r.draft === null ? [] : [r.draft]));
+  // La misma cuenta con la que el lote dirá lo que suma, ya guardado.
+  const items = drafts.map((d) =>
+    d.kind === 'transfer'
+      ? { kind: d.kind, fromAccountId: d.fromAccountId, toAccountId: d.toAccountId, amountMinor: d.amountMinor }
+      : { kind: d.kind, accountId: d.accountId, amountMinor: d.amountMinor },
+  );
+  const { inMinor, outMinor } = paperSum(items, reviewAccount(drafts), 'net');
+  return { results, inMinor, outMinor, validCount: drafts.length, errorCount: results.filter((r) => !r.blank).length - drafts.length };
+}
+
+/** La cuenta del lote de una revisión: la de todas las filas, o ninguna si hay varias o alguna transferencia. */
+export function reviewAccount(drafts: readonly ReviewDraft[]): Id | null {
+  const used = new Set(drafts.map((d) => (d.kind === 'transfer' ? null : d.accountId)));
+  return used.size === 1 ? [...used][0]! : null;
+}
+
+/** La fila de lote que es un borrador ya revisado. */
+export function batchRowOf(d: ReviewDraft): BatchRow {
+  const common = { amount: d.amountMinor, date: d.date, ...(d.description === undefined ? {} : { description: d.description }) };
+  return d.kind === 'transfer'
+    ? { ...common, kind: 'transfer', accountId: d.fromAccountId, toAccountId: d.toAccountId }
+    : { ...common, kind: d.kind, accountId: d.accountId, ...(d.values === undefined ? {} : { values: d.values }) };
 }
 
 /** Cuántos renglones del texto se dejaron fuera por ser un total o una operación rechazada. */

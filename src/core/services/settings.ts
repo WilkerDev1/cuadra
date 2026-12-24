@@ -101,8 +101,8 @@ export interface WorkspaceSettingsMap {
 
 /** Uno por forma de anotar: con el teclado del móvil o en la tabla. */
 export interface CaptureDrafts {
-  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[] };
-  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>> };
+  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[]; /** El lote que ya se guardó a medias: lo que queda se le añade. */ batchId?: Id };
+  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>>; batchId?: Id };
 }
 export interface CaptureDraftLine {
   minor: Minor;

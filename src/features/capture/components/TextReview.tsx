@@ -8,7 +8,7 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useBreakpoint } from '../../../app/state/breakpoint';
-import type { CreateManyDraft, Id, IsoDate, Minor } from '../../../core';
+import type { BatchInput, BatchSaveResult, CreateManyDraft, Id, IsoDate, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { AmountText, Button, ButtonGroup, Chip, Dialog, Field, FieldGroup, KIND_ICON, ListItem, formatExpression } from '../../../ui';
@@ -18,14 +18,21 @@ import { exprFromMinor } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DESCRIPTION, ensureTrailingRow, isRowBlank, keepUnsaved, setCell, type GridRow } from '../logic/grid';
 import type { Reading } from '../logic/quick';
-import { COL_ACCOUNT, COL_TO, evaluateReview, leftOut, reviewColumns, reviewRows, type ReviewDefaults, type ReviewLabels, type ReviewRow } from '../logic/review';
+import { batchRowOf, COL_ACCOUNT, COL_TO, evaluateReview, leftOut, reviewAccount, reviewColumns, reviewRows, type ReviewDefaults, type ReviewDraft, type ReviewLabels, type ReviewRow } from '../logic/review';
 import { CaptureGrid } from './CaptureGrid';
 import { DateGroup } from './DateGroup';
 import { RowEditor } from './RowEditor';
+import { rowErrorText } from './rowError';
 import { defaultBatchLabel } from './useSaveBatch';
 
 /** Buscar repetidos cuesta una consulta por fila: con listas largas se miran las primeras. */
 const MAX_CHECKS = 60;
+
+class NotSaved extends Error {
+  constructor(readonly result: Exclude<BatchSaveResult, { status: 'saved' }>) {
+    super(result.status);
+  }
+}
 
 export interface TextReviewProps {
   /** Cada lectura nueva se añade a lo que ya hubiera por revisar. */
@@ -105,41 +112,52 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
   const change = (next: GridRow[]) => {
     setRows(next);
     setSaveError(null);
+    setRefused(new Map());
   };
   const setAmount = (index: number, minor: Minor) => change(setCell(rows, index, COL_AMOUNT, formatExpression(exprFromMinor(minor, currency.minorDigits), locale)));
 
   const create = useCuadraMutation(
-    (c, drafts: CreateManyDraft[]) => {
-      const used = new Set(drafts.map((d) => ('accountId' in d ? d.accountId : null)));
-      return c.transactions.createMany({
+    async (c, drafts: ReviewDraft[]) => {
+      const input: BatchInput = {
         workspaceId: ws,
-        batch: { source: 'capture', accountId: used.size === 1 ? [...used][0]! : null, label: defaultBatchLabel() },
-        drafts,
-        audit: { action: 'batch_create', message: 'audit.batch.capture' },
-      });
+        accountId: reviewAccount(drafts),
+        date: defaults.date,
+        label: defaultBatchLabel(),
+        rows: drafts.map(batchRowOf),
+        required: [...required],
+      };
+      const r = await c.batches.save(input);
+      if (r.value.status !== 'saved') throw new NotSaved(r.value);
+      return { ...r, value: r.value };
     },
     {
-      successToast: (r) => ({ key: 'capture.toast.reviewed', params: { n: r.ids.length } }),
+      successToast: (r) => ({ key: 'capture.toast.reviewed', params: { n: r.savedRowIndexes.length } }),
       undo: (c, r) => c.batches.void(r.batchId, tGlobal('capture.undoReason')),
       errorToast: false,
     },
   );
+  /** Lo que el libro no admitió al guardar: id de fila → motivo. */
+  const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
+  const serverErrors = useMemo(() => new Map(rows.flatMap((r, i) => (refused.has(r.id) ? [[i, refused.get(r.id)!] as const] : []))), [rows, refused]);
   // Un guardado a la vez: el ref se marca en el mismo evento (`isPending` llega tras el render).
   const saving = useRef(false);
   const save = async () => {
     if (saving.current) return;
-    const valid = results.flatMap((r) => (r.draft === null ? [] : [{ index: r.index, draft: r.draft }]));
+    const valid = results.flatMap((r) => (r.draft === null ? [] : [{ id: rows[r.index]!.id, draft: r.draft }]));
     if (valid.length === 0) return;
     saving.current = true;
     setConfirm(null);
-    const saved = new Set(valid.map((v) => rows[v.index]!.id));
+    const reasons = (errors: readonly { index: number; error: string }[]) => new Map(errors.map((e) => [valid[e.index]!.id, rowErrorText(e.error)]));
     try {
-      await create.mutateAsync(valid.map((v) => v.draft));
+      const { value } = await create.mutateAsync(valid.map((v) => v.draft));
+      const saved = new Set(value.savedRowIndexes.map((i) => valid[i]!.id));
       const left = keepUnsaved(latest.current, saved, makeId);
+      setRefused(reasons(value.rowErrors));
       if (left.every(isRowBlank)) onDone();
       else setRows(left);
     } catch (e) {
-      setSaveError(errorMessage(e, tGlobal));
+      if (e instanceof NotSaved) setRefused(reasons(e.result.rowErrors));
+      else setSaveError(errorMessage(e, tGlobal));
     } finally {
       saving.current = false;
     }
@@ -206,7 +224,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
             const r = results[i]!;
             if (r.blank) return null;
             const issue = r.issues[0];
-            const problem = issue !== undefined ? t(`grid.issue.${issue.issue}`) : dupText(i);
+            const problem = refused.get(row.id) ?? (issue !== undefined ? t(`grid.issue.${issue.issue}`) : dupText(i));
             const title = r.draft?.description ?? (row.cells[COL_DESCRIPTION]?.trim() || t('review.noDescription'));
             const from = row.cells[COL_ACCOUNT] || accounts.find((a) => a.id === defaults.accountId)?.name;
             const account = r.kind === 'transfer' ? `${from ?? ''} → ${row.cells[COL_TO] ?? ''}` : from;
@@ -242,7 +260,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
             rows={rows}
             onRowsChange={change}
             results={results}
-            serverErrors={NO_ERRORS}
+            serverErrors={serverErrors}
             showAll={showAll}
             ctx={ctx}
             defaultDate={isoToDmy(defaults.date)}
@@ -266,6 +284,11 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
       )}
 
       <div className="cap-actions cap-review__actions">
+        {refused.size === 0 ? null : (
+          <p className="cap-meta" role="status">
+            {t('refused.kept', { n: refused.size })}
+          </p>
+        )}
         {saveError !== null ? (
           <p className="cap-error" role="alert">
             {saveError}
@@ -321,8 +344,6 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
     </section>
   );
 }
-
-const NO_ERRORS: ReadonlyMap<number, string> = new Map();
 
 /** Filas que se parecen a algo ya anotado (pegar dos veces el mismo aviso): índice → número del movimiento. */
 function useDuplicates(drafts: ReadonlyArray<CreateManyDraft | null>): ReadonlyMap<number, number> {

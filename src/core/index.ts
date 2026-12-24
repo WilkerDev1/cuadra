@@ -507,6 +507,7 @@ export type {
 export type { CopyReason, CopyStore, SafetyCopy } from './services/copies';
 export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type { BatchCounts, BatchInput, BatchMissing, BatchPreview, BatchRow, BatchRowCheck, BatchRowError, BatchRowProblem, BatchRowState, BatchSaveResult } from './services/batch-save';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
 export { paceOf } from './services/budgets';

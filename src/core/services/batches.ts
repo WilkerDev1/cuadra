@@ -3,9 +3,9 @@
 //   control y, si cuadra o se acepta el descuadre, guarda todo en UN lote con UNA acción de historial.
 // - void/restore: anulan o restauran el lote entero en una acción; restaurar solo revive lo que anuló el
 //   lote (voided_with_batch = 1), nunca lo anulado a mano antes.
-import { DomainError, isDomainError, type ErrorCode } from '../errors';
+import { DomainError, type ErrorCode } from '../errors';
 import { closedThrough } from '../integrity/period';
-import { MAX_MINOR, Money, type MoneyParseError } from '../money';
+import { Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
 import { batchRowsSql } from '../sql/filter';
 import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
@@ -13,23 +13,11 @@ import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { papersOf } from './batch-paper';
+import { previewBatch, saveBatch, type BatchInput, type BatchPreview, type BatchSaveResult } from './batch-save';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
 import { countOptionUses } from './option-links';
-import { insertBatch, type TxDraft } from './transactions';
-import {
-  assertAccount,
-  assertAmount,
-  assertLeg,
-  computeWarnings,
-  draftLegs,
-  isStorableDate,
-  loadWorkspaceContext,
-  normalizeValues,
-  resolveForeignAccounts,
-  type Leg,
-  type WorkspaceContext,
-} from './validation';
+import { computeWarnings, type Leg } from './validation';
 
 export interface CaptureRow {
   amount: string | Minor;
@@ -75,6 +63,13 @@ export interface BatchesService {
     rowErrors: Array<{ index: number; error: string }>;
     validCount: number;
   }>;
+  /**
+   * Guarda un lote con filas de cualquier clase y cuenta, o completa uno (`batchId`). Lo que no se puede guardar vuelve
+   * con su fila y su motivo; lo demás entra en una transacción y con una sola acción de historial.
+   */
+  save(input: BatchInput): Promise<Mutation<BatchSaveResult>>;
+  /** Lo que pasaría al guardar, sin escribir: la suma del papel, el estado de cada fila, si cuadra y por qué no. */
+  preview(input: BatchInput): Promise<BatchPreview>;
   list(workspaceId: Id, opts?: { source?: Batch['source']; limit?: number }): Promise<Batch[]>;
   get(id: Id): Promise<Batch>;
   /** Anula todos los activos del lote (marca voided_with_batch=1). Una sola acción de historial. */
@@ -83,97 +78,17 @@ export interface BatchesService {
   restore(id: Id, opts?: BatchRows): Promise<Mutation<{ restoredCount: number }>>;
 }
 
-// ── Captura: filas → borradores ──────────────────────────────────────────────────────
+// ── Captura de una sola clase y cuenta: un caso del guardado de lotes (batch-save.ts) ─────────────
 
-const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
-
-/** Fila vacía: sin monto, sin descripción, sin notas y sin valores. Se ignora sin error. */
-function isEmptyRow(row: CaptureRow): boolean {
-  return (
-    isBlank(row.amount) &&
-    isBlank(row.description) &&
-    isBlank(row.notes) &&
-    Object.values(normalizeValues(row.values)).every((v) => v === null)
-  );
-}
-
-interface ParsedCapture {
-  ws: WorkspaceContext;
-  valid: Array<{ index: number; draft: TxDraft }>;
-  rowErrors: CaptureRowError[];
-  sumMinor: Minor;
-  control: Minor | null;
-}
-
-/** Validación de cabecera (lanza) y de filas (se recogen). No escribe. */
-async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, input: CaptureInput): Promise<ParsedCapture> {
-  if (input.kind !== 'income' && input.kind !== 'expense') {
-    throw new DomainError('kind_change_forbidden', { kind: input.kind });
-  }
-  const ws = await loadWorkspaceContext(tx, input.workspaceId);
-  await resolveForeignAccounts(tx, ws, [input.accountId]);
-  assertAccount(ws, input.accountId, { isNew: true });
-  const control = input.controlTotalMinor ?? null;
-  if (control !== null) assertAmount(control, { field: 'controlTotalMinor' });
-
-  const currency = {
-    code: ws.workspace.currency_code,
-    minorDigits: (ws.workspace.minor_digits === 0 || ws.workspace.minor_digits === 3 ? ws.workspace.minor_digits : 2) as 0 | 2 | 3,
-    ...(ws.workspace.currency_symbol ? { symbol: ws.workspace.currency_symbol } : {}),
+const asBatch = (input: CaptureInput): BatchInput => {
+  if (input.kind !== 'income' && input.kind !== 'expense') throw new DomainError('kind_change_forbidden', { kind: input.kind });
+  return {
+    ...input,
+    // Aquí la cuenta, la clase y la fecha son del lote: una fila no las cambia.
+    rows: input.rows.map((r) => ({ amount: r.amount, description: r.description, ...(r.notes === undefined ? {} : { notes: r.notes }), ...(r.values === undefined ? {} : { values: r.values }), ...(r.date === undefined ? {} : { date: r.date }) })),
+    required: [],
   };
-  const valid: ParsedCapture['valid'] = [];
-  const rowErrors: CaptureRowError[] = [];
-  // Suma exacta: una fila que haría pasar la suma del lote de MAX_MINOR se marca too_large (no RangeError).
-  let running = 0n;
-  input.rows.forEach((row, index) => {
-    if (isEmptyRow(row)) return;
-    let amountMinor: Minor;
-    if (typeof row.amount === 'number') {
-      if (!Money.isValidAmount(row.amount)) {
-        rowErrors.push({ index, error: 'invalid_amount' });
-        return;
-      }
-      amountMinor = row.amount;
-    } else {
-      const parsed = Money.parseExpression(typeof row.amount === 'string' ? row.amount : '', { locale: deps.locale, currency });
-      if (!parsed.ok) {
-        rowErrors.push({ index, error: parsed.error });
-        return;
-      }
-      amountMinor = parsed.value;
-    }
-    const date = row.date ?? input.date;
-    if (!isStorableDate(date)) {
-      rowErrors.push({ index, error: 'invalid_date' });
-      return;
-    }
-    const draft: TxDraft = {
-      accountId: input.accountId,
-      kind: input.kind,
-      amountMinor,
-      date,
-      description: typeof row.description === 'string' ? row.description.trim() : '',
-      notes: (row.notes ?? '').trim(),
-      ...(row.values ? { values: row.values } : {}),
-    };
-    try {
-      for (const leg of draftLegs(draft)) assertLeg(ws, leg, { isNew: true, rawValues: normalizeValues(row.values) });
-    } catch (error) {
-      if (isDomainError(error)) {
-        rowErrors.push({ index, error: error.code });
-        return;
-      }
-      throw error;
-    }
-    if (running + BigInt(amountMinor) > BigInt(MAX_MINOR)) {
-      rowErrors.push({ index, error: 'too_large' });
-      return;
-    }
-    running += BigInt(amountMinor);
-    valid.push({ index, draft });
-  });
-  return { ws, valid, rowErrors, sumMinor: Number(running), control };
-}
+};
 
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
 
@@ -316,80 +231,28 @@ const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.
 
 export function createBatchesService(deps: CoreDeps): BatchesService {
   return {
+    save: (input) => saveBatch(deps, input),
+    preview: (input) => previewBatch(deps, input),
+
     async capture(input) {
-      const m = await mutate(deps, input.workspaceId, 'batches.capture', async (ctx): Promise<CaptureResult> => {
-        const parsed = await parseCapture(ctx.tx, deps, input);
-        if (parsed.valid.length === 0) return { status: 'nothing_to_save', rowErrors: parsed.rowErrors };
-        const mismatch = parsed.control !== null && parsed.control !== parsed.sumMinor;
-        if (mismatch && input.acceptControlMismatch !== true) {
-          return {
-            status: 'control_mismatch',
-            sumMinor: parsed.sumMinor,
-            controlTotalMinor: parsed.control!,
-            differenceMinor: Money.sub(parsed.sumMinor, parsed.control!),
-          };
-        }
-        // Avisos por fila con el saldo corriendo en el orden de la tabla (antes de escribir).
-        const perRow = await computeWarnings(
-          ctx.tx,
-          parsed.valid.map((v) => ({ legs: draftLegs(v.draft) })),
-          { today: ctx.clock.today() },
-        );
-        const result = await insertBatch(
-          { ...ctx, warn: () => undefined }, // los avisos van por fila, no en la mutación
-          {
-            workspaceId: input.workspaceId,
-            batch: {
-              source: 'capture',
-              accountId: input.accountId,
-              label: (input.label ?? '').trim(),
-              controlTotalMinor: parsed.control,
-              controlMismatchAccepted: mismatch,
-            },
-            drafts: parsed.valid.map((v) => v.draft),
-          },
-        );
-        await ctx.audit.record(ctx.tx, {
-          workspaceId: input.workspaceId,
-          action: 'batch_create',
-          entityType: 'batch',
-          entityId: result.batchId,
-          accountId: input.accountId,
-          batchId: result.batchId,
-          message: 'audit.batch.capture',
-          params: {
-            count: parsed.valid.length,
-            sumMinor: parsed.sumMinor,
-            kind: input.kind,
-            source: 'capture',
-            controlTotalMinor: parsed.control,
-            controlMismatchAccepted: mismatch,
-          },
-          changes: [],
-        });
-        return {
-          status: 'saved',
-          batchId: result.batchId,
-          savedRowIndexes: parsed.valid.map((v) => v.index),
-          rowErrors: parsed.rowErrors,
-          warnings: parsed.valid
-            .map((v, i) => ({ index: v.index, warnings: perRow[i] ?? [] }))
-            .filter((w) => w.warnings.length > 0),
-        };
-      });
-      return m.value;
+      const { value } = await saveBatch(deps, asBatch(input));
+      if (value.status === 'saved') {
+        const { status, batchId, savedRowIndexes, rowErrors, warnings } = value;
+        return { status, batchId, savedRowIndexes, rowErrors, warnings };
+      }
+      if (value.status === 'nothing_to_save') return { status: value.status, rowErrors: value.rowErrors };
+      const { status, sumMinor, controlTotalMinor, differenceMinor } = value;
+      return { status, sumMinor, controlTotalMinor, differenceMinor };
     },
 
     async previewCapture(input) {
-      return readTx(deps, async (tx) => {
-        const parsed = await parseCapture(tx, deps, input);
-        return {
-          sumMinor: parsed.sumMinor,
-          differenceMinor: parsed.control === null ? null : Money.sub(parsed.sumMinor, parsed.control),
-          rowErrors: parsed.rowErrors,
-          validCount: parsed.valid.length,
-        };
-      });
+      const p = await previewBatch(deps, asBatch(input));
+      return {
+        sumMinor: p.paper.sumMinor,
+        differenceMinor: p.differenceMinor,
+        rowErrors: p.rows.flatMap((r) => (r.state === 'error' ? [{ index: r.index, error: r.error! }] : r.missing?.[0] === 'amount' ? [{ index: r.index, error: 'empty' }] : r.missing === undefined ? [] : [{ index: r.index, error: 'description_required' }])),
+        validCount: p.counts.ready,
+      };
     },
 
     async list(workspaceId, opts = {}) {
