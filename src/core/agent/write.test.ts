@@ -318,6 +318,87 @@ describe('reintentos', () => {
   });
 });
 
+describe('lo que espera en una tarjeta', () => {
+  const proposed = async (key: string, input: unknown = CASES[0]!.input('')) => expect((await call(key, 'anotar_movimientos', input)).code).toBe(EXIT.proposed);
+  const ids = async () => (await k.cuadra.agentProposals.list(k.ws)).map((p) => p.id);
+  const coffee = { movimientos: [{ tipo: 'salida', monto: '75.00', concepto: 'Café', cuenta: 'Caja', categoria: 'Electricidad' }] };
+
+  it('sobrevive a cerrar la app y caduca a los siete días', async () => {
+    const { key } = await connect('propose');
+    await proposed(key);
+    const later = k.reopen();
+    expect((await later.agentProposals.list(k.ws)).map((p) => [p.tool, p.status, p.actor.via])).toEqual([['anotar_movimientos', 'pending', 'mcp']]);
+    const waiting = await ids();
+    const review = await later.agentProposals.review(waiting);
+    k.clock.advance(7 * 86_400_000 + 1);
+    expect(await ids()).toEqual([]);
+    expect((await k.cuadra.attention.list(k.ws)).filter((i) => i.kind === 'proposal_waiting')).toEqual([]);
+    expect((await k.cuadra.agentProposals.get(waiting[0]!)).status).toBe('expired');
+    const movedBefore = await movements();
+    expect((await k.cuadra.agentProposals.accept(waiting, review.status === 'ready' ? review.print : '')).status).toBe('gone');
+    expect(await movements()).toBe(movedBefore);
+  });
+
+  it('si el libro cambió desde que se miró, no guarda y enseña lo nuevo', async () => {
+    const { key } = await connect('propose');
+    await proposed(key);
+    const waiting = await ids();
+    const seen = await k.cuadra.agentProposals.review(waiting);
+    if (seen.status !== 'ready') throw new Error(seen.status);
+    await k.cuadra.transactions.create({ accountId: k.acc['caja']!, kind: 'expense', amountMinor: 100, date: '2026-06-19', description: 'Otra cosa', values: {} });
+    const count = await movements();
+    const done = await k.cuadra.agentProposals.accept(waiting, seen.print);
+    expect([done.status, await movements()]).toEqual(['changed', count]);
+    if (done.status !== 'changed') return;
+    expect((await k.cuadra.agentProposals.accept(waiting, done.print)).status).toBe('accepted');
+    expect(await movements()).toBe(count + 1);
+  });
+
+  it('varias de una conexión entran juntas y se deshacen de un toque', async () => {
+    const { key } = await connect('propose');
+    await proposed(key);
+    await proposed(key, coffee);
+    const before = await money(k);
+    const waiting = await ids();
+    const review = await k.cuadra.agentProposals.review(waiting);
+    if (review.status !== 'ready') throw new Error(review.status);
+    expect(review.changed).toEqual([]);
+    const done = await k.cuadra.agentProposals.accept(waiting, review.print);
+    if (done.status !== 'accepted') throw new Error(done.status);
+    expect(done.entries.length).toBeGreaterThanOrEqual(2);
+    expect((await k.cuadra.undo.group(null, k.ws, done.group)).status).toBe('undone');
+    expect(await money(k)).toEqual(before);
+    await clean();
+  });
+
+  it('descartada no vuelve ni deja historial', async () => {
+    const { key } = await connect('propose');
+    await proposed(key);
+    const history = await k.cuadra.audit.count(k.ws, {});
+    await k.cuadra.agentProposals.discard(await ids());
+    expect([await ids(), await k.cuadra.audit.count(k.ws, {})]).toEqual([[], history]);
+  });
+
+  it('si ya no se puede hacer, dice cuál y por qué', async () => {
+    const { key } = await connect('propose');
+    await proposed(key, { movimientos: [{ tipo: 'salida', monto: '10.00', concepto: 'Del banco', cuenta: 'Banco' }] });
+    await k.cuadra.accounts.archive(k.acc['banco']!);
+    const review = await k.cuadra.agentProposals.review(await ids());
+    expect(review).toMatchObject({ status: 'broken', error: { code: 'account_archived' } });
+  });
+
+  it('salen en Pendientes, y una conexión solo oye hablar de las suyas', async () => {
+    const [mine, theirs] = [await connect('propose'), await connect('propose')];
+    await proposed(mine.key);
+    await proposed(theirs.key, coffee);
+    await proposed(theirs.key, { movimientos: [{ tipo: 'salida', monto: '60.00', concepto: 'Pan', cuenta: 'Caja', categoria: 'Electricidad' }] });
+    const lines = (await k.cuadra.attention.list(k.ws)).filter((i) => i.kind === 'proposal_waiting');
+    expect(lines.map((i) => i.count).sort()).toEqual([1, 2]);
+    const told = async (key: string) => (read(await call(key, 'ver_pendientes', {}, 'see'))['pendientes'] as { filas: { que: string; cuantos?: number }[] }).filas.filter((r) => r.que.includes('propuso')).map((r) => r.cuantos ?? 1);
+    expect([await told(mine.key), await told(theirs.key)]).toEqual([[1], [2]]);
+  });
+});
+
 describe('lo que una conexión ve del historial', () => {
   it('lo suyo y lo de la persona; ni los permisos ni lo que hizo otra', async () => {
     const [mine, theirs] = [await connect('record'), await connect('record')];

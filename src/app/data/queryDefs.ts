@@ -106,7 +106,7 @@ const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedul
 /** De todo esto depende lo pendiente: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
 const ATTENTION_TABLES: TableName[] = tablesOf(
   TX_TABLES, LINKED_TABLES, GOAL_TABLES, 'schedules', 'schedule_field_values', 'debts', 'card_terms', 'invoices', 'period_closings', 'signal_reviews', 'questions', 'question_items',
-  'fiscal_profiles', 'filings',
+  'fiscal_profiles', 'filings', 'agent_proposals',
 );
 
 export interface TxPage {
