@@ -14,7 +14,7 @@ export function Component() {
   const wsId = useWorkspaceId();
   return (
     <SettingsPage section="template">
-      <TemplateExport workspaceId={wsId} title={t('backup.tpl.nav')} />
+      <TemplateExport key={wsId} workspaceId={wsId} />
       <List>
         <ListItem icon={PackagePlus} title={t('backup.tpl.importTitle')} chevron href="#/plantillas" onOpen={() => go('/plantillas')} />
       </List>

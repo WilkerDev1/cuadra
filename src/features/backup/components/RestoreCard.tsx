@@ -1,16 +1,16 @@
 import { FolderOpen, KeyRound, Lock } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router';
 import { useAuth } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { BACKUP_ACCEPT, MAX_BACKUP_BYTES } from '../../../app/data/backupFile';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { useGo } from '../../../app/registry/navigation';
 import { takeFile } from '../../../app/state/openedFile';
 import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupInspection, type BackupKey } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Card, Dialog, DoneMark, Field, InfoTip, Input } from '../../../ui';
+import { Banner, Button, Card, Dialog, DoneMark, Field, FieldGroup, InfoTip, PasswordInput } from '../../../ui';
 import { lastVerifiedAfterRestore, localIsoDate } from '../logic';
 
 type View =
@@ -43,6 +43,7 @@ const DISCARDED: View = { kind: 'idle', discarded: true };
 export function RestoreCard() {
   const t = useT();
   const cuadra = useCuadra();
+  const go = useGo();
   const toast = useUiStore((s) => s.pushToast);
   const ids = useId();
   const picker = useRef<HTMLInputElement>(null);
@@ -56,7 +57,7 @@ export function RestoreCard() {
   const working = useRef(false);
   // Campo no controlado: la contraseña no pasa por el estado de React ni queda en el atributo value.
   const pwInput = useRef<HTMLInputElement>(null);
-  const [hasPassword, setHasPassword] = useState(false);
+  const [missing, setMissing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState<'restore' | string | null>(null);
   const [added, setAdded] = useState<Record<string, Added>>({});
@@ -67,7 +68,7 @@ export function RestoreCard() {
   const forget = () => {
     secret.current = null;
     if (pwInput.current !== null) pwInput.current.value = '';
-    setHasPassword(false);
+    setMissing(false);
   };
 
   // Al bloquearse la sesión no queda nada del respaldo abierto: ni el texto descifrado ni la contraseña.
@@ -87,7 +88,6 @@ export function RestoreCard() {
     if (info.ok) {
       secret.current = next;
       if (pwInput.current !== null) pwInput.current.value = '';
-      setHasPassword(false);
       setView({ kind: 'ready', name, encrypted: info.encrypted, info });
       return;
     }
@@ -146,11 +146,21 @@ export function RestoreCard() {
   const unlock = async (e: FormEvent) => {
     e.preventDefault();
     const password = pwInput.current?.value ?? '';
-    if (view.kind !== 'locked' || password === '' || secret.current === null) return;
+    if (view.kind !== 'locked' || secret.current === null || busy !== null) return;
+    if (password === '') {
+      setMissing(true);
+      pwInput.current?.focus();
+      return;
+    }
+    setBusy('unlock');
     try {
       await inspect(attempt.current, { file: secret.current.file, password }, false);
+      // Si no era, se escribe otra encima.
+      pwInput.current?.select();
     } catch (error) {
       fail(error);
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -268,20 +278,28 @@ export function RestoreCard() {
           <p className="bk-file">
             <Lock aria-hidden="true" /> <span className="bk-file__name">{view.name}</span>
           </p>
-          <p className="bk-note">{t(view.triedSession ? 'backup.restore.protectedOther' : 'backup.restore.protected')}</p>
-          <Field label={t('backup.restore.password')} error={view.error ?? undefined}>
-            <Input
-              ref={pwInput}
-              type="password"
-              name="restore-password"
-              autoComplete="off"
-              autoFocus
-              defaultValue=""
-              onInput={(e) => setHasPassword(e.currentTarget.value !== '')}
-            />
-          </Field>
+          <FieldGroup>
+            <Field
+              label={t('backup.restore.password')}
+              error={missing ? t('auth.lock.passwordRequired') : (view.error ?? undefined)}
+              help={missing || view.error !== null ? undefined : t(view.triedSession ? 'backup.restore.protectedOther' : 'backup.restore.protected')}
+            >
+              <PasswordInput
+                ref={pwInput}
+                name="restore-password"
+                autoComplete="off"
+                autoFocus
+                enterKeyHint="go"
+                defaultValue=""
+                onInput={() => {
+                  setMissing(false);
+                  setView((v) => (v.kind === 'locked' && v.error !== null ? { ...v, error: null } : v));
+                }}
+              />
+            </Field>
+          </FieldGroup>
           <div className="bk-actions">
-            <Button type="submit" variant="secondary" icon={KeyRound} disabled={!hasPassword}>
+            <Button type="submit" variant="secondary" icon={KeyRound} loading={busy === 'unlock'}>
               {t('backup.restore.unlock')}
             </Button>
             <PickButton onClick={pick} label={t('backup.restore.pickAnother')} ghost />
@@ -319,9 +337,9 @@ export function RestoreCard() {
                         {t('backup.restore.add')}
                       </Button>
                     ) : (
-                      <Link className="bk-linkbtn" to={`/e/${done.wsId}`}>
+                      <Button variant="ghost" onClick={() => go(`/e/${done.wsId}`)}>
                         {t('backup.restore.openSpace')}
-                      </Link>
+                      </Button>
                     )}
                   </span>
                 </li>
