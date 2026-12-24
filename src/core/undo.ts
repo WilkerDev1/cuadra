@@ -377,8 +377,28 @@ const targetOf = (e: AuditEntry, l: Line): VoucherTarget => {
   if (column === 'invoice_id') return { invoiceId: id };
   throw stuck(e, 'missing');
 };
+/** El papel que ya no está (se unió a otro, que lo absorbió sin decirlo en el historial de este) es algo tocado después. */
+const assertPaper = async (c: ComposedCuadra, e: AuditEntry, id: Id): Promise<void> => {
+  if ((await c.vouchers.get(id)).voidedAt !== null) throw later(e);
+};
+/** Cambiar el número a algo de un papel unido lo separa (voucher-store, `leaveJoined`): devuelto el número, vuelve a unirse. */
+async function rejoin(c: ComposedCuadra, e: AuditEntry): Promise<void> {
+  if (!/^audit\.(tx|split|bulk)\./.test(e.message)) return;
+  const gone = new Map<Id, VoucherTarget[]>();
+  for (const l of e.changes) if (l.entityId != null && l.path.startsWith('link:') && l.new == null) gone.set(l.entityId, [...(gone.get(l.entityId) ?? []), targetOf(e, l)]);
+  for (const [id, targets] of gone) {
+    await assertPaper(c, e, id);
+    await c.vouchers.link(id, targets, { restore: true });
+    // Al quitarle el número, lo que tenía propio se fue con su papel y no vuelve: a medias no se deshace.
+    const now = await c.vouchers.get(id);
+    const value = (path: string) => (path === 'proportional_minor' ? (now.extra.proportionalMinor ?? 0) : now[VOUCHER[path] as 'tipMinor']);
+    const lines = e.changes.filter((l) => l.entityId === id && l.path.endsWith('_minor'));
+    if (lines.some((l) => lines.find((first) => first.path === l.path) === l && value(l.path) !== l.old)) throw stuck(e, 'differs');
+  }
+}
 /** Suelta lo que se enlazó y vuelve a enlazar lo que se soltó, todo lo que la acción movió, y lo comprueba. */
 const relink: Step = async (c, e) => {
+  await assertPaper(c, e, own(e));
   const lines = e.changes.filter((l) => l.path.startsWith('link:'));
   const [added, removed] = [lines.filter((l) => l.old == null), lines.filter((l) => l.old != null)];
   if (added.length > 0) await c.vouchers.unlink(own(e), added.map((l) => targetOf(e, l)), { restore: true });
@@ -388,11 +408,15 @@ const relink: Step = async (c, e) => {
 };
 const VOUCHER = Object.fromEntries(Object.entries(VOUCHER_COLUMNS).map(([key, column]) => [column, key]));
 const restoreVoucher: Step = async (c, e) => {
-  const patch = olds(e, { ...VOUCHER, details: 'extra' });
+  await assertPaper(c, e, own(e));
+  // La proporcionalidad ya va en `details`: su línea es para leerla.
+  const patch = olds(e, { ...VOUCHER, details: 'extra' }, (l) => l.path === 'proportional_minor');
   const now = e.changes.find((l) => l.path === 'details');
   if (now !== undefined) {
     const [was, is] = [now.old, now.new].map((x) => JSON.parse((x as string | null) ?? '{}') as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>];
-    patch['extra'] = { ...Object.fromEntries(Object.keys(is).map((k) => [k, undefined])), ...was };
+    // Solo lo que la acción cambió: lo demás puede haberlo movido unir o separar.
+    const keys = Object.keys({ ...was, ...is }).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(is[k]));
+    patch['extra'] = Object.fromEntries(keys.map((k) => [k, was[k]]));
   }
   await c.vouchers.update(own(e), patch);
 };
@@ -457,7 +481,10 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.batch.void': back(restoreBatch),
   ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
   'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
-  ...all('voucher', 'add none', back((c, e) => c.vouchers.void(own(e), { reason: 'Se deshizo' }))),
+  ...all('voucher', 'add none', back(async (c, e) => {
+    await assertPaper(c, e, own(e));
+    await c.vouchers.void(own(e), { reason: 'Se deshizo' });
+  })),
   'audit.voucher.edit': back(restoreVoucher),
   'audit.voucher.link': back(relink),
   'audit.voucher.unlink': back(relink),
@@ -636,6 +663,23 @@ const madeBy = async (driver: SqlDriver, entries: readonly AuditEntry[]): Promis
 ];
 
 /**
+ * Los movimientos (y cargos o facturas) cuyo comprobante movió el grupo: lo que enlazó o soltó, lo que comparte papel con
+ * ello y a lo que le escribió o quitó el número. `references` son las rutas del campo del número.
+ */
+async function tiedToPapers(driver: SqlDriver, workspaceId: Id, entries: readonly AuditEntry[]): Promise<{ tied: ReadonlySet<Id>; references: ReadonlySet<string> }> {
+  const fields = await driver.all<{ id: Id }>("SELECT id FROM fields WHERE workspace_id = ? AND role = 'reference'", [workspaceId]);
+  const references = new Set(fields.map((f) => `field:${f.id}`));
+  const lines = entries.filter((e) => /^audit\.(voucher|tx|split|bulk)\./.test(e.message)).flatMap((e) => e.changes);
+  const linked = lines.filter((l) => l.path.startsWith('link:'));
+  const members = await driver.all<{ id: Id }>(
+    'SELECT COALESCE(transaction_id, debt_entry_id, invoice_id) AS id FROM voucher_links WHERE voucher_id IN (SELECT value FROM json_each(?))',
+    [JSON.stringify(linked.flatMap((l) => l.entityId ?? []))],
+  );
+  const tied = new Set([...linked.map((l) => after(l.path, 'link:')), ...members.map((m) => m.id), ...lines.flatMap((l) => (references.has(l.path) ? (l.entityId ?? []) : []))]);
+  return { tied, references };
+}
+
+/**
  * Si algo de lo que tocó el grupo ya no está como lo dejó, o si alguien se apoyó después en ello. De lo que nació con él
  * cuenta cualquier cosa, también lo que se anota en otra parte: un abono, una pareja del extracto, un fijo que paga la deuda.
  */
@@ -666,6 +710,7 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
     [workspaceId, last],
   );
   const changed = (entityId: Id, path: string | null, message: string) => new DomainError('changed_later', { entityId, path, message });
+  const { tied, references } = await tiedToPapers(driver, workspaceId, entries);
   // Lo que cambió y volvió a como estaba no estorba.
   const moved = new Map<string, { first: string | null; last: (typeof since)[number] }>();
   for (const l of since) {
@@ -682,7 +727,11 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
       const used = named.find((x) => x !== null && things.has(x));
       if (used != null) throw changed(used, l.path, l.message);
     }
-    if (l.entity_id === null || l.path === null || !ids.has(l.entity_id) || (!fresh.has(l.entity_id) && !paths.has(`${l.entity_id} ${l.path}`))) continue;
+    if (l.entity_id === null || l.path === null) continue;
+    const mine = ids.has(l.entity_id) && (fresh.has(l.entity_id) || paths.has(`${l.entity_id} ${l.path}`));
+    // Unir, separar o cambiar el número de algo que va en un papel del grupo: deshacer lo dejaría con dos, o sin lo suyo.
+    const paper = l.path.startsWith('link:') ? tied.has(after(l.path, 'link:')) : references.has(l.path) && tied.has(l.entity_id);
+    if (!mine && !paper) continue;
     const key = `${l.entity_id} ${l.path}`;
     moved.set(key, { first: moved.has(key) ? moved.get(key)!.first : l.old_value, last: l });
   }
@@ -752,6 +801,7 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
             const inverse = INVERSES[e.message] as { step: Step; moved?: Step };
             const now = renames.apply(e);
             await ((now !== e && inverse.moved) || inverse.step)(cuadra as ComposedCuadra, now, driver, renames);
+            await rejoin(cuadra as ComposedCuadra, now);
           }
           await settleAgain(cuadra as ComposedCuadra, entries);
           // Lo que anotó el grupo no puede quedar contando, ni con otro número.

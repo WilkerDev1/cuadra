@@ -13,13 +13,9 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
-import {
-  amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, wholeVouchers, type VoucherDetails,
-  type VoucherTarget,
-} from './voucher-store';
+import { amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, linkLines, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, type VoucherDetails, type VoucherTarget, wholeVouchers } from './voucher-store';
 import { requireWorkspace } from './workspaces';
 
-type FieldChange = AuditRecordInput['changes'][number];
 
 export interface Companion {
   target: VoucherTarget;
@@ -235,13 +231,7 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
   const listOf = (t: VoucherTarget | readonly VoucherTarget[]): readonly VoucherTarget[] => (Array.isArray(t) ? t : [t as VoucherTarget]);
 
   /** Las líneas del historial salen de lo que el comprobante tenía y tiene: también lo que entró o salió con lo pedido. */
-  const linkChanges = (before: Voucher, after: Voucher): FieldChange[] => {
-    const of = (v: Voucher) => new Map(v.links.map((l) => targetOf(targetFrom(l))).map((t) => [t.id, t.column]));
-    const [was, is] = [of(before), of(after)];
-    return [...new Set([...was.keys(), ...is.keys()])]
-      .filter((id) => was.has(id) !== is.has(id))
-      .map((id) => ({ entityId: before.id, path: `link:${id}`, old: was.get(id) ?? null, new: is.get(id) ?? null }));
-  };
+  const linkChanges = (before: Voucher, after: Voucher) => linkLines(before.id, before.links.map(targetFrom), after.links.map(targetFrom));
   const holds = (v: Voucher, target: VoucherTarget) => v.links.some((l) => targetOf(targetFrom(l)).id === targetOf(target).id);
 
   async function linkOne(ctx: UowCtx, id: Id, target: VoucherTarget, now: string, restore: boolean): Promise<void> {
@@ -403,10 +393,20 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
           if (old !== now) changes.push({ key: 'extra', column: 'details', old, new: now });
         }
         if (changes.length === 0) return;
+        // La proporcionalidad va dentro de `details`, que no se sabe decir: con línea propia se lee, y se ve si luego la mueve unir o separar.
+        const share = [v.extra.proportionalMinor ?? 0, next.extra !== undefined && 'proportionalMinor' in next.extra ? (next.extra.proportionalMinor ?? 0) : (v.extra.proportionalMinor ?? 0)] as const;
         if (v.source === 'invoice' && changes.some((c) => c.key === 'docDate' || c.key === 'source')) throw new DomainError('invoice_issued', { id });
         await ctx.tx.run(`UPDATE vouchers SET ${changes.map((c) => `${c.column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...changes.map((c) => c.new), now, id]);
         ctx.touch('vouchers');
-        await record(ctx, v, { action: 'edit', message: 'audit.voucher.edit', params: labelOf(v), changes: changes.map((c) => ({ entityId: id, path: c.column, old: c.old, new: c.new })) });
+        await record(ctx, v, {
+          action: 'edit',
+          message: 'audit.voucher.edit',
+          params: labelOf(v),
+          changes: [
+            ...changes.map((c) => ({ entityId: id, path: c.column, old: c.old, new: c.new })),
+            ...(share[0] === share[1] ? [] : [{ entityId: id, path: 'proportional_minor', old: share[0], new: share[1] }]),
+          ],
+        });
       });
     },
 

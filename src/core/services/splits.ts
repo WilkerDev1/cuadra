@@ -309,7 +309,7 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
 
   const revived = afters.filter((a) => a.before.status === 'voided').map((a) => a.before.id);
   await carryStatement(ctx, head.id, [...born.map((b) => b.id), ...revived], free.map((m) => m.id));
-  await syncVouchers(ctx, ws, live, result);
+  const papers = await syncVouchers(ctx, ws, live, result);
 
   const verb = joining ? 'join' : live.length > 1 ? 'change' : 'split';
   await ctx.audit.record(ctx.tx, {
@@ -324,6 +324,7 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
     changes: [
       ...edits.flatMap((e) => e.lines.map((l) => ({ entityId: e.before.id, ...l }))),
       ...records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, born[i]!) })),
+      ...papers,
     ],
   });
   return receiptOf(groupId, result);

@@ -180,10 +180,18 @@ const amounts = (of: (k: AmountKey) => Minor): VoucherAmounts => Object.fromEntr
 /** Los importes propios de un comprobante ya leído. */
 export const amountsOf = (v: Pick<Voucher, Exclude<AmountKey, 'proportionalMinor'> | 'extra'>): VoucherAmounts =>
   amounts((k) => (k === 'proportionalMinor' ? (v.extra.proportionalMinor ?? 0) : v[k]));
+const amountDiff = (voucherId: Id, a: VoucherAmounts, b: VoucherAmounts): AuditRecordInput['changes'] =>
+  AMOUNTS.filter((k) => a[k] !== b[k]).map((k) => ({ entityId: voucherId, path: AMOUNT_COLUMNS[k], old: a[k], new: b[k] }));
 /** Qué cambió en ellos, para el historial. */
-export function amountLines(before: Voucher, after: Voucher): AuditRecordInput['changes'] {
-  const [a, b] = [amountsOf(before), amountsOf(after)];
-  return AMOUNTS.filter((k) => a[k] !== b[k]).map((k) => ({ entityId: after.id, path: AMOUNT_COLUMNS[k], old: a[k], new: b[k] }));
+export const amountLines = (before: Voucher, after: Voucher): AuditRecordInput['changes'] => amountDiff(after.id, amountsOf(before), amountsOf(after));
+
+/** Lo que un comprobante respaldaba y respalda, para el historial. */
+export function linkLines(voucherId: Id, before: readonly VoucherTarget[], after: readonly VoucherTarget[]): AuditRecordInput['changes'] {
+  const of = (list: readonly VoucherTarget[]) => new Map(list.map((t) => COLUMN(t)).map(([column, id]) => [id, column]));
+  const [was, is] = [of(before), of(after)];
+  return [...new Set([...was.keys(), ...is.keys()])]
+    .filter((id) => was.has(id) !== is.has(id))
+    .map((id) => ({ entityId: voucherId, path: `link:${id}`, old: was.get(id) ?? null, new: is.get(id) ?? null }));
 }
 
 /** El día con el que un comprobante entra en lo cerrado, como lo mira la base (005, closed_voucher_*). */
@@ -401,21 +409,24 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, opt
 
 /**
  * A lo que está por cambiar de número (o por quedarse sin él) y comparte un papel unido se le separa primero: se lleva
- * lo suyo, como al separar a mano. Devuelve si hubo que hacerlo.
+ * lo suyo, como al separar a mano. Devuelve las líneas del historial: con ellas, deshacer lo vuelve a unir.
  */
-async function leaveJoined(ctx: Uow, linked: readonly LinkedVoucher[], keeps: (id: Id, v: LinkedVoucher) => boolean): Promise<boolean> {
-  let done = false;
+async function leaveJoined(ctx: Uow, linked: readonly LinkedVoucher[], keeps: (id: Id, v: LinkedVoucher) => boolean): Promise<AuditRecordInput['changes']> {
+  const changes: AuditRecordInput['changes'] = [];
   for (const v of linked) {
     const leaving = [...v.members].filter((id) => !keeps(id, v));
     if (leaving.length === 0) continue;
     const [paper] = await vigentes(ctx.tx, [v.id]);
     if (paper === undefined || sharesOf(paper, await copiesOf(ctx.tx, paper), false).top.length === 0) continue;
+    const held = await linkedTo(ctx.tx, v.id);
     await wholeVouchers(ctx, [v.id]);
-    for (const id of leaving) done = (await detach(ctx, v.id, { transactionId: id }, { written: true })) || done;
+    for (const id of leaving) await detach(ctx, v.id, { transactionId: id }, { written: true });
     await settleVouchers(ctx, [v.id]);
     await settleTargets(ctx, leaving);
+    const [left] = await vigentes(ctx.tx, [v.id]);
+    changes.push(...linkLines(v.id, held, await linkedTo(ctx.tx, v.id)), ...amountDiff(v.id, paper.shown, left!.shown));
   }
-  return done;
+  return changes;
 }
 
 // ── El campo «Comprobante» de un movimiento ──────────────────────────────────────────
@@ -509,24 +520,25 @@ async function reviveVoucher(ctx: Uow, workspaceId: Id, side: Voucher['side'], n
  *
  * Solo se mueve lo que nació del campo: un comprobante que se anuló o se enlazó aparte se queda como está.
  */
-export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Holder[], afters: readonly Holder[]): Promise<void> {
+export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Holder[], afters: readonly Holder[]): Promise<AuditRecordInput['changes']> {
   const before = befores[0]!;
   const after = afters[0]!;
   const old = new Map(befores.map((t) => [t.id, writtenVoucher(ws, t)]));
   const next = new Map(afters.map((t) => [t.id, writtenVoucher(ws, t)]));
   const olds = new Set([...old.values()].filter((n) => n !== null));
   const news = new Set([...next.values()].filter((n) => n !== null));
-  if (olds.size === 0 && news.size === 0) return;
+  if (olds.size === 0 && news.size === 0) return [];
   const moved = before.date !== after.date;
   const turned = before.direction !== after.direction;
   const ids = [...new Set([...old.keys(), ...next.keys()])];
-  if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return;
+  if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return [];
 
   const now = ctx.clock.now().toISOString();
   const held = async () => (await linkedVouchers(ctx.tx, ids)).filter((v) => v.number !== null && olds.has(v.number));
   let linked = await held();
   const keeps = (id: Id, v: LinkedVoucher) => next.get(id) === v.number && !turned;
-  if (await leaveJoined(ctx, linked, keeps)) {
+  const separated = await leaveJoined(ctx, linked, keeps);
+  if (separated.length > 0) {
     ctx.touch('vouchers', 'voucher_links');
     linked = await held();
   }
@@ -587,6 +599,7 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
     if (voided) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
     ctx.touch('vouchers', 'voucher_links');
   }
+  return separated;
 }
 
 /** Lo mismo cuando el campo cambió en muchos movimientos a la vez (bulk.ts). No va a la base si no era el del comprobante. */
@@ -594,9 +607,9 @@ export async function syncVoucherWrites(
   ctx: Uow,
   ws: WorkspaceContext,
   writes: ReadonlyArray<{ id: Id; fieldId: Id; old: FieldValue | null; value: FieldValue | null }>,
-): Promise<void> {
+): Promise<AuditRecordInput['changes']> {
   const mine = writes.filter((w) => ws.fields.get(w.fieldId)?.role === 'reference');
-  if (mine.length === 0) return;
+  if (mine.length === 0) return [];
   const rows = await ctx.tx.all<{ id: Id; kind: Transaction['kind']; direction: Transaction['direction']; date: IsoDate; receipt: Id }>(
     `SELECT t.id, t.kind, t.direction, t.date, COALESCE((SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id), t.id) AS receipt
      FROM transactions t WHERE t.id IN (SELECT value FROM json_each(?))`,
@@ -606,10 +619,12 @@ export async function syncVoucherWrites(
   for (const r of rows) receipts.set(r.receipt, [...(receipts.get(r.receipt) ?? []), r]);
   const values = (id: Id, pick: 'old' | 'value'): FieldValues =>
     Object.fromEntries(mine.flatMap((w): Array<[Id, FieldValue]> => (w.id === id && w[pick] !== null ? [[w.fieldId, w[pick]]] : [])));
+  const changes: AuditRecordInput['changes'] = [];
   for (const parts of receipts.values()) {
     const as = (pick: 'old' | 'value'): Holder[] => parts.map((t) => ({ ...t, workspaceId: ws.workspace.id, values: values(t.id, pick) }));
-    await syncVouchers(ctx, ws, as('old'), as('value'));
+    changes.push(...(await syncVouchers(ctx, ws, as('old'), as('value'))));
   }
+  return changes;
 }
 
 // ── Validación de lo que se escribe aparte del campo ─────────────────────────────────
