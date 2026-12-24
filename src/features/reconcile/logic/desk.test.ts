@@ -118,7 +118,7 @@ describe('el saldo inicial que no coincide', () => {
   });
   it('si lo de antes suma justo la diferencia, se ofrece marcarlo', () => {
     expect(olderThatOpens(view(-3_000))).toEqual({ count: 1, through: '2026-11-09' });
-    expect(olderThatOpens(view(-10_000, { count: 4, amountMinor: -7_000, throughDate: '2026-09-01' }))).toEqual({ count: 5, through: '2026-11-09' });
+    expect(olderThatOpens(view(-10_000, { count: 4, amountMinor: -7_000, throughDate: '2026-09-01', beforeSeq: null }))).toEqual({ count: 5, through: '2026-11-09' });
   });
   it('si no suma eso, o no hay diferencia, no se ofrece nada', () => {
     expect(olderThatOpens(view(-2_000))).toBeNull();

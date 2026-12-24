@@ -157,6 +157,21 @@ describe('abrir', () => {
     await R().discard(v.statement.id);
   });
 
+  it('un OFX de tarjeta se lee igual después de corregir las columnas', async () => {
+    await opening(-100_000, '2026-06-01', card);
+    const tx = (day: string, amount: string, name: string) => `<STMTTRN><DTPOSTED>${day}<TRNAMT>${amount}<FITID>${day}<NAME>${name}</STMTTRN>`;
+    const text = `<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>DOP<CCACCTFROM><ACCTID>77</CCACCTFROM><BANKTRANLIST>${tx('20260605', '500.00', 'RESTAURANTE')}${tx('20260620', '-300.00', 'PAGO')}</BANKTRANLIST><LEDGERBAL><BALAMT>1200.00<DTASOF>20260630</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`;
+    const read = async (layout?: StatementInput['layout']) => {
+      const p = await R().preview({ accountId: card, source: { kind: 'text', text }, ...(layout === undefined ? {} : { layout }) });
+      return [p.lines.map((l) => l.amountMinor), p.closingMinor];
+    };
+    const right = [[-50_000, 30_000], -120_000];
+    expect(await read()).toEqual(right);
+    // Aquí no hay columnas: los signos que se dicen son sobre lo que ya se enseñó.
+    expect(await read({ signs: 'as_is' })).toEqual(right);
+    expect(await read({ signs: 'inverted' })).toEqual([[50_000, -30_000], 120_000]);
+  });
+
   it('a mano el saldo va con su signo: un sobregiro en el banco y una tarjeta a favor', async () => {
     await opening(-500_000);
     const v = await start({ closingMinor: -500_000, throughDate: '2026-06-30' });
@@ -210,6 +225,24 @@ describe('la primera conciliación', () => {
     expect(s.value.differenceMinor).toBe(-55_000);
     expect(await codeOf(R().markBefore(v.statement.id, '2026-12-01'))).toBe('invalid_date');
   });
+
+  it('si no caben todos y el corte cae a mitad de un día, «marcar» lo de antes no toca lo que sigue en la lista', async () => {
+    await opening(1_000_000, '2026-01-01');
+    await T().createMany({
+      workspaceId: ws,
+      batch: { source: 'import', accountId: bank, label: 'banco.csv' },
+      drafts: Array.from({ length: 2_100 }, (_, i) => ({ accountId: bank, kind: 'expense' as const, amountMinor: 100 + i, date: '2026-06-10', description: `Venta ${i}` })),
+      audit: { action: 'import', message: 'audit.batch.import' },
+    });
+    const v = await start({ closingMinor: 0, throughDate: '2026-06-30' });
+    expect(v.missing).toHaveLength(2_000);
+    expect(v.earlier).toMatchObject({ throughDate: '2026-06-10', beforeSeq: expect.any(Number) });
+    await R().markBefore(v.statement.id, v.earlier!.throughDate, v.earlier!.beforeSeq);
+    const after = await R().get(v.statement.id);
+    expect(after.earlier).toBeNull();
+    expect(after.marked.length - v.marked.length).toBe(v.earlier!.count);
+    expect(after.missing.map((m) => m.id)).toEqual(v.missing.map((m) => m.id));
+  });
 });
 
 describe('emparejar', () => {
@@ -250,6 +283,18 @@ describe('emparejar', () => {
 
     await R().match(id, [{ lineIds: [cheque.id], transactionIds: [old] }]);
     expect(line(await R().get(id), 'CHEQUE')).toMatchObject({ state: 'matched', movements: [{ id: old }] });
+  });
+
+  it('a mano también se llega a lo que se anotó mucho después porque el mes estaba cerrado', async () => {
+    await opening(1_000_000, '2026-05-01');
+    await close('2026-06-15');
+    const parts = [await add('2026-06-16', -30_000, 'Compra uno'), await add('2026-06-16', -20_000, 'Compra dos')];
+    const v = await start({ source: csv(1_000_000, [['2026-05-31', -50_000, 'COMPRAS']]) });
+    const compras = line(v, 'COMPRAS');
+    const { list } = await R().candidates(v.statement.id, compras.id, { limit: 40 });
+    expect(list.map((m) => m.id).sort()).toEqual([...parts].sort());
+    await R().match(v.statement.id, [{ lineIds: [compras.id], transactionIds: parts }]);
+    expect(line(await R().get(v.statement.id), 'COMPRAS').state).toBe('matched');
   });
 
   it('un depósito que junta varias ventas', async () => {
