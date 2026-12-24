@@ -489,6 +489,32 @@ mod tests {
         assert_eq!(n[0]["n"], json!(2), "la fila 3 debe haberse deshecho");
     }
 
+    /// Lo que hace `compose` (src/core/compose.ts): ensayar de verdad y deshacerlo, con pasos dentro que también se deshacen solos.
+    #[test]
+    fn a_rehearsal_is_undone_inside_the_transaction() {
+        let conn = open_memory().unwrap();
+        exec(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES (1, 'antes')").unwrap();
+        let go = |sql: &str| run(&conn, sql, &Value::Null).unwrap();
+        let rows = || all(&conn, "SELECT v FROM t ORDER BY id", &Value::Null).unwrap().iter().map(|r| r["v"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        // Dos veces: las sentencias quedan preparadas de una a otra.
+        for _ in 0..2 {
+            exec(&conn, "BEGIN IMMEDIATE").unwrap();
+            go("SAVEPOINT cuadra_compose");
+            go("SAVEPOINT cuadra_step");
+            run_many(&conn, "INSERT INTO t VALUES (?, ?)", &[json!([2, "b"]), json!([3, "c"])]).unwrap();
+            go("RELEASE cuadra_step");
+            go("SAVEPOINT cuadra_step");
+            go("UPDATE t SET v = 'mal'");
+            go("ROLLBACK TO cuadra_step");
+            go("RELEASE cuadra_step");
+            assert_eq!(rows(), ["antes", "b", "c"]);
+            go("ROLLBACK TO cuadra_compose");
+            assert_eq!(rows(), ["antes"]);
+            exec(&conn, "ROLLBACK").unwrap();
+        }
+        assert_eq!(rows(), ["antes"]);
+    }
+
     #[test]
     fn run_series_is_ordered_and_atomic() {
         let conn = open_memory().unwrap();

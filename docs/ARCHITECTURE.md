@@ -80,6 +80,10 @@ cuadra/
     │   ├── text.ts              # normalizeSearch (minúsculas, sin tildes)
     │   ├── events.ts            # ChangeEvent, EventBus
     │   ├── uow.ts               # unidad de trabajo: transacción + auditoría + eventos
+    │   ├── compose.ts           # varias operaciones como una: ensayarla, y guardarla si da lo mismo (3.18)
+    │   ├── undo.ts              # la inversa de cada acción del historial, y deshacer un grupo (3.18)
+    │   ├── author.ts            # con quién se hizo: lo que va en `audit_log.meta`
+    │   ├── mutex.ts             # serializa llamadas y transacciones; lo usan `compose` y los adaptadores
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
     │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
     │   ├── signals.ts           # umbrales de las señales y su cálculo puro
@@ -143,7 +147,6 @@ cuadra/
     │   │   ├── 008_fiscal.sql         # detalle del perfil fiscal y de los comprobantes, cifras de lo presentado
     │   │   └── 009_fijos.sql          # deshacer un «Pagado» vuelve a pedir la fecha; se restaura lo que fue suscripción (dos disparadores)
     │   ├── copies.ts            # las copias automáticas en IndexedDB (`cuadra-copias`), aparte del libro
-    │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
     │   ├── sha256.ts            # checksum de migraciones en JS puro (crypto.subtle no existe en http://ip-lan)
@@ -254,7 +257,7 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 | Capa | Puede importar | No puede importar |
 |---|---|---|
 | `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `tabular/csv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
-| `data/**` | `core/ports`, `core/errors`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
+| `data/**` | `core/ports`, `core/errors`, `core/mutex`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
 | `ui/**` | `core/types`, `core/money`, `core/dates` (puros), `i18n/**`, `lucide-react`, `motion` | `core/services/**`, `core/index` (fachada), `app/**`, `features/**`, `data/**` |
@@ -488,7 +491,7 @@ CREATE TABLE audit_log (
   batch_id      TEXT,
   message       TEXT NOT NULL,                       -- clave i18n: 'audit.tx.edit', 'audit.option.merge'...
   params        TEXT CHECK (params IS NULL OR json_valid(params)),  -- parámetros del mensaje
-  meta          TEXT CHECK (meta IS NULL OR json_valid(meta))       -- p. ej. ids afectados por una fusión
+  meta          TEXT CHECK (meta IS NULL OR json_valid(meta))       -- con quién se hizo y en qué grupo (3.18); NULL si lo hizo la persona
 ) STRICT;
 CREATE INDEX audit_ws_at    ON audit_log (workspace_id, at);
 CREATE INDEX audit_entity   ON audit_log (entity_type, entity_id, at);
@@ -731,6 +734,9 @@ export interface Cuadra {
   readonly backup: BackupService;
   readonly importCsv: ImportCsvService;  // CSV y Excel (.xlsx): el nombre se conserva por compatibilidad
   readonly demo: DemoService;
+  /** Varias operaciones como una sola, y ensayarla antes de guardar (3.18). */
+  readonly compose: Compose<Services>;
+  readonly undo: UndoService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -1488,7 +1494,7 @@ export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string
   fn: (ctx: UowCtx) => Promise<T>): Promise<Mutation<T>>;
 ```
 
-Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento.
+Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento. Un mensaje nuevo en el historial pide su línea en `INVERSES` (3.18). Dentro de `compose` hay un solo evento para todo, tras el COMMIT.
 
 **Hechos (0.2).** Lo que la acción no cuenta por sí sola va en `event.facts`: `debt_cleared`, `invoice_paid`, `statement_balanced`, `goal_reached`, `batch_balanced`. `core/facts.ts` tiene una función pura por hecho: recibe la cifra de antes y la de después, que el servicio ya leyó, y devuelve null si no se cruzó nada; el servicio hace `ctx.fact(goalReached(goal, antes, después))`. Reglas: solo al cruzar, no por estar ya cruzado; ninguna lectura de más; salen tras el COMMIT, y si se deshace no salen. Cerrar un mes, saldar una deuda o terminar una conciliación ya lo dice `event.action`. Quien avise o celebre mira `reason`: `schedules.runDue`, `import.*`, `demo.*` y `backup.*` no se cuentan uno por uno.
 
@@ -2349,6 +2355,36 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 Lo pospuesto suena el día que vuelve. Lo demás se ve en Pendientes y no suena. Un `Ring` lleva nombres, números y periodos, nunca un monto: la lista de lo que puede llevar está en `FACTS`.
 
+### 3.18 Ensayar, firmar y deshacer un grupo (0.2)
+
+Lo que usa un asistente para proponer algo, enseñarlo y guardarlo solo si la persona acepta. Aquí no hay herramientas ni pantallas de asistente: solo el núcleo.
+
+```ts
+cuadra.compose(actor, async (c) => { … }, { workspaceId, mode: 'rehearse' })            // { status: 'rehearsed', print, entries, balances, warnings }
+cuadra.compose(actor, async (c) => { … }, { workspaceId, mode: 'commit', expect: print }) // 'committed' | 'changed' | 'already'
+cuadra.undo.group(actor, workspaceId, group)                                              // 'undone' | 'already'
+```
+
+- **Ensayar es hacerlo.** `fn` corre con los servicios de siempre dentro de una sola transacción, y al final `ROLLBACK TO`. Las transacciones de los servicios pasan a ser `SAVEPOINT`. No queda un byte ni sale un evento.
+- **Aceptar es repetirlo.** Se guarda solo si sale lo mismo que se enseñó: acciones, movimientos, avisos y saldos. La huella (`print`) cambia los ids nacidos en el ensayo por su orden y las horas por una marca. Si algo salió distinto no se guarda nada y vuelve `changed`, con qué y con la huella nueva. Aceptar dos veces guarda una: `already`. `expect: null` guarda a la primera, sin saldos.
+- **`c` no es `cuadra`.** El de fuera esperaría para siempre el cerrojo que tiene `compose`. El tipo (`Bound`) impide pasarlo, pero no usarlo por un cierre: por eso, a los 5 s sin tocar la base se corta y se deshace. Dentro no hay sesión, respaldos, ejemplos ni otro `compose`. Nada que espere a la red o a la persona va dentro: el libro entero está parado.
+- **Con quién se hizo.** `audit_log.meta` lleva `via`, `cliente`, `modelo` y `grupo`, y `deshace` en una vuelta atrás. Entra en el sello y en el respaldo. Lo que la persona pidió con sus palabras no se guarda. Sale en `AuditEntry` como `author`, `group` y `undoes`. Sin asistente, `meta` es NULL y el historial no hace ninguna lectura de más.
+
+**Deshacer.** Los pasos salen del propio historial, que ya guarda lo de antes; no hay otra lista. `INVERSES` tiene todos los mensajes, cada uno con su paso, hecho con los servicios de siempre, o con su motivo para no tenerlo:
+
+| Motivo | Qué es |
+|---|---|
+| `person` | Habla con la DGII, cierra algo o es de ajustes: lo hace la persona en su pantalla |
+| `undo` | Ya era una vuelta atrás |
+| `missing` | No tiene inversa: contestar una pregunta, anular un cargo o un abono sueltos |
+
+- El grupo se deshace entero o nada, del último paso al primero. Si algo suyo cambió después no se pisa: `changed_later`, con qué y quién lo cambió. Lo que cambió y volvió a su sitio no estorba. Si un paso no tiene vuelta, `not_undoable`.
+- Vuelven los saldos y los informes, no los bytes: nada se borra. Los movimientos quedan anulados; una cuenta, archivada; un san o un apartado, cerrados; un fijo, terminado; una persona, retirada (`fields.retireOption`, que se niega si ya está en uso). `undoOutlook(entries)` lo dice antes.
+- `contar_caja` es la excepción declarada: se anulan sus ajustes y el arqueo se queda, porque se contó.
+- `undo.action(id)` es lo de siempre para lo hecho a varias cosas de una vez (`bulk.revert`, `schedules.undo`, `allocation.undo`): deshace lo que puede y cuenta lo que no.
+
+**En pantalla.** El Historial enseña un grupo como una entrada que se despliega, con «Con Claude» y un solo «Deshacer». `?con=asistente` lo filtra; el filtro solo se ofrece si hay algo. La hoja exportada lleva la columna «Hecho con» solo si hace falta.
+
 ---
 
 ## 4. Invariantes y pruebas (tests-first)
@@ -2689,6 +2725,7 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 - Un módulo que ninguna feature nombra (`usedModules`) no se ofrece en ningún sitio.
 - `useModule(id)` para lo que cambia por dentro; `useSetModule()` lo pone o lo quita con «Deshacer»; `usePresets()` para los perfiles de partida. Un perfil no se guarda: se reconoce por lo que hay puesto (`matchPreset`).
 - `cuadra.usage.byModule(ws)` cuenta lo guardado de cada uno.
+- Si el módulo escribe mensajes nuevos en el historial, cada uno lleva en `INVERSES` (`core/undo.ts`) su paso inverso o el motivo de no tenerlo, y su caso en `undo.test.ts`. Sin eso no pasan las pruebas.
 
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 

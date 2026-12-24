@@ -322,4 +322,16 @@ describe('planes de consulta y viajes al motor', () => {
       expect(planOf(plans, 'attachments a')).toMatch(/SEARCH a USING INDEX attachments_tx \(transaction_id=\?\)/);
     }
   });
+
+  it('quien no usa asistente no paga nada: el historial no pregunta por grupos ni lo anotado los lleva', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Café' })).value;
+    const before = await watch(() => cuadra.audit.list(ws, { limit: 100 }));
+    expect(before.trips).toBe(5); // BEGIN, las acciones, sus líneas, lo ya deshecho y COMMIT
+    expect(seen.some((s) => s.sql.includes('$.deshace') || s.sql.includes('$.via'))).toBe(false);
+    expect(await h.driver.all('SELECT DISTINCT meta FROM audit_log WHERE entity_id = ?', [id])).toEqual([{ meta: null }]);
+
+    // Con uno en la página, una lectura más, y solo una.
+    await cuadra.compose({ via: 'assistant', client: 'Claude', model: null }, (c) => c.transactions.void(id), { workspaceId: ws, mode: 'commit', expect: null });
+    expect((await watch(() => cuadra.audit.list(ws, { limit: 100 }))).trips).toBe(6);
+  });
 });
