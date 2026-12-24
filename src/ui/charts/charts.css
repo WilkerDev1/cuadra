@@ -122,3 +122,73 @@
 @keyframes ui-month-grow { from { transform: scaleY(0); } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-month-grow { from { opacity: 0; } } }
 @media (forced-colors: active) { .ui-monthbars li > span { background: CanvasText; } }
+
+/* Capas y río: las columnas, las cintas y los renglones donde acaban. */
+.ui-strata { position: relative; min-inline-size: 0; }
+.ui-strata > svg { position: absolute; inset: 0; overflow: visible; }
+.ui-strata__band { fill: var(--tint); opacity: 0.14; transition: opacity var(--motion-effects); }
+.ui-strata__bar { fill: var(--tint); opacity: 0.45; transition: opacity var(--motion-effects); }
+.ui-strata__cap { fill: var(--tint); transition: opacity var(--motion-effects); }
+[data-on] > .ui-strata__bar { opacity: 1; }
+[data-last] > .ui-strata__band { opacity: 0.26; }
+[data-strong] .ui-strata__band { opacity: 0.3; }
+[data-strong] [data-last] > .ui-strata__band { opacity: 0.5; }
+.ui-strata[data-hot] svg > g:not([data-hot], .ui-strata__was) { opacity: 0.35; }
+.ui-strata svg > [data-hot] .ui-strata__band { opacity: 0.55; }
+.ui-strata svg > g { transition: opacity var(--motion-effects-fast); }
+.ui-strata__was line { stroke: var(--c-on-surface); stroke-width: 2; stroke-dasharray: 3 4; stroke-linecap: round; }
+.ui-strata__was text { font: var(--type-label-sm); fill: var(--c-on-surface-variant); paint-order: stroke; stroke: var(--page); stroke-width: 4px; }
+.ui-strata__axis { margin: 0; padding: 0; list-style: none; }
+.ui-strata__axis > li { position: absolute; inset-block: 0; inset-inline-start: var(--x); inline-size: var(--w); }
+.ui-strata__axis > li > * { display: grid; align-items: end; justify-items: center; inline-size: 100%; block-size: 100%; padding: 0; border-radius: var(--shape-md); background: none; color: inherit; }
+.ui-strata__axis small { font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; padding: 0.125rem 0.375rem; border-radius: var(--shape-full); }
+.ui-strata__axis > [data-on]:last-child small { background: var(--c-primary); color: var(--c-on-primary); font-weight: var(--w-strong); }
+@media (hover: hover) { .ui-strata__axis button:hover { background: color-mix(in srgb, var(--c-on-surface) var(--state-hover), transparent); } }
+.ui-strata__rows { position: absolute; inset-block: 0; inset-inline-end: 0; margin: 0; padding: 0; list-style: none; }
+.ui-strata__rows > li { position: absolute; inset-inline: 0; inset-block-start: 0; block-size: var(--row); translate: 0 var(--at); display: grid; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-strata[data-live] .ui-strata__band { transition: d var(--motion-spatial-slow), opacity var(--motion-effects); }
+  .ui-strata[data-live] .ui-strata__rows > li { transition: translate var(--motion-spatial-slow); }
+}
+.ui-river__bank { fill: var(--c-in); }
+.ui-river__bank[data-short] { fill: var(--c-warn); }
+.ui-river__from { position: absolute; inset-block: 0; inset-inline-start: 0; padding: 0; border-radius: var(--shape-lg); background: none; color: inherit; text-align: end; }
+.ui-river__from > span { position: absolute; inset-block-start: var(--at); inset-inline-start: 0; translate: 0 -50%; display: grid; justify-items: end; }
+@media (hover: hover) { button.ui-river__from:hover { background: color-mix(in srgb, var(--c-on-surface) var(--state-hover), transparent); } }
+@media (forced-colors: active) { .ui-strata__band, .ui-strata__bar, .ui-strata__cap, .ui-river__bank { fill: CanvasText; } }
+
+/* Una sola cosa, mes a mes */
+.ui-steps { --tint: var(--c-primary); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); block-size: 20rem; margin: 0; padding: 0; list-style: none; }
+.ui-steps > li { display: grid; min-inline-size: 0; }
+.ui-steps > li > * { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-inline-size: 0; padding: var(--s-5) 0 0; border-radius: var(--shape-md); background: none; color: inherit; }
+.ui-steps__plot { position: relative; display: block; }
+.ui-steps:has([data-down]) .ui-steps__plot { margin-block-end: 1.25rem; }
+.ui-steps i { position: absolute; inset-block-end: var(--zero); inset-inline: max(1px, 14%); max-inline-size: 4rem; margin-inline: auto; block-size: var(--h); min-block-size: 2px; border-radius: min(var(--shape-sm), 40%) min(var(--shape-sm), 40%) 2px 2px; background: color-mix(in srgb, var(--tint) 32%, var(--page)); transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; transition: block-size var(--motion-spatial-slow); font-style: normal; }
+.ui-steps i[data-down] { inset-block: calc(100% - var(--zero)) auto; border-radius: 2px 2px var(--shape-sm) var(--shape-sm); transform-origin: top; }
+.ui-steps [data-on] i { background: var(--tint); }
+/* De varias, la última es la de ahora */
+.ui-steps [data-on]:has(~ [data-on]) i { background: color-mix(in srgb, var(--tint) 66%, var(--page)); }
+.ui-steps b { position: absolute; inset-block-end: calc(100% + 0.125rem); inset-inline-start: 50%; translate: -50% 0; font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; }
+.ui-steps i[data-down] b { inset-block: calc(100% + 0.125rem) auto; }
+.ui-steps [data-on] b { color: var(--c-on-surface); font-weight: var(--w-strong); }
+.ui-steps small { justify-self: center; padding: 0.125rem 0.375rem; min-block-size: 1.25rem; border-radius: var(--shape-full); font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; }
+.ui-steps [data-on] small { color: var(--c-on-surface); font-weight: var(--w-strong); }
+@media (hover: hover) { .ui-steps button:hover { background: color-mix(in srgb, var(--c-on-surface) var(--state-hover), transparent); } }
+
+/* Cómo se fue juntando */
+.ui-road { --tint: var(--c-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
+.ui-road__say { min-block-size: 3rem; }
+.ui-road__plot { position: relative; touch-action: pan-y; cursor: crosshair; border-radius: var(--shape-md); }
+.ui-road__plot svg { position: absolute; inset: 0; overflow: visible; }
+.ui-road__area { fill: var(--tint); opacity: 0.14; }
+.ui-road__now { fill: none; stroke: var(--tint); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.ui-road__before { fill: none; stroke: var(--c-outline); stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; }
+.ui-road__zero { stroke: var(--c-outline-variant); }
+.ui-road__at { stroke: var(--c-outline); }
+.ui-road__dot { fill: var(--tint); stroke: var(--page); stroke-width: 3; }
+.ui-road__dot[data-before] { fill: var(--c-outline); stroke-width: 2; }
+.ui-road__axis { position: relative; block-size: 1.25rem; }
+.ui-road__axis small { position: absolute; translate: -50% 0; font: var(--type-label-sm); color: var(--c-on-surface-variant); }
+.ui-road__axis small:first-child { translate: 0 0; }
+.ui-road__axis small:last-child { translate: -80% 0; }
+@media (forced-colors: active) { .ui-steps i { background: CanvasText; } }

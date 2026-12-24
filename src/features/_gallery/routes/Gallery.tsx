@@ -12,7 +12,7 @@ import {
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker,
   PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand,
   SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
-  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
+  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange, River, Road, Steps, Strata,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -558,6 +558,38 @@ function FaceSheet() {
     </div>
   );
 }
+const PARTS = [
+  { id: 'a', name: 'Supermercado', tint: 'var(--tint-1)', values: [410, 380, 420, 450, 390, 520] },
+  { id: 'b', name: 'Vivienda', tint: 'var(--tint-2)', values: [350, 350, 350, 350, 350, 350] },
+  { id: 'c', name: 'Regalos de Navidad para toda la familia (ejemplo)', tint: 'var(--tint-3)', values: [0, 20, 0, 0, 40, 260] },
+  { id: 'd', name: 'Transporte', tint: 'var(--tint-4)', values: [120, 140, 90, 110, 130, 95] },
+];
+const PART_MONTHS = ['jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const LAST = PART_MONTHS.length - 1;
+
+/** Las cuatro formas de ver de qué está hecha una cifra. */
+function Inside() {
+  const [on, setOn] = useState('dic');
+  const layers = PARTS.map(({ id, tint }) => ({ id, tint }));
+  const row = (i: number) => <ListItem title={PARTS[i]!.name} trailing={<AmountText currency={DOP} minor={PARTS[i]!.values[LAST]! * 1_000} neutral symbol={false} />} onOpen={noop} />;
+  return (
+    <>
+      <Row label="Capas: en qué se fue y cómo cambió" column>
+        <Strata label="Lo que salió, por mes" layers={layers} row={row} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, on: i === LAST, values: PARTS.map((p) => p.values[i]!) }))} />
+      </Row>
+      <Row label="Río: de dónde vino y a dónde fue" column>
+        <River label="De dónde vino y a dónde fue" sourceLabel="Lo que entró" sources={[{ id: 'in', label: 'Entró', value: 1_225 }]} values={PARTS.map((p) => p.values[LAST]!)} layers={layers} row={row} />
+      </Row>
+      <Row label="Pasos: una sola cosa, mes a mes" column>
+        <Steps label="Regalos, por mes" tint="var(--tint-3)" onColumn={setOn} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, value: PARTS[2]!.values[i]!, said: String(PARTS[2]!.values[i]!), on: m === on }))} />
+      </Row>
+      <Row label="Camino: cómo se fue juntando, contra el mes anterior" column>
+        <Road label="Lo que salió, día a día" now={[20, 60, 60, 180, 240, 410, 420]} before={[10, 90, 140, 150, 200, 260, 300, 320, 410]} length={9} tick={(i) => (i % 2 === 0 ? String(i + 1) : null)} read={(i) => `Día ${i + 1}`} />
+      </Row>
+    </>
+  );
+}
+
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((label, i) => ({ id: label, label, minor: [0, 90, 70, 40, 0, 210, 60, 180, 260, 110, 190, 150][i]! * 1_000 }));
 
 /** De dónde a dónde, con una y con dos puntas, y los datos de dos en dos. */
@@ -989,6 +1021,7 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Sello, tipo y cuenta', () => <Marks />],
   ['Filtros', () => <Filters />],
   ['Tabla', () => <LedgerTable />],
+  ['Una cifra por dentro', () => <Inside />],
   ['Gráficas', () => (
     <>
       <Card>
