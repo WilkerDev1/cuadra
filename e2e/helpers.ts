@@ -83,8 +83,8 @@ export async function quickExpense(page: Page, ws: string, mobile: boolean, amou
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, amount);
   else await form.getByRole('textbox', { name: 'Monto' }).fill(amount);
-  await form.getByRole('textbox', { name: 'Concepto' }).fill(concept);
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar' , exact: true }).click();
+  await form.getByRole('combobox', { name: 'Concepto' }).fill(concept);
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
 }
 

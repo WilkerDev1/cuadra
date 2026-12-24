@@ -243,11 +243,11 @@ test('607 con solo facturas de consumo: no va en cero, se escriben los totales y
   // Se declara desde este mes: la venta de hoy ya entra.
   await go(page, `/e/${colmado}/nuevo?tipo=entrada&monto=1180`);
   const form = entrySheet(page, mobile, 'Nuevo movimiento');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta del día');
+  await form.getByRole('combobox', { name: 'Concepto' }).fill('Venta del día');
   if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
   await form.getByRole('button', { name: 'ITBIS 18 %' }).click();
   await form.getByRole('textbox', { name: /^Comprobante/ }).fill('B0200000001');
-  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Anotar entrada', exact: true }).click();
   await expect(form).toBeHidden();
 
   await go(page, `/e/${colmado}/impuestos/607`);

@@ -25,7 +25,7 @@ test('editar, anular y restaurar con historial', async ({ page, colmado, mobile 
   let panel = detail(page, mobile);
   await panel.getByRole('button', { name: 'Editar', exact: true }).click();
   const form = mobile ? page.getByRole('dialog', { name: 'Editar movimiento' }) : page.getByRole('region', { name: 'Editar movimiento' });
-  const concept = form.getByRole('textbox', { name: 'Concepto' });
+  const concept = form.getByRole('combobox', { name: 'Concepto' });
   await concept.fill('Concepto editado por E2E');
   await form.getByRole('button', { name: /^(Guardar|Guardar cambios)$/ }).first().click();
   await expect(form).toBeHidden();

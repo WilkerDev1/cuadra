@@ -7,7 +7,7 @@ test('cuenta y persona nuevas desde Nuevo movimiento', async ({ page, colmado, m
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '1200');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('1200');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta E2E al vuelo');
+  await form.getByRole('combobox', { name: 'Concepto' }).fill('Venta E2E al vuelo');
 
   if (mobile) await form.getByRole('button', { name: /^Cuenta: .*Cambiar/ }).click();
   const account = form.getByRole('combobox', { name: 'Cuenta' });
@@ -27,7 +27,7 @@ test('cuenta y persona nuevas desde Nuevo movimiento', async ({ page, colmado, m
   await expect(person).toHaveValue('Doña Prueba');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
-  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Anotar entrada', exact: true }).click();
   await expect(form).toBeHidden();
   await expectBalance(page, colmado, 'banco e2e', 120_000);
 });
