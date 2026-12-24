@@ -178,7 +178,7 @@ async function signals(desk: Desk): Promise<OutObject> {
 const TOPICS = ['todo', 'cierre_del_mes', 'preguntas_del_contador', 'cosas_raras'] as const;
 export const pendientes = defineTool({
   name: 'ver_pendientes',
-  title: 'Ver pendientes',
+  title: 'Pendientes y avisos',
   description:
     'Lo que alguien tiene que atender o revisar en este libro: cobros y pagos vencidos, fijos sin anotar, cuentas en negativo, posibles duplicados, preguntas del contador, declaraciones que vencen y qué falta para cerrar el mes. Es la misma lista de pendientes que ve la persona. Úsala para «qué tengo pendiente», «hay algo raro», «cuadró la caja», «qué me falta para cerrar mayo». Para la agenda completa de pagos y cobros futuros usa mirar_adelante; para todo lo que debe una persona, consultar_personas.',
   input: object({

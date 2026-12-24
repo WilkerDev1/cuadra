@@ -24,6 +24,13 @@
 /* Letra al 200 % o muy estrecho: el valor, bajo su nombre. */
 @container (width < 15rem) { .rec-changes, .rec-change { grid-template-columns: minmax(0, 1fr); gap: 0; } .rec-changes { gap: var(--s-1); } }
 
+/* ── La contraseña de un PDF ── */
+.rec-unlock { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s-3); }
+.rec-unlock > .ui-field { flex: 1 1 16rem; min-inline-size: 0; }
+.rec-unlock[data-compact] { gap: var(--s-2); }
+.rec-unlock[data-compact] > .ui-field { flex-basis: 11rem; }
+.rec-unlock[data-compact] > .ui-btn { flex: 1 0 auto; min-block-size: var(--touch); }
+
 /* ── Recibos ── */
 .rec-receipts { display: grid; gap: var(--s-2); }
 .rec-tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--seg-gap); grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -40,6 +47,8 @@ span.rec-tile__face { cursor: default; }
 /* El recibo se reconoce por arriba: ahí van el nombre y el logo. */
 .rec-tile__face img { inline-size: 100%; block-size: 100%; object-fit: cover; object-position: top; border-radius: 0; }
 .rec-tile__face:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: 2px; }
+/* Un PDF que se ha podido dibujar se ve como una foto; la marca dice que es un PDF. */
+.rec-tile__kind { position: absolute; inset: auto auto var(--s-1) var(--s-1); padding: 0 var(--s-2); border-radius: var(--shape-sm); background: var(--card); color: var(--c-on-surface); font: var(--type-label-sm); pointer-events: none; }
 .rec-tile__doc { display: grid; justify-items: center; gap: var(--s-1); padding: var(--s-3); max-inline-size: 100%; font: var(--type-body-sm); text-align: center; }
 .rec-tile__doc svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
 .rec-tile__name { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-label-lg); color: var(--c-on-surface); }

@@ -136,7 +136,7 @@ export const ledgerDefs = {
   asked: (ws: Id, txId: Id) => def(['questions.list', ws, txId], ['questions', 'question_items', 'transactions'], (c) => c.questions.list(ws, { state: 'all', transactionId: txId })),
   /** Qué pasaría al cambiar en bloque lo marcado, sin cambiar nada. */
   bulkPreview: (ws: Id, select: BulkSelection, call: BulkCall, reconciled: boolean) =>
-    def(['bulk.preview', ws, select, call, reconciled], tablesOf('filter' in select ? filteredTables(select.filter) : TX_TABLES, LINKED_TABLES, 'debts', 'invoices', 'period_closings'), async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
+    def(['bulk.preview', ws, select, call, reconciled], tablesOf('filter' in select ? filteredTables(select.filter) : TX_TABLES, LINKED_TABLES, 'debts', 'invoices', 'period_closings', 'audit_log'), async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
   filterNames: (ws: Id, { taxIds = [], debtId, invoiceId, scheduleId, batchId }: TxFilter) =>
     def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], tablesOf(PEOPLE_TABLES, 'batches', 'schedule_occurrences'), async (c) => {
       const found = new Map<string, string>();

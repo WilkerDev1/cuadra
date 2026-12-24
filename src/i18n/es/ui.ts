@@ -11,6 +11,8 @@ export default {
   'ui.actions': 'Acciones',
   'ui.info': 'Más información',
   'ui.remove': 'Quitar {name}',
+  'ui.password.show': 'Mostrar contraseña',
+  'ui.password.hide': 'Ocultar contraseña',
   'ui.notifications': 'Avisos',
   'ui.actionsAvailable': 'Acciones disponibles. Pulsa Ctrl Z para deshacer.',
   'ui.unsaved.title': '¿Descartar los cambios?',

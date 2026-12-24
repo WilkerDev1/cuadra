@@ -11,6 +11,12 @@
 .imp-file > :last-child > .ui-btn--ghost { margin-inline-start: calc(-1 * var(--s-3)); }
 .imp-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
+/* La contraseña y su botón, en una línea si caben. */
+.imp-squares { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
+/* La columna de al lado es estrecha aunque la pantalla no: el botón de un aviso va debajo de lo que dice. */
+.imp-aside .ui-banner:has(> .ui-banner__action) { grid-template-columns: auto 1fr; }
+.imp-aside .ui-banner__action { grid-column: 2; }
+
 .imp-aside, .imp-aside__set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 /* En estrecho va encima de lo dudoso: las cifras y una sola fila de controles. */
 @media (width < 840px) {

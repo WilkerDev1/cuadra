@@ -301,7 +301,7 @@ async function topic(desk: Desk, input: InputOf<typeof INPUT>): Promise<OutObjec
 
 export const adelante = defineTool({
   name: 'mirar_adelante',
-  title: 'Mirar adelante',
+  title: 'Lo que viene',
   description:
     'Lo que está por venir y lo planeado: próximos pagos y cobros, fijos que se repiten, si el dinero alcanzará, cuánto se puede gastar hasta el próximo cobro, presupuesto, metas de ahorro y suscripciones. Úsala para «qué me toca pagar esta semana», «¿llego a fin de mes?», «cuánto me queda de comida». Lo que ya entró o salió está en resumir_dinero; lo que hay que atender o revisar ahora, en ver_pendientes.',
   input: INPUT,

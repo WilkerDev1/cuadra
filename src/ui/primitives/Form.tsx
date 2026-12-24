@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react';
-import { CircleAlert, Lock, Search, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Eye, EyeOff, Lock, Search, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
 import { withThousands } from '../domain/amountText';
@@ -82,7 +82,9 @@ export function Field({ label, help, error, aside, id, icon: Icon, lead = false,
   const helpId = given(help) ? `${controlId}-help` : undefined;
   const errorId = given(error) ? `${controlId}-err` : undefined;
   const lockId = given(lock) ? `${controlId}-lock` : undefined;
-  const describedBy = [errorId, lockId, helpId].filter(Boolean).join(' ') || undefined;
+  // Lo que va junto al rótulo («opcional», de dónde salió) también se oye al llegar al control.
+  const asideId = given(aside) ? `${controlId}-aside` : undefined;
+  const describedBy = [errorId, lockId, helpId, asideId].filter(Boolean).join(' ') || undefined;
   const ctx = useMemo(
     () => ({ id: controlId, label, describedBy, invalid: errorId !== undefined, locked: lockId !== undefined, anchor, slot }),
     [controlId, label, describedBy, errorId, lockId, anchor, slot],
@@ -99,7 +101,7 @@ export function Field({ label, help, error, aside, id, icon: Icon, lead = false,
         <label className="ui-field__label" htmlFor={controlId}>
           {label}
         </label>
-        <span className="ui-field__aside" ref={setSlot}>
+        <span id={asideId} className="ui-field__aside" ref={setSlot}>
           {aside}
         </span>
       </div>
@@ -186,6 +188,8 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   invalid?: boolean;
   /** Se ordena solo y avisa si le falta algo. `type="tel"` y `type="email"` ya lo traen. `taxId`: RNC o cédula. */
   format?: DataFormat;
+  /** Con `type="password"` trae el ojo para ver lo escrito. `false`: un PIN que se teclea delante de otros. */
+  reveal?: boolean;
 }
 
 /** Cambia el texto como si lo hubiera escrito la persona: a quien escucha `onChange` le llega igual. */
@@ -196,7 +200,7 @@ export function retype(el: HTMLInputElement, text: string): void {
 
 /** Texto de una línea. Dentro de `Field` toma id y descripciones solo; suelto lleva su propio papel. */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { prefix, suffix, invalid, format: asked, className, id, 'aria-describedby': describedBy, value, onFocus, onBlur, onChange, readOnly, ...rest },
+  { prefix, suffix, invalid, format: asked, reveal = true, className, id, 'aria-describedby': describedBy, value, onFocus, onBlur, onChange, readOnly, ...rest },
   ref,
 ) {
   const t = useT();
@@ -208,6 +212,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const shown = prefix !== undefined && rest.inputMode === 'decimal' && !writing && typeof value === 'string' ? withThousands(value, getLocale()) : value;
   const problem = format === undefined || writing || field === null || field.invalid || typeof value !== 'string' ? null : formatProblem(format, value);
   const control = useControlProps(id, [describedBy, problem === null ? undefined : noteId].filter(Boolean).join(' '), invalid);
+  const secret = rest.type === 'password';
+  const [seen, setSeen] = useState(false);
   return (
     <>
       <span className={cx('ui-input', className)} data-bare={field === null ? undefined : ''}>
@@ -223,7 +229,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           {...(format === 'taxId' ? { inputMode: 'numeric' as const, autoComplete: 'off' } : {})}
           {...control}
           {...(rest.autoFocus === true ? { 'data-autofocus': '' } : {})}
+          {...(secret ? { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})}
           {...rest}
+          {...(secret && seen ? { type: 'text' } : {})}
           readOnly={readOnly === true || field?.locked === true}
           {...(shown === undefined ? {} : { value: shown })}
           onChange={(e) => {
@@ -257,6 +265,20 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           }}
         />
         {suffix === undefined ? null : <span className="ui-input__suffix">{suffix}</span>}
+        {secret && reveal ? (
+          <button
+            type="button"
+            className="ui-input__tool"
+            aria-label={t(seen ? 'ui.password.hide' : 'ui.password.show')}
+            aria-controls={control.id}
+            disabled={rest.disabled}
+            // El cursor se queda donde estaba.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setSeen((now) => !now)}
+          >
+            {seen ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+          </button>
+        ) : null}
       </span>
       {problem === null ? null : <FieldNote id={noteId}>{t(`ui.format.${problem}`)}</FieldNote>}
     </>

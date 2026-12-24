@@ -95,6 +95,18 @@ describe('CSV de banco', () => {
     expect(s).toMatchObject({ openingMinor: 0, closingMinor: 0 });
   });
 
+  it('de una tarjeta sin columna de saldo: lo delata lo que había al abrir y al cerrar', () => {
+    const card = (closing: string) => text(['Balance anterior,,1000.00', 'Fecha,Concepto,Monto', '03/06/2026,Ferretería El Clavo,1850.00', '05/06/2026,Pago recibido,-500.00', `Balance al corte,,${closing}`].join('\n'));
+    // Debía 1,000.00 y pasa a deber 2,350.00: la compra resta, aunque venga en positivo.
+    const owed = one(card('-350.00'));
+    expect(owed.table?.layout.signs).toBe('inverted');
+    expect(owed.lines.map((l) => l.amountMinor)).toEqual([-1_850_00, 500_00]);
+    // Si las cuentas salen con los signos como vienen, no se toca nada.
+    const kept = one(card('2350.00'));
+    expect(kept.table?.layout.signs).toBe('as_is');
+    expect(kept.lines.map((l) => l.amountMinor)).toEqual([1_850_00, -500_00]);
+  });
+
   it('una hoja de Excel (fechas y números de verdad) se lee igual', () => {
     const s = one({
       kind: 'rows',

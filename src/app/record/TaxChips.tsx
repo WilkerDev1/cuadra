@@ -1,5 +1,5 @@
 // Qué impuestos lleva un movimiento, y cuánto es cada uno dentro de su monto. Lo usa el formulario al anotar y al editar.
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { computeTaxes, electronicExempts, isOfferedWith, type Id, type IsoDate, type Minor, type Tax, type TaxAmount } from '../../core';
 import { useT } from '../../i18n';
 import { Chip } from '../../ui';
@@ -18,6 +18,8 @@ export interface TaxChipsProps {
   saved?: readonly TaxAmount[];
   /** Por qué están puestos, si no los eligió la persona. */
   help?: string;
+  /** Junto al rótulo, como el de un campo. */
+  aside?: ReactNode;
   /** El comprobante escrito: hay retenciones que solo van con algunos. */
   voucher?: string;
   /** El monto se está escribiendo ahora: «Esconder montos» no lo tapa. */
@@ -30,7 +32,7 @@ export function offered(taxes: readonly Tax[], kind: 'income' | 'expense', date:
   return taxes.filter((x) => chosen.includes(x.id) || (x.active && (x.appliesTo === 'both' || x.appliesTo === side) && (x.from === null || date >= x.from) && (x.to === null || date <= x.to)));
 }
 
-export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, voucher = '', reveal = false }: TaxChipsProps) {
+export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, aside, voucher = '', reveal = false }: TaxChipsProps) {
   const t = useT('common');
   const money = useMoneyFormat({ reveal });
   const all = useCuadraQuery(queryDefs.allTaxes(useWorkspaceId())).data;
@@ -50,7 +52,9 @@ export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, hel
   const exempt = kind === 'expense' && electronicExempts(number, date) && shown.some((x) => x.key === 'ret_itbis_30' && taxIds.includes(x.id));
   return (
     <fieldset className="rec-taxes">
-      <legend>{t('tax.label')}</legend>
+      <legend>
+        {t('tax.label')} {aside}
+      </legend>
       <div className="rec-taxes__chips">
         {shown.map((x) => (
           <Chip key={x.id} selected={taxIds.includes(x.id)} onClick={() => onChange(taxIds.includes(x.id) ? taxIds.filter((id) => id !== x.id) : [...taxIds, x.id])}>

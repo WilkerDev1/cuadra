@@ -16,6 +16,7 @@ import { backupDefs } from '../features/backup/data';
 import { booksDefs } from '../features/books/data';
 import { captureDefs } from '../features/capture/data';
 import { closingDefs } from '../features/closing/data';
+import { connectionDefs } from '../features/connections/data';
 import { ledgerDefs } from '../features/ledger/data';
 import { reportsDefs } from '../features/reports/data';
 import { reviewDefs } from '../features/review/data';
@@ -25,7 +26,7 @@ import { workspacesDefs } from '../features/workspaces/data';
 import { createTestCuadra, type TestCuadra } from './harness';
 import { recordTables } from './tablesRead';
 
-const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs };
+const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs, connectionDefs };
 type Groups = typeof GROUPS;
 /** Las llamadas de cada consulta, con los parámetros que cambian lo que lee. `null`: no es una consulta. */
 type Cases = { [G in keyof Groups]: { [K in keyof Groups[G]]: Groups[G][K] extends (...args: never[]) => QueryDef<unknown> ? QueryDef<unknown>[] : null } };
@@ -70,6 +71,8 @@ let spaces: Space[];
 let assisted: { ws: Id; group: Id };
 /** El libro de otro equipo abierto para revisar: solo en él hay algo que devolver. */
 let copy: Id;
+/** Un programa de fuera conectado: sin él no hay de quién leer lo que salió. */
+let connected: Id;
 
 const ids = async (sql: string, ...params: string[]): Promise<Id[]> => (await k.driver.all<{ id: Id }>(sql, params)).map((r) => r.id);
 
@@ -406,6 +409,7 @@ function casesFor(): Cases {
       build: each((w) => (['summary', 'detailed'] as const).map((form) => reportsDefs.build(w.id, k.cuadra.reports.preset(form, YEAR)))),
     },
     auditDefs: { history: each((w) => auditDefs.history(w.id, {}, 50)) },
+    connectionDefs: { list: [connectionDefs.list()], outgoing: [connectionDefs.outgoing(connected)] },
   };
 }
 
@@ -427,6 +431,7 @@ beforeAll(async () => {
   spaces = [];
   for (const w of await k.cuadra.workspaces.list()) if (w.id !== copy) spaces.push(await space(w.id));
   assisted = await assistedExpense();
+  connected = (await k.cuadra.connections.add({ program: 'claude-code', name: 'Claude Code', spaces: [spaces[0]!.id] })).connection.id;
 }, 120_000);
 
 describe('las tablas de cada consulta', () => {

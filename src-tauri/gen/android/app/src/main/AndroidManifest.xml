@@ -27,6 +27,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- La foto de una factura se abre en Nuevo; el PDF del banco, en Traer datos. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
             <!-- Una hoja, un archivo del banco o un libro de Cuadra: se abre en Traer datos. Cada app dice el tipo a su manera. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -21,6 +21,9 @@ export const MAX_SKIPPED = 50;
  *   no_lines           se leyó, y no trae ningún movimiento
  *   excel_old, excel, pdf, html, image   es de otro tipo: hay que guardarlo de otra forma o pegar el texto
  *   investment         un QIF de inversiones
+ *   password           un PDF con contraseña: hay que pedirla
+ *   wrong_password     la contraseña no es esa
+ *   scanned            un PDF sin texto: es la foto de un papel
  *   currency           está en otra moneda: details.currency, details.expected
  *   already_imported   todas sus líneas están ya en otra conciliación: details.statementId
  */
@@ -36,6 +39,9 @@ export type StatementFileReason =
   | 'pdf'
   | 'html'
   | 'image'
+  | 'password'
+  | 'wrong_password'
+  | 'scanned'
   | 'investment'
   | 'currency'
   | 'already_imported';

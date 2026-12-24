@@ -121,6 +121,8 @@ export async function searchList(page: Page, _mobile: boolean, text: string): Pr
   const main = page.getByRole('main');
   await main.getByRole('searchbox').fill(text);
   await main.getByRole('searchbox').press('Enter');
+  // Al cambiar lo que se ve, la lista empieza de cero y suelta lo marcado: hasta que no filtre, no se elige nada.
+  await expect(page).toHaveURL(/[?&]f=/);
 }
 
 /** Espera a que el saldo de una cuenta en Inicio llegue a `expected` (las consultas se refrescan tras guardar). */

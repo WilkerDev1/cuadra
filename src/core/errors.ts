@@ -105,6 +105,7 @@ export const ERROR_CODES = [
   'statement_unbalanced', // terminar con diferencia: details.differenceMinor
   'statement_file_invalid', // no se reconoce el extracto: details.reason
   'movement_reconciled', // el movimiento ya está conciliado: details.statementId
+  'movement_moved', // pasó a otra cuenta y el que lo sustituye sigue vivo: details.transactionId, seq, account, workspaceId
   'statement_line_settled', // dentro de compose no se rehace lo ya casado, omitido o marcado: details.lineId o details.transactionId
   'ledger_code_used',
   'ledger_code_invalid', // details.reason: 'format', o 'class' si no empieza por el número de su clase

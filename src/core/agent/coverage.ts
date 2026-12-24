@@ -62,6 +62,7 @@ export type Coverage = { readonly [S in keyof Cuadra]: Cuadra[S] extends Plain ?
 // Motivos que se repiten.
 const ORDEN = fuera('Colocar cosas en la pantalla no cambia el libro.');
 const SESION = fuera('La contraseña y el bloqueo son de la persona.');
+const CONEXION = fuera('Quién puede leer el libro desde fuera lo decide la persona en Ajustes, nunca una IA.');
 const RESPALDO = fuera('Un respaldo tiene el libro entero: lo guarda y lo recupera la persona.');
 const BORRAR = fuera('Borrar para siempre no se ofrece: aquí se anula o se desactiva.');
 const EJEMPLO = fuera('Los libros de ejemplo son para conocer Cuadra.');
@@ -503,6 +504,10 @@ export const COVERAGE = {
     status: SESION, snapshot: SESION, setup: SESION, unlock: SESION, unlockWithRecoveryKey: SESION, lock: SESION, confirmPassword: SESION, changePassword: SESION,
     regenerateRecoveryKey: SESION, disable: SESION, lend: SESION, takeBack: SESION, forgotPin: SESION, setAutoLock: SESION, touch: SESION, checkIdle: SESION,
     fileKey: SESION, encrypt: SESION, decrypt: SESION, subscribe: SESION,
+  },
+  connections: {
+    list: CONEXION, outgoing: CONEXION, add: CONEXION, setSpaces: CONEXION, remove: CONEXION, resolve: CONEXION, contact: CONEXION, record: CONEXION, subscribe: CONEXION,
+    markWritten: CONEXION, renewKey: CONEXION,
   },
   backup: {
     export: RESPALDO, copyBefore: RESPALDO, read: RESPALDO, markVerified: RESPALDO, inspect: RESPALDO, restoreAll: RESPALDO, copies: RESPALDO, copyFile: RESPALDO,

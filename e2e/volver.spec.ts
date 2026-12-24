@@ -8,13 +8,18 @@ const h1 = (page: Page, name: string | RegExp) => page.getByRole('main').getByRo
 const rows = (page: Page) => page.getByRole('main').locator('a.lg-t__link, .ui-row__main').filter({ visible: true });
 /** La ficha se llama como lo que es. */
 const detail = (page: Page, mobile: boolean) => sheet(page, mobile, /^(Entrada|Salida|Transferencia)$/);
+/** Movimientos ya pintada: mientras llega su código se ven las filas de Inicio, y se pulsaría una de ellas. */
+const open = async (page: Page, path: string) => {
+  await go(page, path);
+  await expect(h1(page, 'Movimientos')).toBeAttached();
+};
 const duplicate = async (page: Page, mobile: boolean) => {
   await detail(page, mobile).getByRole('button', { name: 'Más acciones' }).click();
   await chooseItem(page, 'Duplicar');
 };
 
 test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos?q=venta`);
+  await open(page, `/e/${colmado}/movimientos?q=venta`);
   await rows(page).first().click();
   await expect(detail(page, mobile)).toBeVisible();
   await detail(page, mobile).getByRole('link').filter({ hasText: /Caja|Banco|Efectivo/ }).first().click();
@@ -63,14 +68,14 @@ async function leaveAndReturn(page: Page, mobile: boolean, list: Locator, nameOf
 }
 
 test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos`);
+  await open(page, `/e/${colmado}/movimientos`);
   // El concepto, no la primera línea de la fila: la cifra va antes.
   await leaveAndReturn(page, mobile, rows(page), (row) => row.locator('.ui-row__title').innerText());
 });
 
 test('en la tabla, volver de otra pantalla deja la misma fila y su foco', async ({ page, colmado, mobile }) => {
   test.skip(mobile, 'la tabla es de pantalla ancha');
-  await go(page, `/e/${colmado}/movimientos`);
+  await open(page, `/e/${colmado}/movimientos`);
   await page.getByRole('main').getByRole('button', { name: 'Ver en tabla' }).click();
   const table = page.getByRole('main').getByRole('table', { name: 'Movimientos' });
   const name = await leaveAndReturn(page, mobile, table.locator('a.lg-t__link'), (row) => row.innerText());
@@ -79,7 +84,7 @@ test('en la tabla, volver de otra pantalla deja la misma fila y su foco', async 
 });
 
 test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos`);
+  await open(page, `/e/${colmado}/movimientos`);
   // Una venta: según el día, lo primero del ejemplo es una transferencia, y su menú es otro.
   await rows(page).filter({ hasText: /Ventas? de/ }).first().click();
   await expect(detail(page, mobile)).toBeVisible();
@@ -98,7 +103,7 @@ test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, col
 });
 
 test('recargar y el enlace directo ponen detrás la lista que toca', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos?q=venta`);
+  await open(page, `/e/${colmado}/movimientos?q=venta`);
   await rows(page).first().click();
   await expect(detail(page, mobile)).toBeVisible();
   await page.reload();
