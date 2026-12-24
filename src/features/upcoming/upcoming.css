@@ -66,7 +66,7 @@
 /* ---------- Filas con su barra o su tope ---------- */
 .up-gauge { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; gap: var(--s-1); min-inline-size: 0; padding-block-start: var(--s-1); }
 .up-gauge__say { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4); font: var(--type-body-sm); }
-.up-gauge__say > :last-child:not(:first-child) { margin-inline-start: auto; }
+.up-gauge__say > :last-child:not(:first-child, .up-gauge__day) { margin-inline-start: auto; }
 /* Fila con su control debajo, a lo ancho: el nombre y la cifra no compiten con él. */
 .up-under .ui-row { flex-wrap: wrap; }
 .up-under .ui-row__main { flex: 1 0 100%; padding-block-end: 0; }
@@ -153,7 +153,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-head { display: grid; gap: var(--s-4); min-inline-size: 0; }
 .up-head__figure { display: grid; justify-items: start; gap: var(--s-1); }
 .up-head__label { font: var(--type-title-sm); }
-.up-head__meta { display: flex; align-items: center; min-block-size: 2rem; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.up-head__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); min-block-size: 2rem; font: var(--type-body-md); color: var(--c-on-surface-variant); }
 
 /* Cada día, con su número en grande: encima de lo suyo en el teléfono, al lado con sitio. */
 .up-list { container: uplist / inline-size; display: grid; gap: var(--s-5); min-inline-size: 0; }
@@ -211,3 +211,179 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 @container page (width >= 40rem) { .up-path .ui-group { position: absolute; inset: var(--pad) 0 auto auto; } }
 .up-if { display: grid; gap: var(--s-3); }
 .up-cap1::first-letter { text-transform: uppercase; }
+
+/* ---------- Fijos: el mes, partido ---------- */
+/* El hueco entre piezas es su borde: por fuera sobra, y se saca. */
+.up-mosaic { position: relative; block-size: 15rem; margin: -2px; }
+.up-cutting { justify-self: start; }
+.up-tile {
+  container: tile / size; position: absolute; box-sizing: border-box; inset: calc(100% * var(--y)) auto auto calc(100% * var(--x)); inline-size: calc(100% * var(--w)); block-size: calc(100% * var(--h));
+  border: 2px solid var(--page); border-radius: calc(var(--shape-lg) + 2px); background: var(--tint-soft); background-clip: padding-box; cursor: pointer; transition: opacity var(--motion-effects), background-color var(--motion-effects);
+}
+.up-tile__in { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; justify-items: start; block-size: 100%; padding: var(--s-2) var(--s-3); }
+.up-tile__icon { display: grid; place-items: center; align-self: start; inline-size: 2rem; block-size: 2rem; margin-inline-start: calc(-1 * var(--s-1)); border-radius: var(--shape-md); background: var(--tint); color: var(--c-on-primary); font: var(--type-title-sm-em); }
+.up-tile__icon svg { inline-size: 1.125rem; block-size: 1.125rem; }
+.up-tile__name { font: var(--type-label-lg); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; }
+/* Lo que no cabe entero no se corta: se va, y la pieza sigue diciendo cuánto pesa. Primero el icono, si hay sitio para el nombre. */
+@container tile (width >= 6.5rem) and (height >= 6rem) { .up-tile__in { grid-template-rows: 1fr; } }
+@container tile (width >= 6.5rem) and (height >= 7.5rem) { .up-tile__name { -webkit-line-clamp: 2; line-clamp: 2; } }
+@container tile (width >= 6.5rem) and (height >= 3.5rem) and (height < 6rem) { .up-tile__icon { display: none; } }
+@container tile (width < 7.5rem) { .up-tile__in[data-long] > .ui-amount { display: none; } }
+@container tile (width < 6.5rem) or (height < 3.5rem) { .up-tile__in { padding: var(--s-2); align-content: start; } .up-tile__in > :not(.up-tile__icon) { display: none; } .up-tile__icon { margin: 0; } }
+@container tile (width < 3rem) or (height < 3rem) { .up-tile__in { padding: 0; place-content: center; justify-items: center; } .up-tile__icon { inline-size: 1.25rem; block-size: 1.25rem; border-radius: var(--shape-sm); font: var(--type-label-sm-em); } .up-tile__icon svg { inline-size: 0.875rem; block-size: 0.875rem; } }
+@container tile (width < 1.75rem) or (height < 1.75rem) { .up-tile__icon { display: none; } }
+@container tile (width >= 14rem) and (height >= 9rem) { .up-tile__in { padding: var(--s-3) var(--s-4); } .up-tile__name { font: var(--type-title-md); } .up-tile__icon { inline-size: 3rem; block-size: 3rem; } .up-tile__icon svg { inline-size: 1.5rem; block-size: 1.5rem; } }
+.up-tile:hover { background-color: color-mix(in oklab, var(--tint) 16%, var(--tint-soft)); }
+.up-tile[data-rest] { --tint-soft: var(--c-surface-container-highest); --tint: var(--c-on-surface-variant); cursor: default; }
+.up-tile[data-sum] { cursor: default; }
+.up-tile[data-rest] .up-tile__icon { inline-size: auto; min-inline-size: 2rem; padding-inline: var(--s-1); background: none; color: var(--c-on-surface); }
+@container tile (width >= 6.5rem) and (height >= 3.5rem) { .up-tile[data-rest] .up-tile__icon { display: none; } .up-tile[data-rest] .up-tile__in { grid-template-rows: none; } }
+/* Lo que queda: del color de las filas, para que lo teñido sea lo que se va. */
+.up-tile[data-free] { --tint-soft: var(--card); cursor: default; }
+.up-tile[data-free] .up-tile__in { grid-template-rows: none; }
+.up-tile[data-free] .ui-amount { font: var(--type-title-lg-em); }
+/* Queda mucho más de lo que cabe: se pierde por el borde, y no parece que esté a escala. */
+.up-tile[data-free][data-more] { background: linear-gradient(to right, var(--card) 45%, transparent) padding-box; }
+.up-tile[data-cut] { opacity: 0.45; background: repeating-linear-gradient(135deg, var(--tint-soft) 0 6px, transparent 6px 12px) padding-box; }
+@container page (width < 37.5rem) { .up-mosaic { block-size: 17rem; } .up-tile[data-free][data-more] { background: linear-gradient(var(--card) 45%, transparent) padding-box; } }
+
+/* La pregunta */
+.up-ask { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3) var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--tint-soft); color: var(--c-on-surface); animation: up-ask var(--dur-spatial) var(--ease-spatial) backwards; }
+@keyframes up-ask { from { opacity: 0; translate: 1.5rem 0; } }
+@media (prefers-reduced-motion: reduce) { @keyframes up-ask { from { opacity: 0; } } }
+.up-ask__say { display: grid; gap: var(--s-1); min-inline-size: 0; }
+.up-ask h2 { font: var(--type-title-md); text-wrap: balance; overflow-wrap: anywhere; }
+.up-ask p { margin: 0; font: var(--type-body-md); }
+.up-ask__do { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.up-ask .ui-btn--secondary { background-color: color-mix(in srgb, var(--card) 78%, transparent); color: var(--c-on-surface); }
+.up-ask__next { grid-column: 2; justify-self: end; display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: 3rem; margin: 0 calc(-1 * var(--s-3)) calc(-1 * var(--s-3)) 0; padding-inline: var(--s-3); border: 0; border-radius: var(--shape-full); background: none; color: inherit; font: var(--type-label-lg); cursor: pointer; }
+.up-ask__next svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+@container page (width >= 40rem) {
+  .up-ask { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .up-ask__next { grid-area: 1 / 3; margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-3)) auto 0; align-self: start; }
+  .up-ask__do { grid-column: 2 / -1; }
+}
+/* La cifra y, a su lado, qué fijos suma. */
+.up-sum { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-3); }
+
+/* ¿Qué cortarías? */
+.up-cut { display: grid; gap: var(--s-4); }
+.up-cut__sum { display: grid; justify-items: start; gap: var(--s-1); margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.up-cut__sum .ui-amount { color: var(--c-in); }
+.up-cut__list { display: grid; gap: var(--seg-gap); margin: 0; padding: 0; list-style: none; }
+.up-cut__list li { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3); border-radius: var(--seg-inner); background: var(--card); }
+.up-cut__list li:first-child { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
+.up-cut__list li:last-child { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
+.up-cut__list li[data-off] .ui-switch__text { text-decoration: line-through; opacity: 0.6; }
+
+/* ---------- Presupuesto: la carrera contra el mes ---------- */
+.up-tinted { display: flex; flex: 1; min-inline-size: 0; }
+.up-bar { --bar: 0.75rem; --fill: var(--c-primary); position: relative; display: block; block-size: var(--bar); margin-block: var(--s-1); }
+.up-bar__track { position: absolute; inset: 0; overflow: clip; border-radius: var(--shape-full); background: linear-gradient(to right, color-mix(in oklab, var(--fill) 24%, var(--card)) calc(100% * var(--cap)), transparent 0); }
+.up-bar__track > i { position: absolute; inset-block: 0; inset-inline-start: calc(100% * var(--from)); inline-size: calc(100% * (var(--to) - var(--from))); background: var(--fill); transition: inline-size var(--motion-spatial-slow), inset-inline-start var(--motion-spatial-slow); }
+.up-bar__track > i[data-kind="committed"] { background: repeating-linear-gradient(135deg, var(--fill) 0 2px, color-mix(in oklab, var(--fill) 45%, var(--card)) 2px 6px); }
+/* En la que no va a alcanzar, lo que se adelantó: es lo que se busca con la vista. */
+.up-bar__track > i[data-ahead] { --fill: var(--c-warn); }
+/* Lo que se sale: otro color y un corte donde estaba el tope. */
+.up-bar__track > i[data-over] { --fill: var(--c-out); }
+.up-bar[data-over] .up-bar__track::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: calc(100% * var(--cap) - 1.5px); inline-size: 3px; background: var(--card); }
+/* En el teléfono, lo que queda en su línea; lo del día y el tope, en la suya. */
+@container page (width < 37.5rem) { .up-gauge__say > :first-child:has(+ .up-gauge__day) { flex-basis: 100%; } }
+/* Hoy, yendo justo. */
+.up-bar > b { position: absolute; inset-block: -0.3125rem; inset-inline-start: calc(100% * var(--at)); inline-size: 4px; translate: -50% 0; border-radius: var(--shape-full); background: var(--c-on-surface); box-shadow: 0 0 0 2px var(--card); }
+.up-gauge__say > .up-gauge__day { color: var(--c-on-surface-variant); }
+/* Con otra pieza más alta al lado, crece la hoja, que sigue rayada, y no el aire de encima del botón. */
+.ui-piece:has(.up-bar) > .ui-piece__main { flex: none; }
+.ui-piece:has(.up-bar) > .ui-piece__draw { flex: 1; }
+.ui-piece .up-bar { --fill: var(--tint); --card: var(--tint-soft); }
+
+.up-race { display: grid; gap: var(--s-4); }
+.up-race__run { display: grid; gap: var(--s-2); }
+.up-race__legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); margin: 0; font: var(--type-label-lg); font-variant-numeric: var(--num); }
+.up-race__legend > :last-child { margin-inline-start: auto; color: var(--c-on-surface-variant); }
+.up-race__legend [data-kind] { display: inline-flex; align-items: center; gap: var(--s-2); }
+.up-race__legend [data-kind]::before { content: ""; inline-size: 0.875rem; block-size: 0.875rem; border-radius: var(--shape-xs); background: var(--c-primary); }
+.up-race__legend [data-kind="committed"]::before { background: repeating-linear-gradient(135deg, var(--c-primary) 0 2px, color-mix(in oklab, var(--c-primary) 45%, var(--page)) 2px 6px); }
+.up-track .up-bar { --bar: 3rem; --card: var(--page); margin-block: 0.3125rem; }
+.up-track .up-bar__track { border-radius: var(--shape-lg); }
+.up-track__days { position: relative; block-size: 1.5rem; margin: var(--s-1) 0 0; padding: 0; list-style: none; font: var(--type-label-md); font-variant-numeric: var(--num); color: var(--c-on-surface-variant); }
+.up-track__days li { position: absolute; inset-inline-start: clamp(0.5em, calc(100% * var(--at)), calc(100% - 1em)); translate: -50% 0; }
+.up-track__days li[data-today] { inset-inline-start: clamp(1.25em, calc(100% * var(--at)), calc(100% - 1.25em)); color: var(--c-on-surface); font: var(--type-label-lg-em); }
+.up-race__end { display: flex; align-items: center; gap: var(--s-2); justify-self: start; margin: 0; padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3); border-radius: var(--shape-full); background: var(--c-in-container); color: var(--c-on-in-container); font: var(--type-label-lg); }
+.up-race__end[data-over] { background: var(--c-warn-container); color: var(--c-on-warn-container); }
+.up-race__end svg { flex: none; inline-size: 1.25rem; block-size: 1.25rem; }
+@container page (width < 37.5rem) { .up-track .up-bar { --bar: 2.5rem; } }
+
+/* ¿De dónde lo sacas? */
+.up-cover { display: grid; gap: var(--s-3); }
+.up-cover .up-pick { margin-block-end: 0; }
+.up-cover__ask { display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg-inc); background: var(--c-warn-container); color: var(--c-on-warn-container); font: var(--type-title-md); }
+
+/* ---------- Apartados: lo que se llena ---------- */
+.up-jars { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.up-jars:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
+/* Un vaso: más redondo por abajo. */
+.up-jar {
+  /* En oscuro, menos: encima va texto claro. */
+  --liquid: light-dark(color-mix(in oklab, var(--tint) 34%, var(--tint-soft)), color-mix(in oklab, var(--tint) 16%, var(--tint-soft)));
+  --mark: color-mix(in oklab, var(--tint) 62%, var(--c-on-surface));
+  container: jar / inline-size; position: relative; isolation: isolate; overflow: clip; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); min-block-size: 18rem; padding: var(--s-4);
+  border-radius: var(--shape-xl) var(--shape-xl) var(--shape-xxl) var(--shape-xxl); background: var(--tint-soft); color: var(--c-on-surface); transition: box-shadow var(--motion-effects);
+}
+.up-jar--bare { min-block-size: 15rem; }
+.up-jar:is([aria-current], [data-trying]) { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--tint); }
+/* El nivel. Sube al entrar y al meter; la ola va encima, del mismo color. La sombra tapa el fondo cuando el muelle rebota. */
+.up-jar__fill { position: absolute; z-index: -1; inset: auto 0 0; block-size: calc(100% * var(--at)); background: var(--liquid); box-shadow: 0 0.5rem var(--liquid); transition: block-size var(--motion-spatial-slow); animation: up-fill var(--dur-spatial-slow) var(--ease-spatial-slow) backwards; }
+.up-jar__fill::before { content: ""; position: absolute; inset: auto 0 calc(100% - 1px); block-size: 0.5rem; background: inherit; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 8' preserveAspectRatio='none'%3E%3Cpath d='M0 0C16 0 24 7 40 7S64 0 80 0V8H0Z'/%3E%3C/svg%3E") repeat-x 0 100% / 5rem 100%; }
+.up-jar:is([data-state="completed"], [data-dry]) .up-jar__fill::before { display: none; }
+/* El distintivo trae su propio aire: se pega al borde del texto. */
+.up-jar > .ui-tint { margin: -0.3rem; }
+/* Cada mes que se metió algo, una franja: de la suya hacia abajo cambia un punto. Con muchas, menos cada una (`--k`). */
+.up-jar__fill > i { position: absolute; inset: auto 0 0; block-size: calc(100% * var(--y)); background: light-dark(color-mix(in srgb, var(--tint) calc(9% * var(--k)), transparent), color-mix(in srgb, var(--tint) calc(4% * var(--k)), transparent)); }
+@keyframes up-fill { from { translate: 0 calc(100% + 0.5rem); } }
+@media (prefers-reduced-motion: reduce) { @keyframes up-fill { from { opacity: 0; } } }
+/* La pared: rayas de vaso de medir, con el mes en que se llegará a cada una. */
+.up-jar__wall { position: absolute; z-index: -1; inset: 0 0 0 auto; margin: 0; padding: 0; list-style: none; font: var(--type-label-md); color: var(--mark); }
+.up-jar__wall li { position: absolute; inset-inline-end: 0; inset-block-end: calc(100% * var(--y)); display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); translate: 0 50%; white-space: nowrap; transition: inset-block-end var(--motion-spatial-slow); }
+.up-jar__wall li::after { content: ""; inline-size: 1rem; block-size: 2px; border-radius: 1px 0 0 1px; background: currentColor; }
+.up-jar__wall li[data-top] { display: grid; justify-items: end; gap: 0; translate: 0 100%; padding: var(--s-4) var(--s-5) 0 0; font: var(--type-title-md-em); color: var(--c-on-surface); }
+.up-jar__wall li[data-top] > span:first-child { font: var(--type-label-md); }
+.up-jar__wall li[data-top]::after { display: none; }
+.up-jar__wall li[data-due] { color: var(--c-warn); font: var(--type-label-md-em); }
+.up-jar__wall li[data-due] svg { inline-size: 1rem; block-size: 1rem; fill: currentColor; }
+.up-jar__wall li[data-due]::after { inline-size: 2rem; }
+.up-jar--bare .up-jar__wall { inset-inline-start: 0; }
+.up-jar--bare .up-jar__wall li[data-due] { inset-inline: 0 auto; flex-direction: row-reverse; }
+.up-jar--bare .up-jar__wall li[data-due]::after { border-radius: 0 1px 1px 0; }
+.up-jar__say { display: grid; justify-items: start; gap: 0; max-inline-size: calc(100% - 5.5rem); font: var(--type-body-sm); }
+.up-jar__name { font: var(--type-title-md); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.up-jar__name::after { content: ""; position: absolute; inset: 0; }
+.up-jar__foot { display: grid; justify-items: start; gap: var(--s-2); margin-block-start: auto; font: var(--type-label-lg); }
+.up-jar__note { display: inline-flex; align-items: center; gap: var(--s-1); }
+.up-jar__note svg { inline-size: 1.25rem; block-size: 1.25rem; }
+.up-jar__warn { text-wrap: balance; padding: var(--s-1) var(--s-3); border-radius: var(--shape-md); background: var(--c-warn-container); color: var(--c-on-warn-container); font: var(--type-label-md); }
+.up-jar .ui-btn { position: relative; background-color: color-mix(in srgb, var(--card) 78%, transparent); color: var(--c-on-surface); }
+/* Lleno: el color entero. */
+.up-jar[data-state="completed"] { --liquid: var(--tint); color: var(--c-on-primary); }
+.up-jar[data-state="completed"] .ui-amount { color: inherit; }
+.up-jar[data-state="completed"] .ui-tint { color: var(--tint); }
+.up-jar[data-state="completed"] .ui-tint::before { background: var(--tint-soft); }
+@container page (width < 30rem) {
+  .up-jars { gap: var(--s-2); }
+  .up-jar { min-block-size: 15.5rem; }
+  .up-jars:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .up-jars:has(> :nth-child(3)) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* Estrecho, las rayas van sin su mes: ahí está el nombre. */
+@container jar (width < 12rem) { .up-jar__say { max-inline-size: 100%; } .up-jar__wall li:not([data-top]) > span { display: none; } .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); } }
+
+/* ---------- ¿Y si apartas más? ---------- */
+.up-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block-end: var(--s-5); }
+.up-pace { display: grid; gap: var(--s-3); }
+.up-pace__sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); margin: 0; font: var(--type-title-sm); }
+.up-pace .ui-slider { --slider-color: var(--tint); --slider-rest: var(--tint-soft); }
+.up-pace__when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0; }
+.up-pace__when strong { font: var(--type-title-lg); }
+.up-pace__when span { padding: var(--s-1) var(--s-3); border-radius: var(--shape-full); background: var(--c-surface-container-highest); font: var(--type-label-lg); }
+.up-pace__when span[data-sooner] { background: var(--tint-soft); }
+.up-pace > .ui-btn { justify-self: start; }

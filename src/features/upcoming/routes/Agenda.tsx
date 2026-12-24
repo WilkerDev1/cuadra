@@ -2,7 +2,7 @@
 // toca o la ficha elegida. La tabla del contador es la misma agenda vista de otra forma (`?vista=tabla`).
 import { useContext, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { List as ListIcon, Plus, Table2 } from 'lucide-react';
+import { CalendarDays, Plus } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -12,7 +12,7 @@ import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
-import { addDays, isIsoDate } from '../../../core';
+import { addDays, isIsoDate, type IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDayMonth } from '../../../i18n/format';
 import { Banner, Button, Disclosure, EmptyState, IconButton, List, PageHeader, Skeleton } from '../../../ui';
@@ -22,6 +22,7 @@ import { AgendaRest, TryOther } from '../components/AgendaRest';
 import { AgendaExport, AgendaTable } from '../components/AgendaTable';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { StartFixed } from '../components/Ideas';
+import { TableToggle, useTableView } from '../components/TableView';
 import { refKey, splitDay } from '../logic/agenda';
 import { agendaDays, backTo, firstDay, outUntil } from '../logic/days';
 import { newFixedPath } from '../logic/form';
@@ -55,14 +56,14 @@ export function Component() {
   // Con el panel al lado, lo que ayuda a decidir va en él.
   const beside = useContext(InspectorContext).mode === 'inspector';
 
-  const table = params.get('vista') === 'tabla';
+  const table = useTableView();
   const asked = params.get('dia');
   const day = (isIsoDate(asked) ? days.find((d) => d.date === asked && d.items.length + d.done.length > 0) : undefined) ?? null;
-  const put = (key: string, value: string | null) =>
+  const pickDay = (d: IsoDate | null) =>
     setParams((p) => {
       const out = new URLSearchParams(p);
-      if (value === null) out.delete(key);
-      else out.set(key, value);
+      if (d === null) out.delete('dia');
+      else out.set('dia', d);
       return out;
     }, { replace: true });
 
@@ -115,12 +116,12 @@ export function Component() {
         actions={
           <>
             {table ? <AgendaExport items={view.items} days={days} /> : null}
-            <IconButton icon={table ? ListIcon : Table2} label={t(table ? 'upcoming.table.off' : 'upcoming.table')} onClick={() => put('vista', table ? null : 'tabla')} />
+            <TableToggle icon={CalendarDays} label={t('upcoming.table.off')} />
             <IconButton icon={Plus} label={t('upcoming.new')} className="up-new" onClick={() => go(newFixedPath(ws))} />
           </>
         }
       />
-      {table ? null : <AgendaHead days={days} outMinor={outUntil(items, next === null ? addDays(today, NEAR) : addDays(next.date, -1))} payday={payday.data} today={today} first={firstDay(days, today, NEAR_DAYS)} split={split} span={NEAR} day={day} onDay={(d) => put('dia', d)} crowded={crowd?.date ?? null} />}
+      {table ? null : <AgendaHead days={days} outMinor={outUntil(items, next === null ? addDays(today, NEAR) : addDays(next.date, -1))} payday={payday.data} today={today} first={firstDay(days, today, NEAR_DAYS)} split={split} span={NEAR} day={day} onDay={pickDay} crowded={crowd?.date ?? null} />}
       {table ? null : <ArrivalLine />}
       <div ref={keys.ref} className="up-list">
         {table ? (
@@ -136,7 +137,7 @@ export function Component() {
           <AgendaDays items={items} days={days} split={split} today={today} payday={payday.data} noted={seen} opened={open} aside={crowd ?? undefined} />
         )}
       </div>
-      {day !== null && !table ? <Button variant="secondary" className="up-all" onClick={() => put('dia', null)}>{t('upcoming.days.all')}</Button> : null}
+      {day !== null && !table ? <Button variant="secondary" className="up-all" onClick={() => pickDay(null)}>{t('upcoming.days.all')}</Button> : null}
       {beside || table || day !== null || done.length === 0 ? null : (
         <Disclosure label={t('upcoming.settled')} aside={String(done.length)}>
           <List label={t('upcoming.settled')}>{done.map((d) => <SettledRow key={d.transactionId} item={d} />)}</List>

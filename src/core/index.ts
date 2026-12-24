@@ -486,6 +486,7 @@ export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRo
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
 export { paceOf } from './services/budgets';
+export { arrivalMonth, paceToArrive } from './services/goals';
 export type {
   BudgetItemInput,
   BudgetMonth,
@@ -582,7 +583,7 @@ export { boxName } from './export/fiscal-labels';
 export type { VoucherTarget } from './services/voucher-store';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
-export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
+export type { GoalDetail, GoalMonth, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema, OptionUse } from './services/fields';
 export { OPTION_USE_TABLES } from './services/option-links';
 export type {

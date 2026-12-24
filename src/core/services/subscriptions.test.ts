@@ -76,6 +76,8 @@ describe('detectarlas', () => {
     await pay('NETFLIX.COM', ['2026-06-10'], 69_500);
     expect(await subs().suggest(ws)).toEqual([]);
     expect(await codeOf(subs().accept(ws, 'nada'))).toBe('not_found');
+    await subs().dismiss(ws, s!.key, false);
+    expect(await subs().suggest(ws)).toHaveLength(1);
   });
   it('rechazada sigue rechazada en el espacio que sale de un respaldo', async () => {
     for (const date of ['2026-04-05', '2026-05-05', '2026-06-05']) {
@@ -219,5 +221,46 @@ describe('marcar un fijo que ya existía', () => {
     expect((await subs().overview(ws)).active[0]!.priceChange).toMatchObject({ toMinor: 99_900 });
     await h.cuadra.transactions.void(ids[2]!, 'error');
     expect((await subs().overview(ws)).active[0]).toMatchObject({ priceChange: null, charges: [{}, {}] });
+  });
+});
+
+describe('lo que quizá ya no se usa', () => {
+  const seen = async () => {
+    await pay('Netflix', ['2026-03-10', '2026-04-10', '2026-05-10', '2026-06-10'], 69_500);
+    return (await make('Netflix', 69_500)).value.scheduleId;
+  };
+  const one = async (id: Id) => (await subs().overview(ws)).active.find((v) => v.scheduleId === id)!;
+
+  it('cuánto se lleva pagado, y la pregunta hasta que se contesta', async () => {
+    const id = await seen();
+    expect(await one(id)).toMatchObject({ paidMinor: 278_000, askUse: true });
+    await subs().keep(id);
+    expect(await one(id)).toMatchObject({ askUse: false, keptOn: h.clock.today() });
+    await subs().keep(id, null);
+    expect((await one(id)).askUse).toBe(true);
+    // Pasado medio año, otra vez.
+    await subs().keep(id);
+    h.clock.setToday('2026-12-15');
+    expect((await one(id)).askUse).toBe(true);
+  });
+  it('decir «sí, la sigo pagando» ya contesta: no se pregunta otra vez enseguida', async () => {
+    await pay('Netflix', ['2026-03-10', '2026-04-10', '2026-05-10', '2026-06-10'], 69_500);
+    const m = await subs().accept(ws, (await subs().suggest(ws))[0]!.key);
+    expect(m.value).toMatchObject({ keptOn: h.clock.today(), askUse: false });
+    expect(await one(m.value.scheduleId)).toMatchObject({ paidMinor: 278_000, askUse: false });
+  });
+  it('a prueba o en pausa no se pregunta', async () => {
+    const id = await seen();
+    await subs().setTrial(id, '2026-07-01');
+    expect((await one(id)).askUse).toBe(false);
+  });
+  it('dos cobros sin verse: dice cuál fue el último', async () => {
+    const id = await seen();
+    expect((await one(id)).silentSince).toBeNull();
+    h.clock.setToday('2026-08-15');
+    expect((await one(id)).silentSince).toBe('2026-06-10');
+  });
+  it('solo de una que se lleva', async () => {
+    expect(await codeOf(subs().keep('nada'))).toBe('not_found');
   });
 });

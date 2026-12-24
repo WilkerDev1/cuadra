@@ -18,13 +18,25 @@ export function pathMarks(items: readonly ForecastItem[], today: IsoDate): PathM
   });
 }
 
-/** Los fijos que más quitan hasta el día más bajo: los que vale la pena probar. Sin ninguno antes, los de todo el tramo. */
-export function movers<S extends Pick<ScheduleView, 'id' | 'status'>>({ items, lowest }: Pick<ForecastView, 'items' | 'lowest'>, schedules: readonly S[], max: number): S[] {
-  const heaviest = (list: readonly ForecastItem[]): S[] => {
-    const out = new Map<string, Minor>();
-    for (const i of list) if (i.scheduleId !== null && i.netMinor < 0) out.set(i.scheduleId, (out.get(i.scheduleId) ?? 0) - i.netMinor);
-    return schedules.filter((s) => s.status === 'active' && out.has(s.id)).sort((a, b) => out.get(b.id)! - out.get(a.id)!).slice(0, max);
-  };
-  const before = heaviest(items.filter((i) => i.date <= lowest.date));
-  return before.length > 0 ? before : heaviest(items);
+/** Los fijos que más quitan en el tramo que se mira, sumadas sus veces: los que, movidos, cambian el mes. */
+export function movers<S extends Pick<ScheduleView, 'id' | 'status'>>(items: readonly ForecastItem[], schedules: readonly S[], max: number): S[] {
+  const out = new Map<string, Minor>();
+  for (const i of items) if (i.scheduleId !== null && i.netMinor < 0) out.set(i.scheduleId, (out.get(i.scheduleId) ?? 0) - i.netMinor);
+  return schedules.filter((s) => s.status === 'active' && out.has(s.id)).sort((a, b) => out.get(b.id)! - out.get(a.id)!).slice(0, max);
+}
+
+/** Qué cambia al probar: lo más bajo o, si queda igual, con cuánto se acaba. `null`, nada. */
+export interface TryResult {
+  what: 'low' | 'end';
+  from: Minor;
+  to: Minor;
+  date: IsoDate;
+}
+
+type Ends = Pick<ForecastView, 'lowest' | 'endMinor' | 'to'>;
+
+export function tryResult(before: Ends, after: Ends): TryResult | null {
+  if (before.lowest.balanceMinor !== after.lowest.balanceMinor) return { what: 'low', from: before.lowest.balanceMinor, to: after.lowest.balanceMinor, date: after.lowest.date };
+  if (before.endMinor !== after.endMinor) return { what: 'end', from: before.endMinor, to: after.endMinor, date: after.to };
+  return null;
 }

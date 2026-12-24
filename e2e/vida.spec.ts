@@ -51,7 +51,7 @@ test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ p
   await expect(row).toBeVisible();
 
   await row.click();
-  await page.getByRole('button', { name: 'Ya la cancelé' }).click();
+  await page.getByRole('button', { name: 'Ya la cancelé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'La sigo pagando' })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/por-venir\/suscripciones$/);
