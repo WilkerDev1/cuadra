@@ -1,6 +1,6 @@
 // Crear o editar una cuenta: nombre, tipo y el saldo con el que empezó.
 import { useState, type FormEvent } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { accountTypeFromName } from '../../../app/data/accountType';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useCurrency, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
@@ -15,7 +15,7 @@ import { useToday } from '../../../app/state/day';
 import type { AccountType, AccountWithBalance, Direction, IsoDate, Lock, Minor, Transaction } from '../../../core';
 import { useT } from '../../../i18n';
 import { amountExample } from '../../../i18n/format';
-import { ACCOUNT_ICON, Banner, Button, ButtonGroup, ctrlEnterSaves, DateField, Field, FieldAction, FieldGroup, Input, PickGrid, SheetSave, Skeleton } from '../../../ui';
+import { ACCOUNT_ICON, Banner, Button, ButtonGroup, ctrlEnterSaves, DateField, Field, FieldAction, FieldGroup, Input, SheetSave, Shelf, Skeleton } from '../../../ui';
 import { TYPE_ORDER } from '../logic/accounts';
 import '../accounts.css';
 
@@ -47,8 +47,10 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
   const sheet = useSheet();
   const today = useToday();
   const currency = useCurrency();
-  const [name, setName] = useState(account?.name ?? '');
-  const [picked, setType] = useState<AccountType | null>(account?.type ?? null);
+  // Desde una pieza de Cuentas llega con la clase (y a veces el nombre) ya puestos.
+  const [asked] = useSearchParams();
+  const [name, setName] = useState(account?.name ?? asked.get('nombre') ?? '');
+  const [picked, setType] = useState<AccountType | null>(account?.type ?? TYPE_ORDER.find((x) => x === asked.get('tipo')) ?? null);
   const type = picked ?? accountTypeFromName(name);
   // `ok: false`: hay algo escrito que no es un monto.
   const [money, setMoney] = useState<{ minor: Minor | null; ok: boolean }>({ minor: opening?.amountMinor ?? null, ok: true });
@@ -119,11 +121,16 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
         <Field id="acc-name" lead label={t('accounts.field.name')} error={error?.field === 'name' ? error.message : undefined}>
           <Input value={name} maxLength={60} placeholder={t('accounts.field.namePlaceholder')} autoComplete="off" autoFocus={account === undefined} enterKeyHint="next" onChange={(e) => touched(setName)(e.currentTarget.value)} />
         </Field>
-        <PickGrid
+        {/* Sin `onClear`: una cuenta siempre es de algún tipo, y tocar el marcado no lo cambia. */}
+        <Shelf
+          shape="row"
           label={t('accounts.field.type')}
-          options={TYPE_ORDER.map((value) => ({ value, label: t(`accounts.type.${value}`), icon: ACCOUNT_ICON[value] }))}
+          items={TYPE_ORDER.map((value) => {
+            const Icon = ACCOUNT_ICON[value];
+            return { value, label: t(`accounts.type.${value}`), mark: <Icon aria-hidden="true" /> };
+          })}
           value={type}
-          onChange={(v) => touched(setType)(v as AccountType | null)}
+          onChange={(v) => touched(setType)(v as AccountType)}
         />
         {lock !== undefined ? (
           <Field

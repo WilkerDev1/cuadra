@@ -22,6 +22,7 @@ import { Tape } from '../components/Tape';
 import { TextReview } from '../components/TextReview';
 import { useDrafts } from '../components/useDraft';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from '../components/useSaveBatch';
+import { captureDefs } from '../data';
 import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
@@ -141,13 +142,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
   };
   // Vista previa del núcleo: valida lo que la tabla no sabe (campos u opciones desactivados, cuenta archivada…).
   const debounced = useDebounced(input, 400);
-  const preview = useCuadraQuery({
-    key: ['capture.preview', ws, debounced],
-    tables: ['accounts', 'fields', 'field_options'],
-    fn: (c) => c.batches.previewCapture(debounced),
-    enabled: summary.validCount > 0,
-    keepPrevious: true,
-  });
+  const preview = useCuadraQuery({ ...captureDefs.preview(ws, debounced), enabled: summary.validCount > 0, keepPrevious: true });
   const serverErrors = useMemo(() => {
     const m = new Map<number, string>();
     for (const e of preview.data?.rowErrors ?? []) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScheduleView } from '../../../core';
-import { askOf, createInput, draftOfIdea, draftOfSchedule, emptyFixed, fixedErrors, newFixedPath, patchInput, undoPatch } from './form';
+import { askOf, commonFor, createInput, draftOfIdea, draftOfSchedule, emptyFixed, fixedErrors, newFixedPath, patchInput, undoPatch } from './form';
 
 const TODAY = '2026-06-10';
 const RENT = {
@@ -23,9 +23,23 @@ describe('lo que falta', () => {
 
 describe('la dirección', () => {
   it('lo que se pide al abrir vuelve igual', () => {
-    const ask = { kind: 'income', name: 'Sueldo & bono', subscription: true, idea: 'a|b' } as const;
+    const ask = { kind: 'income', name: 'Sueldo & bono', day: 5, subscription: true, idea: 'a|b' } as const;
     expect(askOf(new URL(`http://x${newFixedPath('w', ask)}`).searchParams)).toEqual(ask);
     expect(newFixedPath('w')).toBe('/e/w/por-venir/fijos/nuevo');
+  });
+});
+
+describe('por dónde empezar', () => {
+  it('un negocio paga nómina y local; una casa, alquiler y colegio', () => {
+    expect(commonFor('negocio').map((c) => c.key).slice(0, 2)).toEqual(['payroll', 'premises']);
+    expect(commonFor('organizacion').map((c) => c.key)).not.toContain('school');
+    expect(commonFor('personal').map((c) => c.key)).toContain('school');
+    expect(commonFor(null)).toEqual(commonFor('personal'));
+  });
+  it('tocar un día del mes deja puesto ese día, y lo que no es un día no hace nada', () => {
+    expect(emptyFixed(TODAY, { day: 5 }).rule).toMatchObject({ cadence: 'month', day: 5 });
+    expect(askOf(new URLSearchParams('dia=40'))).toEqual({});
+    expect(askOf(new URLSearchParams('dia=x'))).toEqual({});
   });
 });
 

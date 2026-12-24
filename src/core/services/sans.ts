@@ -20,6 +20,7 @@ import { insertSchedule } from './schedules';
 import { insertMovements, legsOf, loadOne } from './transactions';
 import { voidMovements } from './undo';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH, type WorkspaceContext } from './validation';
+import { settleTargets } from './voucher-store';
 
 export interface SanMove {
   transactionId: Id;
@@ -471,5 +472,6 @@ async function undoWriteOff(ctx: UowCtx, san: SanRecord, at: Timestamp): Promise
     await ctx.tx.run("UPDATE transactions SET status = 'voided', void_reason = ?, voided_at = ?, updated_at = ? WHERE id = ?", [san.name, at, at, id]);
   }
   if (lost.length > 0) ctx.touch('transactions');
-  return lost.map(({ id }) => ({ entityId: id, path: 'status', old: 'active', new: 'voided' }));
+  const papers = await settleTargets(ctx, lost.map((x) => x.id));
+  return [...lost.map(({ id }) => ({ entityId: id, path: 'status', old: 'active', new: 'voided' })), ...papers];
 }

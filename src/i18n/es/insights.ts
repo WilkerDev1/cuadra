@@ -83,7 +83,7 @@ export default {
   'insights.views.title': 'Vistas',
   'insights.views.open': 'Vistas guardadas',
   'insights.views.new': 'Resumen nuevo',
-  'insights.views.empty': 'Guarda un resumen para volver a él en un toque.',
+  'insights.views.empty': 'Ninguna guardada',
   'insights.views.pinned': 'Fijada',
   'insights.views.save': 'Guardar',
   'insights.views.saveChanges': 'Guardar cambios',
@@ -109,6 +109,12 @@ export default {
   'insights.warn.saveFix': 'Guardar así',
 
 
+  'insights.start': '¿Cómo lo llenas?',
+  'insights.start.said': 'Nada anotado',
+  'insights.start.write': 'Anotar algo',
+  'insights.start.import': 'Traer del banco',
+  'insights.first.title': 'Lo que va',
+  'insights.empty.all': 'Ver todas las fechas',
   'insights.empty.first': 'Cuando anotes movimientos, aquí verás en qué se va el dinero.',
   'insights.empty.filtered': 'Nada con estos filtros.',
   'insights.empty.period': 'Nada en este periodo.',

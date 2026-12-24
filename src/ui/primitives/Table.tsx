@@ -1,4 +1,5 @@
 import { useId, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import { ArrowUp } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
 import { RowMark, type RowMarkState } from './RowMark';
@@ -20,6 +21,27 @@ export interface TableColumn<R> {
   footer?: ReactNode;
   /** Ocultar en el modo apilado (< 640px). */
   hideStacked?: boolean;
+  /** Con él, tocar la cabecera ordena por esta columna. Vacío (`null`) va siempre al final. */
+  sortBy?: (row: R) => string | number | null;
+}
+export interface TableSort {
+  key: string;
+  dir: 'asc' | 'desc';
+}
+
+/** «Ana 2» va antes que «Ana 10», y las tildes no cuentan. */
+const words = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+
+/** Las filas en el orden pedido; sin él, como llegan. Lo vacío, al final en los dos sentidos. */
+export function sortRows<R>(rows: readonly R[], columns: readonly TableColumn<R>[], sort: TableSort | null): readonly R[] {
+  const by = columns.find((c) => c.key === sort?.key)?.sortBy;
+  if (sort === null || by === undefined) return rows;
+  const way = sort.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const [x, y] = [by(a), by(b)];
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : words.compare(String(x), String(y))) * way;
+  });
 }
 
 export interface TableProps<R> {
@@ -48,11 +70,14 @@ export interface TableProps<R> {
   empty?: ReactNode;
   /** `false`: la tabla no impone `overflow` ni foco al contenedor; el padre decide el desplazamiento. Por defecto `true`. */
   scroll?: boolean;
+  /** Por qué columna están ordenadas las filas (`sortRows`) y qué se pide al tocar una cabecera con `sortBy`. */
+  sort?: TableSort | null;
+  onSort?: (sort: TableSort) => void;
   className?: string;
 }
 
 /** Tabla densa con cabecera sticky; bajo 640px de contenedor se apila con etiquetas de `data-label`. */
-export function Table<R>({ variant = 'ledger', caption, hideCaption = true, columns, rows, rowKey, selectedKey, selection, onRowClick, rowProps, isVoided, footer, dense, empty, scroll = true, className }: TableProps<R>) {
+export function Table<R>({ variant = 'ledger', caption, hideCaption = true, columns, rows, rowKey, selectedKey, selection, onRowClick, rowProps, isVoided, footer, dense, empty, scroll = true, sort = null, onSort, className }: TableProps<R>) {
   const t = useT();
   const captionId = useId();
   const marked = selection === undefined ? 0 : rows.filter((r) => selection.mark(rowKey(r)).checked).length;
@@ -82,8 +107,16 @@ export function Table<R>({ variant = 'ledger', caption, hideCaption = true, colu
               </th>
             )}
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={cx(c.align === 'end' && 'is-end', c.grow === true && 'is-grow')} style={c.width === undefined ? undefined : { inlineSize: c.width }}>
-                {c.header}
+              <th key={c.key} scope="col" className={cx(c.align === 'end' && 'is-end', c.grow === true && 'is-grow')} style={c.width === undefined ? undefined : { inlineSize: c.width }} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                {c.sortBy === undefined || onSort === undefined ? (
+                  c.header
+                ) : (
+                  // El dinero empieza por lo mayor; un nombre o una fecha, por el principio.
+                  <button type="button" className="ui-table__sort ui-state" onClick={() => onSort({ key: c.key, dir: sort?.key === c.key ? (sort.dir === 'asc' ? 'desc' : 'asc') : c.numeric === true ? 'desc' : 'asc' })}>
+                    {c.header}
+                    <ArrowUp aria-hidden="true" />
+                  </button>
+                )}
               </th>
             ))}
           </tr>

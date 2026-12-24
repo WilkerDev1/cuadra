@@ -1,19 +1,20 @@
 // El estado de cuenta, para mandárselo: en texto, listo para WhatsApp, o en PDF. Nada sale solo.
 import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Copy, MessageCircle } from 'lucide-react';
+import { Copy, HandCoins, MessageCircle } from 'lucide-react';
 import { useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { openExternal } from '../../../app/data/openExternal';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { PaperView } from '../../../app/paper/PaperView';
+import { Start } from '../../../app/registry/start';
 import { statementText, type ContactDetail, type ContactStatement, type DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, EmptyState, SheetSave, Skeleton, Textarea } from '../../../ui';
+import { Banner, Button, ButtonGroup, LeafRows, personTint, SheetSave, Skeleton, StartLead, Textarea } from '../../../ui';
 import { PaperActions } from '../components/PaperActions';
 import { whatsAppUrl } from '../logic/people';
 import { statementPaper } from '../paper/statementPaper';
-import { pushToast, sideWord, usePaperWords } from '../use';
+import { pushToast, sideWord, usePaperWords, usePlace } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -30,7 +31,9 @@ export function Component() {
   if (contact.isError || q.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
   if (contact.data === undefined || q.data === undefined) return <Skeleton rows={8} />;
   const s = q.data;
-  if (s.lines.length === 0 && s.openingMinor === 0) return <EmptyState rows={2} message={t('contacts.account.none')} />;
+  const onWhole = s.from === null || whole ? undefined : () => setWhole(true);
+  // Puede que lo de antes esté saldado: entonces también se ofrece ver toda la cuenta.
+  if (s.lines.length === 0 && s.openingMinor === 0) return <Blank c={contact.data} side={s.side} onWhole={contact.data.debts.length === 0 ? undefined : onWhole} />;
   const both = (['owed', 'owe'] as const).every((x) => contact.data.debts.some((d) => d.side === x));
   return (
     <Share
@@ -38,8 +41,30 @@ export function Component() {
       c={contact.data}
       s={s}
       sides={both ? <ButtonGroup label={t('contacts.which')} options={(['owed', 'owe'] as const).map((x) => ({ value: x, label: sideWord(x) }))} value={s.side} onChange={(x) => setParams({ lado: x }, { replace: true })} fullWidth /> : null}
-      onWhole={s.from === null || whole ? undefined : () => setWhole(true)}
+      onWhole={onWhole}
     />
+  );
+}
+
+/** Sin nada en su cuenta: el papel con su nombre y los renglones por escribir. */
+function Blank({ c, side, onWhole }: { c: ContactDetail; side: DebtSide; onWhole: (() => void) | undefined }) {
+  const t = useT();
+  const { open } = usePlace();
+  const owe = side === 'owe';
+  return (
+    <div className="ppl-share">
+      <Start
+        ask={t(owe ? 'contacts.statement.askOwe' : 'contacts.statement.ask')}
+        said={t('contacts.account.none')}
+        items={[]}
+        lead={
+          <StartLead label={t(owe ? 'contacts.owe.do.long' : 'contacts.charge')} {...open(`personas/fiar?persona=${c.id}${owe ? '&lado=owe' : ''}`)} tint={personTint(c.id)} icon={HandCoins}>
+            <LeafRows className="ppl-blank" rows={[{ id: 'name', title: c.name, meta: t('contacts.statement.short') }]} blank={3} />
+          </StartLead>
+        }
+      />
+      {onWhole === undefined ? null : <Button variant="ghost" onClick={onWhole}>{t('contacts.account.whole')}</Button>}
+    </div>
   );
 }
 

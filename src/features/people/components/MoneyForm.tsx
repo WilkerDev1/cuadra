@@ -88,7 +88,6 @@ export function MoneyForm({ propose = null, submitLabel, busy, extras, children,
           ref={pad}
           currency={currency}
           expression={expr}
-          showKindWord={false}
           submitLabel={submitLabel}
           busy={busy}
           {...(open === undefined ? {} : { hideKeys: 'collapse' as const })}

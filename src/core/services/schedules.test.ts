@@ -349,6 +349,47 @@ describe('agenda', () => {
   });
 });
 
+describe('de quién es cada cosa de la agenda', () => {
+  it('una deuda o su cuota dicen el contacto; lo de un san, que lo es', async () => {
+    const julia = (await h.cuadra.contacts.create({ workspaceId: ws, name: 'Julia' })).value.id;
+    await h.cuadra.debts.create({ workspaceId: ws, side: 'owed', name: 'Julia', contactId: julia, dueDate: '2026-06-20', initial: { amountMinor: 90 } });
+    const loan = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Préstamo', contactId: julia, initial: { amountMinor: 9_000_000 } })).value.id;
+    await make({ description: 'Cuota', debtId: loan, amountMinor: 500, rule: monthly('2026-06-25') });
+    await make({ description: 'Luz', amountMinor: 300, rule: monthly('2026-06-26') });
+    await h.cuadra.sans.create({ workspaceId: ws, name: 'San de la oficina', accountId: cash, quotaMinor: 1_000, numbers: 10, mine: [7], freq: 'week', startDate: '2026-06-21' });
+    const items = await agenda('2026-06-15', '2026-06-27');
+    expect(items.map((i) => [i.description, i.contactId ?? null, i.san ?? false])).toEqual([
+      ['Julia', julia, false],
+      ['San de la oficina', null, true],
+      ['Cuota', julia, false],
+      ['Luz', null, false],
+    ]);
+  });
+});
+
+describe('lo ya pagado', () => {
+  it('lo que cumplió un fijo, abonó una deuda o pagó una tarjeta, de lo último a lo primero; lo demás y lo anulado, no', async () => {
+    const rent = await make({ description: 'Alquiler', amountMinor: 1_000, rule: monthly('2026-06-01') });
+    const water = await make({ description: 'Agua', rule: monthly('2026-06-05') });
+    await S().post(rent, '2026-06-01', { date: '2026-06-03' });
+    const wrong = await S().post(water, '2026-06-05');
+    await h.cuadra.transactions.void(wrong.value.transaction.id);
+    const debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owed', name: 'Cliente', initial: { amountMinor: 900 } })).value.id;
+    await h.cuadra.debts.addPayment(debt, { accountId: cash, amountMinor: 400, date: '2026-06-10' });
+    const card = await seedAccount(h, ws, { name: 'Tarjeta', type: 'card' });
+    await h.cuadra.transactions.createTransfer({ fromAccountId: bank, toAccountId: card, amountMinor: 700, date: '2026-06-12', description: 'Pago de tarjeta' });
+    await h.cuadra.transactions.createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 7, date: '2026-06-12', description: 'Depósito' });
+    await h.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 50, date: '2026-06-13', description: 'Café' });
+    const done = await S().settled(ws, { from: '2026-06-01', to: '2026-06-15' });
+    expect(done.map((i) => [i.date, i.kind, i.amountMinor, i.scheduleId, i.debtId, i.toAccountId])).toEqual([
+      ['2026-06-12', 'transfer', 700, null, null, card],
+      ['2026-06-10', 'income', 400, null, debt, null],
+      ['2026-06-03', 'expense', 1_000, rent, null, null],
+    ]);
+    expect(await S().settled(ws, { from: '2026-06-04', to: '2026-06-11' })).toHaveLength(1);
+  });
+});
+
 describe('runDue', () => {
   it('registra los automáticos vencidos y dice por qué esperan los demás; repetirla no hace nada', async () => {
     await make({ mode: 'auto', rule: monthly('2026-05-01') });

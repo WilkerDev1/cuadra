@@ -141,6 +141,16 @@ export function Component() {
     }
   };
 
+  // «Ver un ejemplo» desde fuera de las preguntas (`?demo=1`): se trae al entrar, una vez.
+  const asked = params.get('demo') !== null;
+  const loaded = spaces.data !== undefined;
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!asked || !loaded || seeded.current || known.some((w) => w.isDemo)) return;
+    seeded.current = true;
+    void seedDemo();
+  }, [asked, loaded]);
+
   // ── La libreta ─────────────────────────────────────────────────────────────────────────
   // En las preguntas del negocio, la del negocio; en las demás, la de casa. La de un cliente lleva su nombre según se escribe.
   const businessStep = step === 'negocio' || step === 'tareas' || step === 'ambos';

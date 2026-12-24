@@ -13,6 +13,7 @@ import { linesOfDraft } from '../../../app/record/split';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import type { Transaction } from '../../../core';
 import { EntryForm } from '../components/EntryForm';
+import { captureDefs } from '../data';
 import { OpeningForm } from '../components/OpeningForm';
 import { LoadError, Loading, NoAccounts, OtherWorkspace, VoidedNotice } from '../components/States';
 import { TransferForm } from '../components/TransferForm';
@@ -76,11 +77,7 @@ function DuplicateEntry({ id }: { id: string }) {
   const ws = useWorkspaceId();
   const currency = useCurrency();
   const accounts = useAccounts({ includeArchived: true });
-  const dup = useCuadraQuery({
-    key: ['capture.duplicate', ws, id],
-    tables: ['transactions', 'transaction_field_values', 'fields', 'field_options'],
-    fn: (c) => c.transactions.duplicate(id),
-  });
+  const dup = useCuadraQuery(captureDefs.duplicate(ws, id));
   const schema = useFormSchema(dup.data !== undefined && 'kind' in dup.data ? dup.data.kind : 'expense');
   if (dup.isPending || accounts.isPending || schema.isPending) return <Loading />;
   if (dup.isError) return <LoadError error={dup.error} onRetry={() => void dup.refetch()} />;

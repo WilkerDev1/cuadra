@@ -10,7 +10,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type AccountWithBalance, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ctrlEnterSaves, DateField, Field, FieldGroup, focusFirstInvalid, Input, PickGrid, SheetSave, Skeleton } from '../../../ui';
+import { Banner, Button, ctrlEnterSaves, DateField, Field, FieldGroup, focusFirstInvalid, Input, SheetSave, Shelf, Skeleton, TintMark } from '../../../ui';
 import { goalIcon } from '../components/looks';
 import { GOAL_STARTS, goalTint } from '../logic/goalLook';
 import '../upcoming.css';
@@ -69,7 +69,8 @@ function Form({ accounts }: { accounts: readonly AccountWithBalance[] }) {
   const bad = (on: boolean, key: string) => (tried && on ? { error: t(key) } : {});
   const usual = GOAL_STARTS.slice(0, 6).map((kind) => {
     const label = t(`upcoming.goal.common.${kind}`);
-    return { value: label, label, icon: goalIcon(label), mark: `var(--tint-${goalTint({ name: label, color: null })})` };
+    const tint = goalTint({ name: label, color: null });
+    return { value: label, label, tint: `var(--tint-${tint})`, mark: <TintMark tint={tint} icon={goalIcon(label)} /> };
   });
   return (
     <form className="up-form" onSubmit={save} onKeyDown={ctrlEnterSaves} noValidate>
@@ -77,7 +78,7 @@ function Form({ accounts }: { accounts: readonly AccountWithBalance[] }) {
         <Field label={t('upcoming.goal.name')} {...bad(name.trim() === '', 'upcoming.goal.bad.name')}>
           <Input value={name} onChange={(e) => touched(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" />
         </Field>
-        <PickGrid label={t('upcoming.form.usual')} options={usual} value={usual.some((u) => u.value === name) ? name : null} onChange={(v) => touched(setName)(v ?? '')} />
+        <Shelf label={t('upcoming.form.usual')} items={usual} value={name} onChange={touched(setName)} onClear={() => touched(setName)('')} />
         <Field lead label={t('upcoming.goal.target')} aside={t('upcoming.optional')} {...bad(wrong(target), 'upcoming.form.bad.amount')}>
           <MoneyInput value={target.minor} onChange={money(setTarget)} />
         </Field>

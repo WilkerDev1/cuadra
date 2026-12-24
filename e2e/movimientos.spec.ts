@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, test } from './fixtures';
-import { chooseItem, keypad, searchList, sheet } from './helpers';
+import { chooseItem, concept, keypad, searchList, sheet } from './helpers';
 
 const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
 
@@ -24,14 +24,14 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '1000');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('1000');
-  const concept = form.getByRole('combobox', { name: 'Concepto' });
-  await concept.fill('Compra de pan para reventa');
+  const field = concept(form);
+  await field.fill('Compra de pan para reventa');
   await expect(form.getByText(/^Como otras veces/).first()).toBeVisible();
   if (mobile) {
-    await concept.press('Enter');
+    await field.press('Enter');
     await form.getByRole('button', { name: 'Quitar', exact: true }).click();
     await expect(form.getByText(/^Como otras veces/)).toHaveCount(0);
-    await form.getByRole('button', { name: /^Más campos/ }).click();
+    await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
   }
   await form.getByRole('button', { name: 'Dividir entre categorías' }).click();
   const first = form.getByRole('combobox', { name: 'Categoría de la parte 1' });

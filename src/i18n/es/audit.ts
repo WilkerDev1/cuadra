@@ -204,6 +204,7 @@ export default {
   'audit.fiscal.unused': '{count, plural, one {Se anuló # comprobante sin usar} other {Se anularon # comprobantes sin usar}}, del {from} al {to}',
   'audit.fiscal.card': 'Se anotó el ITBIS que retuvo la tarjeta en {month}',
   'audit.filing.file': 'Se marcó como presentado: {obligation} de {period}',
+  'audit.filing.restore': 'Volvió la marca de presentado de {obligation} de {period}',
   'audit.filing.void': 'Se quitó la marca de presentado de {obligation} de {period}: {reason}',
 
   // ── Verificación ──
@@ -219,6 +220,7 @@ export default {
   'audit.cash.sold': 'Se contó «{name}» y se anotó la venta del día, n.º {seq}',
   'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
   'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
+  'audit.statement.takeBack': '{count, plural, one {Se deshizo # movimiento anotado desde el estado de cuenta de «{name}»} other {Se deshicieron # movimientos anotados desde el estado de cuenta de «{name}»}}',
   'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',
   'audit.statement.ignore': '{count, plural, one {Se dejó fuera # línea del banco} other {Se dejaron fuera # líneas del banco}} en «{name}»: {reason}',
   'audit.statement.done': 'Se concilió «{name}» hasta el {through}',

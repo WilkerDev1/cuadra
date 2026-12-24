@@ -218,3 +218,26 @@ export function fillMissing(lines: readonly DraftLine[], missing: NonNullable<Dr
   const at = lines.findIndex((l) => l.debit.trim() === '' && l.credit.trim() === '');
   return at >= 0 ? lines.map((l, i) => (i === at ? put(l) : l)) : [...lines, put(emptyLine(nextKey))];
 }
+
+// ── Asientos que se repiten en todo libro ──
+
+export type AdjustTemplateId = 'depreciacion' | 'nomina' | 'itbis';
+/** Las dos cuentas de serie de cada uno: la del debe y la del haber. */
+const TEMPLATE_KEYS: Record<AdjustTemplateId, readonly [debit: string, credit: string]> = {
+  depreciacion: ['depreciation', 'accumulated_depreciation'],
+  nomina: ['payroll', 'payable'],
+  itbis: ['vat_payable', 'vat_advance'],
+};
+export const isTemplate = (id: string | null): id is AdjustTemplateId => id !== null && Object.hasOwn(TEMPLATE_KEYS, id);
+const templateAccounts = (accounts: readonly CatalogAccount[], id: AdjustTemplateId) =>
+  TEMPLATE_KEYS[id].map((key) => accounts.find((a) => a.postable && a.systemKey === key)?.id ?? null);
+
+/** Los que este catálogo puede empezar: con sus dos cuentas. */
+export const templatesFor = (accounts: readonly CatalogAccount[]): AdjustTemplateId[] =>
+  (Object.keys(TEMPLATE_KEYS) as AdjustTemplateId[]).filter((id) => !templateAccounts(accounts, id).includes(null));
+
+export const templateDraft = (id: AdjustTemplateId, accounts: readonly CatalogAccount[], date: IsoDate, memo: string): Draft => ({
+  date,
+  memo,
+  lines: templateAccounts(accounts, id).map((accountId, i) => ({ ...emptyLine(i + 1), accountId })),
+});

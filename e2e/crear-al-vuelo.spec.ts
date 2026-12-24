@@ -1,22 +1,25 @@
 // Lo que falta se crea escribiendo su nombre, sin salir de Nuevo movimiento ni responder a un diálogo.
 import { expect, go, test } from './fixtures';
-import { expectBalance, keypad, sheet } from './helpers';
+import { concept, expectBalance, keypad, sheet } from './helpers';
 
 test('cuenta y persona nuevas desde Nuevo movimiento', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/nuevo?tipo=entrada`);
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, '1200');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('1200');
-  await form.getByRole('combobox', { name: 'Concepto' }).fill('Venta E2E al vuelo');
+  await concept(form).fill('Venta E2E al vuelo');
 
-  if (mobile) await form.getByRole('button', { name: /^Cuenta: .*Cambiar/ }).click();
+  if (mobile) {
+    await form.getByRole('button', { name: /^Cuenta: .*Cambiar/ }).click();
+    await form.getByRole('group', { name: 'Cuenta' }).getByRole('button', { name: /^(Todas|Otra cuenta)$/ }).click();
+  }
   const account = form.getByRole('combobox', { name: 'Cuenta' });
   await account.fill('banco e2e');
   await expect(form.getByRole('option', { name: 'Crear «banco e2e»' })).toBeVisible();
   await account.press('Enter');
   await expect(page.getByText('Cuenta «banco e2e» creada')).toBeVisible();
 
-  if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
+  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
   await person.fill('Cliente al contdo');
   // La parecida está a la vista, como una opción más; Enter crea la nueva.

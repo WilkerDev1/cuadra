@@ -1,7 +1,9 @@
 // Cierres del mes.
 export default {
   'closing.title': 'Cierres',
-  'closing.empty': 'Cuando termine el mes podrás cerrarlo aquí.',
+  'closing.month.from': 'Se cierra desde el {date}',
+  'closing.month.clean': 'Nada pendiente',
+  'closing.reconcile': 'Conciliar',
   'closing.until': 'Hasta el {date}',
   'closing.steps': 'Antes de cerrar',
   'closing.ok': 'Listo',

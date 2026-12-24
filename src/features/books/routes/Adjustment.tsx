@@ -26,7 +26,7 @@ export function Component() {
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
   const annul = useVoidAdjustment();
-  if (query.isError) return <EmptyState variant="no-results" message={errorMessage(query.error, t)} rows={2} />;
+  if (query.isError) return <EmptyState message={errorMessage(query.error, t)} />;
   const a = query.data;
   if (a === undefined) return <Skeleton rows={4} />;
   const voided = a.voidedAt !== null;

@@ -12,7 +12,7 @@ test('de Inicio a Pendientes: posponer quita la fila y baja el número; deshacer
   await expect(card.getByRole('heading', { name: /^Pendientes, \d+ cosas? por atender$/ })).toBeVisible();
   const before = await card.getByRole('heading').innerText();
   await expect(card.getByRole('listitem').or(card.getByRole('link'))).not.toHaveCount(0);
-  await card.getByRole('link', { name: /^Ver (el|los \d+) pendientes?$/ }).click();
+  await card.getByRole('link', { name: 'Ver todos los pendientes' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/pendientes$`));
 
   const list = pending(page);

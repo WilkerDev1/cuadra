@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
-import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFormSchema, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
@@ -10,12 +10,12 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { COMMON_SERVICES, isOpenAccount, nextOccurrence, type AccountWithBalance, type FieldValue, type Id, type Minor, type ScheduleKind, type ScheduleRule, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, Checkbox, ctrlEnterSaves, DateField, Disclosure, Field, FieldGroup, FieldInput, focusFirstInvalid, Input, PickGrid, Select, SheetSave, Skeleton, spaceInitial, Textarea } from '../../../ui';
-import { COMMON, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
+import { Button, ButtonGroup, Checkbox, ctrlEnterSaves, DateField, Disclosure, Field, FieldGroup, FieldInput, focusFirstInvalid, Input, Select, SheetSave, Shelf, Skeleton, spaceInitial, Textarea, TintMark } from '../../../ui';
+import { commonFor, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
 import { ruleErrors, ruleOf, type RuleDraft } from '../logic/rule';
 import { tintOf } from '../logic/subscription';
 import { RuleEditor } from './RuleEditor';
-import { FIXED_LOOK } from './looks';
+import { commonLook } from './looks';
 import { useWords } from './words';
 
 const KINDS: readonly ScheduleKind[] = ['expense', 'income', 'transfer'];
@@ -43,6 +43,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const today = useToday();
   const sheet = useSheet();
   const words = useWords();
+  const { templateId } = useSpaceProfile();
   const canSubscribe = useModule('subscriptions') && original === undefined;
   const [d, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
@@ -72,13 +73,14 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
     original !== undefined
       ? []
       : draft.subscription
-        ? COMMON_SERVICES.slice(0, 6).map((s) => ({ value: s.name, label: s.name, initial: spaceInitial(s.name), mark: `var(--tint-${tintOf(s.name)})` }))
-        : COMMON.filter((c) => c.kind === draft.kind).map((c) => ({
-            value: t(`upcoming.start.${c.key}`),
-            label: t(`upcoming.start.${c.key}`),
-            icon: FIXED_LOOK[c.key].icon,
-            mark: `var(--tint-${FIXED_LOOK[c.key].tint})`,
-          }));
+        ? COMMON_SERVICES.slice(0, 6).map((s) => ({ value: s.name, label: s.name, tint: tintOf(s.name), mark: <TintMark tint={tintOf(s.name)}>{spaceInitial(s.name)}</TintMark> }))
+        : commonFor(templateId)
+            .filter((c) => c.kind === draft.kind)
+            .map((c) => {
+              const label = t(`upcoming.start.${c.key}`);
+              const look = commonLook(c.key, label);
+              return { value: label, label, tint: look.tint, mark: <TintMark tint={look.tint} icon={look.icon} /> };
+            });
 
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -103,7 +105,13 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
           <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" enterKeyHint="next" />
         </Field>
         {usualNames.length < 3 ? null : (
-          <PickGrid label={t('upcoming.form.usual')} options={usualNames} value={usualNames.some((n) => n.value === draft.name) ? draft.name : null} onChange={(name) => set({ name: name ?? '' })} />
+          <Shelf
+            label={t('upcoming.form.usual')}
+            items={usualNames.map((n) => ({ ...n, tint: `var(--tint-${n.tint})` }))}
+            value={draft.name}
+            onChange={(name) => set({ name })}
+            onClear={() => set({ name: '' })}
+          />
         )}
         <Field lead label={t(draft.estimate ? 'upcoming.form.amountAbout' : 'upcoming.form.amount')} {...bad('amount')}>
           <MoneyInput value={draft.amount} onChange={(amount) => set({ amount })} enterKeyHint="next" />

@@ -2,7 +2,7 @@
 // otra app llega aunque haya que desbloquear. Los textos son ejemplos inventados.
 import type { Locator, Page } from '@playwright/test';
 import { expect, go, test, wsFromUrl } from './fixtures';
-import { enablePassword, expectBalance, balanceOf, PASSWORD, sheet } from './helpers';
+import { balanceOf, concept, enablePassword, expectBalance, PASSWORD, sheet } from './helpers';
 
 /** Pegar de verdad: el navegador dispara `paste` y luego `input`. */
 async function paste(page: Page, field: Locator, text: string): Promise<void> {
@@ -25,14 +25,20 @@ test('una frase rellena el formulario y no guarda sola', async ({ page, colmado,
   await field.press('Enter');
   const echo = form.getByRole('group', { name: 'Lo que entendimos' });
   await expect(echo).toBeFocused();
-  await expect(echo.getByRole('button', { name: /^1,500: Monto/ })).toBeVisible();
+  if (!mobile) await expect(echo.getByRole('button', { name: /^1,500: Monto/ })).toBeVisible();
   await expect(form.getByRole('radio', { name: 'Salida' })).toBeChecked();
-  await expect(form.getByRole('combobox', { name: 'Concepto' })).toHaveValue(/luz/i);
+  await expect(concept(form)).toHaveValue(/luz/i);
 
-  // Un toque en «ayer» lleva a la fecha; en el monto, al monto.
-  await echo.getByRole('button', { name: /^ayer: Fecha/ }).click();
-  await expect(form.getByLabel('Fecha', { exact: true }).or(form.getByRole('button', { name: 'Ayer' })).first()).toBeVisible();
-  if (mobile) await form.getByRole('button', { name: 'Listo' }).click();
+  if (mobile) {
+    // En el teléfono cada dato queda en su hueco, sin repetir la frase.
+    await expect(form.getByRole('status').filter({ hasText: '1,500.00' }).first()).toBeVisible();
+    await expect(form.getByRole('button', { name: /^Cuenta: Banco/ })).toBeVisible();
+    await expect(form.getByRole('button', { name: /^Fecha: / })).toHaveText('Ayer');
+  } else {
+    // Un toque en «ayer» lleva a la fecha.
+    await echo.getByRole('button', { name: /^ayer: Fecha/ }).click();
+    await expect(form.getByLabel('Fecha', { exact: true }).or(form.getByRole('button', { name: 'Ayer' })).first()).toBeVisible();
+  }
   await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await expectBalance(page, colmado, 'Banco', before - 150_000);
@@ -54,7 +60,7 @@ test('releer un texto corregido y quitar lo leído', async ({ page, colmado, mob
   await form.getByRole('group', { name: '¿Cuál es el monto?' }).getByRole('button', { name: 'RD$300.00' }).click();
   await expect(form.getByRole('group', { name: '¿Cuál es el monto?' })).toBeHidden();
   await form.getByRole('button', { name: 'Quitar lo leído' }).click();
-  await expect(form.getByRole('combobox', { name: 'Concepto' })).toHaveValue('');
+  await expect(concept(form)).toHaveValue('');
 });
 
 test('varias filas se revisan y se guardan juntas', async ({ page, colmado, mobile }) => {
@@ -90,9 +96,8 @@ test('una transferencia pasa a su formulario', async ({ page, colmado, mobile })
   await form.getByRole('textbox', { name: 'Escribe o pega' }).press('Enter');
   const xfer = sheet(page, mobile, 'Transferencia');
   await expect(xfer.getByRole('group', { name: 'Lo que entendimos' })).toBeVisible();
-  const to = xfer.getByRole('combobox', { name: 'Hacia' });
-  if (mobile) await expect(to).toContainText('Banco');
-  else await expect(to).toHaveValue('Banco');
+  if (mobile) await expect(xfer.getByRole('button', { name: /^Hacia Banco/ })).toBeVisible();
+  else await expect(xfer.getByRole('combobox', { name: 'Hacia' })).toHaveValue('Banco');
   await xfer.getByRole('button', { name: 'Transferir', exact: true }).click();
   await expect(xfer).toBeHidden();
   await expectBalance(page, colmado, 'Banco', before + 70_000);
@@ -119,13 +124,14 @@ test('«Con tu IA» avisa y copia las instrucciones', async ({ page, colmado, mo
 test('lo compartido desde otra app rellena el formulario y sale de la dirección', async ({ page, colmado, mobile }) => {
   await page.goto('/?texto=pagu%C3%A9%20350%20de%20hielo&titulo=Nota');
   const form = sheet(page, mobile, 'Nuevo movimiento');
-  await expect(form.getByRole('button', { name: /^350: Monto/ })).toBeVisible();
+  if (mobile) await expect(form.getByRole('status').filter({ hasText: '350.00' }).first()).toBeVisible();
+  else await expect(form.getByRole('button', { name: /^350: Monto/ })).toBeVisible();
   expect(wsFromUrl(page)).toBe(colmado);
   expect(page.url()).not.toContain('hielo');
   expect(await page.evaluate(() => sessionStorage.getItem('cuadra.shared'))).toBeNull();
   // Ya se recogió: volver a abrir «Nuevo» no lo repite.
   await page.reload();
-  await expect(form.getByRole('combobox', { name: 'Concepto' })).toHaveValue('');
+  await expect(concept(form)).toHaveValue('');
 });
 
 test('lo compartido espera a la contraseña', async ({ page, colmado, mobile }) => {
@@ -139,5 +145,6 @@ test('lo compartido espera a la contraseña', async ({ page, colmado, mobile }) 
   await lock.fill(PASSWORD);
   await lock.press('Enter');
   const form = sheet(page, mobile, 'Nuevo movimiento');
-  await expect(form.getByRole('button', { name: /^350: Monto/ })).toBeVisible();
+  if (mobile) await expect(form.getByRole('status').filter({ hasText: '350.00' }).first()).toBeVisible();
+  else await expect(form.getByRole('button', { name: /^350: Monto/ })).toBeVisible();
 });

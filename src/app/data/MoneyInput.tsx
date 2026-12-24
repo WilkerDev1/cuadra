@@ -14,13 +14,17 @@ export function moneyText(minor: Minor | null, minorDigits: number): string {
 export interface MoneyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'prefix' | 'type'> {
   /** null: vacío. */
   value: Minor | null;
-  /** `ok: false`: lo escrito no es un monto. */
-  onChange: (minor: Minor | null, ok: boolean) => void;
+  /** `ok: false`: lo escrito no es un monto. `minus`: venía con un menos o entre paréntesis (solo con `signed`). */
+  onChange: (minor: Minor | null, ok: boolean, minus: boolean) => void;
+  /** El sentido se elige aparte: el menos que se teclee o se pegue se quita del campo y se avisa con `minus`. */
+  signed?: boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
+const MINUS = /^\s*(?:[-−–]\s*|\((.*)\)\s*$)/;
+
 /** Campo de dinero con la moneda del espacio. Entiende cuentas («1500+250») y lo que se pega de una hoja de cálculo. */
-export function MoneyInput({ value, onChange, ref, ...rest }: MoneyInputProps) {
+export function MoneyInput({ value, onChange, signed = false, ref, ...rest }: MoneyInputProps) {
   const currency = useCurrency();
   const [text, setText] = useState(() => moneyText(value, currency.minorDigits));
   const sent = useRef(value);
@@ -39,12 +43,14 @@ export function MoneyInput({ value, onChange, ref, ...rest }: MoneyInputProps) {
       prefix={currency.symbol ?? currency.code}
       value={text}
       onChange={(e) => {
-        const next = e.currentTarget.value;
+        const typed = e.currentTarget.value;
+        const minus = signed && MINUS.test(typed);
+        const next = minus ? typed.replace(MINUS, '$1') : typed;
         setText(next);
         const r = parseAmountText(next, getLocale(), currency.minorDigits);
         const minor = r.status === 'ok' ? r.minor : null;
         sent.current = minor;
-        onChange(minor, r.status !== 'invalid');
+        onChange(minor, r.status !== 'invalid', minus);
       }}
     />
   );

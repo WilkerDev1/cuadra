@@ -4,7 +4,7 @@ import type { ClientRow, IsoDate, TableName } from '../../core';
 
 /** De qué tablas sale lo que le falta a cada cliente: un cambio en cualquiera vuelve a leer la cartera. */
 export const CLIENT_TABLES: TableName[] = [
-  ...TX_TABLES, 'workspaces', 'questions', 'period_closings', 'statements', 'cash_counts', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links', 'settings',
+  ...TX_TABLES, 'workspaces', 'questions', 'period_closings', 'statements', 'cash_counts', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links', 'debt_entries', 'option_fiscal', 'settings',
 ];
 
 /** El mes en que se trabaja: el que ya terminó. */

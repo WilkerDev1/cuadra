@@ -20,7 +20,7 @@ export function Anotar({ variant, extended = true, wsId: given }: { variant: 'fl
   const go = useGo();
   const routeId = useOptionalWorkspaceId();
   const wsId = given ?? routeId;
-  const actions = useQuickActions();
+  const actions = useQuickActions(wsId);
   // En las páginas de la raíz no hay espacio en la ruta: se consulta con el que da el marco.
   const { data: defaults } = useCuadraQuery({ ...queryDefs.captureDefaults(wsId ?? ''), enabled: wsId !== undefined });
   const overlay = useUiStore((s) => s.overlay);

@@ -57,7 +57,7 @@ La interfaz adopta los fundamentos de **Material 3 Expressive** (roles de color 
 - **Un componente por función en toda la app.** Elegir entre 2 a 5 opciones, filtrar, confirmar, editar un monto o elegir fecha se hace siempre igual.
 - **Color con significado:** primario para la acción, contenedores tonales para agrupar, y entrada, salida, transferencia y aviso siempre acompañados de signo, icono o texto.
 - **Movimiento por resortes** que explica qué cambió: la forma cede al pulsar, el contenedor se transforma en su detalle, la cifra rueda, el resaltador se traza, el sello se estampa. Solo `transform`, `opacity` y `clip-path`; interrumpible; nunca retrasa la captura; con movimiento reducido, fundido.
-- **Accesibilidad como requisito:** WCAG 2.2 AA, 48 px táctiles, teclado completo, lector de pantalla, texto del sistema al 200 %, colores forzados.
+- **Accesibilidad como requisito:** WCAG 2.2 AA, 48 px táctiles, teclado completo, lector de pantalla, colores forzados. El texto del sistema al 200 % se deja para cuando las pantallas estén fijas (`DESIGN.md`).
 - **Navegación corta.** Ocho destinos en escritorio y cuatro más «Más» en el teléfono, siempre con etiqueta; Ajustes va al pie. El cuarto sitio del teléfono depende de la plantilla: **Personas** en un negocio, **Análisis** en lo demás. Todo lo demás, a dos toques. El mapa completo está en la sección 9.
 - **El sitio web usa los mismos tokens.** App y sitio se reconocen como la misma cosa.
 

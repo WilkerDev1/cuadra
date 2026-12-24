@@ -9,6 +9,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { Banner, Button, ctrlEnterSaves, Field, FieldGroup, FieldNote, InfoTip, Input, Switch, Textarea } from '../../../ui';
+import { backupDefs } from '../data';
 import { includeCount, normalizeInclude, pruneTemplate, viewsAvailable, type TemplateInclude } from '../logic';
 import { LoadError } from './LoadError';
 
@@ -20,11 +21,7 @@ export function TemplateExport({ workspaceId }: { workspaceId: string }) {
 
   // Los módulos puestos, contando los de la plantilla con la que nació: el núcleo solo sabe de los puestos a mano.
   const { modules } = useSpaceProfile(workspaceId);
-  const exported = useCuadraQuery({
-    key: ['templates.export', workspaceId, modules.join()],
-    tables: ['workspaces', 'accounts', 'fields', 'field_options', 'saved_views', 'settings'],
-    fn: (c) => c.templates.exportFromWorkspace(workspaceId, { modules }),
-  });
+  const exported = useCuadraQuery(backupDefs.template(workspaceId, modules));
   const base = exported.data;
 
   // Se propone el nombre del espacio; lo escrito manda.

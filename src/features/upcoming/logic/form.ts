@@ -1,6 +1,6 @@
 // El formulario de un fijo: lo que se contesta, lo que falta y lo que se guarda. Uno solo para fijos y suscripciones.
 import type { CreateScheduleInput, FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleKind, SchedulePatch, ScheduleSuggestion, ScheduleView } from '../../../core';
-import { draftOf, emptyRule, ruleErrors, ruleOf, rulePatch, type RuleDraft, type RuleError } from './rule';
+import { draftOf, emptyRule, LAST_DAY, ruleErrors, ruleOf, rulePatch, type RuleDraft, type RuleError } from './rule';
 
 export interface FixedDraft {
   kind: ScheduleKind;
@@ -23,20 +23,20 @@ export interface FixedDraft {
 export type FixedError = 'name' | 'amount' | 'account' | 'toAccount' | RuleError;
 
 /** Lo que casi todo el mundo paga o cobra: para empezar tocando y no escribiendo. */
-export const COMMON = [
-  { key: 'rent', kind: 'expense' },
-  { key: 'power', kind: 'expense' },
-  { key: 'water', kind: 'expense' },
-  { key: 'internet', kind: 'expense' },
-  { key: 'phone', kind: 'expense' },
-  { key: 'school', kind: 'expense' },
-  { key: 'salary', kind: 'income' },
-] as const satisfies ReadonlyArray<{ key: string; kind: ScheduleKind }>;
+const KIND_OF = { rent: 'expense', power: 'expense', water: 'expense', internet: 'expense', phone: 'expense', school: 'expense', salary: 'income', payroll: 'expense', premises: 'expense', loan: 'expense' } as const satisfies Record<string, ScheduleKind>;
+export type CommonFixed = keyof typeof KIND_OF;
+const AT_HOME: readonly CommonFixed[] = ['rent', 'power', 'water', 'internet', 'phone', 'school', 'salary'];
+const AT_WORK: readonly CommonFixed[] = ['payroll', 'premises', 'power', 'water', 'internet', 'phone', 'loan'];
+/** Los de una casa o los de un negocio, según de qué plantilla nació el espacio. */
+export const commonFor = (templateId: string | null): Array<{ key: CommonFixed; kind: ScheduleKind }> =>
+  (templateId === 'negocio' || templateId === 'despacho' || templateId === 'organizacion' ? AT_WORK : AT_HOME).map((key) => ({ key, kind: KIND_OF[key] }));
 
 /** Lo que pide la dirección: qué clase de fijo, su nombre, si es una suscripción, o lo visto en lo anotado. */
 export interface FixedAsk {
   kind?: ScheduleKind;
   name?: string;
+  /** El día del mes; 31, el último. */
+  day?: number;
   subscription?: boolean;
   idea?: string;
 }
@@ -46,6 +46,7 @@ export function newFixedPath(ws: Id, ask: FixedAsk = {}): string {
   const q = new URLSearchParams({
     ...(ask.kind === undefined ? {} : { tipo: KIND_WORD[ask.kind] }),
     ...(ask.name === undefined ? {} : { cual: ask.name }),
+    ...(ask.day === undefined ? {} : { dia: String(ask.day) }),
     ...(ask.subscription === true ? { suscripcion: '1' } : {}),
     ...(ask.idea === undefined ? {} : { idea: ask.idea }),
   }).toString();
@@ -55,7 +56,8 @@ export function askOf(q: URLSearchParams): FixedAsk {
   const kind = (Object.keys(KIND_WORD) as ScheduleKind[]).find((k) => KIND_WORD[k] === q.get('tipo'));
   const name = q.get('cual');
   const idea = q.get('idea');
-  return { ...(kind === undefined ? {} : { kind }), ...(name === null ? {} : { name: name.slice(0, 80) }), ...(q.get('suscripcion') === '1' ? { subscription: true } : {}), ...(idea === null ? {} : { idea }) };
+  const day = /^\d{1,2}$/.test(q.get('dia') ?? '') ? Number(q.get('dia')) : 0;
+  return { ...(kind === undefined ? {} : { kind }), ...(name === null ? {} : { name: name.slice(0, 80) }), ...(day >= 1 && day <= LAST_DAY ? { day } : {}), ...(q.get('suscripcion') === '1' ? { subscription: true } : {}), ...(idea === null ? {} : { idea }) };
 }
 
 export const emptyFixed = (today: IsoDate, ask: FixedAsk = {}): FixedDraft => ({
@@ -63,7 +65,7 @@ export const emptyFixed = (today: IsoDate, ask: FixedAsk = {}): FixedDraft => ({
   name: ask.name ?? '',
   amount: null,
   estimate: false,
-  rule: emptyRule(today, ask.kind === 'income' ? 'half' : 'month'),
+  rule: { ...emptyRule(today, ask.kind === 'income' ? 'half' : 'month'), ...(ask.day === undefined ? {} : { cadence: 'month', day: ask.day }) },
   accountId: null,
   toAccountId: null,
   values: {},

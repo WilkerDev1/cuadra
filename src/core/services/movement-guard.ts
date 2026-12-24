@@ -1,5 +1,5 @@
 // Guarda de vínculos: qué más se mueve cuando cambia un movimiento que ya está enlazado a otra cosa (una deuda, la
-// fecha de un fijo, una conciliación, una factura, un impuesto, una compra dividida, un arqueo).
+// fecha de un fijo, una conciliación, una factura, un impuesto, una compra dividida, un arqueo, un comprobante unido).
 //
 // Todo cambio de un movimiento pasa por aquí, venga de una edición o de un lote: lo que está
 // terminado (periodo, conciliación, deuda perdonada) lo impide, y lo que sigue vivo se actualiza en la MISMA acción
@@ -20,6 +20,7 @@ import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { loadDebts, noteDebtCleared, reopenDebt } from './debt-store';
 import { localDay } from './schedule-store';
+import { settleVouchers } from './voucher-store';
 
 /** Lo que la guarda necesita de un movimiento: vale una `Transaction` entera o la fila corta de un lote. */
 export type MovementState = Pick<Transaction, 'id' | 'direction' | 'amountMinor' | 'date' | 'status'> & {
@@ -57,16 +58,20 @@ export interface MovementLinks {
   /** El arqueo cuyo ajuste es. */
   cashCountId: Id | null;
   taxes: LinkedTax[];
+  /** Los comprobantes unidos que respalda, con el día con que cada uno entra en lo cerrado. */
+  papers: Array<{ id: Id; date: IsoDate }>;
 }
 
 export type LinkEffect =
   | { warn: Warning }
   /** Se anuló parte de lo que la saldó: vuelve a estar abierta, con sus fijos. */
   | { reopenDebt: Id }
+  /** Cambió lo que sigue vivo de un papel unido: sus importes son los de eso. */
+  | { settlePaper: Id }
   /** Su saldo cambió: se dice, y si estaba pagada y vuelve a faltar, se reabre. */
   | { debtChanged: Id; paidMinor: Minor; chargedMinor: Minor };
 
-export const NO_LINKS: MovementLinks = { debt: null, schedule: null, statement: null, invoices: [], split: null, cashCountId: null, taxes: [] };
+export const NO_LINKS: MovementLinks = { debt: null, schedule: null, statement: null, invoices: [], split: null, cashCountId: null, taxes: [], papers: [] };
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
@@ -88,7 +93,18 @@ type LinkRow = {
   invoices: string;
   taxes: string;
   parts: string;
+  papers: string;
 };
+
+/**
+ * Los comprobantes vigentes de `m` a los que se unió otro: la copia que este soltó sigue ahí, anulada sin motivo y con sus
+ * enlaces, que también son del papel.
+ */
+const JOINED = `FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id AND v.voided_at IS NULL
+  WHERE l.transaction_id = m.id AND EXISTS (SELECT 1 FROM vouchers c
+    JOIN voucher_links a ON a.voucher_id = c.id
+    JOIN voucher_links b ON b.voucher_id = v.id AND b.transaction_id IS a.transaction_id AND b.debt_entry_id IS a.debt_entry_id AND b.invoice_id IS a.invoice_id
+    WHERE c.workspace_id = v.workspace_id AND c.number = v.number AND c.side = v.side AND c.voided_at IS NOT NULL AND c.void_code IS NULL AND c.void_reason IS NULL)`;
 
 /**
  * Vínculos de los movimientos pedidos, del otro lado si son transferencias y de las demás partes si son de una compra
@@ -111,7 +127,9 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
        (SELECT json_group_array(json_object('taxId', x.tax_id, 'baseMinor', x.base_minor, 'amountMinor', x.amount_minor, 'kind', k.kind, 'rateBp', k.rate_bp))
          FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = m.id) AS taxes,
        (SELECT json_group_array(t.id)
-         FROM transaction_groups p JOIN transactions t ON t.id = p.transaction_id WHERE p.group_id = g.group_id AND t.amount_minor > 0) AS parts
+         FROM transaction_groups p JOIN transactions t ON t.id = p.transaction_id WHERE p.group_id = g.group_id AND t.amount_minor > 0) AS parts,
+       (SELECT json_group_array(json_object('id', v.id, 'date', CASE WHEN substr(v.doc_date, 1, 7) = v.report_month THEN v.doc_date ELSE date(v.report_month || '-01', '+1 month', '-1 day') END))
+         ${JOINED}) AS papers
      FROM m
      LEFT JOIN debt_entries e ON e.transaction_id = m.id AND e.voided_at IS NULL
      LEFT JOIN debts d ON d.id = e.debt_id
@@ -121,7 +139,8 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
      LEFT JOIN transaction_groups g ON g.transaction_id = m.id
      LEFT JOIN cash_counts c ON c.adjustment_transaction_id = m.id
      WHERE COALESCE(e.id, o.schedule_id, s.id, g.group_id, c.id) IS NOT NULL
-       OR EXISTS (SELECT 1 FROM transaction_taxes x WHERE x.transaction_id = m.id)`,
+       OR EXISTS (SELECT 1 FROM transaction_taxes x WHERE x.transaction_id = m.id)
+       OR EXISTS (SELECT 1 ${JOINED})`,
     [JSON.stringify(ids)],
   );
   return new Map(
@@ -146,6 +165,7 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
         split: r.group_id === null ? null : { groupId: r.group_id, partIds: JSON.parse(r.parts) as Id[] },
         cashCountId: r.cash_count_id,
         taxes: JSON.parse(r.taxes) as LinkedTax[],
+        papers: JSON.parse(r.papers) as MovementLinks['papers'],
       },
     ]),
   );
@@ -174,6 +194,13 @@ export function applyRules(links: MovementLinks, before: MovementState, after: M
     throw new DomainError('movement_reconciled', { id, statementId: statement.statementId });
   }
   const effects: LinkEffect[] = [];
+  // Anular o restaurar algo de un papel unido cambia sus importes: con su mes cerrado, no.
+  if (before.status !== after.status) {
+    for (const p of links.papers) {
+      assertOpenDates(closed, [p.date], { id, voucherId: p.id });
+      effects.push({ settlePaper: p.id });
+    }
+  }
   if (debt !== null) {
     const was = countsForDebt({ debt, taxes: links.taxes }, before);
     const is = countsForDebt({ debt, taxes: links.taxes }, after);
@@ -220,8 +247,10 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
   const debts = new Set<Id>();
   const reopen = new Set<Id>();
   const moved = new Map<Id, { paidMinor: Minor; chargedMinor: Minor }>();
+  const papers = new Set<Id>();
   for (const e of effects) {
     if ('warn' in e) ctx.warn(e.warn);
+    else if ('settlePaper' in e) papers.add(e.settlePaper);
     else if ('reopenDebt' in e) {
       debts.add(e.reopenDebt);
       reopen.add(e.reopenDebt);
@@ -246,6 +275,7 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
       else ctx.warn({ code: 'debt_balance', debtId, name, balanceMinor });
     }
   }
+  changes.push(...(await settleVouchers(ctx, [...papers])));
   return changes;
 }
 

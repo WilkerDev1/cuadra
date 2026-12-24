@@ -66,6 +66,8 @@ function Account({ account }: { account: AccountWithBalance }) {
   const short = standing?.shortMinor ?? 0;
   // La que guarda el dinero de un san no se edita ni se archiva: se lleva desde el san.
   const held = account.heldFor !== undefined;
+  // Sin un solo movimiento no hay saldo que enseñar, ni que contar ni que pasar: la pantalla pregunta qué anotar primero.
+  const untouched = !archived && !held && account.lastMovementDate === null;
   const san = useCuadraQuery({ ...queryDefs.sans(ws, { includeClosed: true }), enabled: held }).data?.find((s) => s.accountId === id);
   const sanPath = san === undefined ? null : entityPath(ws, 'san', san.id);
 
@@ -102,14 +104,16 @@ function Account({ account }: { account: AccountWithBalance }) {
           {t('accounts.page.archivedBody')}
         </Banner>
       ) : null}
-      <HeroAmount label={t(isCard && account.balanceMinor < 0 ? 'accounts.page.owed' : 'accounts.page.balance')} minor={isCard ? Math.abs(account.balanceMinor) : account.balanceMinor} currency={currency} {...(meta.length === 0 ? {} : { meta: meta.join(' · ') })}>
-        {account.scheduledMinor === 0 && !moved ? undefined : (
-          <div className="acc-hero">
-            {moved ? <Sparkline values={trend} label={t('accounts.page.trend')} width={200} height={48} onForest /> : null}
-            <MoneyNotes todayMinor={account.balanceMinor} scheduledMinor={account.scheduledMinor} currency={currency} onForest />
-          </div>
-        )}
-      </HeroAmount>
+      {untouched ? null : (
+        <HeroAmount label={t(isCard && account.balanceMinor < 0 ? 'accounts.page.owed' : 'accounts.page.balance')} minor={isCard ? Math.abs(account.balanceMinor) : account.balanceMinor} currency={currency} {...(meta.length === 0 ? {} : { meta: meta.join(' · ') })}>
+          {account.scheduledMinor === 0 && !moved ? undefined : (
+            <div className="acc-hero">
+              {moved ? <Sparkline values={trend} label={t('accounts.page.trend')} width={200} height={48} onForest /> : null}
+              <MoneyNotes todayMinor={account.balanceMinor} scheduledMinor={account.scheduledMinor} currency={currency} onForest />
+            </div>
+          )}
+        </HeroAmount>
+      )}
       {sanPath === null ? null : (
         <div className="acc-actions">
           <Button size="lg" variant="filled" onClick={() => go(sanPath)}>
@@ -117,14 +121,12 @@ function Account({ account }: { account: AccountWithBalance }) {
           </Button>
         </div>
       )}
-      {archived || held ? null : (
+      {archived || held || untouched ? null : (
         <div className="acc-actions">
-          {checkTo === null ? null : (
-            <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(checkTo)}>
-              {t(check === 'count' ? 'accounts.action.countShort' : standing?.openStatementId == null ? 'accounts.action.reconcile' : 'accounts.action.resume')}
-            </Button>
-          )}
-          <Button size="lg" variant={checkTo === null && !owes ? 'filled' : 'secondary'} onClick={() => go(`/e/${ws}/transferencia?cuenta=${id}`)}>
+          <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(checkTo)}>
+            {t(check === 'count' ? 'accounts.action.countShort' : standing?.openStatementId == null ? 'accounts.action.reconcile' : 'accounts.action.resume')}
+          </Button>
+          <Button size="lg" variant="secondary" onClick={() => go(`/e/${ws}/transferencia?cuenta=${id}`)}>
             {t('accounts.action.transfer')}
           </Button>
         </div>
@@ -168,12 +170,12 @@ function Account({ account }: { account: AccountWithBalance }) {
                     </a>
                   ) : null}
                 </div>
-                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} label={t('accounts.checks.title')} />
+                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} card={type === 'card'} label={t('accounts.checks.title')} />
               </section>
             )}
           </div>
         )}
-        <AccountMovements accountId={id} archived={archived} />
+        <AccountMovements account={account} />
       </div>
       {archive.dialog}
     </div>

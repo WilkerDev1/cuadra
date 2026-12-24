@@ -2,10 +2,15 @@
 // entiende y se enseña como quedará; solo se pregunta lo dudoso, y al final hay un «Deshacer» para todo.
 import { Columns3 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { typedBalance } from '../../../app/data/bankBalance';
+import { BankSays, focusBalance, type Says } from '../../../app/data/BankSays';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { AccountPicker } from '../../../app/data/pickers';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { importDone, playMoment } from '../../../app/moments';
 import { entityPath } from '../../../app/registry/entities';
 import { useModule } from '../../../app/registry/hooks';
@@ -16,17 +21,17 @@ import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { leaveFile, takeFile } from '../../../app/state/openedFile';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
-import { doubtsOf, isDomainError, rowTotals, toIsoDate, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
+import { doubtsOf, isDomainError, reviewedLayout, rowTotals, toIsoDate, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id, type IsoDate, type StatementInput } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
+import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, SheetSave, Skeleton } from '../../../ui';
 import { Columns } from '../components/Columns';
 import { Doubts } from '../components/Doubts';
 import { FileStep } from '../components/FileStep';
 import { Outcome, type Brought } from '../components/Outcome';
 import { Rows } from '../components/Rows';
 import { RowSheet } from '../components/RowSheet';
-import { mappingFromTargets, optionsOf, outOf, targetsFromMapping, type MapOptions, type Reading, type Showing, type Target } from '../logic';
+import { mappingFromTargets, optionsOf, outOf, saidFor, targetsFromMapping, type MapOptions, type Reading, type Showing, type Target } from '../logic';
 import { bring, pickSheet, readFile, readText, reread, type ReadContext, type ReadFailure, type ReadResult, type Source } from '../source';
 import { useReview } from '../useReview';
 import '../import.css';
@@ -58,6 +63,11 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const go = useGo();
   const sheet = useSheet();
   const today = useToday();
+  const resume = (id: Id) => {
+    sheet.setDirty(false);
+    const path = entityPath(ws, 'reconciliation', id);
+    if (path !== null) sheet.leaveTo(path);
+  };
   const compact = useBreakpoint() === 'compact';
   const pushToast = usePushToast();
   const warn = (error: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
@@ -68,13 +78,20 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const [book, setBook] = useState<{ file: File; review: boolean } | null>(null);
   /** Lo que está abierto en «Revisar», se haya podido leer ya o falten columnas. */
   const [open, setOpen] = useState<Open | null>(null);
-  const [accountId, setAccountId] = useState<Id>(accounts[0]!.id);
+  // `?cuenta=`: se vino desde esa cuenta a traer su archivo.
+  const [params] = useSearchParams();
+  const [accountId, setAccountId] = useState<Id>(() => (accounts.find((a) => a.id === params.get('cuenta')) ?? accounts[0]!).id);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [showing, setShowing] = useState<Showing>('all');
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [taxes, setTaxes] = useState(true);
   const withTaxes = useModule('taxes');
   const [brought, setBrought] = useState<Brought | null>(null);
+  // `?conciliar=1`: se vino desde «Conciliar» a por su archivo, con lo que ya se hubiera escrito del banco.
+  const wanted = params.get('conciliar') === '1';
+  const [starting, setStarting] = useState(false);
+  /** El archivo no trae saldo: se pregunta antes de conciliar. */
+  const [asking, setAsking] = useState<{ input: StatementInput; date: IsoDate } | null>(null);
   /** Se dijeron a mano las columnas o una cuenta: también es algo que perder. */
   const edited = useRef(false);
   const received = useRef(false);
@@ -87,6 +104,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const source = open?.source ?? null;
   // La cuenta con la que se leyó es la que se enseña y donde se guarda.
   const account = reading?.accountId ?? accountId;
+  const halfDone = useCuadraQuery(queryDefs.openStatement(ws, account)).data;
   // Una lista compartida que aún no se ha leído: recargar en «Revisar» se queda en «Revisar».
   const task = useTask(['archivo', 'revisar'] as const, { reachable: (s) => s === 'archivo' || open !== null || (!received.current && peekSharedText() !== null) });
 
@@ -253,24 +271,6 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     playMoment(importDone(out.value));
   };
 
-  // ── Conciliar en vez de repetir ──
-  const canReconcile = source?.kind === 'table' && source.statement && source.file !== null && entityPath(ws, 'reconciliation', 'x') !== null;
-  const reconcile = async () => {
-    if (source?.kind !== 'table' || source.file === null) return;
-    try {
-      const sheetRows = source.sheets.find((s) => s.sheet === source.sheet);
-      const { value } = await cuadra.reconciliation.start({
-        accountId: account,
-        fileName: source.name,
-        source: sheetRows !== undefined ? { kind: 'rows', rows: sheetRows.data } : { kind: 'bytes', bytes: new Uint8Array(await source.file.arrayBuffer()) },
-      });
-      sheet.setDirty(false);
-      const path = entityPath(ws, 'reconciliation', value.statement.id);
-      if (path !== null) go(path, { replace: true });
-    } catch (error) {
-      warn(isDomainError(error) ? error : new Error(t('import.file.failed')));
-    }
-  };
 
   const rows = useMemo(() => {
     if (reading === null) return [];
@@ -280,6 +280,52 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     const which = new Set(typeof showing === 'object' ? showing.rows : doubtsOf(now).find((d) => d.doubt === showing)?.rows);
     return now.rows.filter((r) => which.has(r.index));
   }, [reading, showing]);
+
+  // ── Conciliar en vez de repetir ──
+  // Desde «Conciliar» vale cualquier lista; desde Traer, solo un estado de cuenta. Un archivo del banco con varias cuentas
+  // se queda como está.
+  const reconcilable =
+    source !== null &&
+    (source.kind === 'text' ? wanted : source.statement ? wanted || source.file !== null : wanted && source.reconciled === null);
+  const inputOf = async (from: Source): Promise<StatementInput> => {
+    const head = { accountId: account, fileName: from.name };
+    if (from.kind === 'text') return { ...head, source: { kind: 'text', text: from.text } };
+    const picked = from.sheets.find((s) => s.sheet === from.sheet);
+    if (picked !== undefined) return { ...head, source: { kind: 'rows', rows: picked.data } };
+    if (from.file !== null) return { ...head, source: { kind: 'bytes', bytes: new Uint8Array(await from.file.arrayBuffer()) } };
+    // Pegada: no hay archivo, van sus filas, con la cabecera si la traía.
+    return { ...head, source: { kind: 'rows', rows: from.raw.headerRowIndex === null ? from.raw.rows : [from.raw.headers, ...from.raw.rows] } };
+  };
+  const card = accounts.find((a) => a.id === account)?.type === 'card';
+  const failedToRead = (error: unknown) => warn(isDomainError(error) ? error : new Error(t('import.file.failed')));
+  const begin = async (input: StatementInput) => {
+    const { value } = await cuadra.reconciliation.start(input);
+    sheet.setDirty(false);
+    const path = entityPath(ws, 'reconciliation', value.statement.id);
+    if (path !== null) sheet.leaveTo(path);
+  };
+  const reconcile = async () => {
+    if (source === null) return;
+    setStarting(true);
+    try {
+      // Las columnas corregidas aquí valen también allí: lo que se revisó es lo que se concilia.
+      const layout = edited.current && reading?.mapping != null ? { layout: reviewedLayout(reading.mapping, reading.base, currency) } : {};
+      const input = { ...(await inputOf(source)), ...layout };
+      const read = await cuadra.reconciliation.preview(input);
+      // Lo escrito al empezar solo vale para esa cuenta y donde el archivo calla.
+      const own = params.get('cuenta') === account;
+      const said = saidFor(read, own ? { saldo: params.get('saldo'), fecha: params.get('fecha') } : null);
+      const dated: StatementInput = said.throughDate === null ? input : { ...input, throughDate: said.throughDate };
+      // Sin saldo en el archivo no se da por bueno el que saldría de sumar: se pregunta el que dice el banco.
+      if (read.accounts[read.index]?.closingMinor != null) await begin(dated);
+      else if (said.closingMinor !== null) await begin({ ...dated, closingMinor: said.closingMinor });
+      else setAsking({ input, date: said.throughDate ?? read.throughDate ?? today });
+    } catch (error) {
+      failedToRead(error);
+    } finally {
+      setStarting(false);
+    }
+  };
 
   if (brought !== null) return <Outcome brought={brought} onAgain={reset} />;
 
@@ -365,15 +411,30 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const count = now.include.size;
   const earlier = base.earlier;
   const selected = openRow === null ? null : (now.rows.find((r) => r.index === openRow) ?? null);
+  // Quien vino a conciliar concilia; traer los movimientos queda al lado.
+  const first = wanted && reconcilable && halfDone === null;
+  const bringAll = { label: t('import.bring', { n: count }), onSelect: () => void commit() };
   return (
-    <TaskFrame task={task} labels={labels} aside={aside} {...(count === 0 ? {} : { primary: { label: t('import.bring', { n: count }), onSelect: () => void commit() } })}>
+    <TaskFrame
+      task={task}
+      labels={labels}
+      aside={aside}
+      {...(first
+        ? { primary: { label: t('import.statement.go'), onSelect: () => void reconcile(), loading: starting }, ...(count === 0 ? {} : { secondary: <Button size="lg" onClick={bringAll.onSelect}>{bringAll.label}</Button> }) }
+        : count === 0
+          ? {}
+          : { primary: bringAll })}
+    >
       {earlier !== null ? (
         <Banner action={<Button onClick={() => { sheet.setDirty(false); go(entityPath(ws, 'batch', earlier.batchId) ?? `/e/${ws}/movimientos`); }}>{t('import.earlier.open')}</Button>}>
           {t(count === 0 ? 'import.earlier.all' : 'import.earlier.some', { date: formatShortDate(toIsoDate(new Date(earlier.at)), today), n: count })}
         </Banner>
-      ) : canReconcile ? (
-        <Banner action={<Button onClick={() => void reconcile()}>{t('import.statement.go')}</Button>}>{t('import.statement')}</Banner>
       ) : null}
+      {!reconcilable || halfDone === undefined ? null : halfDone !== null ? (
+        <Banner action={<Button onClick={() => resume(halfDone.statement.id)}>{t('accounts.action.resume')}</Button>}>{t('errors.statement_open')}</Banner>
+      ) : wanted || earlier !== null ? null : (
+        <Banner action={<Button loading={starting} onClick={() => void reconcile()}>{t('import.statement.go')}</Button>}>{t('import.statement')}</Banner>
+      )}
       <Doubts preview={base} review={now} unlisted={source?.kind === 'table' ? source.unlisted : 0} taxes={withTaxes ? taxes : null} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
       {showing === 'all' ? null : (
         <div>
@@ -383,7 +444,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
         </div>
       )}
       {rows.length === 0 ? (
-        showing === 'all' ? <EmptyState variant="no-results" message={t(earlier === null ? 'import.nothing' : 'import.nothing.known')} /> : <EmptyState variant="no-results" message={t('import.showing.none')} action={<Button onClick={() => setShowing('all')}>{t('import.showing.all')}</Button>} />
+        showing === 'all' ? <EmptyState message={t(earlier === null ? 'import.nothing' : 'import.nothing.known')} /> : <EmptyState message={t('import.showing.none')} action={<Button onClick={() => setShowing('all')}>{t('import.showing.all')}</Button>} />
       ) : (
         <Rows key={JSON.stringify(showing).slice(0, 80)} rows={rows} include={now.include} fields={fields} accounts={accounts} currency={currency} accountId={account} onOpen={(r) => setOpenRow(r.index)} onInclude={(r, on) => review.decide({ do: 'include', rows: [r.index], on })} />
       )}
@@ -391,7 +452,42 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       <Sheet open={columnsOpen} onClose={() => setColumnsOpen(false)} title={t('import.columns')} footer={<Button variant="primary" size="lg" fullWidth onClick={readColumns}>{t('import.columns.read')}</Button>}>
         {columns}
       </Sheet>
+      {asking === null ? null : (
+        <AskBalance card={card} date={asking.date} today={today} onClose={() => setAsking(null)} onSay={(closingMinor, throughDate) => begin({ ...asking.input, closingMinor, throughDate }).catch(failedToRead)} />
+      )}
     </TaskFrame>
+  );
+}
+
+function AskBalance({ card, date, today, onClose, onSay }: { card: boolean; date: IsoDate; today: IsoDate; onClose: () => void; onSay: (closingMinor: number, throughDate: IsoDate) => Promise<unknown> }) {
+  const t = useT();
+  const [says, setSays] = useState<Says>({ closing: null, date });
+  const [asked, setAsked] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const save = (form: HTMLFormElement) => {
+    setAsked(true);
+    if (says.closing === null) return focusBalance(form);
+    if (says.date === '') return;
+    setSaving(true);
+    void onSay(typedBalance(says.closing, card), says.date).finally(() => setSaving(false));
+  };
+  return (
+    <Sheet open onClose={onClose} title={t('reconciliation.start.title')} height="auto">
+      <form
+        className="bank-says-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(e.currentTarget);
+        }}
+      >
+        <BankSays card={card} says={says} onChange={setSays} today={today} asked={asked} />
+        <SheetSave>
+          <Button type="submit" variant="primary" size="lg" fullWidth loading={saving}>
+            {t('reconciliation.start.go')}
+          </Button>
+        </SheetSave>
+      </form>
+    </Sheet>
   );
 }
 

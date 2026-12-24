@@ -1,64 +1,67 @@
-// Una fecha de la agenda: qué es, cuándo y cuánto, con su respuesta en la propia fila.
+// Una cosa de la agenda: su cara, qué es, de dónde sale y cuánto, con su respuesta en la propia fila.
 import { useState } from 'react';
-import { Check, X } from 'lucide-react';
-import { FixedAmount } from '../../../app/data/FixedAmount';
-import { doneKey, useLinkNoted, usePost } from '../../../app/data/answers';
+import { X } from 'lucide-react';
+import { useLinkNoted } from '../../../app/data/answers';
 import { itemPath } from '../../../app/data/agendaPath';
 import { blockText } from '../../../app/data/blockText';
-import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf, payCardPath } from '../../../app/registry/links';
+import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
-import { useToday } from '../../../app/state/day';
-import type { NotedDate, ScheduleAgendaItem } from '../../../core';
+import type { ForecastItem, NotedDate, ScheduleAgendaItem } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, IconButton, ListItem } from '../../../ui';
-import { answerOf, blockOf, refOf } from '../logic/agenda';
-import { useRowParts } from './rowParts';
+import { Button, cx, IconButton, ListItem } from '../../../ui';
+import { blockOf, refOf } from '../logic/agenda';
+import { useReply } from './answer';
+import { ItemAmount } from './ItemAmount';
+import { useItemMark } from './ItemMark';
 import { useWords } from './words';
 
-const EXTRA: Partial<Record<ScheduleAgendaItem['source'], string>> = { card: 'upcoming.source.card', bonus: 'upcoming.source.bonus', transaction: 'upcoming.source.transaction', invoice: 'upcoming.source.invoice' };
+const SOURCE: Partial<Record<ScheduleAgendaItem['source'], string>> = { card: 'upcoming.source.card', bonus: 'upcoming.source.bonus', transaction: 'upcoming.source.transaction', invoice: 'upcoming.source.invoice' };
+
+/** De dónde sale o a quién toca: lo que no dice ya el nombre. */
+export function useFrom(): (item: ForecastItem) => string | undefined {
+  const t = useT();
+  const accounts = useAccounts({ includeArchived: true }).data;
+  return (item) => {
+    const said = SOURCE[item.source];
+    if (said !== undefined) return t(said, { n: item.invoice?.number ?? '' });
+    if (item.source === 'debt') return t(item.kind === 'income' ? 'contacts.side.owed' : 'contacts.side.owe');
+    // De lo que se mueve entre cuentas, a dónde va; el dinero de un san no está en ninguna que se vea.
+    const id = item.kind === 'transfer' && item.san !== true ? item.toAccountId : item.san === true && item.netMinor > 0 ? item.toAccountId : item.accountId;
+    return accounts?.find((a) => a.id === id)?.name;
+  };
+}
 
 export interface AgendaRowProps {
-  item: ScheduleAgendaItem;
+  item: ForecastItem;
   /** Un movimiento ya anotado que parece ser este. */
   noted?: NotedDate | undefined;
-  /** Elegido en la gráfica. */
+  /** Con su ficha abierta al lado. */
   selected?: boolean;
-  /** Sin la fecha: ya la dice el grupo. */
+  /** Dice también cuándo: donde ningún rótulo lo dice. */
   dated?: boolean;
-  /** Inicio: solo lo justo. */
-  brief?: boolean;
   /** Con su respuesta en la fila. Lo de dentro de semanas la tiene en su ficha: ahí un botón por fila estorba. */
   answers?: boolean;
 }
 
-export function AgendaRow({ item, noted, selected = false, dated = true, brief = false, answers = true }: AgendaRowProps) {
+export function AgendaRow({ item, noted, selected = false, dated = false, answers = true }: AgendaRowProps) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const words = useWords();
-  const currency = useCurrency();
-  const accounts = useAccounts({ includeArchived: true }).data;
-  const today = useToday();
-  const post = usePost();
+  const mark = useItemMark();
+  const from = useFrom();
   const link = useLinkNoted();
-  const parts = useRowParts();
+  const reply = useReply(item);
   const [other, setOther] = useState(false);
   const path = itemPath(item, ws);
   const block = blockOf(item);
-  const answer = answerOf(item);
   const same = other ? undefined : noted;
-  const account = accounts?.find((a) => a.id === item.accountId)?.name;
-  const extra = EXTRA[item.source];
-  const wide = atLeast(useBreakpoint(), 'medium');
-  // En estrecho, la fecha corta y sin la cuenta.
-  const facts = [dated ? (brief || !wide ? words.short(item.date) : words.long(item.date)) : undefined, extra === undefined ? (brief || !wide ? undefined : account) : t(extra)].filter((x) => x !== undefined);
+  const facts = [dated ? words.short(item.date) : undefined, from(item)].filter((x) => x !== undefined && x !== '');
   const meta =
-    block !== null ? <span className="up-warn">{blockText(t, block)}</span>
-    : same !== undefined ? t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) })
-    : facts.join(' · ');
-  const done = t(doneKey(item.kind));
+    block !== null ? <span className="ui-row__cell" data-tone="warn">{blockText(t, block)}</span>
+    : same !== undefined ? <span className="ui-row__cell">{t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) })}</span>
+    : facts.length === 0 ? undefined : <span className="ui-row__cell">{facts.join(' · ')}</span>;
 
   const control =
     !answers ? undefined
@@ -69,38 +72,23 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
         </Button>
         <IconButton size="sm" icon={X} label={t('upcoming.noted.no', { name: item.description })} onClick={() => setOther(true)} />
       </span>
-    ) : (answer === 'post' || answer === 'ask') && path !== null ? (
-      <Done
-        name={`${done}: ${item.description}`}
-        word={item.date <= today ? done : null}
-        loading={post.isPending}
-        // Lo que se paga antes de su fecha se pagó hoy.
-        onClick={() => (answer === 'ask' ? go(path) : post.mutate({ ...refOf(item), ...(item.date > today ? { overrides: { date: today } } : {}) }))}
-      />
-    ) : answer === 'pay_card' ? (
-      <Button size="sm" variant="secondary" onClick={() => go(payCardPath(ws, item.toAccountId ?? '', item.amountMinor, currency.minorDigits))} aria-label={t('upcoming.payCard', { name: item.description })}>
-        {t('upcoming.pay')}
-      </Button>
-    ) : undefined;
+    ) : reply === null ? undefined : (
+      <Button size="sm" variant="secondary" loading={reply.busy} onClick={reply.run} aria-label={reply.name}>{reply.word}</Button>
+    );
 
   return (
     <ListItem
       rowId={item.key}
-      {...parts({ amount: (size) => <FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} size={size} />, when: meta, control })}
+      className={cx('ui-row-swipe--wide', 'ui-row-swipe--c1', meta === undefined && 'ui-row-swipe--bare')}
+      stacked
+      wrap
+      lead={mark(item)}
       title={item.description}
+      meta={meta ?? <span className="ui-row__cell" data-empty="" />}
+      trailing={<ItemAmount item={item} />}
       selected={selected}
+      {...(control === undefined ? {} : { control })}
       {...(path === null ? {} : { href: hrefOf(path), onOpen: () => go(path) })}
     />
-  );
-}
-
-/** Lo que ya toca lleva la palabra; lo que aún falta, solo la marca, para que la vista vaya a lo primero. */
-function Done({ name, word, loading, onClick }: { name: string; word: string | null; loading: boolean; onClick: () => void }) {
-  return word === null ? (
-    <IconButton icon={Check} label={name} disabled={loading} onClick={onClick} />
-  ) : (
-    <Button size="sm" variant="secondary" loading={loading} onClick={onClick} aria-label={name}>
-      {word}
-    </Button>
   );
 }

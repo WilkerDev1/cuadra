@@ -1,9 +1,10 @@
 // Lo que Impuestos lee. El mes sale de casi todo lo que se anota: depende de todas esas tablas.
-import { useCallback, useMemo } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useSpaceClock, useWorkspaceId } from '../../app/data/hooks';
 import { periodDates, useAnalysisPeriod } from '../../app/data/period';
-import { TX_TABLES } from '../../app/data/queryDefs';
+import { PEOPLE_TABLES, TX_TABLES } from '../../app/data/queryDefs';
 import { formatPeriodParam, PARAM, parsePeriodParam } from '../../app/data/txFilterUrl';
 import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
 import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
@@ -12,9 +13,11 @@ import { isForm, monthIn } from './model';
 const PROFILE: TableName[] = ['fiscal_profiles', 'settings', 'workspaces'];
 const BOOK: TableName[] = [
   ...new Set<TableName>([
-    ...TX_TABLES, ...PROFILE, 'transaction_taxes', 'taxes', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_payments',
+    ...TX_TABLES, ...PROFILE, 'period_closings', 'transaction_taxes', 'taxes', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_lines', 'invoice_payments',
   ]),
 ];
+/** Un comprobante con su movimiento y su persona. */
+const PAPER: TableName[] = [...new Set<TableName>([...BOOK, ...PEOPLE_TABLES, 'schedule_field_values', 'verification_codes'])];
 const def = <T>(ws: Id, name: string, args: unknown, tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key: [`taxes.${name}`, ws, args], tables, fn });
 
 export interface PaperData {
@@ -27,19 +30,19 @@ export interface PaperData {
 
 export const taxDefs = {
   profile: (ws: Id) => def(ws, 'profile', null, PROFILE, (c) => c.fiscal.profile(ws)),
-  start: (ws: Id) => def(ws, 'start', null, [...PROFILE, 'filings'], (c) => c.fiscal.monthToFile(ws)),
-  next: (ws: Id) => def(ws, 'next', null, [...PROFILE, 'filings'], (c) => c.fiscal.nextDue(ws)),
-  outlook: (ws: Id, input: FiscalProfileInput, month: string) => def(ws, 'outlook', { input, month }, PROFILE, (c) => c.fiscal.outlook(ws, input, month)),
+  start: (ws: Id) => def(ws, 'start', null, BOOK, (c) => c.fiscal.monthToFile(ws)),
+  next: (ws: Id) => def(ws, 'next', null, BOOK, (c) => c.fiscal.nextDue(ws)),
+  outlook: (ws: Id, input: FiscalProfileInput, month: string) => def(ws, 'outlook', { input, month }, BOOK, (c) => c.fiscal.outlook(ws, input, month)),
   month: (ws: Id, month: string) => def(ws, 'month', month, BOOK, (c) => c.fiscal.month(ws, month)),
   documents: (ws: Id, month: string) => def(ws, 'documents', month, BOOK, (c) => c.fiscal.documents(ws, month)),
-  filings: (ws: Id, obligation: ObligationKey, period: string) => def(ws, 'filings', { obligation, period }, ['filings'], (c) => c.fiscal.filings(ws, { obligation, period })),
+  filings: (ws: Id, obligation: ObligationKey, period: string) => def(ws, 'filings', { obligation, period }, ['filings', 'workspaces'], (c) => c.fiscal.filings(ws, { obligation, period })),
   preview: (ws: Id, form: FilingForm, month: string) => def(ws, 'preview', { form, month }, BOOK, (c) => c.fiscal.preview(ws, form, month)),
   ir17: (ws: Id, month: string) => def(ws, 'ir17', month, BOOK, (c) => c.fiscal.ir17(ws, month)),
   consumers: (ws: Id, month: string) => def(ws, 'consumers', month, BOOK, (c) => c.fiscal.consumers(ws, month)),
-  categories: (ws: Id) => def(ws, 'categories', null, ['option_fiscal', 'fields', 'field_options'], (c) => c.fiscal.categories(ws)),
+  categories: (ws: Id) => def(ws, 'categories', null, ['option_fiscal', 'fields', 'field_options', 'workspaces'], (c) => c.fiscal.categories(ws)),
   /** El movimiento, su comprobante y de quién es: lo que se enseña en los datos del comprobante. */
   paper: (ws: Id, txId: Id) =>
-    def(ws, 'paper', txId, BOOK, async (c): Promise<PaperData> => {
+    def(ws, 'paper', txId, PAPER, async (c): Promise<PaperData> => {
       const [tx, vouchers, taxes, fields, closing] = await Promise.all([c.transactions.get(txId), c.vouchers.list(ws, { target: { transactionId: txId } }), c.taxes.list(ws, { includeInactive: true }), c.fields.list(ws), c.closings.current(ws)]);
       const voucher = vouchers[0] ?? null;
       // La persona es la del comprobante y, si no la dice, la del movimiento.
@@ -49,12 +52,23 @@ export const taxDefs = {
       return { tx, voucher, taxes, contact: contactId === null ? null : await c.contacts.get(contactId), closedThrough: closing?.throughDate ?? null };
     }),
   voucher: (ws: Id, id: Id, contactId: Id | null) =>
-    def(ws, 'voucher', { id, contactId }, ['vouchers', 'contacts', 'voucher_links'], async (c) => ({ voucher: await c.vouchers.get(id), contact: contactId === null ? null : await c.contacts.get(contactId) })),
+    def(ws, 'voucher', { id, contactId }, PAPER, async (c) => ({ voucher: await c.vouchers.get(id), contact: contactId === null ? null : await c.contacts.get(contactId) })),
   newReceipts: (ws: Id, optionIds: readonly Id[]) => def(ws, 'newReceipts', optionIds, BOOK, (c) => c.fiscal.newReceipts(ws, optionIds)),
-  sequences: (ws: Id) => def(ws, 'sequences', null, ['fiscal_sequences', 'vouchers'], (c) => c.fiscal.sequences(ws)),
+  sequences: (ws: Id) => def(ws, 'sequences', null, ['fiscal_sequences', 'vouchers', 'workspaces'], (c) => c.fiscal.sequences(ws)),
 };
 
 export const useTax = <T>(definition: QueryDef<T>, enabled = true) => useCuadraQuery({ ...definition, enabled, keepPrevious: true });
+
+/**
+ * Para lo que arranca con lo leído (un formulario, o decidir adónde ir): lo que quedó en memoria puede ser de antes del
+ * último cambio, así que se espera a lo de ahora. Una vez dado para `of` no se retira, que se llevaría lo escrito.
+ */
+export function useCurrent<T>(q: Pick<UseQueryResult<T, unknown>, 'data' | 'isStale' | 'isFetching' | 'isPlaceholderData'>, of = ''): T | undefined {
+  const [given, setGiven] = useState<string | null>(null);
+  const current = q.data !== undefined && !q.isPlaceholderData && !(q.isStale && q.isFetching);
+  if (current && given !== of) setGiven(of);
+  return current || given === of ? q.data : undefined;
+}
 
 /** `/e/…/impuestos/606?periodo=…`: todo lo de Impuestos lleva su mes en la dirección. */
 export function taxHref(ws: Id, path: string, month: string, more: Record<string, string> = {}): string {

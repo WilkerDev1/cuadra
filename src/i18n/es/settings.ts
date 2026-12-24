@@ -225,7 +225,12 @@ export default {
   // Campos
   'settings.fields.count': '{n, plural, one {# campo} other {# campos}}',
   'settings.fields.new': 'Nuevo campo',
-  'settings.fields.empty': 'Un campo añade un dato a cada movimiento: categoría, contacto, fondo…',
+  'settings.fields.suggest': '¿Qué más quieres apuntar?',
+  'settings.fields.none': 'Ningún campo',
+  'settings.fields.sug.who': 'Quién',
+  'settings.fields.sug.where': 'Dónde',
+  'settings.fields.sug.how': 'Cómo se pagó',
+  'settings.fields.sug.number': 'Número',
   'settings.fields.inactive': 'Fuera del formulario',
   'settings.fields.order': 'Cuáles salen y en qué orden',
   'settings.fields.optionsN': '{n, plural, =0 {Sin opciones} one {# opción} other {# opciones}}',
@@ -310,9 +315,11 @@ export default {
 
   // Vistas
   'settings.views.kind.filter': 'Movimientos',
-  'settings.views.kind.summary': 'Resúmenes',
+  'settings.views.kind.summary': 'Resumen',
   'settings.views.kind.report': 'Informes',
-  'settings.views.empty': 'Las vistas que guardes en Movimientos, Resumen o Informes aparecerán aquí.',
+  'settings.views.start': '¿Qué miras a menudo?',
+  'settings.views.more': '¿Qué más miras a menudo?',
+  'settings.views.none': 'Ninguna vista guardada',
   'settings.views.noFilters': 'Sin filtros',
   'settings.views.warn': 'Usa algo que ya no existe en este espacio',
   'settings.views.open': 'Abrir',

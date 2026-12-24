@@ -374,6 +374,7 @@ describe('la app no blanquea un cambio hecho por fuera', () => {
       });
     await mutate(deps, ws.id, 'filings.file', async (ctx) => {
       await ctx.tx.run(insertSql('filings'), recordValues('filings', row));
+      ctx.touch('filings');
       await log(ctx, 'file', [{ path: '*', new: row }]);
     });
     const before = await verify();
@@ -387,6 +388,7 @@ describe('la app no blanquea un cambio hecho por fuera', () => {
     expect((await verify()).fingerprint).toBe(before.fingerprint);
     await mutate(deps, ws.id, 'filings.void', async (ctx) => {
       await ctx.tx.run("UPDATE filings SET voided_at = '2026-06-12T00:00:00.000Z', void_reason = 'no era'");
+      ctx.touch('filings');
       await log(ctx, 'void', [{ path: 'voided_at', new: '2026-06-12T00:00:00.000Z' }]);
     });
     expect(await problems()).toEqual([]);

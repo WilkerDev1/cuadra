@@ -47,8 +47,6 @@ describe('cuentas', () => {
     expect(codes({ lastCount: count, overdue: 'count' })).toEqual(['countOverdue!']);
     expect(codes({ reconciled: done, shortMinor: 500 })).toEqual(['short!', 'reconciled']);
     expect(codes({ reconciled: done, overdue: 'reconcile' })).toEqual(['reconcileOverdue!']);
-    // Sin pantalla para conciliar, no se avisa de un retraso que no se puede atender.
-    expect(notesOf(bank, { ...quiet, reconciled: done, overdue: 'reconcile' }, false)).toMatchObject([{ code: 'reconciled', warn: false }]);
     // A medias pesa más que la fecha de la última, y en rojo más que lo que falta por salir.
     expect(codes({ reconciled: done, overdue: 'reconcile', openStatementId: 'o', shortMinor: 9 }, { ...bank, isNegative: true })).toEqual(['red!', 'open']);
     expect(notesOf(bank, { ...quiet, shortMinor: 500 })).toEqual([{ code: 'short', warn: true, amountMinor: 500 }]);
