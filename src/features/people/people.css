@@ -277,3 +277,9 @@
 .ppl-docs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-6); min-inline-size: 0; }
 .ppl-logo.ui-field { flex-flow: row wrap; align-items: center; gap: var(--s-1); min-block-size: calc(var(--ctl-h) + var(--s-4)); padding-block: var(--s-2); padding-inline-end: var(--s-2); }
 .ppl-logo__name { margin-inline-end: auto; font: var(--type-title-md); }
+
+/* El papel en blanco con la letra grande: sin sitio para la columna del dinero, el nombre va entero */
+@container leafrows (width < 14rem) {
+  .ppl-blank .ui-leaf__row { grid-template-columns: minmax(0, 1fr); }
+  .ppl-blank .ui-leaf__sum { display: none; }
+}

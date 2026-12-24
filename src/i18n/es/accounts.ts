@@ -106,6 +106,11 @@ export default {
   // Conteos y conciliaciones
   'accounts.checks.title': 'Conteos y conciliaciones',
   'accounts.checks.empty': 'Aún no se ha contado ni conciliado.',
+  'accounts.checks.askCash': '¿Cuánto hay en la caja?',
+  'accounts.checks.askBank': '¿Cuadra con el banco?',
+  'accounts.checks.book': 'El libro dice',
+  'accounts.checks.counted': 'Contado',
+  'accounts.checks.bank': 'El banco dice',
   'accounts.check.count': 'Conteo',
   'accounts.check.statement': 'Conciliación',
   'accounts.check.on': '{date}',

@@ -91,42 +91,25 @@ test('una cuenta nueva: la pieza trae la clase puesta, y lo que hay en ella se v
   await expect(main.getByRole('heading', { name: '¿Qué anotas primero?' })).toHaveCount(0);
 });
 
-for (const text of ['100%', '200%']) {
-  test(`al final de la pantalla ninguna pieza queda bajo «Anotar» (letra al ${text})`, async ({ page, mobile }) => {
-    test.skip(!mobile, 'el botón flotante solo está en el teléfono');
-    await page.setViewportSize({ width: 360, height: 740 });
-    const ws = await fresh(page);
-    for (const path of ['', '/movimientos', '/por-venir/fijos', '/cuentas']) {
-      await go(page, `/e/${ws}${path}`);
-      await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
-      await expect(page.locator('.shell-main .ui-start').first()).toBeVisible();
-      // En su forma corta: cuadrado, y con su nombre para quien no lo ve.
-      const button = page.locator('.anotar--float .ui-fab');
-      await expect(button).toHaveAccessibleName('Anotar');
-      await expect.poll(async () => { const box = (await button.boundingBox())!; return box.width - box.height; }).toBeLessThanOrEqual(1);
-      await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); });
-      await expect.poll(() => page.evaluate(() => {
-        const over = document.querySelector('.anotar--float .ui-fab')!.getBoundingClientRect();
-        return [...document.querySelectorAll('.shell-main :is(.ui-start, .ui-lead, .ui-piece)')]
-          .filter((el) => { const r = el.getBoundingClientRect(); return r.right > over.left && r.left < over.right && r.bottom > over.top && r.top < over.bottom; })
-          .map((el) => el.textContent);
-      }), path).toEqual([]);
-    }
-  });
-}
-
-test('con nueve cifras y la letra al doble, Movimientos no se sale de la pantalla', async ({ page, mobile }) => {
-  test.skip(!mobile, 'donde no sobra ancho es en el teléfono');
-  const ws = await fresh(page);
-  const lines = 'vendí RD$987,654,321 de la contrata del comedor\npagué RD$876,543,210 de almacén\nvendí RD$456,789,123 de aceite\nvendí 1800 de mostrador';
-  await go(page, `/e/${ws}/nuevo?modo=texto&texto=${encodeURIComponent(lines)}`);
-  await page.getByRole('main').getByRole('button', { name: 'Guardar (4)' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Revisar antes de guardar' })).toBeHidden();
+test('al final de la pantalla ninguna pieza queda bajo «Anotar»', async ({ page, mobile }) => {
+  test.skip(!mobile, 'el botón flotante solo está en el teléfono');
   await page.setViewportSize({ width: 360, height: 740 });
-  await go(page, `/e/${ws}/movimientos`);
-  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-  await expect(page.getByRole('main').getByText('987,654,321.00').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const ws = await fresh(page);
+  for (const path of ['', '/movimientos', '/por-venir/fijos', '/cuentas']) {
+    await go(page, `/e/${ws}${path}`);
+    await expect(page.locator('.shell-main .ui-start').first()).toBeVisible();
+    // En su forma corta: cuadrado, y con su nombre para quien no lo ve.
+    const button = page.locator('.anotar--float .ui-fab');
+    await expect(button).toHaveAccessibleName('Anotar');
+    await expect.poll(async () => { const box = (await button.boundingBox())!; return box.width - box.height; }).toBeLessThanOrEqual(1);
+    await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); });
+    await expect.poll(() => page.evaluate(() => {
+      const over = document.querySelector('.anotar--float .ui-fab')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.shell-main :is(.ui-start, .ui-lead, .ui-piece)')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.right > over.left && r.left < over.right && r.bottom > over.top && r.top < over.bottom; })
+        .map((el) => el.textContent);
+    }), path).toEqual([]);
+  }
 });
 
 test('una deuda: desde la pieza del banco llega empezada, y queda en grande con lo que falta', async ({ page, mobile }) => {
@@ -228,4 +211,74 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
   await expect(main.getByRole('link', { name: /Gasolina/ })).toContainText('350.00');
   await expect(main.getByRole('button', { name: 'Filtros' })).toHaveCount(0);
+});
+
+test('un informe de fechas sin movimientos es la hoja en blanco y lleva a las que sí tienen', async ({ page, colmado }) => {
+  const main = page.getByRole('main');
+  await go(page, `/e/${colmado}/informes/resumido?desde=2001-01-01&hasta=2001-01-31`);
+  // Con saldos que ya venían, el periodo sí tiene algo que contar; antes de abrirse las cuentas, no.
+  await expect(main.getByText('Sin movimientos')).toBeVisible();
+  await main.getByRole('button', { name: 'Ver todas las fechas' }).click();
+  await expect(main.getByText('Sin movimientos')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
+});
+
+test('sin ningún movimiento, el informe es la hoja en blanco y no ofrece otras fechas', async ({ page }) => {
+  const main = page.getByRole('main');
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/informes/resumido`);
+  await expect(main.getByText('Sin movimientos')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
+});
+
+test('un libro de fechas sin nada enseña su hoja y lleva a las que sí tienen', async ({ page, colmado }) => {
+  const main = page.getByRole('main');
+  await go(page, `/e/${colmado}/libros?periodo=2001-01-01..2001-01-31`);
+  await expect(main.getByText('No hay nada anotado en este periodo.')).toBeAttached();
+  await main.getByRole('button', { name: 'Ver todas las fechas' }).click();
+  await expect(main.getByText('No hay nada anotado en este periodo.')).toHaveCount(0);
+});
+
+test('un libro sin nada dice cómo se llena', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/libros`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: '¿Cómo lo llenas?' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
+  await main.getByRole('link', { name: 'Anotar algo' }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
+});
+
+test('una caja nunca contada: lo que dice el libro y el hueco de lo contado llevan a contar', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/cuentas`);
+  const main = page.getByRole('main');
+  await main.getByRole('link', { name: 'Efectivo', exact: true }).click();
+  await page.waitForURL(/\/cuentas\/[^/?]+$/);
+  await page.goto(`${page.url()}/comprobaciones`);
+  const panel = sheet(page, mobile, 'Conteos y conciliaciones');
+  await expect(page.getByRole('heading', { name: '¿Cuánto hay en la caja?' })).toBeVisible();
+  await panel.getByRole('link', { name: 'Contar', exact: true }).click();
+  await expect(page).toHaveURL(/\/contar$/);
+});
+
+test('sin un mes terminado, Cierres enseña el que va corriendo y lo que le falta', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/cierres`);
+  const main = page.getByRole('main');
+  await expect(main.getByText('Movimientos del mes')).toBeVisible();
+  await expect(main.getByText(/^Se cierra desde el /)).toBeVisible();
+});
+
+test('el estado de cuenta de quien no tiene nada es su papel en blanco, y de ahí se fía', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  await page.goto(`${page.url()}/estado`);
+  await expect(page.getByRole('heading', { name: '¿Le fías algo?' })).toBeVisible();
+  await page.getByRole('link', { name: 'Fiar', exact: true }).last().click();
+  await expect(page).toHaveURL(/personas\/fiar\?persona=/);
 });

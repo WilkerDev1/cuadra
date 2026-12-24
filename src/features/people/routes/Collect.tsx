@@ -60,7 +60,7 @@ function Collect() {
   const theirs = target.debt !== null ? open.filter((d) => d.id === target.debt) : target.contact === null ? [] : open.filter((d) => d.contactId === target.contact && d.side === side);
   if (target.contact === null && target.debt === null) {
     const loose = open.filter((d) => d.contactId === null && d.side === side);
-    if (!open.some((d) => d.side === side)) return <EmptyState message={t(side === 'owed' ? 'contacts.none.owed' : 'contacts.none.owe')} />;
+    if (!open.some((d) => d.side === side)) return <EmptyState kind="clear" message={t(side === 'owed' ? 'contacts.none.owed' : 'contacts.none.owe')} />;
     return (
       <div className="ppl-pick">
         <PersonPick
@@ -72,7 +72,7 @@ function Collect() {
       </div>
     );
   }
-  if (theirs.length === 0) return <EmptyState message={t(mine === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing')} />;
+  if (theirs.length === 0) return <EmptyState kind="clear" message={t(mine === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing')} />;
   return <Debts side={mine} debts={theirs} named={target.contact === null} />;
 }
 

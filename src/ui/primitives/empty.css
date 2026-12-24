@@ -102,6 +102,8 @@
 .ui-leaf__what { display: grid; align-content: center; padding-block: var(--s-1); padding-inline-end: var(--s-3); min-inline-size: 0; overflow-wrap: anywhere; hyphens: auto; }
 .ui-leaf__what small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .ui-leaf__sum { display: grid; align-items: center; justify-items: end; padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--leaf-rule); }
+/* El hueco encoge con su columna antes que salirse */
+.ui-leaf__sum:has(.ui-hole) { grid-template-columns: minmax(0, auto); }
 .ui-leaf--marks .ui-leaf__what::before { content: ""; inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 1px solid var(--leaf-rule); }
 @container leafrows (width < 12rem) { .ui-leaf__row { grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); } }
 /* Con la letra al doble no hay sitio para dos columnas: la cifra va debajo de lo suyo */

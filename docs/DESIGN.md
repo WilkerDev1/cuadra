@@ -298,6 +298,7 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
    - Una pieza lleva a algo que existe en ese espacio: `module` la quita con el módulo apagado, y el orden y las palabras salen de `templateId` (en un negocio se fía y se vende; en una casa se presta y entra).
    - `said` es lo mismo sin invitar («Ningún fijo»). `Start` lo pone solo con los montos escondidos, el aparato prestado o el espacio archivado.
    - El dibujo es del mundo de Cuadra y se hace con lo mismo que lleva la pantalla llena (`LeafRows`, `PaperView`, el calendario). Nada de ilustraciones, consejos ni frases de ánimo.
+   - **Lo que se llena solo** (Resumen, Libros, un informe) no ofrece crear: su hoja en blanco, con sus columnas o sus renglones, y como mucho dos piezas que dicen por dónde entra («Anotar algo», «Traer del banco»). Si solo está en blanco por las fechas, «Ver todas las fechas», y únicamente cuando allí hay algo.
 2. *Con este filtro no hay.* `EmptyState message action`: una línea y lo que se toca para salir, con la palabra exacta («Quitar filtros», «Ver todos»). El filtro sigue a la vista.
 3. *Todo al día.* `EmptyState kind="clear"`: en bosque, con la marca y el subrayado, en el sitio de la pieza protagonista. Debajo, lo siguiente que viene. Solo si de verdad no queda nada: lo pospuesto no cuenta como hecho.
 
