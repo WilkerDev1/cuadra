@@ -45,6 +45,8 @@ export interface WorkspaceSettingsMap {
   'capture.transferTax': 'ask' | 'on' | 'off';
   /** Un lote a medio anotar. Se retoma donde se dejó y se vacía al guardarlo o descartarlo. */
   'capture.draft': CaptureDrafts;
+  /** Columnas de «Anotar varios» que se quieren siempre, además de las de siempre. */
+  'capture.columns': string[];
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
   /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
@@ -118,7 +120,7 @@ export interface CaptureSheetDraft {
   mode: 'all' | 'in' | 'out';
   /** Lo que se repite en todas, por campo. */
   values: Record<Id, string>;
-  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number }>;
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string }>;
   /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
   papers: Array<{ id: string; name: string; text?: string }>;
 }
@@ -228,7 +230,7 @@ const isSheetDraft = (v: unknown): boolean =>
   (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') &&
     isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], 'all', 'in', 'out') && isTexts(v['values']) &&
     Array.isArray(v['rows']) && v['rows'].length <= MAX_DRAFT &&
-    v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line']))) &&
+    v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line'])) && (r['paper'] === undefined || typeof r['paper'] === 'string')) &&
     Array.isArray(v['papers']) && v['papers'].length <= 50 &&
     v['papers'].every((p) => isRecord(p) && typeof p['id'] === 'string' && typeof p['name'] === 'string' && (p['text'] === undefined || typeof p['text'] === 'string')));
 const isDrafts = (v: unknown): v is CaptureDrafts =>
@@ -263,6 +265,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'capture.required': { fallback: [], valid: isStringArray },
   'capture.transferTax': { fallback: 'ask', valid: (v): v is WorkspaceSettingsMap['capture.transferTax'] => v === 'ask' || v === 'on' || v === 'off' },
   'capture.draft': { fallback: {}, valid: isDrafts },
+  'capture.columns': { fallback: [], valid: isStringArray },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
   'reconciliation.accounts': {
