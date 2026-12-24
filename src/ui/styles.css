@@ -8,4 +8,5 @@
 @import './primitives/bar.css';
 @import './primitives/slider.css';
 @import './domain/domain.css';
+@import './domain/pencil.css';
 @import './charts/charts.css';
