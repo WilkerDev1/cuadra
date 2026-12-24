@@ -130,3 +130,10 @@ test('anular números perdidos pregunta antes, diciendo cuáles', async ({ page,
   await expect(ask).toBeHidden();
   await expect(form.getByRole('textbox', { name: 'Primer número' })).toHaveValue('B0100000981');
 });
+
+test('factura nueva: la hoja donde se escribe no se recorta', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/facturas/nueva`);
+  const notes = page.getByRole('textbox', { name: 'Nota al pie de los conceptos' });
+  await notes.scrollIntoViewIfNeeded();
+  await expect(notes).toBeInViewport();
+});
