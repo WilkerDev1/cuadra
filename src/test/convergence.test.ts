@@ -95,6 +95,7 @@ describe('funciones', () => {
     connections: ['contact', 'levelOf', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
     debts: ['restoreEntry'], // la usa deshacer
     fields: ['retireOption'],
+    questions: ['restoreAnswer'], // la usa deshacer
     settings: ['all'],
     transactions: ['createMany'], // los datos de muestra (core/demo)
   };

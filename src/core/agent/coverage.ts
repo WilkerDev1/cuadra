@@ -31,6 +31,7 @@ export const WRITE_TOOLS = [
   'facturar',
   'fijos_y_suscripciones',
   'planificar',
+  // Aún no está en el catálogo: espera a Papeles. Hasta entonces, el estado de cuenta se trae en Traer y en Conciliar.
   'traer_estado_de_cuenta',
   'contar_caja',
   'organizar_libro',
