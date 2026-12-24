@@ -6,13 +6,14 @@ import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
+  Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, CountHead, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker, PersonMark, Piece,
-  Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand, SumBands, Switch, Table,
-  Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Trend, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart,
-  type TableColumn, type TableSort, LinkTile, LinkTiles, Slider, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
+  CategoryMark, categoryLook, DayStrip, YearStrip, IconButton, InfoTip, InOut, Input,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole,
+  PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows,
+  StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant,
+  type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange, River, Road, Steps, Strata, TwoSides,
+  Trend,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -558,6 +559,50 @@ function FaceSheet() {
     </div>
   );
 }
+const PARTS = [
+  { id: 'a', name: 'Supermercado', tint: 'var(--tint-1)', values: [410, 380, 420, 450, 390, 520] },
+  { id: 'b', name: 'Vivienda', tint: 'var(--tint-2)', values: [350, 350, 350, 350, 350, 350] },
+  { id: 'c', name: 'Regalos de Navidad para toda la familia (ejemplo)', tint: 'var(--tint-3)', values: [0, 20, 0, 0, 40, 260] },
+  { id: 'd', name: 'Transporte', tint: 'var(--tint-4)', values: [120, 140, 90, 110, 130, 95] },
+];
+const PART_MONTHS = ['jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const LAST = PART_MONTHS.length - 1;
+
+/** Las cuatro formas de ver de qué está hecha una cifra. */
+function Inside() {
+  const [on, setOn] = useState('dic');
+  const layers = PARTS.map(({ id, tint }) => ({ id, tint }));
+  const row = (i: number) => <ListItem title={PARTS[i]!.name} trailing={<AmountText currency={DOP} minor={PARTS[i]!.values[LAST]! * 1_000} neutral symbol={false} />} onOpen={noop} />;
+  return (
+    <>
+      <Row label="Capas: en qué se fue y cómo cambió" column>
+        <Strata label="Lo que salió, por mes" layers={layers} row={row} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, on: i === LAST, values: PARTS.map((p) => p.values[i]!) }))} />
+      </Row>
+      <Row label="Río: de dónde vino y a dónde fue" column>
+        <River label="De dónde vino y a dónde fue" sourceLabel="Lo que entró" sources={[{ id: 'in', label: 'Entró', value: 1_225 }]} values={PARTS.map((p) => p.values[LAST]!)} layers={layers} row={row} />
+      </Row>
+      <Row label="Dos mitades: lo que entró, y en qué se fue más lo que quedó" column>
+        <TwoSides
+          label="Lo que entró y en qué se fue"
+          sides={[
+            [{ id: 'in', name: 'Ingresos', value: 1_225_000, tint: 'var(--c-in)', amount: <AmountText currency={DOP} minor={1_225_000} neutral symbol={false} size="table" /> }],
+            [
+              ...PARTS.slice(0, 2).map((p) => ({ id: p.id, name: p.name, value: p.values[LAST]! * 1_000, tint: p.tint, amount: <AmountText currency={DOP} minor={p.values[LAST]! * 1_000} neutral symbol={false} size="table" /> })),
+              { id: 'net', name: 'Ganancia', value: 355_000, tint: '', strong: true, amount: <AmountText currency={DOP} minor={355_000} neutral symbol={false} size="table" /> },
+            ],
+          ]}
+        />
+      </Row>
+      <Row label="Pasos: una sola cosa, mes a mes" column>
+        <Steps label="Regalos, por mes" tint="var(--tint-3)" onColumn={setOn} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, value: PARTS[2]!.values[i]!, said: String(PARTS[2]!.values[i]!), full: PARTS[2]!.values[i]!.toLocaleString('en-US', { minimumFractionDigits: 2 }), on: m === on }))} />
+      </Row>
+      <Row label="Camino: cómo se fue juntando, contra el mes anterior" column>
+        <Road label="Lo que salió, día a día" now={[20, 60, 60, 180, 240, 410, 420]} before={[10, 90, 140, 150, 200, 260, 300, 320, 410]} length={9} tick={(i) => (i % 2 === 0 ? String(i + 1) : null)} read={(i) => `Día ${i + 1}`} />
+      </Row>
+    </>
+  );
+}
+
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((label, i) => ({ id: label, label, minor: [0, 90, 70, 40, 0, 210, 60, 180, 260, 110, 190, 150][i]! * 1_000 }));
 
 /** De dónde a dónde, con una y con dos puntas, y los datos de dos en dos. */
@@ -658,6 +703,7 @@ function Lists() {
           <ListItem icon={Lock} title="Bloqueo" control={<Switch label={<span className="visually-hidden">Bloqueo</span>} defaultChecked />} />
           <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText currency={DOP} minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
+          <ListItem stacked wrap title="Compra de pan para reventa — Panadería El Sol (ejemplo)" meta="5.8 veces lo habitual en Otros gastos" trailing={<AmountText currency={DOP} minor={187000} neutral />} control={<Button size="sm" variant="secondary">Está bien</Button>} />
           <ListItem stacked wrap title="Panadería El Sol (ejemplo)" meta="Venció hace 4 días" trailing={<AmountText currency={DOP} minor={435000} neutral />} control={<Button size="sm" variant="secondary">Cobrar</Button>} />
           <ListItem icon={Tag} wrap title="Compra de harina (ejemplo)" meta="Se editó el n.º 12" extra="Motivo: el recibo decía otra cosa" trailingMeta="5:32 p. m." onOpen={noop} />
           <ListItem icon={Layers} title="Se crearon 6 fijos" meta="Luz, Agua y 4 más" trailingMeta="10:00 a. m." expanded={more} onOpen={() => setMore(!more)} />
@@ -713,6 +759,11 @@ function Week() {
   return <DayStrip label="Días con algo" days={DAYS} today={DAYS[1]!.date} first={DAYS[0]!.date} selected={day} onSelect={setDay} />;
 }
 
+const YEAR = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].map((short, i) => {
+  const state = i < 9 ? ('closed' as const) : i === 9 ? ('open' as const) : i === 10 ? ('due' as const) : ('running' as const);
+  return { id: short, short, label: short, state, level: [0.6, 0.55, 0.72, 0.8, 1, 0.9, 0.88, 0.7, 0.64, 0.58, 0.34, 0.75][i]!, ...(state === 'closed' ? { seal: 'seal' as const } : {}), href: '#/_ui' };
+});
+
 /** El monto cambia mientras se arrastra; la raya es donde se está hoy. */
 function Try() {
   const [n, setN] = useState(4);
@@ -761,6 +812,14 @@ function Amounts() {
       </SumBands>
       <Agenda label="Lo que viene" items={WAITING} />
       <Week />
+      <YearStrip year={2026} months={YEAR} note="Cerrado hasta el 30 sept" />
+      <CountHead n={3} label="por contestar" name="Preguntas sin contestar" />
+      <CountHead n={12} label="por revisar" name="Señales por revisar">
+        <Row>
+          <Chip selected onClick={noop}>Todas</Chip>
+          <Chip value="2" onClick={noop}>Dos iguales</Chip>
+        </Row>
+      </CountHead>
       <Try />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
@@ -996,6 +1055,7 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Sello, tipo y cuenta', () => <Marks />],
   ['Filtros', () => <Filters />],
   ['Tabla', () => <LedgerTable />],
+  ['Una cifra por dentro', () => <Inside />],
   ['Gráficas', () => (
     <>
       <Card>

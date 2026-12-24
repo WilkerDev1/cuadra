@@ -8,6 +8,7 @@
     "types": ["vite/client"],
     "jsx": "react-jsx",
     "strict": true,
+    "noImplicitReturns": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,

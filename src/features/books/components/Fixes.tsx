@@ -1,36 +1,27 @@
-import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, Tags } from 'lucide-react';
 import { Link } from 'react-router';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
-import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { BooksCheck, Id, IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, Field } from '../../../ui';
+import { AmountText, Field, TintMark } from '../../../ui';
 import { useCreateAccount, useLink } from '../actions';
 import { booksDefs, useBook } from '../data';
 import { accountsFor, fixesOf, type Fix } from '../model';
 import { looseMovementsHref, openHref } from '../open';
 import { AccountPicker } from './AccountPicker';
 
-/** Lo que falta por clasificar, con el arreglo en el sitio. Al arreglarlo desaparece y sale lo siguiente. */
-export function Fixes({ check, all: every = false }: { check: BooksCheck; /** Sin recortar: la pantalla es de esto. */ all?: boolean }) {
+/** Lo que falta por clasificar, con el arreglo en el sitio. Al arreglarlo desaparece. */
+export function Fixes({ check }: { check: BooksCheck }) {
   const t = useT();
-  const [all, setAll] = useState(every);
-  // Lo primero no es que sea lo único: en el teléfono, uno a la vista y los demás a un toque.
-  const shown = useBreakpoint() === 'compact' ? 1 : 3;
   const fixes = fixesOf(check);
   if (fixes.length === 0) return null;
-  const rest = fixes.length - shown;
   return (
-    <section className="lb-fixes" aria-labelledby="lb-fixes">
-      <h3 id="lb-fixes" className="t-title-md">
-        {t('books.fix.title')}
-        <span className="lb-count num">{fixes.length}</span>
-      </h3>
-      <ul>
-        {(all ? fixes : fixes.slice(0, shown)).map((f) => <FixRow key={f.key} fix={f} asOf={check.asOf} />)}
-      </ul>
-      {all || rest <= 0 ? null : <Button variant="ghost" onClick={() => setAll(true)}>{t('books.fix.more', { n: rest })}</Button>}
+    <section className="lb-issue" aria-labelledby="lb-fixes">
+      <header>
+        <TintMark tint={7} icon={Tags} />
+        <h3 id="lb-fixes">{t('books.fix.title', { n: fixes.length })}</h3>
+      </header>
+      <ul>{fixes.map((f) => <FixRow key={f.key} fix={f} asOf={check.asOf} />)}</ul>
     </section>
   );
 }

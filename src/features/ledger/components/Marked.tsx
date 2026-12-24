@@ -15,7 +15,7 @@ import { useCurrency, useExportSource, useLookups } from '../data';
 import { bulkSearch, type BulkWhat } from '../logic/bulk';
 import type { LedgerItem } from '../logic/days';
 import { netOf, rowItems, selectionOf } from '../logic/select';
-import { useAsks } from './Follow';
+import { useAsks } from '../../../app/data/useAsks';
 
 export interface MarkedInput {
   filter: TxFilter;

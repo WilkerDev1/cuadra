@@ -41,7 +41,7 @@ export function useDraft(ws: Id) {
 
 /** Lo que Preguntas lee por su cuenta. */
 export const reviewDefs = {
-  questions: (ws: Id) => def(['questions.list', ws], ['questions', 'question_items', ...TX_TABLES], (c) => c.questions.list(ws)),
+  questions: (ws: Id) => def(['questions.list', ws, 'all'], ['questions', 'question_items', ...TX_TABLES], (c) => c.questions.list(ws, { state: 'all' })),
   /** Cuánto se ha usado cada opción en el último año: las más usadas van delante. */
   usedOptions: (ws: Id, fieldId: Id | undefined, kind: 'income' | 'expense') =>
     def(['review.usedOptions', ws, fieldId ?? '', kind], TX_TABLES, (c) =>

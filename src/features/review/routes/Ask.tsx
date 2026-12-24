@@ -43,7 +43,10 @@ export function Component() {
   const area = useRef<HTMLTextAreaElement>(null);
   // `isPending` llega un instante tarde: dos Ctrl Enter seguidos dejarían dos preguntas.
   const sending = useRef(false);
-  const ask = useCuadraMutation((c, value: string) => c.questions.ask({ workspaceId: ws, transactionIds: ids, text: value }), { successToast: 'review.ask.done' });
+  const ask = useCuadraMutation((c, value: string) => c.questions.ask({ workspaceId: ws, transactionIds: ids, text: value }), {
+    successToast: 'review.ask.done',
+    undo: (c, q) => c.questions.close([q.id]),
+  });
   const change = (value: string) => {
     setText(value);
     setMissing(false);

@@ -11,13 +11,16 @@ async function exportAs(page: Page, format: string) {
   await chooseItem(page, format);
 }
 
-test('informe: descarga CSV y XLSX con el contenido correcto', async ({ page, colmado }) => {
+test('informe: descarga CSV y XLSX con el contenido correcto', async ({ page, colmado, isMobile }) => {
   await go(page, `/e/${colmado}/informes/resumido`);
   const report = page.getByRole('article', { name: /Informe resumido/ });
-  const cajaRow = report.getByRole('table', { name: 'Estado por cuenta' }).getByRole('row').filter({ has: page.getByRole('cell', { name: 'Caja', exact: true }) });
+  // En el teléfono la hoja va en renglones: el nombre con su saldo final al lado.
+  const cajaRow = isMobile
+    ? report.getByRole('list', { name: 'Estado por cuenta' }).getByRole('listitem').filter({ hasText: /^Caja/ })
+    : report.getByRole('table', { name: 'Estado por cuenta' }).getByRole('row').filter({ has: page.getByRole('cell', { name: 'Caja', exact: true }) });
   await expect(cajaRow).toContainText(/\d\.\d{2}/);
-  const cells = await cajaRow.getByRole('cell').allInnerTexts();
-  const finalMinor = minorOf(cells.at(-1) ?? '');
+  const finalText = isMobile ? await cajaRow.locator('> span').nth(1).innerText() : (await cajaRow.getByRole('cell').allInnerTexts()).at(-1);
+  const finalMinor = minorOf(finalText ?? '');
   const finalDecimal = (finalMinor / 100).toFixed(2);
 
   // CSV: BOM, cabeceras y el saldo final de Caja en decimal canónico.

@@ -30,7 +30,7 @@ test('toda fila de una lista se anuncia como su elemento, sin repetirse ni queda
   for (const route of ROUTES) {
     await go(page, `/e/${colmado}${route}`);
     const main = page.getByRole('main');
-    await expect(main.locator('.ui-row-swipe, .ui-piece, .ui-starts, [role="list"], table').filter({ visible: true }).first()).toBeVisible();
+    await expect(main.locator('.ui-row-swipe, .ui-piece, .ui-starts, [role="list"], ul, table').filter({ visible: true }).first()).toBeVisible();
     expect(await wrong(page), route).toEqual([]);
   }
 });

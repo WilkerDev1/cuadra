@@ -106,3 +106,34 @@ export function spreadMarks<T extends { x: number; weight: number }>(marks: read
   for (const m of [...marks].sort((a, b) => b.weight - a.weight)) if (kept.length < max && kept.every((k) => Math.abs(k.x - m.x) >= gap)) kept.push(m);
   return kept.sort((a, b) => a.x - b.x);
 }
+
+// ── Cintas: lo que va de una columna a su renglón ───────────────────────────────────────
+
+/** Una franja entre dos orillas, con la misma suavidad en las dos: de `x1` a `x2`, centro y grueso en cada una. */
+export function ribbonPath(x1: number, y1: number, h1: number, x2: number, y2: number, h2: number): string {
+  const m = (x1 + x2) / 2;
+  const [a, b, c, d] = [y1 - h1 / 2, y1 + h1 / 2, y2 - h2 / 2, y2 + h2 / 2].map((n) => Math.round(n * 10) / 10);
+  return `M${x1} ${a}C${m} ${a} ${m} ${c} ${x2} ${c}L${x2} ${d}C${m} ${d} ${m} ${b} ${x1} ${b}Z`;
+}
+
+/** Dónde va cada renglón para quedar lo más cerca posible de lo suyo sin pisar a otro ni salirse. `wanted`: de arriba abajo. Devuelve centros. */
+export function settleRows(wanted: readonly number[], row: number, height: number): number[] {
+  const out: number[] = [];
+  wanted.forEach((y, i) => out.push(Math.max(y, i === 0 ? row / 2 : out[i - 1]! + row)));
+  let floor = height - row / 2;
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (out[i]! <= floor) break;
+    out[i] = floor;
+    floor -= row;
+  }
+  return out;
+}
+
+/** El grueso con que llega cada cinta a su renglón: el suyo, sin tocar la de al lado. */
+export function landing(centers: readonly number[], thick: readonly number[], height: number, gap = 4): number[] {
+  return centers.map((c, i) => {
+    const up = i === 0 ? c : (c - centers[i - 1]!) / 2 - gap / 2;
+    const down = i === centers.length - 1 ? height - c : (centers[i + 1]! - c) / 2 - gap / 2;
+    return Math.max(2, Math.min(thick[i]!, up * 2, down * 2));
+  });
+}

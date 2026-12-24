@@ -441,6 +441,7 @@
 .shell:has(> .inspector > .inspector__rest) { --inspector-w: 26rem; }
 @container page (width >= 105rem) { .shell:has(> .inspector > .inspector__rest) { --inspector-w: 32rem; } }
 .inspector__rest[hidden] { display: none; }
+.inspector__panel.inspector__rest--fit { block-size: auto; max-block-size: 100%; }
 .inspector__panel {
   display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden;
   --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low));

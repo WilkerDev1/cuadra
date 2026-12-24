@@ -1,18 +1,17 @@
 // /e/:wsId/informes/:id  (resumido | detallado | id de una vista guardada). DESIGN 10.12.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ChevronLeft, SlidersHorizontal } from 'lucide-react';
+import { ChevronLeft, Save, SlidersHorizontal } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
+import { ExportButton } from '../../../app/data/ExportButton';
 import { useAccounts, useFields, useViews, useWorkspaceId } from '../../../app/data/hooks';
-import { fileStem } from '../../../app/data/download';
 import { queryDefs } from '../../../app/data/queryDefs';
-import { exportTranslate } from '../../../app/data/sheets';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useGo } from '../../../app/registry/navigation';
-import { isDomainError, reportToSheets } from '../../../core';
+import { isDomainError } from '../../../core';
 import type { ReportRecipe } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, Dialog, EmptyState, Field, Input, Sheet, Skeleton } from '../../../ui';
@@ -30,8 +29,9 @@ import {
   sameConfig,
   type ReportConfig,
 } from '../model';
-import { ReportPaper, documentTitle, paperZoom, isEmptyReport } from '../ReportPaper';
-import { useReportDoc } from '../useReport';
+import { ReportPaper, documentTitle, paperZoom, isEmptyReport, PAPER_MIN_FIT_PX } from '../ReportPaper';
+import { Given } from '../Cover';
+import { useDelivery, useReportDoc } from '../useReport';
 import '../reports.css';
 
 
@@ -48,8 +48,10 @@ export function Component() {
   const fields = useFields();
   const [configOpen, setConfigOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+  const wide = atLeast(useBreakpoint(), 'wide');
   const stageRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<number | null>(null);
+  const [narrow, setNarrow] = useState(false);
 
   // En tableta la hoja es una Carta a escala, no una tabla apilada: se mide el escenario y se reduce.
   useEffect(() => {
@@ -60,6 +62,7 @@ export function Component() {
       const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       setZoom(paperZoom(inner, rootPx));
+      setNarrow(inner < PAPER_MIN_FIT_PX);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -98,8 +101,7 @@ export function Component() {
   };
 
   const title = doc === undefined ? t(config?.form === 'detailed' ? 'docTitle.detailed' : 'docTitle.summary') : documentTitle(t, doc);
-  const heading = view === undefined ? title : view.name;
-  const stem = doc === undefined ? t('file.base') : fileStem(heading, doc.meta.workspaceName, doc.meta.period.label);
+  const { heading, stem, source, delivered } = useDelivery(doc, view?.name);
 
   // El PDF que sale de «Guardar como PDF» toma su nombre del título del documento.
   useEffect(() => {
@@ -128,12 +130,6 @@ export function Component() {
     { successToast: (v) => ({ key: 'reports.cfg.updated', params: { name: v.name } }) },
   );
 
-  const source: ExportSource = {
-    name: stem,
-    sheets: async () => (doc === undefined ? [] : reportToSheets(doc, exportTranslate(tAll))),
-    printable: doc === undefined ? null : <ReportPaper doc={doc} title={heading} kindLine={view === undefined ? undefined : title} />,
-  };
-
   const listPath = `/e/${wsId}/informes`;
 
   if (!preset && views.isSuccess && view === undefined) {
@@ -152,36 +148,42 @@ export function Component() {
   }
 
   const form =
-    config === null ? null : (
-      <ConfigForm
-        config={config}
-        onChange={change}
-        accounts={accounts.data ?? []}
-        fields={fields.data ?? []}
-        onSaveAs={() => setSaveOpen(true)}
-        onUpdate={dirty && view !== undefined && recipe !== null ? () => update.mutate({ id: view.id, recipe: recipeForSave(config as ReportConfig, recipe, view.recipe) }) : undefined}
-        updating={update.isPending}
-      />
-    );
+    config === null ? null : <ConfigForm config={config} onChange={change} accounts={accounts.data ?? []} fields={fields.data ?? []} groupedBy={doc?.byField.map((b) => b.field.id) ?? []} />;
+  const keep = (
+    <div className="rep-keep">
+      {dirty && view !== undefined && recipe !== null && config !== null ? (
+        <Button variant="secondary" icon={Save} loading={update.isPending} onClick={() => update.mutate({ id: view.id, recipe: recipeForSave(config, recipe, view.recipe) })}>
+          {t('cfg.update')}
+        </Button>
+      ) : null}
+      <Button variant="ghost" {...(dirty ? {} : { icon: Save })} onClick={() => { setConfigOpen(false); setSaveOpen(true); }}>
+        {t('cfg.save')}
+      </Button>
+    </div>
+  );
+  const back = (
+    <Link to={listPath} className="rep-back" viewTransition>
+      <ChevronLeft aria-hidden="true" />
+      {t('back')}
+    </Link>
+  );
 
   return (
     <div className="rep-wrap">
-      <div className="rep">
-        <div className="rep-chrome">
-          <Link to={listPath} className="rep-back">
-            <ChevronLeft aria-hidden="true" />
-            {t('back')}
-          </Link>
-          <div className="rep-actions">
-            <ExportButton source={source} variant="filled" disabled={doc === undefined} />
-            <Button variant="ghost" icon={SlidersHorizontal} className="rep-configure" onClick={() => setConfigOpen(true)}>
-              {t('configure')}
-            </Button>
+      <div className="rep" data-wide={wide || undefined}>
+        <aside className="rep-side" aria-label={t('configure.title')}>
+          {back}
+          {wide ? form : null}
+          <div className="rep-side__out">
+            <ExportButton source={source} variant="filled" disabled={doc === undefined} {...(wide ? { size: 'lg' as const } : {})} />
+            {wide ? null : (
+              <Button variant="secondary" icon={SlidersHorizontal} onClick={() => setConfigOpen(true)}>
+                {t('configure')}
+              </Button>
+            )}
           </div>
-        </div>
-
-        <aside className="rep-config" aria-label={t('configure.title')}>
-          {form}
+          {delivered === undefined ? null : <Given paper={delivered} />}
+          {wide ? keep : null}
         </aside>
 
         <div className="rep-stage" ref={stageRef} aria-busy={report.isFetching}>
@@ -200,7 +202,7 @@ export function Component() {
             <Skeleton label={t('loading')} rows={6} />
           ) : (
             <>
-              <ReportPaper doc={doc} title={heading} kindLine={view === undefined ? undefined : title} zoom={zoom} />
+              <ReportPaper doc={doc} title={heading} kindLine={view === undefined ? undefined : title} zoom={zoom} narrow={narrow} />
               {elsewhere ? (
                 <Button className="rep-all" onClick={() => change({ ...config, period: { preset: 'all' } })}>
                   {t('doc.empty.all')}
@@ -211,19 +213,16 @@ export function Component() {
         </div>
       </div>
 
-      <Sheet
-        open={configOpen}
-        onClose={() => setConfigOpen(false)}
-        title={t('configure.title')}
-        height="tall"
-        footer={
-          <Button variant="secondary" onClick={() => setConfigOpen(false)}>
-            {t('configure.done')}
-          </Button>
-        }
-      >
-        {configOpen ? form : null}
-      </Sheet>
+      {wide ? null : (
+        <Sheet open={configOpen} onClose={() => setConfigOpen(false)} title={t('configure.title')} height="auto">
+          {configOpen ? (
+            <>
+              {form}
+              {keep}
+            </>
+          ) : null}
+        </Sheet>
+      )}
 
       <SaveDialog
         open={saveOpen}

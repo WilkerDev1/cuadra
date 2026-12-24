@@ -5,7 +5,7 @@ import type { Clock, Field, GroupBy, PeriodUnit, SummaryGroup, TxFilter } from '
 import { movementsHref as sharedMovementsHref } from '../../../app/data/txFilterUrl';
 import type { Measure } from './state';
 
-type Flows = Pick<SummaryGroup, 'inMinor' | 'outMinor' | 'netMinor' | 'count'>;
+export type Flows = Pick<SummaryGroup, 'inMinor' | 'outMinor' | 'netMinor' | 'count'>;
 
 export function measureOf(g: Flows, m: Measure): number {
   switch (m) {
@@ -64,7 +64,7 @@ export function buildPoints(groups: readonly SummaryGroup[], measure: Measure, p
 }
 
 /** Suma de los grupos (I-13: coincide con los totales del filtro). */
-export function sumGroups(groups: readonly SummaryGroup[]): Flows {
+export function sumGroups(groups: readonly Flows[]): Flows {
   let inMinor = 0;
   let outMinor = 0;
   let count = 0;
@@ -89,63 +89,10 @@ export function change(cur: number, prev: number): { diff: number; ratio: number
   return { diff: cur - prev, ratio: prev === 0 ? null : (cur - prev) / Math.abs(prev) };
 }
 
-// ── Escalas ──────────────────────────────────────────────────────────────────────────
-
-/** Tope «bonito» ≥ v (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 u 8 por potencia de 10): ajustado para que las barras
- *  usen la altura sin que el rótulo del eje quede raro. */
-export function niceCeil(v: number): number {
-  if (v <= 0) return 0;
-  const exp = Math.floor(Math.log10(v));
-  const base = 10 ** exp;
-  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
-    const c = Math.round(m * base * 1000) / 1000;
-    if (c >= v) return c;
-  }
-  return 10 * base;
-}
-
-/** Rótulo de eje con signo menos tipográfico (U+2212), nunca guion. */
-export function axisLabel(v: number, format: (abs: number) => string): string {
-  return v < 0 ? `\u2212${format(-v)}` : format(v);
-}
-
-export interface Domain {
-  lo: number;
-  hi: number;
-}
-
-/** Dominio que siempre contiene el cero; con negativos, el cero queda dentro. */
-export function domainOf(values: readonly number[]): Domain {
-  const max = Math.max(0, ...values);
-  const min = Math.min(0, ...values);
-  const hi = niceCeil(max);
-  const lo = min < 0 ? -niceCeil(-min) : 0;
-  return hi === lo ? { lo: 0, hi: 1 } : { lo, hi };
-}
-
-/** Barra de `a` a `b` como porcentajes desde el inicio del eje (arriba en vertical, izquierda en horizontal). */
-export function span(d: Domain, a: number, b: number, vertical: boolean): { start: number; size: number } {
-  const range = d.hi - d.lo;
-  const pos = (v: number) => (vertical ? (d.hi - v) / range : (v - d.lo) / range) * 100;
-  const p1 = pos(a);
-  const p2 = pos(b);
-  return { start: Math.min(p1, p2), size: Math.abs(p2 - p1) };
-}
-
-/** Posición del valor en porcentaje (0 = inicio del eje). */
-export function at(d: Domain, v: number, vertical: boolean): number {
-  return span(d, v, v, vertical).start;
-}
-
-/** Saldo acumulado del neto de cada grupo (línea de la Escalera). */
+/** Lo que se iba juntando en cada paso. */
 export function cumulative(values: readonly number[]): number[] {
   let acc = 0;
   return values.map((v) => (acc += v));
-}
-
-/** Cada cuántos se rotula el eje para que quepan como mucho `max` etiquetas. */
-export function labelStep(n: number, max: number): number {
-  return n <= max ? 1 : Math.ceil(n / max);
 }
 
 // ── Etiquetas cortas de periodo ──────────────────────────────────────────────────────

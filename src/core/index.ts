@@ -557,7 +557,7 @@ export type {
 } from './services/budgets';
 export type { BulkChangeResult, BulkMove, BulkMoveInput, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
-export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type { ClosingMonth, ClosingMonthState, ClosingPreview, ClosingsService, ClosingSuggestion, ClosingYear } from './services/closings';
 export type {
   DebtChargeInput,
   DebtDetail,
@@ -669,7 +669,7 @@ export { conceptOf, entryTypes, isComplete, statementTable } from './importing/t
 export { alikeFields, canBring, decide, DOUBT_ISSUES, doubtsOf, equalRows, newOptionsOf, startReview, valueOf } from './importing/review';
 export type { Decision, Doubt, Review, RowChange, RowValue } from './importing/review';
 export { wasCancelled, type PaceOptions, type Progress } from './pace';
-export type { IntegrityService, VerifyOptions } from './services/integrity';
+export type { IntegrityService, IssuedPaper, VerifyOptions } from './services/integrity';
 export type {
   DashboardBreakdownGroup,
   DashboardData,

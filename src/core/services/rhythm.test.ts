@@ -106,6 +106,15 @@ describe('en qué', () => {
       [null, 0, 50_00, 1],
     ]);
   });
+  it('mes a mes y, dentro, por categoría: el mes suma sus partes', async () => {
+    await add('expense', 200_00, '2026-05-30', 'Comida');
+    await add('expense', 70_00, '2026-06-02', 'Comida');
+    await add('expense', 30_00, '2026-06-03', 'Casa');
+    await add('expense', 999_00, '2026-06-20', 'Casa'); // todavía no ha salido
+    const months = await h.cuadra.rhythm.split(ws, { filter: { period: { from: '2026-05-01', to: '2026-06-30' } }, groupBy: { by: 'period', unit: 'month' }, split: { by: 'field', fieldId: category.id } });
+    expect(months.map((m) => [m.key, m.outMinor])).toEqual([['2026-05', 200_00], ['2026-06', 100_00]]);
+    expect(months[1]?.split?.filter((g) => g.count > 0).map((g) => [g.key, g.outMinor])).toEqual([[option('Comida'), 70_00], [option('Casa'), 30_00]]);
+  });
   it('un espacio que no existe se dice', async () => {
     await expect(h.cuadra.rhythm.split('no-existe', { filter: JUNE, groupBy: { by: 'account' } })).rejects.toThrow();
   });

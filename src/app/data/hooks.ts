@@ -95,6 +95,11 @@ export function useSpaceProfile(id?: Id): SpaceProfile {
   return useMemo(() => data ?? (known === undefined ? DEFAULT_PROFILE : { ...DEFAULT_PROFILE, ...known }), [data, known]);
 }
 
+/** ¿Ya se leyó? Hasta entonces `useSpaceProfile` da lo de serie o lo de la última vez: vale para pintar el marco, no para ordenarlo. */
+export function useSpaceProfileReady(id: Id): boolean {
+  return useCuadraQuery(queryDefs.spaceProfile(id)).data !== undefined;
+}
+
 /** El reloj del espacio: hoy, y cuándo empiezan su mes y su semana. Con él, «este mes» es el mismo que suma el núcleo. */
 export function useSpaceClock(id?: Id): SpaceClock {
   const today = useToday();
