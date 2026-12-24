@@ -167,6 +167,8 @@ Los iconos salen de `src-tauri/icons/android-src/`: `pnpm tauri icon src-tauri/i
 
 Lo publicado no se toca: las migraciones de una versión que ya salió no se cambian, solo se añaden otras.
 
+El dmg vale para los dos tipos de Mac: Tauri une las dos versiones de la ventana, y `scripts/ayudante-universal.mjs`, las del ayudante.
+
 Para compilar los instaladores sin etiqueta ni release, sube la rama como `ensayo/lo-que-sea`: quedan en la propia ejecución, en Actions.
 
 ### Firma
