@@ -52,6 +52,7 @@ export function CheckList({ checks, card = false, label }: { checks: readonly Ch
                 </>
               }
               trailing={<AmountText minor={owed ? -c.amountMinor : c.amountMinor} currency={currency} neutral />}
+              wrap
               {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
             />
           </div>
