@@ -50,7 +50,7 @@ jobs:
           # La más vieja disponible: un binario enlazado con una glibc nueva no arranca en distribuciones anteriores.
           - { nombre: linux, runner: ubuntu-22.04, args: '--bundles deb,rpm,appimage' }
           - { nombre: windows, runner: windows-latest, args: '--bundles nsis' }
-          - { nombre: macos, runner: macos-latest, args: '--bundles dmg --target universal-apple-darwin' }
+          - { nombre: macos, runner: macos-15-intel, args: '--bundles dmg --target universal-apple-darwin' }
     runs-on: ${{ matrix.runner }}
     env:
       # Firma «ad hoc»: no identifica a nadie, pero sin ella macOS se niega a abrir la app en Apple Silicon.
@@ -83,9 +83,12 @@ jobs:
       - name: Las dos arquitecturas, en la ventana y en el ayudante
         if: runner.os == 'macOS'
         run: |
-          cd src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app/Contents/MacOS
-          ls -l
-          for bin in cuadra cuadra-app; do lipo "$bin" -verify_arch arm64 x86_64; done
+          # Se mira el dmg, que es lo que se descarga: Tauri borra la .app suelta al terminar de armarlo.
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          ls -l "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS
+          for bin in cuadra cuadra-app; do lipo "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS/"$bin" -verify_arch arm64 x86_64; done
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP"/dmg/*.app
+          hdiutil detach "$RUNNER_TEMP/dmg"
       # Después de compilar: generate_context! necesita dist/.
       - name: Pruebas de Rust
         run: cargo test --locked
