@@ -1,7 +1,7 @@
 // Filtros y vistas guardadas, panel → movimientos y Resumen por categoría: las cifras cuadran entre pantallas.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
-import { choose, chooseItem } from './helpers';
+import { choose, chooseItem, titleMenu } from './helpers';
 
 /** Todas las cifras visibles de un texto, en orden. */
 function amounts(text: string): number[] {
@@ -19,7 +19,7 @@ async function filterTotals(page: Page) {
   return { inMinor: Math.abs(inMinor), outMinor: Math.abs(outMinor), count };
 }
 
-test('filtro y vista guardada', async ({ page, colmado }) => {
+test('filtro y vista guardada', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const all = await filterTotals(page);
   await page.getByRole('button', { name: 'Filtros', exact: true }).click();
@@ -41,7 +41,7 @@ test('filtro y vista guardada', async ({ page, colmado }) => {
   await expect(save).toBeHidden();
 
   // Las vistas están en el título, que lleva el nombre de la puesta.
-  const title = (name: string) => page.getByRole('main').getByRole('heading', { level: 1 }).getByRole('button', { name, exact: true });
+  const title = (name: string) => titleMenu(page, mobile).getByRole('button', { name, exact: true });
   await title('Luz E2E').click();
   await chooseItem(page, 'Todos los movimientos');
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(all.outMinor);

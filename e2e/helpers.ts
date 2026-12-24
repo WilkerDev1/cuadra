@@ -142,3 +142,8 @@ export async function expectBalance(page: Page, ws: string, name: string, expect
   const chip = accountChip(page, name);
   await expect.poll(async () => minorOf(await chip.innerText()), { timeout: 20_000 }).toBe(expected);
 }
+
+/** Donde se lee el nombre de la pantalla cuando es un menú: en el teléfono lo pinta el marco; en ancho, su cabecera. */
+export function titleMenu(page: Page, mobile: boolean): Locator {
+  return mobile ? page.getByRole('banner') : page.getByRole('main').getByRole('heading', { level: 1 });
+}
