@@ -1,7 +1,9 @@
 // Fiar y cobrar (RECORRIDOS R2), y la factura de principio a fin (R6), a 390 y a 1440.
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
+import readXlsxFile from 'read-excel-file/node';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { keypad, sheet } from './helpers';
+import { chooseItem, keypad, sheet } from './helpers';
 
 /** Escribe el monto donde toque, en el teclado propio del móvil o en el campo, y lo guarda. */
 async function put(page: Page, mobile: boolean, form: Locator, value: string, button: string) {
@@ -47,6 +49,94 @@ test('fiar en tres toques, cobrar una parte y deshacerlo', async ({ page, colmad
   await toast.getByRole('button', { name: 'Deshacer' }).click();
   await open();
   await expect.poll(() => owed(page)).toBe(before + 35_000);
+});
+
+test('tocar lo que te deben, o una parte, deja las filas que suman esa cifra', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/personas`);
+  const main = page.getByRole('main');
+  const rows = main.locator('[data-row]');
+  const sums = async () => {
+    const texts = await rows.locator('.ui-row__trail').allInnerTexts();
+    return texts.reduce((n, x) => n + minorOf(x), 0);
+  };
+  await expect(rows.filter({ hasText: 'Doña Carmen' })).toBeVisible();
+  const all = await rows.count();
+
+  const owed = main.getByRole('region', { name: 'Te deben' });
+  const figure = owed.getByRole('button', { name: /^Te deben/ });
+  await figure.click();
+  await expect(figure).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.filter({ hasText: 'Distribuidora' })).toHaveCount(0);
+  expect(await sums()).toBe(minorOf(await figure.innerText()));
+
+  const late = owed.getByRole('button', { name: /^Vencido/ });
+  await late.click();
+  await expect(rows).toHaveCount(1);
+  expect(await sums()).toBe(minorOf(await late.innerText()));
+  // Está en la dirección: recargar no lo pierde. Otra vez, lo quita.
+  await page.reload();
+  await expect(rows).toHaveCount(1);
+  await late.click();
+  await expect(rows).toHaveCount(all);
+});
+
+test('lo que toca ocupa el sitio de la ficha hasta que se elige a alguien, y vuelve al cerrarla', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/personas`);
+  const rest = page.getByRole('heading', { name: 'Lo que toca' });
+  // En el teléfono no hay sitio al lado: la lista ya empieza por lo que urge.
+  if (mobile) await expect(page.locator('main [data-row]').first()).toContainText('Venció');
+  else await expect(rest).toBeVisible();
+
+  const link = page.getByRole('main').getByRole('link', { name: /Doña Carmen/ }).first();
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.ui-detail').getByRole('heading', { name: 'Doña Carmen' })).toBeVisible();
+  await expect(rest).toBeHidden();
+  await page.getByRole('button', { name: mobile ? 'Cerrar' : 'Cerrar detalle', exact: true }).click();
+  await expect(page.locator('.ui-detail')).toHaveCount(0);
+  await expect(link).toBeFocused();
+  if (!mobile) await expect(rest).toBeVisible();
+});
+
+test('la tabla de todos se ordena por una columna y se exporta', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/personas`);
+  await page.getByRole('button', { name: 'Ver como tabla' }).click();
+  const table = page.getByRole('table', { name: 'Personas' });
+  await expect(table.getByRole('row').filter({ hasText: 'Doña Carmen' })).toBeVisible();
+  // Las deudas de nadie también suman.
+  await expect(table.getByRole('row').filter({ hasText: 'Deudas sin persona' })).toHaveCount(1);
+  if (!mobile) {
+    const head = table.getByRole('columnheader', { name: 'Persona' });
+    const first = table.locator('tbody tr').first();
+    await head.getByRole('button').click();
+    await expect(head).toHaveAttribute('aria-sort', 'ascending');
+    await expect(first).toContainText('Almacenes del Norte');
+    await head.getByRole('button').click();
+    await expect(first).toContainText('Yuleisy');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exportar a Excel', exact: true }).click()]);
+    expect(file.suggestedFilename()).toMatch(/^Personas-.*\.xlsx$/);
+    // Lo que se entrega suma lo que dice la pantalla.
+    const [head0, ...rows] = (await readXlsxFile(await readFile((await file.path()) ?? ''))).flatMap((s) => s.data);
+    const at = head0!.indexOf('Te debe');
+    const total = rows.reduce((n, r) => n + Math.round(Number(r[at] ?? 0) * 100), 0);
+    expect(total).toBe(minorOf(await table.locator('tfoot td[data-label="Te debe"]').innerText()));
+  }
+  await page.getByRole('button', { name: 'Ver como lista' }).click();
+  await expect(table).toHaveCount(0);
+});
+
+test('lo que falta de alguien se añade desde una sola línea', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/personas`);
+  await page.getByRole('main').getByRole('link', { name: /Doña Carmen/ }).first().click();
+  const card = page.locator('.ui-detail');
+  await card.getByRole('button', { name: 'Añadir teléfono, cédula o correo' }).click();
+  await chooseItem(page, 'Teléfono');
+  // Sale abierto y con el foco: se escribe sin tocar nada más.
+  await expect(card.getByRole('textbox', { name: 'Teléfono' })).toBeFocused();
+  await page.keyboard.type('809 555 0134');
+  await page.keyboard.press('Enter');
+  await expect(card.getByText(/809.*555.*0134/)).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Añadir cédula, correo o días para pagar' })).toBeVisible();
 });
 
 test('con la hoja de cobrar abierta, pedir cobrarle a otro cambia a quién se le cobra', async ({ page, colmado, mobile }) => {
