@@ -1,0 +1,548 @@
+// El buscador: cualquier cosa del libro, dicha como la dice la gente. Lo usan la pantalla y quien consulte desde fuera;
+// no sabe de React ni de cómo se pintan las cosas: devuelve qué son y sus cifras.
+//
+// Los movimientos se buscan con el mismo predicado que la lista (sql/text-filter.ts), así que el número de «ver todos»
+// es el de la lista. Lo demás se busca primero por sus nombres y solo entonces se calculan las cifras de lo que se
+// enseña, con las funciones de siempre.
+import { matchesContact, type Searchable } from '../contacts';
+import { addDays } from '../dates';
+import { Money } from '../money';
+import type { SqlExecutor } from '../ports';
+import { readQuery, withoutPiece, type QueryPiece } from '../search/read';
+import { compileFilter } from '../sql/filter';
+import { normalizeSearch } from '../text';
+import type { InvoiceState } from '../invoice-math';
+import type { AccountType, ContactKind, DebtSide, Direction, Id, InvoiceKind, IsoDate, Minor, TxFilter, TxKind } from '../types';
+import type { CoreDeps } from '../uow';
+import { readTx } from '../uow';
+import { spaceMoney } from './balances';
+import { duesOf, loadDebtStatus, loadLedgers } from './debt-store';
+import { loadGoals } from './goals';
+import { listInvoices } from './invoices';
+import { loadSchedules } from './schedule-store';
+
+/** A igualdad de coincidencia, en este orden. */
+export const SEARCH_KINDS = ['transaction', 'contact', 'account', 'invoice', 'debt', 'san', 'goal', 'schedule', 'category', 'report', 'reconciliation'] as const;
+export type SearchKind = (typeof SEARCH_KINDS)[number];
+
+interface Base {
+  id: Id;
+  /** Su nombre; en un movimiento, lo que dice (puede estar vacío). */
+  title: string;
+  /** El día que la sitúa (del movimiento, de emisión, de vencimiento), si lo tiene. */
+  date: IsoDate | null;
+  /** Su cifra: monto, saldo o lo que falta. */
+  amountMinor: Minor | null;
+  state: 'active' | 'voided' | 'archived';
+}
+
+export type SearchHit = Base &
+  (
+    | { kind: 'transaction'; txKind: TxKind; direction: Direction; account: string; counterAccount: string | null; category: string | null }
+    /** `since`: desde cuándo está lo que falta del lado que se dice (el que debe; si no, al que se le debe). */
+    | { kind: 'contact'; owedMinor: Minor; oweMinor: Minor; since: IsoDate | null; contactKind: ContactKind | null }
+    | { kind: 'account'; accountType: AccountType }
+    | { kind: 'invoice'; docKind: InvoiceKind; number: number | null; contact: string | null; invoiceState: InvoiceState; pendingMinor: Minor }
+    | { kind: 'debt'; side: DebtSide; overdueMinor: Minor; settled: boolean }
+    | { kind: 'schedule'; txKind: TxKind; subscription: boolean; account: string }
+    | { kind: 'goal' }
+    | { kind: 'san' }
+    | { kind: 'category'; fieldId: Id; field: string }
+    | { kind: 'report'; view: 'filter' | 'summary' | 'report' }
+    | { kind: 'reconciliation'; account: string }
+  );
+
+export interface SearchGroup {
+  kind: SearchKind;
+  /** Todos los que coinciden, no solo los de `hits`. En movimientos, los que contará la lista. */
+  total: number;
+  hits: SearchHit[];
+}
+
+export interface SearchInput {
+  text: string;
+  /** Solo de una clase, con más resultados. */
+  only?: SearchKind;
+  /** Las de módulos apagados o sin pantalla. */
+  skip?: readonly SearchKind[];
+}
+
+export interface SearchResults {
+  text: string;
+  pieces: QueryPiece[];
+  /** La cosa que se llama exactamente así; no se repite en su grupo. */
+  best: SearchHit | null;
+  /** La de mejor coincidencia primero. */
+  groups: SearchGroup[];
+  /** Con todo no hay nada: lo mismo sin el trozo que sobra. */
+  without: { piece: QueryPiece; text: string; total: number } | null;
+  /** Lo escrito se lee como un movimiento. */
+  capture: string | null;
+}
+
+export interface SearchRef {
+  kind: SearchKind;
+  id: Id;
+}
+
+export interface SearchService {
+  find(workspaceId: Id, input: SearchInput): Promise<SearchResults>;
+  /** Unas cosas por su id, como están ahora y en ese orden. Lo que ya no está no sale. */
+  lookup(workspaceId: Id, refs: readonly SearchRef[]): Promise<SearchHit[]>;
+  /** Las personas y las cuentas que más se mueven en los últimos tres meses. */
+  frequent(workspaceId: Id): Promise<SearchHit[]>;
+}
+
+export const SEARCH_LIMIT = 8;
+export const SEARCH_LIMIT_ONE = 50;
+
+/** El filtro de la lista que enseña los movimientos de una búsqueda. */
+export const searchFilter = (text: string): TxFilter => ({ period: { preset: 'all' }, text });
+
+/** Cómo se dice de cada clase, para que «factura 12» o «deuda Juana» la encuentren. */
+const SAID: Record<Exclude<SearchKind, 'transaction'>, string> = {
+  contact: 'persona', account: 'cuenta', invoice: 'factura', debt: 'deuda', schedule: 'fijo', goal: 'apartado', san: 'san', category: 'categoria', report: 'vista informe', reconciliation: 'conciliacion',
+};
+
+/** Una cosa con nombre, antes de calcular sus cifras. */
+interface Named {
+  kind: Exclude<SearchKind, 'transaction'>;
+  id: Id;
+  title: string;
+  /** Lo demás por lo que se la encuentra. */
+  also: string;
+  date: IsoDate | null;
+  /** Montos por los que se la encuentra («factura de 2,150»). */
+  amounts: readonly Minor[];
+  state: Base['state'];
+  /** Los números que la identifican (número de factura, NCF, RNC): dicho entero o por el final, es ella. */
+  codes?: readonly string[];
+  /** Una persona se encuentra además como en Personas (documento y teléfono, con guiones o sin ellos). */
+  person?: Searchable;
+  /** Lo que la completa: con las cifras de ahora. */
+  finish(tx: SqlExecutor): Promise<SearchHit> | SearchHit;
+}
+
+interface Scope {
+  workspaceId: Id;
+  today: IsoDate;
+  minorDigits: number;
+}
+
+export function createSearchService(deps: CoreDeps): SearchService {
+  const { clock } = deps;
+
+  const scopeOf = async (tx: SqlExecutor, workspaceId: Id): Promise<Scope> => {
+    const row = await tx.get<{ minor_digits: number }>('SELECT minor_digits FROM workspaces WHERE id = :ws', { ws: workspaceId });
+    return { workspaceId, today: clock.today(), minorDigits: Number(row?.minor_digits ?? 2) };
+  };
+
+  // ── Movimientos ────────────────────────────────────────────────────────────────────
+
+  const TX_COLUMNS = `t.id, t.date, t.kind, t.direction, t.amount_minor, t.description, t.status, t.transfer_group_id, a.name AS account,
+    (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.transfer_group_id = t.transfer_group_id AND o.direction <> t.direction) AS other,
+    (SELECT COALESCE(w.label, o.label) FROM transaction_field_values v JOIN fields f ON f.id = v.field_id JOIN field_options o ON o.id = v.value_option_id
+       LEFT JOIN field_options w ON w.id = o.merged_into_id WHERE v.transaction_id = t.id AND f.role = 'category' LIMIT 1) AS category`;
+
+  type TxRow = {
+    id: Id; date: IsoDate; kind: TxKind; direction: Direction; amount_minor: number; description: string; status: 'active' | 'voided';
+    transfer_group_id: Id | null; account: string; other: string | null; category: string | null;
+  };
+
+  const txHit = (r: TxRow): SearchHit => ({
+    kind: 'transaction', id: r.id, title: r.description, date: r.date, amountMinor: Number(r.amount_minor), state: r.status,
+    txKind: r.kind, direction: r.direction, account: r.account, counterAccount: r.other, category: r.category,
+  });
+
+  async function transactions(tx: SqlExecutor, scope: Scope, text: string, status: 'active' | 'voided', limit: number): Promise<{ total: number; hits: SearchHit[] }> {
+    const { where, params } = compileFilter({ ...searchFilter(text), status }, { workspaceId: scope.workspaceId, clock });
+    const total = Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions t WHERE ${where}`, params))?.n ?? 0);
+    if (total === 0 || limit === 0) return { total, hits: [] };
+    const rows = await tx.all<TxRow>(
+      `SELECT ${TX_COLUMNS} FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE ${where} ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT :lim`,
+      { ...params, lim: limit * 2 },
+    );
+    // Una transferencia es una fila: la entrada se calla si su salida también sale.
+    const out = new Set(rows.filter((r) => r.kind === 'transfer' && r.direction === 'out').map((r) => r.transfer_group_id));
+    return { total, hits: rows.filter((r) => !(r.kind === 'transfer' && r.direction === 'in' && out.has(r.transfer_group_id))).slice(0, limit).map(txHit) };
+  }
+
+  // ── Lo que tiene nombre ────────────────────────────────────────────────────────────
+
+  async function contacts(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; label: string; legal_name: string | null; tax_id: string | null; phone: string | null; kind: ContactKind | null; off: string | null }>(
+      `SELECT o.id, o.label, c.legal_name, c.tax_id, c.phone, c.kind, o.deactivated_at AS off FROM fields f JOIN field_options o ON o.field_id = f.id
+       LEFT JOIN contacts c ON c.option_id = o.id WHERE f.workspace_id = :ws AND f.role = 'contact' AND o.merged_into_id IS NULL`,
+      { ws: scope.workspaceId },
+    );
+    // Las libretas se traen una vez, y solo si alguna persona sale.
+    let ledgers: ReturnType<typeof loadLedgers> | null = null;
+    return rows.map((r) => ({
+      kind: 'contact',
+      id: r.id,
+      title: r.label,
+      also: `${r.kind === 'customer' || r.kind === 'both' ? 'cliente' : ''} ${r.kind === 'supplier' || r.kind === 'both' ? 'proveedor' : ''} ${r.legal_name ?? ''}`,
+      person: { name: r.label, legalName: r.legal_name ?? '', taxId: r.tax_id === null ? null : { value: r.tax_id }, phone: r.phone ?? '' },
+      codes: [r.tax_id ?? ''],
+      date: null,
+      amounts: [],
+      state: r.off === null ? 'active' : 'archived',
+      async finish(exec) {
+        ledgers ??= loadLedgers(exec, { workspaceId: scope.workspaceId }, { open: true });
+        const sum: Record<DebtSide, { minor: Minor; since: IsoDate | null }> = { owed: { minor: 0, since: null }, owe: { minor: 0, since: null } };
+        for (const l of (await ledgers).values()) {
+          if (l.contactId !== r.id) continue;
+          const side = sum[l.side];
+          side.minor = Money.add(side.minor, duesOf(l, scope.today).pendingMinor);
+          for (const c of l.charges) if ((l.settlement.pending.get(c.id) ?? 0) > 0 && (side.since === null || c.date < side.since)) side.since = c.date;
+        }
+        const shown = sum.owed.minor > 0 ? sum.owed : sum.owe.minor > 0 ? sum.owe : null;
+        return {
+          kind: 'contact', id: r.id, title: r.label, date: null, amountMinor: shown?.minor ?? null, state: this.state,
+          owedMinor: sum.owed.minor, oweMinor: sum.owe.minor, since: shown?.since ?? null, contactKind: r.kind,
+        };
+      },
+    }));
+  }
+
+  async function accounts(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    // La que guarda el dinero de un san no es una cuenta de la persona.
+    const rows = await tx.all<{ id: Id; name: string; type: AccountType; off: string | null }>(
+      'SELECT id, name, type, archived_at AS off FROM accounts WHERE workspace_id = :ws AND id NOT IN (SELECT account_id FROM sans WHERE workspace_id = :ws AND account_id IS NOT NULL)',
+      { ws: scope.workspaceId },
+    );
+    let money: ReturnType<typeof spaceMoney> | null = null;
+    return rows.map((r) => ({
+      kind: 'account',
+      id: r.id,
+      title: r.name,
+      also: '',
+      date: null,
+      amounts: [],
+      state: r.off === null ? 'active' : 'archived',
+      async finish(exec) {
+        money ??= spaceMoney(exec, scope.workspaceId, scope.today);
+        const amountMinor = (await money).accounts.find((m) => m.accountId === r.id)?.balanceMinor ?? null;
+        return { kind: 'account', id: r.id, title: r.name, date: null, amountMinor, state: this.state, accountType: r.type };
+      },
+    }));
+  }
+
+  async function invoices(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; kind: InvoiceKind; number: number | null; fiscal: string | null; status: string; date: IsoDate; total: number; contact: string | null; words: string | null }>(
+      `SELECT i.id, i.kind, i.number, i.fiscal_number AS fiscal, i.status, i.issue_date AS date, i.total_minor AS total, w.label AS contact,
+         (SELECT group_concat(l.description, ' ') FROM invoice_lines l WHERE l.invoice_id = i.id) AS words
+       FROM invoices i LEFT JOIN field_options o ON o.id = i.contact_option_id LEFT JOIN field_options w ON w.id = COALESCE(o.merged_into_id, o.id)
+       WHERE i.workspace_id = :ws AND (i.status <> 'draft' OR i.total_minor <> 0 OR i.contact_option_id IS NOT NULL)`,
+      { ws: scope.workspaceId },
+    );
+    let summaries: ReturnType<typeof listInvoices> | null = null;
+    return rows.map((r) => ({
+      kind: 'invoice',
+      id: r.id,
+      title: r.contact ?? '',
+      also: `${r.number ?? ''} ${r.fiscal ?? ''} ${r.words ?? ''}`,
+      codes: [r.number === null ? '' : String(r.number), r.fiscal ?? ''],
+      date: r.date,
+      amounts: [Number(r.total)],
+      state: r.status === 'voided' ? 'voided' : 'active',
+      async finish(exec) {
+        summaries ??= listInvoices(exec, scope.workspaceId, {}, scope.today);
+        const s = (await summaries).items.find((i) => i.id === r.id)!;
+        return {
+          kind: 'invoice', id: r.id, title: this.title, date: r.date, amountMinor: s.totalMinor, state: this.state,
+          docKind: r.kind, number: r.number === null ? null : Number(r.number), contact: r.contact, invoiceState: s.state, pendingMinor: s.pendingMinor,
+        };
+      },
+    }));
+  }
+
+  async function debts(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; name: string; notes: string; side: DebtSide; due: IsoDate | null; settled: string | null; contact: string | null }>(
+      `SELECT d.id, d.name, d.notes, d.side, d.due_date AS due, d.settled_at AS settled, o.label AS contact
+       FROM debts d LEFT JOIN field_options o ON o.id = d.contact_option_id WHERE d.workspace_id = :ws`,
+      { ws: scope.workspaceId },
+    );
+    return rows.map((r) => ({
+      kind: 'debt',
+      id: r.id,
+      title: r.name,
+      also: `${r.contact ?? ''} ${r.notes}`,
+      date: r.due,
+      amounts: [],
+      state: r.settled === null ? 'active' : 'archived',
+      async finish(exec) {
+        const [s] = await loadDebtStatus(exec, { ids: [r.id] }, scope.today);
+        return {
+          kind: 'debt', id: r.id, title: r.name, date: s?.nextDueDate ?? r.due, amountMinor: s?.balanceMinor ?? null, state: this.state,
+          side: r.side, overdueMinor: s?.overdueMinor ?? 0, settled: r.settled !== null,
+        };
+      },
+    }));
+  }
+
+  async function schedules(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const items = await loadSchedules(tx, scope.workspaceId, { includeEnded: false });
+    if (items.length === 0) return [];
+    const marked = new Set(
+      (await tx.all<{ id: Id }>('SELECT u.schedule_id AS id FROM subscriptions u JOIN schedules s ON s.id = u.schedule_id WHERE s.workspace_id = :ws AND u.unmarked_at IS NULL', { ws: scope.workspaceId })).map((r) => r.id),
+    );
+    const names = new Map((await tx.all<{ id: Id; name: string }>('SELECT id, name FROM accounts WHERE workspace_id = :ws', { ws: scope.workspaceId })).map((r) => [r.id, r.name]));
+    const labels = new Map(
+      (await tx.all<{ id: Id; label: string }>('SELECT o.id, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws', { ws: scope.workspaceId })).map((r) => [r.id, r.label]),
+    );
+    return items.map((s) => {
+      const subscription = marked.has(s.id);
+      const account = names.get(s.accountId) ?? '';
+      const values = Object.values(s.values).map((v) => (v.type === 'list' ? (labels.get(v.optionId) ?? '') : v.type === 'text' ? v.value : ''));
+      const hit: SearchHit = {
+        kind: 'schedule', id: s.id, title: s.description, date: null, amountMinor: s.amountMinor, state: 'active', txKind: s.kind, subscription, account,
+      };
+      return {
+        kind: 'schedule' as const,
+        id: s.id,
+        title: s.description,
+        also: `${subscription ? 'suscripcion' : ''} ${account} ${values.join(' ')} ${s.notes}`,
+        date: null,
+        amounts: [s.amountMinor],
+        state: 'active' as const,
+        finish: () => hit,
+      };
+    });
+  }
+
+  async function goals(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; name: string; target: number | null; closed: string | null }>(
+      'SELECT id, name, target_minor AS target, closed_at AS closed FROM goals WHERE workspace_id = :ws',
+      { ws: scope.workspaceId },
+    );
+    return rows.map((r) => ({
+      kind: 'goal',
+      id: r.id,
+      title: r.name,
+      also: '',
+      date: null,
+      amounts: r.target === null ? [] : [Number(r.target)],
+      state: r.closed === null ? 'active' : 'archived',
+      async finish(exec) {
+        const [g] = await loadGoals(exec, { ids: [r.id] }, scope.today);
+        return { kind: 'goal', id: r.id, title: r.name, date: null, amountMinor: g?.savedMinor ?? null, state: this.state };
+      },
+    }));
+  }
+
+  async function sans(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; name: string; quota: number; closed: string | null; members: string | null }>(
+      `SELECT s.id, s.name, s.quota_minor AS quota, s.closed_at AS closed, (SELECT group_concat(m.name, ' ') FROM san_members m WHERE m.san_id = s.id) AS members
+       FROM sans s WHERE s.workspace_id = :ws`,
+      { ws: scope.workspaceId },
+    );
+    return rows.map((r) => {
+      const hit: SearchHit = { kind: 'san', id: r.id, title: r.name, date: null, amountMinor: Number(r.quota), state: r.closed === null ? 'active' : 'archived' };
+      return { kind: 'san' as const, id: r.id, title: r.name, also: r.members ?? '', date: null, amounts: [Number(r.quota)], state: hit.state, finish: () => hit };
+    });
+  }
+
+  async function categories(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; label: string; off: string | null; field: Id; name: string }>(
+      `SELECT o.id, o.label, o.deactivated_at AS off, f.id AS field, f.label AS name FROM fields f JOIN field_options o ON o.field_id = f.id
+       WHERE f.workspace_id = :ws AND f.type = 'list' AND f.deactivated_at IS NULL AND (f.role IS NULL OR f.role <> 'contact') AND o.merged_into_id IS NULL`,
+      { ws: scope.workspaceId },
+    );
+    return rows.map((r) => {
+      const hit: SearchHit = { kind: 'category', id: r.id, title: r.label, date: null, amountMinor: null, state: r.off === null ? 'active' : 'archived', fieldId: r.field, field: r.name };
+      return { kind: 'category' as const, id: r.id, title: r.label, also: r.name, date: null, amounts: [], state: hit.state, finish: () => hit };
+    });
+  }
+
+  async function reports(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; name: string; kind: 'filter' | 'summary' | 'report' }>(
+      'SELECT id, name, kind FROM saved_views WHERE workspace_id = :ws AND deleted_at IS NULL',
+      { ws: scope.workspaceId },
+    );
+    return rows.map((r) => {
+      const hit: SearchHit = { kind: 'report', id: r.id, title: r.name, date: null, amountMinor: null, state: 'active', view: r.kind };
+      return { kind: 'report' as const, id: r.id, title: r.name, also: '', date: null, amounts: [], state: 'active' as const, finish: () => hit };
+    });
+  }
+
+  async function reconciliations(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
+    const rows = await tx.all<{ id: Id; account: string; through: IsoDate; closing: number }>(
+      `SELECT s.id, a.name AS account, s.through_date AS through, s.closing_minor AS closing FROM statements s JOIN accounts a ON a.id = s.account_id
+       WHERE s.workspace_id = :ws AND s.status <> 'discarded'`,
+      { ws: scope.workspaceId },
+    );
+    return rows.map((r) => {
+      const hit: SearchHit = { kind: 'reconciliation', id: r.id, title: r.account, date: r.through, amountMinor: Number(r.closing), state: 'active', account: r.account };
+      return { kind: 'reconciliation' as const, id: r.id, title: r.account, also: '', date: r.through, amounts: [Number(r.closing)], state: 'active' as const, finish: () => hit };
+    });
+  }
+
+  const LOADERS: Record<Named['kind'], (tx: SqlExecutor, scope: Scope) => Promise<Named[]>> = {
+    contact: contacts, account: accounts, invoice: invoices, debt: debts, schedule: schedules, goal: goals, san: sans, category: categories, report: reports, reconciliation: reconciliations,
+  };
+
+  async function named(tx: SqlExecutor, scope: Scope, kinds: ReadonlySet<SearchKind>): Promise<Named[]> {
+    const out: Named[] = [];
+    for (const [kind, load] of Object.entries(LOADERS)) if (kinds.has(kind as SearchKind)) out.push(...(await load(tx, scope)));
+    return out;
+  }
+
+  // ── Coincidir y ordenar ────────────────────────────────────────────────────────────
+
+  function matches(thing: Named, pieces: readonly QueryPiece[], scope: Scope): boolean {
+    const hay = normalizeSearch(`${SAID[thing.kind]} ${thing.title} ${thing.also}`);
+    const tokens = hay.split(' ');
+    const words = new Set(hay.split(/[^a-z0-9]+/));
+    return pieces.every((p) => {
+      if (p.type === 'word') {
+        const [term] = p.terms as [string];
+        return hay.includes(term) || (thing.person !== undefined && matchesContact(thing.person, term));
+      }
+      if (p.type === 'date') return (thing.date !== null && thing.date >= p.from && thing.date <= p.to) || p.terms.every((w) => words.has(w));
+      // Un número: el monto de la cosa, o un número suyo entero o por el final.
+      if (p.terms.some((term) => tokens.some((t) => t.endsWith(term)) || (thing.person !== undefined && matchesContact(thing.person, term)))) return true;
+      const scale = 10 ** scope.minorDigits;
+      const low = p.whole * scale;
+      const exact = p.frac === '' ? null : low + Math.floor((Number(p.frac) * scale) / 10 ** p.frac.length);
+      return thing.amounts.some((m) => (exact === null ? m >= low && m < low + scale : m === exact));
+    });
+  }
+
+  /** Cuánto se parece a lo escrito: su nombre entero 100, su número 90, así empieza 80, con todas las palabras 60, por otra cosa 40. */
+  function score(thing: Named, pieces: readonly QueryPiece[], said: string): number {
+    const t = normalizeSearch(thing.title);
+    if (t === said && t !== '') return 100;
+    const codes = (thing.codes ?? []).map(normalizeSearch).filter((c) => c !== '');
+    if (pieces.some((p) => p.terms.some((term) => /\d/.test(term) && codes.some((c) => c === term || (term.length >= 3 && c.endsWith(term)))))) return 90;
+    if (t === '') return 40;
+    if (t.startsWith(said)) return 80;
+    return pieces.every((p) => p.terms.some((term) => t.includes(term))) ? 60 : 40;
+  }
+
+  const kindsFor = (input: Pick<SearchInput, 'only' | 'skip'>): ReadonlySet<SearchKind> => {
+    const skip = new Set(input.skip ?? []);
+    return new Set((input.only === undefined ? SEARCH_KINDS : [input.only]).filter((k) => !skip.has(k)));
+  };
+
+  async function search(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], input: SearchInput): Promise<Pick<SearchResults, 'best' | 'groups'>> {
+    const kinds = kindsFor(input);
+    const limit = input.only === undefined ? SEARCH_LIMIT : SEARCH_LIMIT_ONE;
+    const said = normalizeSearch(text);
+    const found = (await named(tx, scope, kinds)).filter((n) => matches(n, pieces, scope)).map((n) => ({ thing: n, score: score(n, pieces, said) }));
+    // Lo anulado, solo si no hay otra cosa.
+    const alive = found.filter((f) => f.thing.state !== 'voided');
+    const rank = (a: (typeof found)[number], b: (typeof found)[number]) =>
+      b.score - a.score || Number(a.thing.state !== 'active') - Number(b.thing.state !== 'active') || (b.thing.date ?? '').localeCompare(a.thing.date ?? '') || a.thing.title.localeCompare(b.thing.title, 'es');
+
+    let moves = kinds.has('transaction') ? await transactions(tx, scope, text, 'active', limit) : { total: 0, hits: [] };
+    let chosen = alive;
+    if (moves.total === 0 && alive.length === 0) {
+      if (kinds.has('transaction')) moves = await transactions(tx, scope, text, 'voided', limit);
+      chosen = found;
+    }
+
+    const groups: Array<SearchGroup & { score: number }> = [];
+    // Quien se llama exactamente así va primero, él solo: antes la persona, luego la cuenta y lo demás.
+    const top = [...chosen].filter((f) => f.score === 100).sort((a, b) => SEARCH_KINDS.indexOf(a.thing.kind) - SEARCH_KINDS.indexOf(b.thing.kind) || rank(a, b))[0];
+    const best = top === undefined || input.only !== undefined ? null : await top.thing.finish(tx);
+    for (const kind of SEARCH_KINDS) {
+      if (kind === 'transaction') {
+        if (moves.total === 0) continue;
+        const exact = moves.hits.some((h) => normalizeSearch(h.title) === said);
+        // Por un monto o una fecha, lo que se busca son movimientos.
+        const bare = pieces.every((p) => p.type !== 'word');
+        groups.push({ kind, total: moves.total, hits: moves.hits, score: exact ? 90 : bare ? 70 : 50 });
+        continue;
+      }
+      const mine = chosen.filter((f) => f.thing.kind === kind).sort(rank);
+      const shown = mine.filter((f) => best === null || f !== top).slice(0, limit);
+      if (shown.length === 0) continue;
+      const hits: SearchHit[] = [];
+      for (const f of shown) hits.push(await f.thing.finish(tx));
+      groups.push({ kind, total: mine.length - (mine.length > 0 && best !== null && best.kind === kind ? 1 : 0), hits, score: shown[0]!.score });
+    }
+    groups.sort((a, b) => b.score - a.score);
+    return { best, groups: groups.map(({ kind, total, hits }) => ({ kind, total, hits })) };
+  }
+
+  /** Cuántas cosas salen, sin calcular nada más. */
+  async function count(tx: SqlExecutor, scope: Scope, text: string, things: readonly Named[], input: SearchInput): Promise<number> {
+    const pieces = readQuery(text, scope.today);
+    const own = things.filter((n) => n.state !== 'voided' && matches(n, pieces, scope)).length;
+    const moves = kindsFor(input).has('transaction') ? (await transactions(tx, scope, text, 'active', 0)).total : 0;
+    return own + moves;
+  }
+
+  /** Sin la fecha, si no sin el monto, si no sin la última palabra: lo primero que dé algo. */
+  async function relaxed(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], input: SearchInput): Promise<SearchResults['without']> {
+    if (pieces.length < 2) return null;
+    const order = [...pieces.filter((p) => p.type === 'date'), ...pieces.filter((p) => p.type === 'amount'), ...pieces.filter((p) => p.type === 'word').reverse()];
+    const things = await named(tx, scope, kindsFor(input));
+    for (const piece of order) {
+      const rest = withoutPiece(text, piece);
+      const total = await count(tx, scope, rest, things, input);
+      if (total > 0) return { piece, text: rest, total };
+    }
+    return null;
+  }
+
+  return {
+    find: (workspaceId, input) =>
+      readTx(deps, async (tx) => {
+        const scope = await scopeOf(tx, workspaceId);
+        const text = input.text.trim();
+        const pieces = readQuery(text, scope.today);
+        if (pieces.length === 0) return { text, pieces, best: null, groups: [], without: null, capture: null };
+        const { best, groups } = await search(tx, scope, text, pieces, input);
+        const nothing = best === null && groups.length === 0;
+        // Un monto y algo más se lee como un movimiento.
+        const capture = input.only === undefined && pieces.filter((p) => p.type === 'amount').length === 1 && pieces.some((p) => p.type === 'word') ? text : null;
+        return { text, pieces, best, groups, without: nothing ? await relaxed(tx, scope, text, pieces, input) : null, capture };
+      }),
+
+    lookup: (workspaceId, refs) =>
+      readTx(deps, async (tx) => {
+        const scope = await scopeOf(tx, workspaceId);
+        const things = await named(tx, scope, new Set(refs.map((r) => r.kind).filter((k) => k !== 'transaction')));
+        const ids = refs.filter((r) => r.kind === 'transaction').map((r) => r.id);
+        const rows =
+          ids.length === 0
+            ? []
+            : await tx.all<TxRow>(
+                `SELECT ${TX_COLUMNS} FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.workspace_id = :ws AND t.id IN (SELECT value FROM json_each(:ids))`,
+                { ws: scope.workspaceId, ids: JSON.stringify(ids) },
+              );
+        const out: SearchHit[] = [];
+        for (const ref of refs) {
+          const row = ref.kind === 'transaction' ? rows.find((r) => r.id === ref.id) : undefined;
+          const thing = things.find((n) => n.kind === ref.kind && n.id === ref.id);
+          if (row !== undefined) out.push(txHit(row));
+          else if (thing !== undefined) out.push(await thing.finish(tx));
+        }
+        return out;
+      }),
+
+    frequent: (workspaceId) =>
+      readTx(deps, async (tx) => {
+        const scope = await scopeOf(tx, workspaceId);
+        const since = addDays(scope.today, -90);
+        const top = async (column: string, join: string) =>
+          (
+            await tx.all<{ id: Id }>(
+              `SELECT ${column} AS id FROM transactions t ${join} WHERE t.workspace_id = :ws AND t.status = 'active' AND t.date >= :since GROUP BY ${column} ORDER BY COUNT(*) DESC, ${column} LIMIT 4`,
+              { ws: scope.workspaceId, since },
+            )
+          ).map((r) => r.id);
+        const people = await top('v.value_option_id', "JOIN transaction_field_values v ON v.transaction_id = t.id JOIN fields f ON f.id = v.field_id AND f.role = 'contact'");
+        const own = await top('t.account_id', '');
+        const things = await named(tx, scope, new Set(['contact', 'account']));
+        const out: SearchHit[] = [];
+        for (const id of [...people, ...own]) {
+          const thing = things.find((n) => n.id === id && n.state === 'active');
+          if (thing !== undefined) out.push(await thing.finish(tx));
+        }
+        return out;
+      }),
+  };
+}

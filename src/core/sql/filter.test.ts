@@ -132,6 +132,32 @@ describe('compileFilter', () => {
     expect(await ids({ text: '_' })).toEqual([]);
   });
 
+  // Hoy es lunes 15 de junio de 2026 (harness.ts).
+  it.each<[string, string[]]>([
+    // Por la cuenta, la categoría y los campos de texto, además de la descripción y las notas.
+    ['banco', ['t4', 't5', 't8']],
+    ['compras', ['t3']],
+    ['b0100000123', ['t3']],
+    ['000123', ['t3']],
+    // Montos como se dicen: sin decimales vale la parte entera.
+    ['450', ['t3']],
+    ['9,800', ['t4']],
+    ['RD$9,800.00', ['t4']],
+    ['9800.50', []],
+    ['2 mil', ['t7', 't8']],
+    // Fechas.
+    ['junio', ['t2', 't3', 't4', 't7', 't8']],
+    ['mayo', ['t5']],
+    ['12/6', ['t7', 't8']],
+    ['el mes pasado', ['t5']],
+    // Cada trozo acota.
+    ['electricidad junio', ['t4']],
+    ['banco mayo', ['t5']],
+    ['banco 450', []],
+  ])('texto «%s»', async (text, expected) => {
+    expect(await ids({ text })).toEqual(expected);
+  });
+
   it('campos: lista, vacío/no vacío, sí/no (sin valor = No), texto, número y fecha', async () => {
     expect(await ids({ fields: [{ fieldId: F.cat, op: 'any_of', optionIds: [O.ventas, O.luz] }] })).toEqual(['t2', 't4', 't5']);
     expect(await ids({ fields: [{ fieldId: F.cat, op: 'empty' }] })).toEqual(['t1', 't7', 't8']);
@@ -168,8 +194,11 @@ describe('compileFilter', () => {
 
   it('usa parámetros con nombre, alias y prefijo configurables, y valida el alias', () => {
     const c = compileFilter({ accountIds: [CAJA], text: "x' OR 1=1 --" }, { workspaceId: WS, clock: h.clock, alias: 'tx', paramPrefix: 'q' });
-    expect(c.where).toBe("tx.workspace_id = :q0 AND tx.status = :q1 AND tx.account_id IN (:q2) AND tx.search_text LIKE :q3 ESCAPE '\\' AND tx.search_text LIKE :q4 ESCAPE '\\' AND tx.search_text LIKE :q5 ESCAPE '\\' AND tx.search_text LIKE :q6 ESCAPE '\\'");
-    expect(c.params).toEqual({ q0: WS, q1: 'active', q2: CAJA, q3: "%x'%", q4: '%or%', q5: '%1=1%', q6: '%--%' });
+    expect(c.where.startsWith("tx.workspace_id = :q0 AND tx.status = :q1 AND tx.account_id IN (:q2) AND (tx.search_text LIKE :q3 ESCAPE '\\' OR ")).toBe(true);
+    // Nada de lo escrito entra en el SQL: todo va en parámetros con el prefijo, y el alias es el pedido.
+    expect(c.where).not.toMatch(/x'|1=1|--|(?<![a-z])t\./);
+    expect(Object.keys(c.params).every((k) => k.startsWith('q'))).toBe(true);
+    expect(c.params).toMatchObject({ q0: WS, q1: 'active', q2: CAJA, q3: '%x%' });
     expect(() => compileFilter({}, { workspaceId: WS, clock: h.clock, alias: 't; DROP TABLE x' })).toThrow(RangeError);
   });
 });
