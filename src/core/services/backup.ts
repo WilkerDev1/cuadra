@@ -320,6 +320,8 @@ export const APP_VERSION = '0.1.0';
 /** Donde guardaba la copia previa la 0.1: dentro del propio libro. Se saca de ahí en cuanto se ve. */
 const OLD_COPY_KEY = 'sys.backup.autoCopy';
 const MAINTENANCE_KEY = 'sys.maintenance';
+/** Libros de ejemplo que faltan por llegar (services/demo.ts). */
+export const DEMO_PENDING_KEY = 'sys.demo.pending';
 /**
  * Ajustes que pertenecen al equipo y nunca viajan en un respaldo: `sys.*` (estado interno) y `auth.*`
  * (hashes de la contraseña local). Restaurar conserva los del equipo: un respaldo no cambia la contraseña.
@@ -618,7 +620,7 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
   }
 }
 
-async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFile['tables']> {
+export async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFile['tables']> {
   const tables = {} as BackupFile['tables'];
   for (const table of BACKUP_TABLES) {
     const columns = table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]]; // las fotos van en su propio archivo
@@ -1271,6 +1273,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table], photo);
       }
       await leaveMaintenance(ctx.tx, null);
+      // Este libro es otro: los ejemplos que venían en camino ya no van en él.
+      await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [DEMO_PENDING_KEY]);
       await ctx.audit.record(ctx.tx, {
         workspaceId: null,
         action: 'backup_restore',

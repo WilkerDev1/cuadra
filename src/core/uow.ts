@@ -11,6 +11,7 @@ import type { DomainFact } from './facts';
 import { clearForeignMarks, hasUnsealed, sealAction } from './integrity/seal';
 import type { Clock, IdGen, SqlDriver, SqlExecutor } from './ports';
 import type { AuditWriter } from './services/audit';
+import type { DemoBuilder } from './services/demo';
 import type { Id, Mutation, Warning } from './types';
 
 /** Lo que reciben todos los servicios del núcleo. */
@@ -22,6 +23,8 @@ export interface CoreDeps {
   /** Escritor del historial (services/audit.ts). `mutate` lo envuelve para imponer una acción por guardado. */
   audit: AuditWriter;
   locale: string;
+  /** Quien arma un libro de ejemplo aparte, para meterlo de una vez (services/demo.ts). */
+  demoBuilder?: DemoBuilder;
 }
 
 export interface UowCtx {
