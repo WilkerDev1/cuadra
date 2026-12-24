@@ -15,7 +15,7 @@ import { dots } from '../model';
 import { useFixes, type PaperInput } from '../actions';
 import { Failed, focusBad } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
-import { taxDefs, useTax, type PaperData } from '../data';
+import { taxDefs, useCurrent, useTax, type PaperData } from '../data';
 import { useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -24,11 +24,12 @@ export function Component() {
   const { id = '' } = useParams();
   const ws = useWorkspaceId();
   const q = useTax(taxDefs.paper(ws, id));
+  const data = useCurrent(q, id);
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || q.data.tx.id !== id) return <Skeleton rows={4} />;
-  const { voucher } = q.data;
+  if (data === undefined || data.tx.id !== id) return <Skeleton rows={4} />;
+  const { voucher } = data;
   if (voucher === null || voucher.number === null) return <EmptyState variant="no-results" message={t('taxes.voucher.none')} />;
-  return <Form key={voucher.id} {...q.data} voucher={voucher} />;
+  return <Form key={voucher.id} {...data} voucher={voucher} />;
 }
 
 type Amount = { minor: Minor | null; ok: boolean };
@@ -60,7 +61,8 @@ function Form({ tx, voucher, taxes, contact, closedThrough }: PaperData & { vouc
     return isVatWithholding(rule) && rule.rateBp === 10_000;
   });
   const [box, setBox] = useState(voucher.extra.withholdingBox === undefined ? '' : String(voucher.extra.withholdingBox));
-  const foreign = useForeign(voucher.extra.foreign, contact);
+  const withheldIsr = held.some((l) => !isVatWithholding(rules.get(l.taxId)!));
+  const foreign = useForeign(voucher.extra.foreign, contact, withheldIsr);
   const [touched, setTouched] = useState(false);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -125,7 +127,7 @@ function Form({ tx, voucher, taxes, contact, closedThrough }: PaperData & { vouc
           <BoxField kind={contact?.taxId?.kind ?? null} value={box} onChange={(v) => change(() => setBox(v))} />
         </FieldGroup>
       ) : null}
-      {abroad && !locked ? <ForeignFields entry={{ ...foreign, set: (p) => change(() => foreign.set(p)), setTaxId: (v) => change(() => foreign.setTaxId(v)) }} contact={contact} withheld={held.some((l) => !isVatWithholding(rules.get(l.taxId)!))} tried={tried && touched} /> : null}
+      {abroad && !locked ? <ForeignFields entry={{ ...foreign, set: (p) => change(() => foreign.set(p)), setTaxId: (v) => change(() => foreign.setTaxId(v)) }} contact={contact} withheld={withheldIsr} tried={tried && touched} /> : null}
       {locked ? null : <p className="tx-note">{t('taxes.voucher.paid', { amount: words.money(tx.amountMinor) })}</p>}
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>{t(locked ? 'taxes.voucher.closings' : 'taxes.voucher.save')}</Button>

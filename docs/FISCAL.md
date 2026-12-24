@@ -83,6 +83,21 @@ Las reglas de la herramienta de prevalidación salen de leerla, no de ejecutarla
 - **Centavos del IT-1.** La casilla 60 sale del total de cada base y lo retenido, factura a factura, así que el redondeo puede dejarla corta. Se suman los centavos justos a la base mayor de la sección A y la hoja lo dice. Una diferencia de más de un centavo por retención no se toca y se avisa.
 - **Cambio de régimen.** Cada mes se calcula con el perfil que valía al terminar. Un mes sin IT-1 (RST, o quien no cobra ITBIS) no deja saldo a favor para el siguiente.
 
+## Qué casillas se escriben en el IT-1 y en el IR-17
+
+La pantalla enseña en cada casilla lo que va escrito en ella y solo pone botón de copiar en las que se escriben a mano; las que calcula el formulario salen con su monto, para comprobar. Sale de la hoja de cálculo del IT-1 de 2020 (la última publicada) con su [instructivo][it1], y de la del IR-17 de julio de 2026 en adelante ([formulario][ir17]). La lista vive en `features/taxes/model.ts`.
+
+| Dónde | Se escriben | Las calcula el formulario |
+| --- | --- | --- |
+| Anexo A del IT-1 | A1 a A10 (cantidad y monto), A12 a A18, A20 a A25, A27 a A31, A43, y en cada columna (compras locales, servicios, importaciones) A45 a A47, A49 a A51 y A53; A54 | A11, A19, A26, A33, A48, A52, A55, A56 |
+| IT-1 | 2 a 5, 8, 11 a 15, 28, 29, 31, 32, 37, 39, 40, 42 a 45, 47, 48, 61, 66 | El resto: 1, 6 y 7 (salen del anexo), 9, 10, 16 a 27, 30, 33, 34, 38, 41, 46, 49 a 58, 60, 62, 63, 67 y 68. En 35, 36, 64 y 65 se escribe el porcentaje y sale el monto. La 59 y la A32 (ITBIS percibido) no están habilitadas |
+| IR-17 | El monto imponible de las casillas 1 a 24; compensable, pagado a cuenta, saldo anterior, recargo e interés (30, 31, 32, 35 y 36) | El impuesto de cada concepto, convenios (del anexo), retribuciones complementarias (del anexo IR-9) y los totales |
+
+- **A1 a A8.** La Oficina Virtual las llena con el 607, salvo en el RST, con el libro de ventas de una solución fiscal o con e-CF. Cuadra no las pide a quien factura en papel. Con facturación electrónica, mixta o sin contestar, se escriben.
+- **A44.** La llena con el 606.
+- **A34 a A42** (constructoras y comisionistas) no las lleva Cuadra: si tocan, se llenan a mano allí.
+- **A54.** La hoja de cálculo la calcula; el instructivo dice que hay que colocarla y que la Oficina Virtual la comprueba. Se enseña como casilla que se escribe cuando hay ventas gravadas y exentas a la vez, o ITBIS en proporcionalidad.
+
 ## Sin confirmar
 
 Nada de esto se aplica como regla cerrada.
@@ -115,6 +130,7 @@ Nada de esto se aplica como regla cerrada.
 - Que el IT-1 siga igual en 2027.
 - Si quien tenía saldo a favor de ITBIS lo conserva al pasar al RST y volver. Cuadra empieza en cero y sin confirmar; quien sepa que lo tiene lo pone como saldo al empezar, con el mes en que volvió.
 - Casilla para lo retenido sobre ITBIS del 16 % fuera del RST y de los comprobantes de compras. El formulario no tiene otra que las del 18 %.
+- Que la Oficina Virtual pida escribir la A54 o la llene sola.
 - Decimales del coeficiente de proporcionalidad. Se usan dos.
 - Que el ITBIS retenido en un comprobante de compras se pueda adelantar.
 - Que las secuencias E32 y E34 no venzan.

@@ -8,7 +8,7 @@ import { useT } from '../../../i18n';
 import { Button, Field, FieldGroup, SheetSave, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
 import { Failed, focusBad } from '../components/bits';
-import { taxDefs, useFiscalMonth, useTax } from '../data';
+import { taxDefs, useCurrent, useFiscalMonth, useTax } from '../data';
 import { useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -16,9 +16,10 @@ export function Component() {
   const ws = useWorkspaceId();
   const { month } = useFiscalMonth();
   const q = useTax(taxDefs.month(ws, month ?? ''), month !== undefined);
+  const m = useCurrent(q, month);
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
-  if (q.data === undefined || q.data.month !== month) return <Skeleton rows={3} />;
-  return <Form key={month} m={q.data} />;
+  if (m === undefined || m.month !== month) return <Skeleton rows={3} />;
+  return <Form key={month} m={m} />;
 }
 
 function Form({ m }: { m: FiscalMonth }) {
