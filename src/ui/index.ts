@@ -3,7 +3,7 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, ctrlEnterSaves, focusFirstInvalid, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, ctrlEnterSaves, enterSaves, focusFirstInvalid, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
 export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';

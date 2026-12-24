@@ -45,6 +45,18 @@ export function ctrlEnterSaves(e: ReactKeyboardEvent<HTMLFormElement>): void {
   e.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
 }
 
+/**
+ * Donde no hay formulario (los pasos de una tarea): dice si esta tecla vale por el botón principal. Ctrl (o ⌘) Enter
+ * desde donde sea, o Enter en un renglón. No si ya se atendió, se repite al dejarla pulsada o se está componiendo.
+ */
+export function enterSaves(e: ReactKeyboardEvent): boolean {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing || e.keyCode === 229) return false;
+  const t = e.target as Partial<HTMLInputElement>;
+  if (!(e.ctrlKey || e.metaKey) && (t.tagName !== 'INPUT' || t.getAttribute?.('role') === 'combobox')) return false;
+  e.preventDefault();
+  return true;
+}
+
 /** Tras un intento que no pasa, el foco va al primer campo que dice qué falta, ya pintado. */
 export function focusFirstInvalid(form: HTMLElement): void {
   requestAnimationFrame(() => form.querySelector<HTMLElement>(':is(input, textarea, button)[aria-invalid="true"], .ui-field--invalid :is(input, textarea, button:not(.ui-field__action))')?.focus());

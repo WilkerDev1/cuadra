@@ -5,7 +5,7 @@ import { useCurrency } from '../../../app/data/hooks';
 import type { Denomination } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountText, Field, IconButton, Input } from '../../../ui';
+import { AmountText, Field, FieldGroup, IconButton, Input } from '../../../ui';
 import { pieceText, quantityOf, stepQuantity, type CountDraft } from '../logic/count';
 
 export interface CountPiecesProps {
@@ -23,23 +23,11 @@ export function CountPieces({ draft, patch, denominations, error, onDone }: Coun
   const host = useRef<HTMLDivElement>(null);
   if (draft.by === 'total' || denominations === null)
     return (
-      <Field id="count-total" label={t('cash.total')} error={error ?? undefined}>
-        <Input
-          className="count-total"
-          value={draft.total}
-          inputMode="decimal"
-          enterKeyHint="done"
-          autoComplete="off"
-          autoFocus
-          prefix={currency.symbol ?? currency.code}
-          onChange={(e) => patch({ total: e.currentTarget.value })}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            onDone();
-          }}
-        />
-      </Field>
+      <FieldGroup>
+        <Field id="count-total" lead label={t('cash.total')} error={error ?? undefined}>
+          <Input value={draft.total} inputMode="decimal" enterKeyHint="done" autoComplete="off" autoFocus prefix={currency.symbol ?? currency.code} onChange={(e) => patch({ total: e.currentTarget.value })} />
+        </Field>
+      </FieldGroup>
     );
   const focus = (index: number) => {
     const input = host.current?.querySelectorAll<HTMLInputElement>('input')[index];
@@ -50,7 +38,8 @@ export function CountPieces({ draft, patch, denominations, error, onDone }: Coun
   const onKeyDown = (e: KeyboardEvent, d: Denomination, index: number) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (!focus(index + 1)) onDone();
+      // Ctrl Enter compara ya; Enter baja a la pieza siguiente.
+      if (e.ctrlKey || e.metaKey || !focus(index + 1)) onDone();
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       set(d, stepQuantity(draft.pieces[d.valueMinor] ?? '', e.key === 'ArrowUp' ? 1 : -1));
