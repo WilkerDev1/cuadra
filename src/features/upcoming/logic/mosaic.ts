@@ -1,0 +1,82 @@
+// El mosaico de Fijos: el mes que entra, partido en lo que ya tiene dueño y lo que queda. El tamaño de cada pieza es lo que
+// pesa al mes. Todo en partes de 0 a 1: la caja que lo pinta pone las medidas.
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface Tile<T> extends Box {
+  item: T;
+}
+
+/** Lo alargada que queda la peor pieza de una tira. */
+const worst = (row: readonly number[], side: number): number => {
+  const sum = row.reduce((n, a) => n + a, 0);
+  return Math.max((side * side * Math.max(...row)) / (sum * sum), (sum * sum) / (side * side * Math.min(...row)));
+};
+
+/**
+ * Reparte `box` entre `items` según su peso, con piezas lo más cuadradas posible (Bruls, Huizing y Van Wijk, «Squarified
+ * Treemaps»). `aspect`: cuántas veces más ancha que alta es la caja de verdad. Llegan de más a menos peso.
+ */
+export function mosaic<T>(items: readonly T[], weight: (item: T) => number, aspect: number, box: Box = { x: 0, y: 0, w: 1, h: 1 }): Tile<T>[] {
+  const list = items.filter((i) => weight(i) > 0);
+  const total = list.reduce((n, i) => n + weight(i), 0);
+  if (total <= 0 || box.w <= 0 || box.h <= 0) return [];
+  // Se trabaja en una caja con sus proporciones reales y se devuelve en partes.
+  let [x, y, w, h] = [0, 0, box.w * aspect, box.h];
+  const area = (w * h) / total;
+  const out: Tile<T>[] = [];
+  let at = 0;
+  while (at < list.length) {
+    const side = Math.min(w, h);
+    const row: number[] = [weight(list[at]!) * area];
+    while (at + row.length < list.length) {
+      const next = weight(list[at + row.length]!) * area;
+      if (worst([...row, next], side) > worst(row, side)) break;
+      row.push(next);
+    }
+    const thick = row.reduce((n, a) => n + a, 0) / side;
+    let along = 0;
+    row.forEach((a, i) => {
+      const long = a / thick;
+      const b = w >= h ? { x, y: y + along, w: thick, h: long } : { x: x + along, y, w: long, h: thick };
+      out.push({ item: list[at + i]!, x: box.x + b.x / aspect, y: box.y + b.y, w: b.w / aspect, h: b.h });
+      along += long;
+    });
+    if (w >= h) [x, w] = [x + thick, w - thick];
+    else [y, h] = [y + thick, h - thick];
+    at += row.length;
+  }
+  return out;
+}
+
+/** Con más, o de menos peso que esto, las piezas ya no se distinguen: van juntas. */
+const MOST = 12;
+const LEAST = 0.005;
+
+/** Lo que se dibuja con su nombre y lo que va junto, detrás. De más a menos peso. */
+export function gather<T>(items: readonly T[], weight: (item: T) => number, most = MOST): { shown: T[]; rest: T[] } {
+  const list = items.filter((i) => weight(i) > 0).sort((a, b) => weight(b) - weight(a));
+  const total = list.reduce((n, i) => n + weight(i), 0);
+  let n = 0;
+  while (n < list.length && n < most && (n < 2 || weight(list[n]!) / total >= LEAST)) n += 1;
+  // Una sola suelta se dibuja como las demás.
+  if (list.length - n === 1) n += 1;
+  return { shown: list.slice(0, n), rest: list.slice(n) };
+}
+
+/** Menos que esto y lo que sale no se distingue. */
+const LEAST_SHARE = 0.55;
+/**
+ * Qué parte del dibujo es para lo que sale: la de lo que entra fijo que ya está comprometida. Sin ingreso fijo, o si no alcanza,
+ * toda. Si es muy poca se dibuja más grande de lo que toca, y `more` dice que lo libre sigue más allá del borde.
+ */
+export function splitMonth(outMinor: number, inMinor: number): { share: number; more: boolean } {
+  if (inMinor <= 0 || outMinor >= inMinor) return { share: 1, more: false };
+  const share = outMinor / inMinor;
+  // A la mitad de la mitad es cuando deja de leerse; entre medias, va a escala.
+  return share < LEAST_SHARE / 2 ? { share: LEAST_SHARE, more: true } : { share, more: false };
+}

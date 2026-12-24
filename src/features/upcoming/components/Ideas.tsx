@@ -10,7 +10,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { hrefOf } from '../../../app/registry/links';
 import { useModule } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
-import { normalizeSearch, type ScheduleRule } from '../../../core';
+import { normalizeSearch, type ScheduleRule, type ScheduleSuggestion } from '../../../core';
 import { useT } from '../../../i18n';
 import { Start, type StartItem } from '../../../app/registry/start';
 import { Button, FEW, IconButton, List, ListItem, Skeleton } from '../../../ui';
@@ -26,19 +26,30 @@ const MAX = 2;
 /** Con pocos fijos, cuántos se proponen: una fila en ancho, dos en el teléfono. */
 export const MORE = 4;
 
-export function useIdeas() {
-  return useCuadraQuery(queryDefs.scheduleIdeas(useWorkspaceId()));
+/** `paying`: solo lo que parece una suscripción; de lo conocido bastan dos veces. */
+export function useIdeas(paying = false) {
+  const ws = useWorkspaceId();
+  return useCuadraQuery(paying ? queryDefs.subscriptionIdeas(ws) : queryDefs.scheduleIdeas(ws));
+}
+/** «No»: ni aquí ni en Suscripciones. Con `false`, se vuelve a proponer. */
+export function useRefuse(): (idea: ScheduleSuggestion, on: boolean) => Promise<void> {
+  const ws = useWorkspaceId();
+  const { schedules, subscriptions } = useCuadra();
+  return async (idea, on) => {
+    await schedules.dismiss(ws, idea.key, on);
+    if (idea.subscription) await subscriptions.dismiss(ws, idea.key, on);
+  };
 }
 
 /** «Internet, RD$1,850.00, cada día 5. ¿Se repite?» Tocar la fila abre el formulario ya escrito, para retocarlo. */
-export function Ideas({ max = MAX }: { max?: number }) {
+export function Ideas({ max = MAX, paying = false }: { max?: number; /** Solo lo que parece una suscripción. */ paying?: boolean }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const words = useWords();
-  const cuadra = useCuadra();
+  const refuse = useRefuse();
   const act = useReversible();
-  const ideas = useIdeas().data ?? [];
+  const ideas = useIdeas(paying).data ?? [];
   const accept = useAcceptIdea();
   const parts = useRowParts();
   const [all, setAll] = useState(false);
@@ -47,7 +58,7 @@ export function Ideas({ max = MAX }: { max?: number }) {
     <section className="up-part" aria-labelledby="up-ideas">
       <div className="up-part__head">
         <h2 id="up-ideas" className="t-title-lg">
-          {t('upcoming.ideas')}
+          {t(paying ? 'subscriptions.found' : 'upcoming.ideas')}
         </h2>
         {all || ideas.length <= max ? null : (
           <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
@@ -55,7 +66,7 @@ export function Ideas({ max = MAX }: { max?: number }) {
           </Button>
         )}
       </div>
-      <List label={t('upcoming.ideas')}>
+      <List label={t(paying ? 'subscriptions.found' : 'upcoming.ideas')}>
         {(all ? ideas : ideas.slice(0, max)).map((idea) => {
           const { description: name, amountMinor, amountIsEstimate = false, kind, rule } = idea.draft;
           const to = newFixedPath(ws, { idea: idea.key });
@@ -70,18 +81,18 @@ export function Ideas({ max = MAX }: { max?: number }) {
                 when: words.rule(rule as ScheduleRule),
                 control: (
                 <span className="up-answer">
-                  <Button size="sm" variant="secondary" loading={accept.isPending && accept.variables.key === idea.key} onClick={() => accept.mutate(idea)} aria-label={t('upcoming.ideas.yesTo', { name })}>
+                  <Button size="sm" variant="secondary" loading={accept.isPending && accept.variables.key === idea.key} onClick={() => accept.mutate(idea)} aria-label={paying ? `${t('subscriptions.found.yes')}: ${name}` : t('upcoming.ideas.yesTo', { name })}>
                     {t('upcoming.ideas.yes')}
                   </Button>
                   <IconButton
                     size="sm"
                     icon={X}
-                    label={t('upcoming.ideas.no', { name })}
+                    label={t(paying ? 'subscriptions.found.no' : 'upcoming.ideas.no', { name })}
                     onClick={() =>
                       void act(
                         async () => {
-                          await cuadra.schedules.dismiss(ws, idea.key);
-                          return () => cuadra.schedules.dismiss(ws, idea.key, false);
+                          await refuse(idea, true);
+                          return () => refuse(idea, false);
                         },
                         { key: 'upcoming.toast.dismissed', params: { name } },
                       )

@@ -5,7 +5,7 @@ import { isNews, noteOf, tintFor } from './subscription';
 const base: SubscriptionView = {
   scheduleId: 's', description: 'Netflix', service: null, accountId: 'a', amountMinor: 79_500, amountIsEstimate: false,
   rule: { freq: 'month', every: 1, days: [10], weekend: 'keep', startDate: '2026-01-10', endDate: null, maxTimes: null },
-  status: 'active', next: { dueDate: '2026-07-10', date: '2026-07-10' }, monthlyMinor: 79_500, yearlyMinor: 954_000, priceChange: null, trial: null, cancelledOn: null, chargedAfter: [], sameKindIds: [], charges: [], paidMinor: 0, silentSince: null, askUse: false,
+  status: 'active', next: { dueDate: '2026-07-10', date: '2026-07-10' }, monthlyMinor: 79_500, yearlyMinor: 954_000, priceChange: null, trial: null, cancelledOn: null, chargedAfter: [], sameKindIds: [], charges: [], paidMinor: 0, silentSince: null, keptOn: null, askUse: false,
 };
 const note = (over: Partial<SubscriptionView>) => noteOf({ ...base, ...over }, '2026-06-15');
 
