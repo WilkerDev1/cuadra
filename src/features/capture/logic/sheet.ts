@@ -290,6 +290,23 @@ export function spread(row: SheetRow, ctx: LineContext): SheetRow {
   };
 }
 
+/** Un dato que varias filas llevan igual (el método de pago): se dice una vez y no en cada una. */
+export interface Common {
+  fieldId: Id;
+  text: string;
+  rowIds: string[];
+}
+
+/** Lo que la costumbre repite en dos o más filas sin que otra diga algo distinto. La categoría y la persona distinguen: van en su fila. */
+export function commonOf(rows: readonly SheetRow[], fields: readonly ListField[]): Common[] {
+  return fields.flatMap((f): Common[] => {
+    if (f.role === 'category' || f.role === 'contact') return [];
+    const with_ = rows.filter((r) => (r.cells[f.id] ?? '').trim() !== '');
+    const text = with_[0]?.cells[f.id] ?? '';
+    return with_.length < 2 || with_.some((r) => r.cells[f.id] !== text) ? [] : [{ fieldId: f.id, text, rowIds: with_.map((r) => r.id) }];
+  });
+}
+
 // ── Cambiar ──────────────────────────────────────────────────────────────────────────
 
 /** Escribe una celda. Lo que era costumbre, dudoso o propuesta deja de serlo: ahora lo dice la persona. */

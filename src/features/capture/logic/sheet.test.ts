@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FillContext } from '../../../core';
-import { countSheet, gapOf, partsOf } from './count';
+import { countSheet, gapOf, paperOfBatch, partsOf } from './count';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from './grid';
-import { COL_ACCOUNT, COL_KIND, readLine, readRow, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
+import { COL_ACCOUNT, COL_KIND, commonOf, readLine, readRow, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
 
 const TODAY = '2026-12-24';
 const list = (id: string, label: string, role: string, options: Array<[string, string, ('in' | 'out')?]>): ListField =>
@@ -143,5 +143,28 @@ describe('el cierre de caja contra su papel', () => {
     expect(parts.map((p) => [p.side, p.optionId ?? p.toId, p.minor, p.rowIds.length])).toEqual([
       ['in', 'ventas', 1_965_000, 2], ['in', null, 130_000, 1], ['out', null, -640_000, 1], ['out', 'suministros', -35_000, 1], ['moved', 'banco', -1_200_000, 1],
     ]);
+  });
+});
+
+describe('lo que se repite', () => {
+  const list = (id: string, role: string | null) => ({ id, role, type: 'list', options: [] }) as unknown as ListField;
+  const row = (id: string, cells: Record<string, string>): SheetRow => ({ id, cells });
+  it('se dice una vez si todas las que lo llevan dicen lo mismo; la categoría y la persona, nunca', () => {
+    const fields = [list('cat', 'category'), list('per', 'contact'), list('pago', 'payment_method')];
+    const rows = [row('1', { cat: 'Ventas', per: 'Ana', pago: 'Efectivo' }), row('2', { cat: 'Ventas', per: 'Ana', pago: 'Efectivo' }), row('3', {})];
+    expect(commonOf(rows, fields)).toEqual([{ fieldId: 'pago', text: 'Efectivo', rowIds: ['1', '2'] }]);
+    expect(commonOf([...rows, row('4', { pago: 'Tarjeta' })], fields)).toEqual([]);
+    expect(commonOf(rows.slice(1), fields)).toEqual([]);
+  });
+});
+
+describe('lo que el núcleo sabe del papel', () => {
+  const count = { sumMinor: 220000, inMinor: 2095000, outMinor: 675000, movedMinor: -1200000, hasMoves: true, oneSide: false, ready: 6, lacks: 0, bad: 0, asks: 0 };
+  it('con filas mezcladas no se le da a comparar una suma que él haría de otra manera', () => {
+    expect(paperOfBatch(count, 220000, 'all')).toEqual({ meta: { paper: { totalMinor: 220000, sumMinor: 220000, mode: 'all' } } });
+    const plain = { ...count, inMinor: 0, movedMinor: 0, hasMoves: false, oneSide: true, sumMinor: 675000 };
+    expect(paperOfBatch(plain, 675000, 'all')).toEqual({ controlTotalMinor: 675000, controlMismatchAccepted: false });
+    expect(paperOfBatch(plain, 700000, 'all')).toEqual({ controlTotalMinor: 700000, controlMismatchAccepted: true });
+    expect(paperOfBatch(plain, null, 'all')).toEqual({});
   });
 });
