@@ -1,18 +1,19 @@
-import type { ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { useWorkspaceId } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
-import { Banner, Stamp } from '../../../ui';
+import { Stamp } from '../../../ui';
+import { bookHref } from '../open';
 
-/** «¿Cuadra?»: el sello, porque son dos sumas hechas por separado que dan lo mismo. Si no dan, se dice qué hacer. */
-export function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) {
+/** El sello del libro. Lo prueba la balanza, y a ella lleva. */
+export function Seal({ here = false }: { /** Ya se está en la balanza. */ here?: boolean }) {
   const t = useT();
-  if (!ok) return <Banner tone="error" title={t('books.verdict.no')}>{t('books.verdict.noHelp')}</Banner>;
-  return (
-    <div className="lb-verdict">
-      <Stamp size="2.75rem" />
-      <p>
-        <strong className="t-title-lg">{t('books.verdict.yes')}</strong>
-        <span>{children}</span>
-      </p>
-    </div>
+  const ws = useWorkspaceId();
+  const [search] = useSearchParams();
+  const inside = (
+    <>
+      <Stamp size="1.75rem" label="" />
+      {t('books.verdict.yes')}
+    </>
   );
+  return here ? <p className="lb-seal">{inside}</p> : <Link className="lb-seal" to={bookHref(ws, 'trial', search)} viewTransition>{inside}</Link>;
 }

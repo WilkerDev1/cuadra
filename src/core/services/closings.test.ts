@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { Account, Field, Transaction, Workspace } from '../types';
+import { insertAccountTx } from './accounts';
 import { insertSql, recordValues } from '../sql/rows';
 
 let t: TestCuadra;
@@ -80,6 +81,47 @@ describe('proponer y previsualizar', () => {
     await t.cuadra.signals.review((attention.at(-1)!.ref as { id: string }).id);
     const again = (await t.cuadra.closings.preview(ws.id, '2026-05-31')).attention;
     expect(again.map((i) => i.ref)).toEqual([{ type: 'schedule', id: 'luz', dueDate: '2026-05-05' }, { type: 'schedule', id: 'nuevo', dueDate: '2026-05-05' }]);
+  });
+});
+
+describe('el año mes a mes', () => {
+  it('dice cuál está cerrado, cuál toca y cuánto había en cada uno', async () => {
+    await sale(500, '2026-03-10');
+    const march = await close('2026-03-31');
+    await sale(70, '2026-04-10');
+    await sale(9, '2026-06-02');
+    const y = await t.cuadra.closings.year(ws.id);
+    expect([y.year, y.firstYear, y.lastYear, y.months.length]).toEqual([2026, 2026, 2026, 12]);
+    expect(y.months.slice(0, 7).map((m) => [m.state, m.balanceMinor, m.count])).toEqual([
+      ['closed', 1_000, 1], ['closed', 1_000, 0], ['closed', 1_500, 1], ['open', 1_570, 1], ['due', 1_570, 0], ['running', 1_579, 1], ['blank', null, 0],
+    ]);
+    expect(y.months.map((m) => m.closingId).filter((id) => id !== null)).toEqual([march.id, march.id, march.id]);
+  });
+
+  it('en enero enseña el año que toca cerrar, y cada año parte de lo que había', async () => {
+    await sale(500, '2026-12-10');
+    t.clock.setToday('2027-01-03');
+    const y = await t.cuadra.closings.year(ws.id);
+    expect([y.year, y.firstYear, y.lastYear, y.months[11]!.state]).toEqual([2026, 2026, 2027, 'due']);
+    expect((await t.cuadra.closings.year(ws.id, 2027)).months[0]).toMatchObject({ state: 'running', balanceMinor: 1_500, count: 0 });
+  });
+
+  it('un libro sin nada anotado sale en blanco; lo que guarda un san no es dinero del libro', async () => {
+    const empty = (await t.cuadra.workspaces.create({ name: 'Nuevo' })).value;
+    expect((await t.cuadra.closings.year(empty.id)).months.every((m) => m.state === 'blank' && m.balanceMinor === null)).toBe(true);
+    const san = await t.driver.transaction((tx) => insertAccountTx({ tx, clock: t.clock, ids: t.ids }, { workspaceId: ws.id, name: 'San', type: 'other', color: null, icon: null, heldFor: 'san' }));
+    await sale(300, '2026-02-01', san.id);
+    expect((await t.cuadra.closings.year(ws.id)).months[1]).toMatchObject({ balanceMinor: 1_000, count: 0 });
+  });
+
+  it('de lo que había a lo que queda, y si las dos cuentas dan lo mismo', async () => {
+    await sale(500, '2026-04-10');
+    expect((await close('2026-04-30')).run).toEqual({ beforeMinor: 0, otherMinor: 1_000, balanceMinor: 1_500, squares: true });
+    await sale(70, '2026-05-10');
+    expect((await t.cuadra.closings.preview(ws.id, '2026-05-31')).run).toEqual({ beforeMinor: 1_500, otherMinor: 0, balanceMinor: 1_570, squares: true });
+    const may = await close('2026-05-31');
+    expect((await t.cuadra.closings.get(may.id)).run).toEqual({ beforeMinor: 1_500, otherMinor: 0, balanceMinor: 1_570, squares: true });
+    await expect(t.cuadra.closings.get('nada')).rejects.toMatchObject({ code: 'not_found' });
   });
 });
 

@@ -5,6 +5,7 @@ import {
   changedAccounts,
   codeOf,
   codeStands,
+  formatCode,
   issueVerificationCode,
   normalizeCode,
   sameTotals,
@@ -16,12 +17,25 @@ import { periodFigures, sameFigures } from '../integrity/period';
 import { ensureSealed } from '../integrity/start';
 import { verifyLedger, type VerifyOptions } from '../integrity/verify';
 import { selectColumns, type VerificationCodeRecord } from '../sql/rows';
-import type { Id, IntegrityReport, StatementLine, VerificationResult } from '../types';
+import type { Id, IntegrityReport, IsoDate, StatementLine, VerificationResult } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import type { BooksService } from './books';
 import type { ReportsService } from './reports';
 
 export type { VerifyOptions } from '../integrity/verify';
+
+/** Un papel que se entregó. */
+export interface IssuedPaper {
+  id: Id;
+  title: string;
+  display: string;
+  /** Cuándo salió (ISO). */
+  issuedAt: string;
+  from: IsoDate | null;
+  to: IsoDate | null;
+  /** Lleva la balanza: es un libro o el paquete del contador, no un informe. */
+  books: boolean;
+}
 
 export interface IntegrityService {
   /**
@@ -42,6 +56,8 @@ export interface IntegrityService {
     | { kind: 'report'; content: ReportCodeContent }
     | { kind: 'closing'; content: ClosingCodeContent }
   )): Promise<{ code: string; display: string }>;
+  /** Los papeles que ya salieron con código, el último primero. Dice cuándo y de qué fechas; no vuelve a calcular nada. */
+  issued(workspaceId: Id, opts?: { limit?: number }): Promise<IssuedPaper[]>;
   /** Busca un código copiado de un papel (con o sin guiones, en minúsculas…) y dice si el libro sigue igual. */
   verifyCode(text: string): Promise<VerificationResult>;
 }
@@ -91,6 +107,15 @@ export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsServ
     ensureSealed: () => ensureSealed(deps),
     verify: (workspaceId, opts) => verifyLedger(deps.driver, deps.clock, workspaceId, opts),
     issueCode: (input) => issueVerificationCode(deps, input),
+
+    async issued(workspaceId, { limit = 100 } = {}) {
+      const rows = await deps.driver.all<{ id: string; title: string; code: string; created_at: string; from_date: string | null; to_date: string | null; books: number }>(
+        `SELECT id, title, code, created_at, json_extract(content, '$.recipe.filter.period.from') AS from_date,
+                json_extract(content, '$.recipe.filter.period.to') AS to_date, json_type(content, '$.books') IS NOT NULL AS books
+         FROM verification_codes WHERE workspace_id = ? AND kind = 'report' ORDER BY created_at DESC, id DESC LIMIT ?`,
+        [workspaceId, limit]);
+      return rows.map((r) => ({ id: r.id, title: r.title, display: formatCode(r.code), issuedAt: r.created_at, from: r.from_date, to: r.to_date, books: r.books === 1 }));
+    },
 
     async verifyCode(text) {
       const code = normalizeCode(text);

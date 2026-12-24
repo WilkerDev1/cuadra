@@ -1,13 +1,12 @@
 import { Link } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf } from '../../../app/registry/links';
-import { useGo } from '../../../app/registry/navigation';
 import type { LedgerBook, LedgerLine } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, ListGroup, ListItem } from '../../../ui';
+import { AmountText } from '../../../ui';
 import { ledgerHref, sourceHref } from '../open';
 import { Cell } from './Figure';
+import { BookRows, byDay } from './Rows';
 
 /** Contra qué fue: la cuenta o, si son varias, cuántas. */
 function useAgainst(): (l: LedgerLine) => string {
@@ -77,31 +76,19 @@ export function LedgerTable({ book, lines, paper = false }: { book: Head; lines:
 export function LedgerList({ book, lines, running = true }: { book: Head; lines: readonly LedgerLine[]; /** En ventas y gastos, lo acumulado desde siempre no dice nada. */ running?: boolean }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const go = useGo();
   const against = useAgainst();
-  const days = new Map<string, LedgerLine[]>();
-  for (const l of lines) days.set(l.date, [...(days.get(l.date) ?? []), l]);
   return (
-    <div className="lb-list" role="list" aria-label={t('books.ledger.of', { name: book.accounts.map((a) => a.name).join(', ') })}>
-      {[...days].map(([date, list]) => (
-        <ListGroup key={date} label={formatDate(date)}>
-          {list.map((l) => {
-            const href = sourceHref(ws, l.source);
-            const up = l.debitMinor > 0 === book.debitNature;
-            return (
-              <ListItem
-                key={l.key}
-                title={l.memo}
-                meta={book.accounts.length > 1 ? l.account.name : against(l)}
-                trailing={<AmountText minor={up ? l.debitMinor || l.creditMinor : -(l.debitMinor || l.creditMinor)} currency={book.currency} symbol={false} neutral />}
-                {...(running ? { trailingMeta: <AmountText minor={l.balanceMinor} currency={book.currency} size="table" symbol={false} neutral /> } : {})}
-                href={hrefOf(href)}
-                onOpen={() => go(href)}
-              />
-            );
-          })}
-        </ListGroup>
-      ))}
-    </div>
+    <BookRows
+      label={t('books.ledger.of', { name: book.accounts.map((a) => a.name).join(', ') })}
+      currency={book.currency}
+      sections={byDay(lines, (l) => ({
+        key: l.key,
+        name: l.memo,
+        meta: book.accounts.length > 1 ? l.account.name : against(l),
+        minor: l.debitMinor > 0 === book.debitNature ? l.debitMinor || l.creditMinor : -(l.debitMinor || l.creditMinor),
+        note: running ? <AmountText minor={l.balanceMinor} currency={book.currency} size="table" symbol={false} neutral /> : undefined,
+        href: sourceHref(ws, l.source),
+      }))}
+    />
   );
 }

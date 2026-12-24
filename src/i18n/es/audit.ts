@@ -84,6 +84,7 @@ export default {
   'audit.question.answer': 'Se contestó «{text}»: {answer}',
   'audit.question.close': '{count, plural, one {Se cerró una pregunta} other {Se cerraron # preguntas}}',
   'audit.question.reopen': 'Se volvió a abrir una pregunta',
+  'audit.question.retract': 'Se retiró la respuesta a «{text}»',
   'audit.review.open': 'Se abrió el libro de «{name}» para revisarlo',
   'audit.review.renew': 'Llegó un libro más nuevo de «{name}»',
   'audit.review.reapply': '{count, plural, one {Llegó un libro más nuevo y se volvió a poner # cambio} other {Llegó un libro más nuevo y se volvieron a poner # cambios}}',

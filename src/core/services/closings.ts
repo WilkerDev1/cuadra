@@ -1,14 +1,15 @@
 // Cierre de periodo (docs/PLAN-0.2.md §3): hasta la fecha cerrada no se crea, edita, anula ni restaura nada. Los
 // servicios lo comprueban antes de escribir (integrity/period.ts) y un trigger lo impide por debajo. Un cierre
 // guarda saldos y totales, y deja un código para imprimir. Solo se reabre el último, y con motivo.
-import { addDays, dayLabel, monthKey } from '../dates';
+import { addDays, dayLabel, monthKey, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { insertCode } from '../integrity/codes';
-import { closedThrough, periodFigures, type ClosingSnapshot } from '../integrity/period';
+import { closedThrough, periodFigures, type ClosingSnapshot, type PeriodFigures } from '../integrity/period';
 import { ensureSealed } from '../integrity/start';
 import type { SqlExecutor } from '../ports';
+import { signedSql } from './balances';
 import { insertSql, recordValues, selectColumns, type PeriodClosingRecord } from '../sql/rows';
-import type { AccountSnapshot, AttentionItem, AttentionKind, Id, IsoDate, Mutation, PeriodClosing, Totals } from '../types';
+import type { AccountSnapshot, AttentionItem, AttentionKind, ClosingRun, Id, IsoDate, Minor, Mutation, PeriodClosing, Totals } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { AttentionService } from './attention';
 import { assertMaxLength, isStorableDate, MAX_NOTES_LENGTH } from './validation';
@@ -28,13 +29,42 @@ export interface ClosingPreview {
   throughDate: IsoDate;
   accounts: AccountSnapshot[];
   totals: Totals;
+  run: ClosingRun;
   /** Lo que conviene mirar antes de cerrar (attention.closing). Avisa y nunca impide. */
   attention: AttentionItem[];
   /** Qué clases le tocan a este espacio, falte algo o no. */
   applies: AttentionKind[];
 }
 
+/**
+ * closed: hay un cierre que lo cubre entero. due: el que toca cerrar. open: terminado y sin cerrar; se cierra con el que toca.
+ * running: el que va corriendo. blank: aún no llega, o no había nada anotado todavía.
+ */
+export type ClosingMonthState = 'closed' | 'due' | 'open' | 'running' | 'blank';
+export interface ClosingMonth {
+  /** AAAA-MM */
+  month: string;
+  state: ClosingMonthState;
+  /** El cierre que lo cubre. */
+  closingId: Id | null;
+  /** Lo que había al acabar el mes, o lo que hay hoy en el que corre. Sin lo que guarda un san. null: en blanco. */
+  balanceMinor: Minor | null;
+  /** Movimientos del mes. */
+  count: number;
+}
+export interface ClosingYear {
+  year: number;
+  /** Los doce. */
+  months: ClosingMonth[];
+  /** El primer año con algo anotado y el de hoy. */
+  firstYear: number;
+  lastYear: number;
+}
+
 export interface ClosingsService {
+  /** Un año mes a mes. Sin año, el del mes que toca cerrar. */
+  year(workspaceId: Id, year?: number): Promise<ClosingYear>;
+  get(id: Id): Promise<PeriodClosing>;
   suggest(workspaceId: Id): Promise<ClosingSuggestion>;
   /** Lo que guardaría el cierre, sin guardar. `closing_date_invalid` con minDate y maxDate. */
   preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;
@@ -47,7 +77,25 @@ export interface ClosingsService {
   current(workspaceId: Id): Promise<PeriodClosing | null>;
 }
 
-type ClosingRow = PeriodClosingRecord & { code: string | null };
+/** `before`: las cuentas que guardó el cierre anterior en pie. `held`: las que guardan un san. */
+type ClosingRow = PeriodClosingRecord & { code: string | null; before: string | null; held: string };
+
+const sumOf = (accounts: readonly AccountSnapshot[], held?: ReadonlySet<Id>): Minor => accounts.reduce((n, a) => (held?.has(a.accountId) === true ? n : n + a.balanceMinor), 0);
+
+/** Lo de antes sale del cierre anterior y lo de ahora, de los saldos: son dos cuentas, y tienen que dar lo mismo. */
+export function closingRun(before: readonly AccountSnapshot[], { accounts, totals }: PeriodFigures, held: ReadonlySet<Id>): ClosingRun {
+  const beforeMinor = sumOf(before, held);
+  const balanceMinor = sumOf(accounts, held);
+  return {
+    beforeMinor,
+    balanceMinor,
+    otherMinor: balanceMinor - beforeMinor - totals.netMinor,
+    squares: sumOf(accounts) === sumOf(before) + totals.netMinor + totals.openingsMinor + totals.transfersInMinor - totals.transfersOutMinor,
+  };
+}
+
+const HELD = (ws: string) => `(SELECT json_group_array(a.id) FROM accounts a WHERE a.workspace_id = ${ws} AND a.held_for IS NOT NULL)`;
+const accountsOf = (snapshot: string | null | undefined): AccountSnapshot[] => (snapshot == null ? [] : (JSON.parse(snapshot) as ClosingSnapshot).accounts);
 
 function toClosing(r: ClosingRow): PeriodClosing {
   const snapshot = JSON.parse(r.snapshot) as ClosingSnapshot;
@@ -59,6 +107,7 @@ function toClosing(r: ClosingRow): PeriodClosing {
     note: r.note,
     accounts: snapshot.accounts,
     totals: snapshot.totals,
+    run: closingRun(accountsOf(r.before), snapshot, new Set(JSON.parse(r.held) as Id[])),
     code: r.code,
     closedAt: r.closed_at,
     reopenedAt: r.reopened_at,
@@ -67,7 +116,9 @@ function toClosing(r: ClosingRow): PeriodClosing {
 }
 
 const SELECT = `SELECT ${selectColumns('period_closings', 'p')},
-  (SELECT v.code FROM verification_codes v WHERE v.subject_id = p.id AND v.workspace_id = p.workspace_id AND v.kind = 'closing' ORDER BY v.created_at LIMIT 1) AS code
+  (SELECT v.code FROM verification_codes v WHERE v.subject_id = p.id AND v.workspace_id = p.workspace_id AND v.kind = 'closing' ORDER BY v.created_at LIMIT 1) AS code,
+  (SELECT b.snapshot FROM period_closings b WHERE b.workspace_id = p.workspace_id AND b.through_date < p.through_date AND b.closed_at <= p.closed_at
+     AND (b.reopened_at IS NULL OR b.reopened_at > p.closed_at) ORDER BY b.through_date DESC LIMIT 1) AS before, ${HELD('p.workspace_id')} AS held
   FROM period_closings p`;
 
 const fromAfter = (closed: IsoDate | null): IsoDate | null => (closed === null ? null : addDays(closed, 1));
@@ -91,27 +142,68 @@ export function createClosingsService(deps: CoreDeps, attention: Pick<AttentionS
     return toClosing(row);
   };
 
+  /** Hasta cuándo toca cerrar: el fin del mes anterior, si queda algo anotado sin cerrar hasta ahí. */
+  async function dueThrough(tx: SqlExecutor, workspaceId: Id, closed: IsoDate | null): Promise<IsoDate | null> {
+    const throughDate = addDays(`${monthKey(clock.today())}-01`, -1);
+    const open = await tx.get('SELECT 1 AS x FROM transactions WHERE workspace_id = ? AND date > ? AND date <= ? LIMIT 1', [workspaceId, closed ?? '', throughDate]);
+    return open === undefined ? null : throughDate;
+  }
+
   return {
     suggest: (workspaceId) =>
       readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
         const closed = await closedThrough(tx, workspaceId);
-        const maxDate = clock.today();
-        const throughDate = addDays(`${monthKey(maxDate)}-01`, -1);
-        const open = await tx.get('SELECT 1 AS x FROM transactions WHERE workspace_id = ? AND date > ? AND date <= ? LIMIT 1', [
-          workspaceId, closed ?? '', throughDate,
-        ]);
-        return { throughDate: open === undefined ? null : throughDate, minDate: fromAfter(closed), maxDate };
+        return { throughDate: await dueThrough(tx, workspaceId, closed), minDate: fromAfter(closed), maxDate: clock.today() };
       }),
 
+    year: (workspaceId, wanted) =>
+      readTx(deps, async (tx) => {
+        await requireWorkspace(tx, workspaceId);
+        const today = clock.today();
+        const running = monthKey(today);
+        const closings = await tx.all<{ id: Id; d: IsoDate }>('SELECT id, through_date AS d FROM period_closings WHERE workspace_id = ? AND reopened_at IS NULL ORDER BY through_date', [workspaceId]);
+        const due = await dueThrough(tx, workspaceId, closings.at(-1)?.d ?? null);
+        const dueMonth = due === null ? null : monthKey(due);
+        const lastYear = Number(running.slice(0, 4));
+        const year = wanted ?? Number((dueMonth ?? running).slice(0, 4));
+        const end = `${year}-12-31`;
+        const rows = await tx.all<{ k: string; d: number; n: number }>(
+          `SELECT substr(t.date, 1, 7) AS k, SUM(${signedSql('t')}) AS d, COUNT(*) AS n FROM transactions t
+           WHERE t.workspace_id = :ws AND t.status = 'active' AND t.date <= :to
+             AND t.account_id NOT IN (SELECT a.id FROM accounts a WHERE a.workspace_id = :ws AND a.held_for IS NOT NULL) GROUP BY k ORDER BY k`,
+          { ws: workspaceId, to: end < today ? end : today },
+        );
+        const first = rows[0]?.k ?? null;
+        const moved = new Map(rows.map((r) => [r.k, r]));
+        let balanceMinor = rows.reduce((n, r) => (r.k < `${year}-01` ? n + Number(r.d) : n), 0);
+        const months = Array.from({ length: 12 }, (_, i): ClosingMonth => {
+          const month = `${year}-${String(i + 1).padStart(2, '0')}`;
+          const row = moved.get(month);
+          balanceMinor += Number(row?.d ?? 0);
+          if (month > running || first === null || month < first) return { month, state: 'blank', closingId: null, balanceMinor: null, count: 0 };
+          const closing = closings.find((c) => c.d >= monthRange(month).to);
+          const state = closing !== undefined ? 'closed' : month === running ? 'running' : month === dueMonth ? 'due' : 'open';
+          return { month, state, closingId: closing?.id ?? null, balanceMinor, count: Number(row?.n ?? 0) };
+        });
+        return { year, months, firstYear: Math.min(lastYear, first === null ? lastYear : Number(first.slice(0, 4))), lastYear };
+      }),
+
+    get: (id) => readTx(deps, (tx) => one(tx, id)),
+
     async preview(workspaceId, throughDate) {
-      const { from, figures } = await readTx(deps, async (tx) => {
+      const { from, figures, run } = await readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
         const from = assertRange(await closedThrough(tx, workspaceId), throughDate);
-        return { from, figures: await periodFigures(tx, workspaceId, from, throughDate) };
+        const figures = await periodFigures(tx, workspaceId, from, throughDate);
+        const row = await tx.get<{ before: string | null; held: string }>(
+          `SELECT (SELECT snapshot FROM period_closings WHERE workspace_id = :ws AND reopened_at IS NULL ORDER BY through_date DESC LIMIT 1) AS before, ${HELD(':ws')} AS held`,
+          { ws: workspaceId },
+        );
+        return { from, figures, run: closingRun(accountsOf(row?.before), figures, new Set(JSON.parse(row?.held ?? '[]') as Id[])) };
       });
       const { items, applies } = await attention.closing(workspaceId, { from, to: throughDate });
-      return { fromDate: from, throughDate, ...figures, attention: items, applies };
+      return { fromDate: from, throughDate, ...figures, run, attention: items, applies };
     },
 
     async close(workspaceId, input) {

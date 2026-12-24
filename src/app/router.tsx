@@ -5,6 +5,7 @@ import { features as collected } from './registry/collect';
 import { nextTrail, spotOf } from './registry/trail';
 import type { FeatureModule, FeatureRoute, RouteHandle } from './registry/types';
 import { AppShell } from './shell/AppShell';
+import { InStep, keepLatest, paintedBy } from './shell/InStep';
 import { LentShell } from './shell/LentShell';
 import { LoadingScreen } from './shell/LoadingScreen';
 import { NotFound } from './shell/NotFound';
@@ -159,9 +160,14 @@ function withTrail(router: DataRouter, routes: RouteObject[]): DataRouter {
   return router;
 }
 
+function hashRouter(routes: RouteObject[]): DataRouter {
+  const painted = paintedBy();
+  return withTrail(keepLatest(createHashRouter([{ element: <InStep painted={painted} />, children: routes }]), painted), routes);
+}
+
 export function createRouter(features: readonly FeatureModule[] = collected) {
   const routes = buildRoutes(features);
-  return withTrail(createHashRouter(routes), routes);
+  return hashRouter(routes);
 }
 
 function ToLent() {
@@ -190,5 +196,5 @@ export function buildLentRoutes(features: readonly FeatureModule[]): RouteObject
 
 export function createLentRouter(features: readonly FeatureModule[] = collected) {
   const routes = buildLentRoutes(features);
-  return withTrail(createHashRouter(routes), routes);
+  return hashRouter(routes);
 }

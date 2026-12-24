@@ -5,7 +5,7 @@ import { Banner, Button, LinkTile, LinkTiles, Sheet, SpaceMark } from '../../ui'
 import { attentionBadges } from '../data/attention';
 import { useAuth } from '../data/auth';
 import { useAttention, useWorkspaces } from '../data/hooks';
-import { useBottomBar } from '../registry/hooks';
+import { useBottomBar, useNavGaps } from '../registry/hooks';
 import { hrefOf, resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
 import type { DestinationId } from '../registry/types';
@@ -75,6 +75,7 @@ function Behind({ wsId, name, active, done }: { wsId: string | undefined; name: 
   const openOverlay = useUiStore((s) => s.openOverlay);
   const spaces = useWorkspaces();
   const { rest } = useBottomBar(wsId);
+  const gaps = useNavGaps(wsId);
   const { data: badges } = useAttention(attentionBadges, wsId);
   const carry = useSettingsGroup('carry', wsId);
   const shown = useMemo(() => {
@@ -86,7 +87,7 @@ function Behind({ wsId, name, active, done }: { wsId: string | undefined; name: 
     done();
     go(to);
   };
-  const groups = wsId === undefined ? [] : restGroups(rest);
+  const groups = wsId === undefined ? [] : restGroups(rest, gaps);
   const settings = rest.some((d) => d.id === 'settings');
   const tile = (item: { id: string; labelKey: string; icon: (typeof groups)[number]['items'][number]['icon'] }, to: string, more: { current?: boolean; wait?: DestinationId } = {}) => (
     <LinkTile key={item.id} icon={item.icon} label={t(item.labelKey)} current={more.current === true} {...(more.wait === undefined ? {} : { trailing: waiting(more.wait) })} href={hrefOf(to)} onOpen={() => leave(to)} />

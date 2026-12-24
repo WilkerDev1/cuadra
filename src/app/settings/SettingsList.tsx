@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, type ReactNode } from 're
 import type { Id, WorkspaceSummary } from '../../core';
 import { useT } from '../../i18n';
 import { Button, IconButton, Input, List, ListItem, SpaceMark, Switch, setNavDirection } from '../../ui';
-import { allFeatures, useModules, useSetModule, useSettingsSections } from '../registry/hooks';
+import { allFeatures, useModules, useModuleSwitch, useSetModule, useSettingsSections } from '../registry/hooks';
 import { hrefOf } from '../registry/links';
 import type { ModuleId } from '../registry/modules';
 import { useGo } from '../registry/navigation';
@@ -191,12 +191,11 @@ function Hit({ hit, wsId, compact }: { hit: SettingsHit; wsId: Id | undefined; c
 
 function ModuleHit({ id, hit, wsId }: { id: ModuleId; hit: SettingsHit; wsId: Id | undefined }) {
   const t = useT();
-  const set = useSetModule(wsId);
-  const on = useModules(wsId).some((m) => m.id === id && m.on);
+  const [on, set] = useModuleSwitch({ id, on: useModules(wsId).some((m) => m.id === id && m.on) }, wsId);
   return (
     <div role="listitem" className="ajrow ajrow--switch">
       <hit.icon aria-hidden="true" className="ajrow__icon" />
-      <Switch label={hit.label} description={t(`common.module.${id}.adds`)} checked={on} onChange={(next) => void set(id, next)} />
+      <Switch label={hit.label} description={t(`common.module.${id}.adds`)} checked={on} onChange={set} />
     </div>
   );
 }

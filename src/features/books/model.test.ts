@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { booksKit, expense, income, type BooksKit } from '../../test/booksKit';
 import {
-  accountsFor, balanceBlocks, cashBlocks, chartGroups, checkDraft, emptyLine, fillMissing, fixesOf, hasFigures, incomeBlocks, linkSections, shareText, showsBefore, templateDraft, templatesFor, type Draft, type StatementBlock,
+  accountsFor, balanceBlocks, cashBlocks, chartGroups, checkDraft, emptyLine, fillMissing, fixesOf, halvesOf, hasFigures, incomeBlocks, linkSections, moverOf, shareText, showsBefore, templateDraft, templatesFor, type Draft, type StatementBlock,
 } from './model';
 
 const keys = (blocks: readonly StatementBlock[]): string[] => blocks.flatMap((b) => (b.type === 'figure' ? [b.key] : [b.key, ...keys(b.groups).map((k) => `  ${k}`)]));
@@ -38,6 +38,33 @@ describe('esqueleto de los estados', () => {
     const blocks = cashBlocks(await k.cuadra.books.cashFlow(k.ws));
     expect(keys(blocks)).toEqual(['opening', 'operating', 'net', 'closing']);
     expect(blocks.at(-1)).toMatchObject({ rule: 'double', figure: { minor: 4_000 } });
+  });
+
+  it('las dos mitades suman lo mismo, y lo que sale en negativo pasa al otro lado', async () => {
+    const sum = (list: Array<{ minor: number }>) => list.reduce((n, x) => n + x.minor, 0);
+    await income(k, 4_000, 'ventas', { date: '2026-05-10' });
+    await expense(k, 1_500, 'mercancia', { date: '2026-05-11' });
+    const up = halvesOf(incomeBlocks(await k.cuadra.books.incomeStatement(k.ws)));
+    expect(up.map((h) => h.map((x) => [x.key, x.minor, x.strong]))).toEqual([[['income', 4_000, false]], [['cost', 1_500, false], ['net', 2_500, true]]]);
+    await expense(k, 9_000, 'mercancia', { date: '2026-05-12' });
+    const down = halvesOf(incomeBlocks(await k.cuadra.books.incomeStatement(k.ws)));
+    // Faltó: el hueco se pone al lado de lo que entró, y no se celebra.
+    expect(down[0].at(-1)).toMatchObject({ key: 'net', minor: 6_500, figure: -6_500, strong: false });
+    for (const blocks of [balanceBlocks(await k.cuadra.books.balanceSheet(k.ws)), cashBlocks(await k.cuadra.books.cashFlow(k.ws))]) {
+      const [left, right] = halvesOf(blocks);
+      expect(sum(left)).toBe(sum(right));
+    }
+  });
+
+  it('dice qué cuenta explica el cambio, y calla si ninguna pesa', async () => {
+    await income(k, 4_000, 'ventas', { date: '2025-05-10' });
+    await income(k, 4_100, 'ventas', { date: '2026-05-10' });
+    await expense(k, 3_000, 'mercancia', { date: '2026-05-11' });
+    const s = await k.cuadra.books.incomeStatement(k.ws, { from: '2026-05-01', to: '2026-05-31', compare: 'last_year' });
+    const blocks = incomeBlocks(s);
+    expect(moverOf(s.net.changeMinor, blocks)).toMatchObject({ changeMinor: 3_000 });
+    expect(moverOf(-20_000, blocks)).toBeNull();
+    expect(moverOf(0, blocks)).toBeNull();
   });
 
   it('las columnas de antes salen solas si hubo algo; pedidas, siempre', async () => {

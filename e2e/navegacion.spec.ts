@@ -147,6 +147,32 @@ test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmad
 });
 
 // Respaldo, Seguridad y demás no son de un espacio, pero llevan el marco del último: ahí la app entera llegó a caerse.
+test('dos cambios seguidos: se ve la última dirección, no la anterior', async ({ page, colmado }) => {
+  const here = page.getByRole('navigation').locator('a[aria-current="page"]').filter({ visible: true });
+  // Las dos pantallas, ya cargadas: el choque es entre dos cambios que están listos.
+  for (const [path, name] of [['por-venir', 'Por venir'], ['movimientos', 'Movimientos']] as const) {
+    await go(page, `/e/${colmado}/${path}`);
+    await expect(here.filter({ hasText: name })).toHaveCount(1);
+  }
+  for (const wait of [0, 5, 15, 30, 60]) {
+    await go(page, `/e/${colmado}`);
+    await expect(here.filter({ hasText: 'Inicio' })).toHaveCount(1);
+    // Un enlace, que va con animación, y encima un cambio sin ella. El animado se pintaba el último.
+    await page.evaluate(
+      async ({ from, to, ms }) => {
+        [...document.querySelectorAll<HTMLElement>(`nav a[href$="${from}"]`)].find((a) => a.offsetParent !== null)!.click();
+        await new Promise((r) => setTimeout(r, ms));
+        location.hash = to;
+        // Lo que dure la animación: antes de que acabe todavía se ve la buena.
+        await new Promise((r) => setTimeout(r, 700));
+      },
+      { from: `/e/${colmado}/movimientos`, to: `/e/${colmado}/por-venir`, ms: wait },
+    );
+    await expect(page).toHaveURL(/\/por-venir$/);
+    await expect(here.filter({ hasText: 'Por venir' })).toHaveCount(1);
+  }
+});
+
 test('las pantallas de Ajustes que no son de un espacio abren con su marco', async ({ page, colmado }) => {
   const screens: ReadonlyArray<readonly [string, string]> = [
     ['respaldo', 'Respaldo'], ['seguridad', 'Seguridad'], ['ajustes/apariencia', 'Apariencia'], ['ajustes/formatos', 'Montos y fechas'], ['ajustes/acerca', 'Acerca de Cuadra'],
