@@ -45,6 +45,17 @@ export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, 
   };
 }
 
+/**
+ * Cuánto hay en Personas: `blank`, nadie con cuenta ni con nada anotado (las fichas que trae la plantilla no cuentan);
+ * `few`, tan pocos con algo pendiente que cada uno va en su pieza.
+ */
+export function crowdOf(everyone: readonly ContactSummary[], unnamed: ContactBalance, few: number): 'blank' | 'few' | 'many' {
+  const loose = positionOf(unnamed) !== null;
+  const open = everyone.filter((c) => positionOf(c) !== null).length;
+  if (open === 0) return !loose && everyone.every((c) => c.movementCount === 0 && c.owedCreditMinor === 0 && c.oweCreditMinor === 0) ? 'blank' : 'many';
+  return !loose && open <= few ? 'few' : 'many';
+}
+
 export interface PeopleGroup {
   id: Standing;
   items: ContactSummary[];

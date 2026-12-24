@@ -14,8 +14,10 @@ import { useRoom } from '../../../app/state/useRoom';
 import type { ContactSummary, DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, cx, EmptyState, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { creditText, creditTexts, dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
+import { AmountText, Banner, Button, cx, EmptyState, FEW, InOut, Input, List, ListGroup, ListItem, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
+import { creditText, creditTexts, crowdOf, dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
+import { PersonPiece } from '../components/PersonPiece';
+import { StartPeople } from '../components/StartPeople';
 import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
 import '../people.css';
 
@@ -52,23 +54,13 @@ export function Component() {
       { replace: true },
     );
 
-  const nobody = everyone.data !== undefined && everyone.data.items.length === 0;
-  const nothing = nobody && q.data !== undefined && positionOf(q.data.unnamed, side) === null;
+  const crowd = everyone.data === undefined ? 'many' : crowdOf(everyone.data.items, everyone.data.unnamed, FEW);
   const header = <PageHeader title={t('contacts.title')} create={{ label: t('contacts.new'), icon: UserPlus, onSelect: () => go('personas/nueva') }} />;
   if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('contacts.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={6} /></>;
+  if (q.data === undefined || everyone.isPending) return <><PageHeader title={t('contacts.title')} /><Skeleton rows={6} /></>;
 
   const { items, totals, unnamed } = q.data;
   const loose = query === '' ? positionOf(unnamed, side) : null;
-  if (nothing) {
-    return (
-      <div className="ppl">
-        {header}
-        <EmptyState message={t('contacts.empty')} action={<Button variant="filled" icon={HandCoins} onClick={() => go('personas/fiar')}>{t('contacts.charge')}</Button>} />
-      </div>
-    );
-  }
-
   const facts = (c: ContactSummary): string => {
     const standing = standingOf(c);
     if (standing === 'clear') return [...creditTexts(c, money, t), c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) })].filter((x) => x !== null).join(' · ');
@@ -84,6 +76,39 @@ export function Component() {
       </Button>
     );
   };
+  const row = (c: ContactSummary) => {
+    const p = positionOf(c, side);
+    const meta = facts(c);
+    return (
+      <ListItem
+        key={c.id}
+        rowId={c.id}
+        wrap
+        title={c.name}
+        muted={!c.active}
+        selected={opened === c.id}
+        {...(meta === '' ? {} : { meta })}
+        {...(p === null ? {} : { trailing: <AmountText minor={p.minor} currency={currency} neutral />, trailingMeta: sideWord(p.side), control: act(c) })}
+        {...open(`personas/${c.id}`)}
+      />
+    );
+  };
+  if (crowd !== 'many' && everyone.data !== undefined) {
+    const inPiece = everyone.data.items.filter((c) => positionOf(c) !== null);
+    const others = everyone.data.items.filter((c) => positionOf(c) === null);
+    return (
+      <div className="ppl">
+        {crowd === 'blank' ? <PageHeader title={t('contacts.title')} /> : header}
+        {crowd === 'blank' ? <StartPeople /> : null}
+        {/* Con una sola, el total es ella. */}
+        {inPiece.length < 2 ? null : <InOut inLabel={t('contacts.side.owed.many')} outLabel={t('contacts.side.owe.many')} inMinor={everyone.data.totals.owedMinor} outMinor={everyone.data.totals.oweMinor} currency={currency} {...overdueMeta(everyone.data.totals, money, t)} />}
+        <Alike />
+        {inPiece.length === 0 ? null : <Pieces label={t('contacts.title')}>{inPiece.map((c) => <PersonPiece key={c.id} c={c} alone={inPiece.length === 1} />)}</Pieces>}
+        {crowd === 'few' ? <StartPeople more /> : null}
+        {others.length === 0 ? null : <List><ListGroup label={t('contacts.group.clear')}>{others.map(row)}</ListGroup></List>}
+      </div>
+    );
+  }
   const looseRow = loose === null ? null : (
     <ListItem
       title={t('contacts.unnamed')}
@@ -142,23 +167,7 @@ export function Component() {
           <div role="list" aria-label={t('contacts.title')}>
             {groups.map((g) => (
               <ListGroup key={g.id} label={t(`contacts.group.${g.id}`)}>
-                {g.items.map((c) => {
-                  const p = positionOf(c, side);
-                  const meta = facts(c);
-                  return (
-                    <ListItem
-                      key={c.id}
-                      rowId={c.id}
-                      wrap
-                      title={c.name}
-                      muted={!c.active}
-                      selected={opened === c.id}
-                      {...(meta === '' ? {} : { meta })}
-                      {...(p === null ? {} : { trailing: <AmountText minor={p.minor} currency={currency} neutral />, trailingMeta: sideWord(p.side), control: act(c) })}
-                      {...open(`personas/${c.id}`)}
-                    />
-                  );
-                })}
+                {g.items.map(row)}
               </ListGroup>
             ))}
           </div>
