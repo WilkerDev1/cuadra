@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sanBoard, sanState, sanTurns, type SanTerms, type SanView } from '../../core';
-import { lineOf, nextMove, passedRounds, roundOf, ruleOf } from './logic';
+import { askOf, lineOf, newSanPath, nextMove, numberColumns, passedRounds, roundOf, ruleOf } from './logic';
 
 const terms: SanTerms = { quotaMinor: 200_000, numbers: 4, mine: [2], freq: 'month', every: 1, days: null, startDate: '2026-01-10', priorRounds: 0 };
 const TODAY = '2026-03-01';
@@ -33,6 +33,17 @@ describe('san en una línea', () => {
 });
 
 describe('formulario', () => {
+  it('la pieza que se tocó llega puesta, y un número que no se enseñó no', () => {
+    const ask = (path: string) => askOf(new URL(`http://x${path}`).searchParams);
+    expect(ask(newSanPath('w', { number: 4 }))).toEqual({ number: 4, name: '', organizer: false });
+    expect(ask(newSanPath('w', { name: 'San del trabajo' }))).toEqual({ number: null, name: 'San del trabajo', organizer: false });
+    expect(ask(newSanPath('w', { organizer: true })).organizer).toBe(true);
+    expect(ask('/x?numero=11').number).toBeNull();
+    expect(newSanPath('w')).toBe('/e/w/personas/sanes/nuevo');
+  });
+  it('el cuadro de números no deja una fila coja si puede evitarlo', () => {
+    expect([10, 12, 8, 20, 13].map(numberColumns)).toEqual([5, 6, 4, 5, 5]);
+  });
   it('la quincena son el 15 y el último día', () => {
     const t = { ...terms, ...ruleOf('fortnight'), startDate: '2026-02-01' };
     expect(sanTurns(t).map((x) => x.date)).toEqual(['2026-02-15', '2026-02-28', '2026-03-15', '2026-03-31']);

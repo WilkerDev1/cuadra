@@ -8,10 +8,11 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { sanPot, sanShare, type SanView } from '../../../core';
+import { sanPot, type SanView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Dialog, HeroAmount, IconButton, List, ListItem, Menu, PageHeader, Skeleton } from '../../../ui';
+import { useSanMoves } from '../components/moves';
 import { NumberMark, Track, useSanLine } from '../components/parts';
 import { nextMove } from '../logic';
 import '../sans.css';
@@ -37,28 +38,15 @@ function San({ san }: { san: SanView }) {
   const [closing, setClosing] = useState(false);
   const { id, name, state, terms } = san;
   const base = `/e/${ws}/personas/sanes`;
-  const share = sanShare(terms);
   const pot = sanPot(terms);
   const next = nextMove(san, today);
   const position = state === null ? 0 : state.owedMinor - state.owingMinor;
 
-  const undoMove = (c: Parameters<Parameters<typeof useCuadraMutation<undefined, SanView>>[0]>[0], s: SanView) => c.sans.undoMove(id, s.moves[0]!.transactionId);
-  const put = useCuadraMutation((c, _: undefined) => c.sans.put(id), { successToast: (s) => ({ key: 'sans.toast.put', params: { amount: money(s.moves[0]?.amountMinor ?? share) } }), undo: undoMove });
-  const receive = useCuadraMutation((c, _: undefined) => c.sans.receive(id), { successToast: (s) => ({ key: 'sans.toast.receive', params: { amount: money(s.moves[0]?.amountMinor ?? pot) } }), undo: undoMove });
+  const { putButton, receiveButton } = useSanMoves(san);
   const close = useCuadraMutation((c, writeOff: boolean) => c.sans.close(id, { writeOff }), { successToast: { key: 'sans.toast.closed', params: { name } }, undo: (c) => c.sans.reopen(id) });
   const reopen = useCuadraMutation((c, _: undefined) => c.sans.reopen(id), { successToast: { key: 'sans.toast.reopened', params: { name } } });
   const askClose = () => (position === 0 ? close.mutate(false) : setClosing(true));
 
-  const putButton = (variant: 'filled' | 'secondary') => (
-    <Button size="lg" variant={variant} loading={put.isPending} onClick={() => put.mutate(undefined)}>
-      {t('sans.put', { amount: money(Math.min(share, state!.toPutMinor)) })}
-    </Button>
-  );
-  const receiveButton = (variant: 'filled' | 'secondary') => (
-    <Button size="lg" variant={variant} loading={receive.isPending} onClick={() => receive.mutate(undefined)}>
-      {t('sans.receive', { amount: money(Math.min(pot, state!.toReceiveMinor)) })}
-    </Button>
-  );
   const labelOf = (r: SanView['turns'][number]) => (r.mine ? t('sans.turn.you') : (r.name ?? t('sans.turn.number', { n: r.number })));
 
   return (
@@ -96,11 +84,11 @@ function San({ san }: { san: SanView }) {
             </Button>
           ) : next === 'receive' ? (
             <>
-              {receiveButton('filled')}
-              {state!.toPutMinor > 0 ? putButton('secondary') : null}
+              {receiveButton({ size: 'lg', variant: 'filled' })}
+              {state!.toPutMinor > 0 ? putButton({ size: 'lg', variant: 'secondary' }) : null}
             </>
           ) : (
-            putButton('filled')
+            putButton({ size: 'lg', variant: 'filled' })
           )}
         </div>
       )}

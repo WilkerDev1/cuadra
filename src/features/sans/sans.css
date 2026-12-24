@@ -21,3 +21,20 @@
 .san-round__who { display: grid; gap: var(--s-1); border: 0; padding: 0; margin: 0; }
 .san-round__who legend { padding: 0; margin-block-end: var(--s-2); }
 .san-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+/* El cuadro de los números: para tocar el tuyo, o ya con la fecha de cada uno */
+.san-ten { container: ten / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s-3); padding: var(--s-4); border-radius: var(--shape-xl-inc); background: var(--tint-5-container); }
+.san-ten ol { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(3.5rem, 1fr); gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.san-ten li { display: grid; }
+.san-ten :is(a, span) {
+  display: grid; place-content: center; justify-items: center; border-radius: var(--shape-md); background-color: var(--card); color: var(--c-on-surface);
+  font: var(--type-title-lg); font-variant-numeric: tabular-nums; text-decoration: none; touch-action: manipulation; transition: border-radius var(--motion-spatial-fast);
+}
+.san-ten a:is(:hover, :focus-visible) { border-radius: var(--shape-xl); }
+.san-ten small { font: var(--type-label-sm); font-stretch: var(--wd-table); white-space: nowrap; }
+.san-ten--read { grid-template-rows: 1fr; padding: 0; background: none; }
+.san-ten--read span { background-color: color-mix(in srgb, var(--card) 72%, transparent); }
+.san-ten--read .is-past { background-color: color-mix(in srgb, var(--tint-5) 26%, transparent); }
+.san-ten--read .is-now { box-shadow: inset 0 0 0 2px var(--tint-5); }
+.san-ten--read .is-mine { background-color: var(--tint-5); color: var(--c-on-primary); }
+@container ten (width >= 28rem) { .san-ten ol { gap: var(--s-3); grid-auto-rows: minmax(5rem, 1fr); } .san-ten :is(a, span) { font: var(--type-headline-md); } .san-ten small { font: var(--type-label-md); } }
