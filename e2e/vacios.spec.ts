@@ -209,3 +209,23 @@ test('quien lleva clientes empieza por la cartera en blanco', async ({ page }) =
   await expect(page).toHaveURL(/bienvenida\?paso=cliente/);
 });
 
+test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gráfica', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/resumen`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: '¿Cómo lo llenas?' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Traer del banco' })).toBeVisible();
+  await main.getByRole('link', { name: 'Anotar algo' }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
+  await go(page, `/e/${ws}/nuevo?tipo=salida`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  if (mobile) await keypad(page, '350');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Gasolina');
+  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await go(page, `/e/${ws}/resumen`);
+  await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
+  await expect(main.getByRole('link', { name: /Gasolina/ })).toContainText('350.00');
+  await expect(main.getByRole('button', { name: 'Filtros' })).toHaveCount(0);
+});

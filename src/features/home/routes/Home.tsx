@@ -2,6 +2,7 @@
 // Se elige en JS porque cambia la estructura y la consulta, no solo el estilo. Lo que hay dentro lo ponen las tarjetas.
 import { Suspense } from 'react';
 import { useAttention, useSpaceProfile, useWorkspace } from '../../../app/data/hooks';
+import { isYoung } from '../../../app/data/young';
 import { useCanStart } from '../../../app/registry/start';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { periodLabel } from '../../../core';
@@ -12,8 +13,7 @@ import { usePayday } from '../components/Payday';
 import { PeriodBar } from '../components/PeriodBar';
 import { chartPeriodLabel } from '../components/shared';
 import { HomeBlank, HomeError, HomeLoading } from '../components/States';
-import { formatPeriodParam, periodRange } from '../logic/period';
-import { isYoung } from '../logic/young';
+import { formatPeriodParam, periodRange, RECENT } from '../logic/period';
 import { useHomeData } from '../useHomeData';
 import '../home.css';
 
@@ -32,7 +32,7 @@ export function Component() {
   if (query.data === undefined || payday === undefined || can === null || (pending.data === undefined && !pending.isError)) return <HomeLoading heading={heading} />;
   if (query.data.isEmpty && !can) return <HomeBlank heading={heading} />;
   // Con unos pocos movimientos no hay periodo que comparar ni gráfica que mirar: se enseña entero lo que hay.
-  const early = query.data.isEmpty || isYoung(query.data.recent);
+  const early = query.data.isEmpty || isYoung(query.data.recent, RECENT);
   // Calculado aquí y no del resultado: el rótulo cambia al instante aunque la consulta nueva no haya llegado.
   const range = periodRange(sel, today, rules);
   return (

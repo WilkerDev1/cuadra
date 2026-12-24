@@ -3,6 +3,7 @@
 import { Link } from 'react-router';
 import { ChevronRight } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { firstRows } from '../../../app/data/young';
 import type { HomeLayout } from '../../../app/registry/types';
 import { useGo } from '../../../app/registry/navigation';
 import { hrefOf } from '../../../app/registry/links';
@@ -13,7 +14,6 @@ import type { AccountWithBalance, Currency, DashboardData } from '../../../core'
 import { useT } from '../../../i18n';
 import { formatDayHeader } from '../../../i18n/format';
 import { ACCOUNT_ICON, AmountText, cx, Hole, LeafRows, MoneyNotes } from '../../../ui';
-import { firstRows } from '../logic/young';
 import { useCategoryField, useHomeLinks } from '../useHomeModel';
 import { PaydayFigure, usePayday } from './Payday';
 import { useRowMeta } from './Side';
