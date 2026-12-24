@@ -11,6 +11,13 @@ export function keepForLater(name: string, bring: () => Promise<unknown>): void 
   // Con el ahorro de datos puesto, solo lo que se pida de verdad.
   if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true) return;
   asked.add(name);
+  if (!navigator.onLine) {
+    addEventListener('online', () => {
+      asked.delete(name);
+      keepForLater(name, bring);
+    }, { once: true });
+    return;
+  }
   const go = () => void bring().catch(() => asked.delete(name));
   if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 10_000 });
   else setTimeout(go, 3_000);
