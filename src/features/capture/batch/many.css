@@ -93,6 +93,11 @@
 .bt-line__open { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--s-2); min-block-size: 3.5rem; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 button.bt-line__open { cursor: pointer; }
 .bt-line > .ui-iconbtn { flex: none; margin-inline-end: var(--s-2); }
+/* La fila que trae impuestos: sus botones debajo, alineados con el concepto. */
+.bt-line:has(> .rec-taxes) { flex-wrap: wrap; }
+.bt-line > .rec-taxes { flex: 1 0 100%; padding: 0 var(--s-3) var(--s-2) 5.5rem; }
+/* Sobre el papel de la lista y de la tabla, el que se quita necesita fondo para seguir viéndose como botón. */
+.bt .rec-taxes .ui-chip--choice[aria-pressed="false"] { background-color: var(--c-surface-container-high); color: var(--c-on-surface-variant); }
 .bt-line__n { flex: none; inline-size: 1.25rem; font: var(--type-label-md); color: var(--c-on-surface-variant); text-align: end; }
 .bt-line__text { margin-inline-start: var(--s-1); flex: 1; min-inline-size: 0; display: grid; gap: 0.125rem; }
 .bt-line__text b { font: var(--type-title-sm); font-size: 0.9375rem; overflow-wrap: anywhere; }
@@ -142,8 +147,14 @@ button.bt-line__open { cursor: pointer; }
 .bt-keys .ui-keypad__display { min-block-size: 0; padding-block: 0; }
 .bt-keys .ui-keypad__expr:empty, .bt-keys .ui-keypad__msg:empty { display: none; }
 .bt-save { display: grid; gap: var(--s-2); }
-.bt-save .cap-error { margin: 0; }
 .bt-after { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+
+/* En el teléfono y la tableta el aviso («Guardados 6») va encima de donde se escribe: arriba tapaba la cifra. Donde no
+   hay anclas se queda arriba, como en cualquier hoja. */
+@supports (position-area: block-start) {
+  .bt--slim > .bt-dock { anchor-name: --bt-dock; }
+  dialog.ui-sheet[open]:has(.bt--slim > .bt-dock) > .ui-toasts { position-anchor: --bt-dock; inset-block: auto anchor(top); margin-block-end: var(--s-2); }
+}
 
 /* Empezar con algo hecho */
 .bt-ways { padding: var(--s-2) 0; }
@@ -260,6 +271,7 @@ button.bt-line__open { cursor: pointer; }
 .bt-cell__pick svg { inline-size: 1rem; }
 .bt-td:is(:hover, :focus-within) .bt-cell__pick { opacity: 1; }
 .bt-td .bt-line__note { padding: 0 var(--s-2) var(--s-2); }
+.bt-td > .rec-taxes { padding: 0 var(--s-2) var(--s-2); }
 .bt-td-more { text-align: center; white-space: nowrap; }
 .bt-td-more > * { opacity: 0; }
 .bt-table tr:is(:hover, :focus-within) .bt-td-more > *, .bt-td-more > .ui-iconbtn--secondary { opacity: 1; }

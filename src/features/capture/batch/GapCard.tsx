@@ -63,7 +63,8 @@ export function GapCard({ sheet, slim = false, onParts, paperRef }: GapCardProps
         {gap.state !== 'square' && waiting.length > 0 ? <span className="bt-gap__left">{waiting.join(' · ')}</span> : null}
       </div>
       <dl className="bt-gap__facts">
-        {gap.state === 'over' || gap.state === 'short' ? (
+        {/* Completando un lote guardado a medias se dice solo lo que falta por cuadrar: la suma mezclaba lo ya anotado. */}
+        {!sheet.completing && (gap.state === 'over' || gap.state === 'short') ? (
           <div>
             <dt>{sumName}</dt>
             <dd className="num">{onParts === undefined ? sum : <button type="button" className="bt-gap__why" aria-label={t('many.why')} onClick={onParts}>{sum}</button>}</dd>

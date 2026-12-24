@@ -9,6 +9,7 @@ import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';
 import { rowErrorText } from '../components/rowError';
 import { COL_KIND, cellOf, isBlank, readRow, type SheetResult, type SheetRow } from '../logic/sheet';
 import { ReceiptMark } from './ReceiptMark';
+import { RowTaxes } from './RowTaxes';
 import type { ManySheet } from './useManySheet';
 
 /** Lo que hay que resolver en una fila, en una frase. */
@@ -169,6 +170,7 @@ export function Lines({ sheet, selection, repeated, photos, editing, editor, onO
               </button>
             )}
             {result.state === 'ask' && !ink ? <IconButton variant="secondary" icon={Check} label={t('many.confirmOne', { name: result.description })} onClick={() => sheet.confirm([row.id])} /> : null}
+            {ink ? null : <RowTaxes sheet={sheet} row={row} result={result} />}
           </li>
         );
       })}

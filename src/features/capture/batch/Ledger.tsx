@@ -13,6 +13,7 @@ import { COL_ACCOUNT, COL_KIND, LACKS, isBlank, narrow, splitRoute, spread, tidy
 import { useRowNote } from './Lines';
 import type { PickWhat } from './PickSheet';
 import { ReceiptMark } from './ReceiptMark';
+import { RowTaxes } from './RowTaxes';
 import type { ManySheet } from './useManySheet';
 
 type Side = 'in' | 'moved' | 'out';
@@ -271,7 +272,8 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
           </tbody>
         </table>
         <div className="bt-ledger__blank" aria-hidden="true" onClick={() => root.current?.querySelector<HTMLElement>('[data-write]')?.focus()} />
-        {foot === null || foot === undefined ? (
+        {/* Completando un lote, la suma de lo que queda en la tabla no es la del papel: sobra. */}
+        {(foot === null || foot === undefined) && !sheet.completing ? (
         <dl className="bt-ledger__foot" style={{ minInlineSize: `${all}rem`, gridTemplateColumns: [add([...LEAD, ...widths.slice(0, lead)]), ...widths.slice(lead), tail].map((w) => `minmax(0, ${w}fr)`).join(' ') }}>
           <div className="bt-ledger__sum">{t('many.sums')}</div>
           {columns.slice(lead).map((c) => (
@@ -435,6 +437,7 @@ const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, 
             {note !== null && col.key === COL_DESCRIPTION ? (
               <span className="bt-line__note" data-bad={note.bad || undefined}><CircleAlert aria-hidden="true" />{note.text}</span>
             ) : null}
+            {col.key === COL_DESCRIPTION ? <RowTaxes sheet={sheet} row={row} result={result} /> : null}
           </td>
         );
       })}

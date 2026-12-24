@@ -12,6 +12,7 @@ import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';
 import { fitsKind } from '../logic/quick';
 import { tidyAmount, type SheetResult, type SheetRow } from '../logic/sheet';
 import type { PickWhat } from './PickSheet';
+import { RowTaxes } from './RowTaxes';
 import type { ManySheet } from './useManySheet';
 
 export interface LineEditorProps {
@@ -145,6 +146,7 @@ export function LineEditor({ sheet, row, result, n, note, onPick, onDone, onNext
         </button>
         {rest.length === 0 ? null : <Menu label={t('moreFields.label')} icon={Plus} items={rest.map((f) => ({ id: f.id, label: f.label, icon: FIELD_TYPE_ICON[f.type], onSelect: () => onPick({ on: 'field', field: f }) }))} />}
       </div>
+      <RowTaxes sheet={sheet} row={row} result={result} />
       <div className="bt-edit__foot">
         <IconButton icon={Trash2} label={t('many.removeRow')} onClick={() => { onDone(); sheet.remove([row.id]); }} />
         <IconButton icon={Copy} label={t('many.duplicateRow')} onClick={() => sheet.duplicate([row.id])} />
