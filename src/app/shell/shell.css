@@ -202,7 +202,7 @@
 .sections ul { display: flex; gap: clamp(var(--s-4), 4cqi, var(--s-8)); overflow-x: auto; scrollbar-width: none; min-inline-size: 0; padding-inline: var(--gutter); scroll-padding-inline: 3rem; }
 .sections ul::-webkit-scrollbar { display: none; }
 .sections ul:is([data-before], [data-after]) { --from: 0rem; --to: 0rem; mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
-.sections ul[data-before] { --from: 2.5rem; }
+.sections ul[data-before] { --from: var(--gutter); }
 .sections ul[data-after] { --to: 2.5rem; }
 .sections[data-many] ul { gap: clamp(var(--s-4), 2.4cqi, var(--s-6)); }
 .sections__actions { padding-inline: var(--gutter); }
