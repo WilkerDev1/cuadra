@@ -363,6 +363,24 @@ test('espacio nuevo: cada pantalla trae lo que la llena, y el primer tope se pon
   await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Alquiler');
 });
 
+test('presupuesto en el teléfono: «Poner tope» no se mete en la cara de su categoría', async ({ page, mobile, colmado: _ }) => {
+  test.skip(!mobile, 'en ancho va en la misma línea');
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  await page.getByRole('button', { name: 'Usar estos topes' }).click();
+  await expect(page.getByRole('button', { name: /^Tope de / }).first()).toBeVisible();
+  const rows = page.locator('.up-under:not(:has(.up-gauge))');
+  await expect(rows.first()).toBeVisible();
+  const covered = await rows.evaluateAll((all) =>
+    all.filter((row) => {
+      const face = row.querySelector('.ui-row__lead')?.getBoundingClientRect();
+      const cap = row.querySelector('.ui-edit__value')?.getBoundingClientRect();
+      return face !== undefined && cap !== undefined && cap.top < face.bottom && cap.left < face.right;
+    }).length,
+  );
+  expect(covered).toBe(0);
+});
+
 test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/repartir`);
