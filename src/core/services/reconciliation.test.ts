@@ -663,6 +663,18 @@ describe('lo conciliado queda fijo', () => {
     await T().update(f.sale, { amountMinor: 200_000 });
     expect(line(await R().get(f.id), 'JUANA').state).toBe('differs');
     expect(await codeOf(R().finish(f.id))).toBe('statement_unbalanced');
+
+    // Corregir la pareja es de una vez: si la nueva no vale se queda la de antes; si vale, la sustituye entera.
+    const juana = line(await R().get(f.id), 'JUANA');
+    const gone = await add('2026-06-07', 50_000, 'Propina');
+    await T().void(gone);
+    expect(await codeOf(R().match(f.id, [{ lineIds: [juana.id], transactionIds: [f.sale, gone] }]))).toBe('already_voided');
+    expect(line(await R().get(f.id), 'JUANA')).toEqual(juana);
+    const whole = await add('2026-06-05', 250_000, 'Venta entera');
+    await R().match(f.id, [{ lineIds: [juana.id], transactionIds: [whole] }]);
+    const fixed = await R().get(f.id);
+    expect(line(fixed, 'JUANA')).toMatchObject({ state: 'matched', movements: [{ id: whole }] });
+    expect(fixed.missing.map((m) => m.id)).toContain(f.sale);
   });
 
   it('en una transferencia basta con que un lado esté conciliado', async () => {

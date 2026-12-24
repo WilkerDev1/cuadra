@@ -86,7 +86,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
     setBusy(true);
     const lineIds = lines.map((l) => l.id);
     try {
-      if (line.state === 'differs') await cuadra.reconciliation.unmatch(v.statement.id, [line.id]);
+      // Suelta la pareja anterior en la misma operación: si la nueva no se puede guardar, sigue la que había.
       await cuadra.reconciliation.match(v.statement.id, [{ lineIds, transactionIds: picked.map((m) => m.id) }]);
       history.remember(() => cuadra.reconciliation.unmatch(v.statement.id, lineIds), { key: 'reconciliation.toast.matched' });
       sheet.close();
