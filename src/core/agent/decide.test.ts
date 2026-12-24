@@ -179,6 +179,12 @@ describe('decidir', () => {
     await enters((c) => c.schedules.create(fixed(k)));
   });
 
+  it('un arqueo de caja no se retira: con cualquier permiso espera', () => {
+    for (const level of ['record', 'edit'] as const) {
+      for (const what of ['match', 'count', 'adjusted', 'sold']) expect(decide(permit(level), said(`audit.cash.${what}`))).toMatchObject({ go: 'card', why: expect.arrayContaining(['no_way_back']) });
+    }
+  });
+
   it('dar por perdido lo de un san es perdonar', () => {
     for (const level of ['record', 'edit'] as const) expect(decide(permit(level), said('audit.san.write_off'))).toMatchObject({ go: 'card', why: expect.arrayContaining(['no_money_settle']) });
   });
@@ -191,7 +197,7 @@ describe('decidir', () => {
     enter: `
       account.create account.edit account.rename account.unarchive allocation.apply attachment.add attachment.remove attachment.restore
       batch.append batch.capture batch.restore batch.void budget.clear budget.clear_goal budget.set budget.set_goal budget.set_many bulk.account
-      bulk.date bulk.reclassify bulk.taxes bulk.void card.clear card.terms cash.adjusted cash.count cash.sold contact.create contact.edit
+      bulk.date bulk.reclassify bulk.taxes bulk.void card.clear card.terms contact.create contact.edit
       credit.create credit.edit credit.undiscard debt.apply_payment debt.charge debt.create debt.edit debt.link_charge debt.link_payment
       debt.payment debt.reopen debt.void_charge debt.void_payment field.create field.deactivate field.edit field.reactivate field.rename
       goal.close goal.create goal.edit goal.put goal.put_many goal.reopen goal.take invoice.collect invoice.create invoice.edit
@@ -204,9 +210,8 @@ describe('decidir', () => {
       tx.create tx.edit tx.move tx.restore tx.void tx.void_reason view.create view.duplicate view.edit view.remove view.restore
       voucher.add voucher.edit voucher.link voucher.none voucher.unlink`,
     card: `
-      allocation.undo bulk.revert cash.match contact.retire debt.forgiven debt.paid debt.restore_charge debt.restore_payment
-      filing.restore opening.create opening.edit opening.restore opening.void question.answer question.retract san.put_undo san.receive_undo
-      san.write_off
+      allocation.undo bulk.revert cash.adjusted cash.count cash.match cash.sold contact.retire debt.forgiven debt.paid debt.restore_charge debt.restore_payment
+      filing.restore opening.create opening.edit opening.restore opening.void question.answer question.retract san.put_undo san.receive_undo san.write_off
       schedule.auto schedule.undo schedule.undo_create schedule.undo_reopen schedule.undo_resume`,
     screen: `
       account.archive batch.import books.archive books.create books.edit books.entry books.link books.unarchive books.void closing.close

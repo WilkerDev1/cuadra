@@ -37,6 +37,13 @@ export function bornWith({ proposal }: Pick<Proposed, 'proposal'>, entityId: Id)
   };
 }
 
+/** Lo que se crearía en la entrada que hace eso, tal como lo dejó el ensayo: con ello se llena el formulario. */
+export function bornOf<T>({ proposal }: Pick<Proposed, 'proposal'>, message: RegExp): { born: T; entry: AuditEntry } | null {
+  const entry = proposal.preview.entries.find((e) => message.test(e.message));
+  const born = entry?.changes.find((c) => c.path === '*')?.new;
+  return entry === undefined || born === undefined || born === null ? null : { born: born as T, entry };
+}
+
 const changeIn = (entries: readonly AuditEntry[], entityId: Id, path: string): unknown =>
   entries.flatMap((e) => e.changes.filter((c) => (c.entityId ?? e.entityId) === entityId && c.path === path)).at(-1)?.new;
 

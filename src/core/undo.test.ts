@@ -66,6 +66,29 @@ describe('deshacer un grupo', () => {
     expect((await k.cuadra.audit.list(k.ws, { group: done.group })).items.every((e) => e.reverted === 'all')).toBe(true);
   });
 
+  /** Lo que ya había puesto y cobrado va en el trato, no en movimientos: al quitarlo no queda nada que dar por perdido. */
+  it.each<[string, number]>([['antes de mi mano', 2], ['con mi mano ya cobrada', 5]])('un san que ya iba andando, %s: se quita entero, y abrirlo lo devuelve como estaba', async (_name, priorRounds) => {
+    const before = await money(k);
+    const done = await save((c) => c.sans.create({ workspaceId: k.ws, name: 'San viejo', quotaMinor: 1_000, numbers: 8, mine: [3], freq: 'week', startDate: '2026-05-05', priorRounds, accountId: k.acc['caja']! }));
+    const id = done.value.value.id;
+    const was = noStamps(await k.cuadra.sans.get(id));
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await money(k)).toEqual(before);
+    expect(await k.cuadra.sans.list(k.ws)).toEqual([]);
+    await clean();
+    k.clock.advance(60_000);
+    const opened = await save((c) => c.sans.reopen(id));
+    expect(noStamps(await k.cuadra.sans.get(id))).toEqual(was);
+    await clean();
+    // Y deshacer el abrirlo lo vuelve a dejar quitado, sin inventar ningún gasto.
+    k.clock.advance(60_000);
+    expect((await undo(opened.group)).status).toBe('undone');
+    expect(await money(k)).toEqual(before);
+    expect(await k.cuadra.sans.list(k.ws)).toEqual([]);
+    await clean();
+  });
+
   /** Lo que ya estaba y se cambia. `state`: lo que tiene que volver. */
   const CHANGES: Record<string, { op: (c: ComposedCuadra, id: Id) => Promise<unknown>; state?: (id: Id) => Promise<unknown> }> = {
     'corregir un gasto con ITBIS': {
@@ -520,7 +543,45 @@ describe('deshacer un grupo', () => {
       },
       state: () => k.cuadra.questions.counts(k.ws),
     }),
+    'contestar al contador, y corregirse': kase({
+      given: async (c) => (await c.questions.ask({ workspaceId: k.ws, transactionIds: [(await spend(c)).value.id], text: '¿Qué es?' })).value.id,
+      op: async (c, id) => {
+        await c.questions.answer(id, { text: 'Hielo de la fiesta' });
+        await c.questions.answer(id, { text: 'Hielo del negocio' });
+      },
+      state: (id) => answerOf(id),
+    }),
+    'cambiar una respuesta que ya estaba': kase({
+      given: async (c) => {
+        const id = (await c.questions.ask({ workspaceId: k.ws, transactionIds: [(await spend(c)).value.id], text: '¿Qué es?' })).value.id;
+        await c.questions.answer(id, { text: 'Antes' });
+        return id;
+      },
+      op: (c, id) => c.questions.answer(id, { text: 'Después' }),
+      state: (id) => answerOf(id),
+    }),
+    'contestar eligiendo la categoría de lo preguntado': kase({
+      given: async (c) => {
+        const tx = (await spend(c)).value.id;
+        return { tx, id: (await c.questions.ask({ workspaceId: k.ws, transactionIds: [tx], text: '¿Qué es?' })).value.id };
+      },
+      op: (c, { id }) => c.questions.answer(id, { fieldId: k.categoryField, optionId: k.cat['alquiler']! }),
+      state: async ({ tx, id }) => [(await k.cuadra.transactions.get(tx)).values, await answerOf(id)],
+    }),
   };
+  /** Lo que dice una pregunta, sin la hora: al devolver una respuesta, se vuelve a fechar. */
+  const answerOf = async (id: Id) => {
+    const q = await k.cuadra.questions.get(id);
+    return [q.answer, q.answeredAt === null, q.closedAt];
+  };
+  it('una respuesta que el contador ya cerró no se quita', async () => {
+    const id = (await k.cuadra.questions.ask({ workspaceId: k.ws, transactionIds: [(await spend(k.cuadra)).value.id], text: '¿Qué es?' })).value.id;
+    const done = await save((c) => c.questions.answer(id, { text: 'Hielo' }));
+    k.clock.advance(60_000);
+    await k.cuadra.questions.close([id]);
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+    expect((await k.cuadra.questions.get(id)).answer).toBe('Hielo');
+  });
   it.each(Object.entries(CASES))('%s', async (_, { given, op, state }) => {
     const x = await given(k.cuadra);
     const look = async () => [await money(k), await state?.(x)];

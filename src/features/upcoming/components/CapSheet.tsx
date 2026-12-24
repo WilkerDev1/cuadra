@@ -15,6 +15,8 @@ export interface Asked {
   name: string;
   /** El que ya tiene; 0, ninguno. */
   minor: Minor;
+  /** El que llega escrito, si no es el que tiene: lo que propone una IA. */
+  suggest?: Minor;
   direction: Direction;
 }
 
@@ -26,7 +28,7 @@ const typed = (minor: Minor, digits: number): string => {
   return `${Math.trunc(minor / unit)}${cents === 0 ? '' : `.${String(cents).padStart(digits, '0')}`}`;
 };
 
-export function CapSheet({ month, asked, onClose }: { month: string; asked: Asked | null; onClose: () => void }) {
+export function CapSheet({ month, asked, onClose, onSaved }: { month: string; asked: Asked | null; onClose: () => void; onSaved?: () => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const cuadra = useCuadra();
@@ -45,7 +47,8 @@ export function CapSheet({ month, asked, onClose }: { month: string; asked: Aske
   };
   const goal = asked?.direction === 'in';
   const title = asked === null ? '' : t(goal ? 'upcoming.budget.goalOf' : 'upcoming.budget.capOf', { name: asked.name });
-  const put = (to: Minor) => asked !== null && save.mutate({ ...asked, to }, { onSuccess: close });
+  const put = (to: Minor) => asked !== null && save.mutate({ ...asked, to }, { onSuccess: () => { onSaved?.(); close(); } });
+  const first = asked === null ? 0 : (asked.suggest ?? asked.minor);
   return (
     <Sheet
       open={asked !== null}
@@ -61,8 +64,8 @@ export function CapSheet({ month, asked, onClose }: { month: string; asked: Aske
           kind={goal ? 'income' : 'expense'}
           currency={currency}
           locale={getLocale()}
-          expression={expr ?? typed(asked.minor, currency.minorDigits)}
-          proposed={expr === null && asked.minor > 0}
+          expression={expr ?? typed(first, currency.minorDigits)}
+          proposed={expr === null && first > 0}
           onExpressionChange={(e) => setExpr(e)}
           label={title}
           submitLabel={t(goal ? 'upcoming.budget.addGoal' : 'upcoming.budget.add')}

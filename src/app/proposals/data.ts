@@ -93,5 +93,5 @@ export function useWaiting(ws: Id, only?: string) {
     return kept.length === 0 ? list : [...list, ...kept].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   }, [q.data, held]);
   const groups = byWho(all, who).filter((g) => only === undefined || g.who.id === only);
-  return { groups, waiting: q.data, isError: q.isError, refetch: () => void q.refetch(), hold, release };
+  return { groups, held, waiting: q.data, isError: q.isError, refetch: () => void q.refetch(), hold, release };
 }

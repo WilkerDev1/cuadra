@@ -71,7 +71,7 @@ exports[`el libro del ejemplo no cambia > tabla por tabla, en los cuatro espacio
   "Iglesia Camino de Luz": {
     "accounts": "4 · c212d301dd911d84fd36",
     "audit_chain": "326 · 4ed4af2308b33d031651",
-    "audit_log": "326 · 231c7f108fba1d157e9e",
+    "audit_log": "326 · 21563436fc651c3dc55a",
     "audit_log_changes": "106 · 73a37fa470e5d77c1f84",
     "audit_seals": "1569 · b7d28de5f1a929db92e4",
     "batches": "251 · 470b55d886d422ecdb58",
@@ -93,7 +93,7 @@ exports[`el libro del ejemplo no cambia > tabla por tabla, en los cuatro espacio
   "Mis finanzas": {
     "accounts": "5 · 72c729ab10367f92e1fd",
     "audit_chain": "135 · 16ca921e12be3da21b45",
-    "audit_log": "135 · bd9a4a06dc830aff66eb",
+    "audit_log": "135 · 3b6f88368471eb95b9c4",
     "audit_log_changes": "108 · 34c01acc2d153ae32f35",
     "audit_seals": "1306 · 016777acf8f19b4be6e5",
     "batches": "63 · a28b5d67769ab158ff81",

@@ -10,6 +10,7 @@ import { previewOf, type AgentProposalsService, type AgentProposalStatus, type N
 import { decide, HOUR, type Level, type Permit, type Verdict, type Why } from './decide';
 import { count, fingerprint, joined, own, phrase, quote, storedReply, wordOf, type OutObject, type Said } from './out';
 import { runPlan, type Plan } from './plan';
+import type { Given } from './refs';
 import { ToolFault, type Desk, type Piece, type Planned, type WritingTool } from './tool';
 
 /** Quién está llamando y qué se le deja. Lo pone la puerta por la que entra, nunca lo que manda el modelo. */
@@ -113,9 +114,13 @@ function refuse(verdict: Verdict): ToolFault {
   return new ToolFault('no_se_puede', phrase`No se puede hacer por aquí: ${reasons(verdict.why)}.`);
 }
 
+/** Con la respuesta se guarda qué es cada referencia que lleva: al repetirla, se dan las de la sesión de entonces. */
+const GIVEN = '@refs';
+
 /** La respuesta de antes, con lo que ha pasado desde entonces. */
-function again(prior: { status: AgentProposalStatus; reply: string; undone: boolean }): Written {
-  const before = storedReply(prior.reply);
+function again(desk: Desk, prior: { status: AgentProposalStatus; reply: string; undone: boolean }): Written {
+  const { [GIVEN]: given, ...stored } = storedReply(prior.reply);
+  const before = storedReply(desk.refs.renew(desk.ws, JSON.stringify(stored), (given ?? []) as unknown as Given[]));
   const entered = !prior.undone && (prior.status === 'entered' || prior.status === 'accepted');
   const since: Said = prior.undone
     ? own(' Después se deshizo: ahora no está anotado.')
@@ -155,7 +160,7 @@ export async function writeCall(o: {
   const request = sha256Hex(stable([tool.name, desk.ws, input]));
   if (mode === 'do' && repetir !== true) {
     const prior = await cuadra.agentProposals.recent(door.connection, request);
-    if (prior !== null) return again(prior);
+    if (prior !== null) return again(desk, prior);
   }
 
   const planned = await tool.plan(desk, o.input as never);
@@ -197,7 +202,7 @@ export async function writeCall(o: {
   }
 
   const answer = async (id: Id, value: OutObject, outcome: Outcome, show: readonly Piece[] = []): Promise<Written> => {
-    await cuadra.agentProposals.setReply(id, JSON.stringify(value));
+    await cuadra.agentProposals.setReply(id, JSON.stringify({ ...value, [GIVEN]: desk.refs.mentioned(desk.ws, JSON.stringify(value)) }));
     return { value, outcome, show };
   };
 

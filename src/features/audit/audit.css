@@ -45,6 +45,8 @@
   .aud-list .ui-row-swipe--stacked > .ui-row { display: flex; flex-wrap: wrap; }
   .aud-list .ui-row-swipe--stacked .ui-row__main { display: flex; flex-basis: 100%; }
   .aud-list .ui-row-swipe--stacked .ui-row__control { margin-inline-start: auto; }
+  /* Aquí la fila apilada no es una rejilla: sin esto, lo que cambió se ponía al lado y dejaba el nombre en una letra por renglón. */
+  .aud-list .ui-row-swipe--stacked .ui-row__extra { flex: 1 0 100%; order: 2; padding-inline-start: calc(2.5rem + var(--s-3)); }
 }
 .aud-mark__did {
   position: absolute; inset: auto -0.375rem -0.375rem auto;

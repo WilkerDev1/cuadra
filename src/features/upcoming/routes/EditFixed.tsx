@@ -5,12 +5,13 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useProposed } from '../../../app/proposals/useProposed';
 import { useSheet } from '../../../app/registry/sheet';
 import type { SchedulePatch, ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Skeleton } from '../../../ui';
 import { FixedForm } from '../components/FixedForm';
-import { draftOfSchedule, patchInput, undoPatch } from '../logic/form';
+import { draftOfSchedule, patchInput, undoPatch, withProposed } from '../logic/form';
 import '../upcoming.css';
 
 export function Component() {
@@ -18,12 +19,15 @@ export function Component() {
   const ws = useWorkspaceId();
   const { scheduleId = '' } = useParams();
   const q = useCuadraQuery(queryDefs.schedule(ws, scheduleId));
-  if (q.isPending) return <Skeleton rows={7} />;
+  const { pending, proposed, onSaved } = useProposed();
+  if (q.isPending || pending) return <Skeleton rows={7} />;
   if (q.data === undefined || q.data.workspaceId !== ws) return <Banner tone="info">{t('upcoming.missing')}</Banner>;
-  return <Form key={q.data.id} schedule={q.data} />;
+  const changes = proposed?.proposal.preview.entries.flatMap((e) => (e.message === 'audit.schedule.edit' && e.entityId === scheduleId ? e.changes : [])) ?? [];
+  return <Form key={q.data.id} schedule={q.data} changes={changes} onSent={onSaved} />;
 }
 
-function Form({ schedule: s }: { schedule: ScheduleView }) {
+/** `changes`: lo que propone una IA; llega puesto, y lo que se guarda se compara con lo que hay. */
+function Form({ schedule: s, changes, onSent }: { schedule: ScheduleView; changes: readonly { path: string; new: unknown }[]; onSent: () => void }) {
   const sheet = useSheet();
   const initial = draftOfSchedule(s);
   const save = useCuadraMutation(
@@ -34,6 +38,7 @@ function Form({ schedule: s }: { schedule: ScheduleView }) {
     { successToast: (r) => ({ key: 'upcoming.toast.saved', params: { name: r.name } }), undo: (c, r) => c.schedules.update(s.id, r.back) },
   );
   const done = () => {
+    onSent();
     sheet.setDirty(false);
     sheet.back();
   };
@@ -41,7 +46,7 @@ function Form({ schedule: s }: { schedule: ScheduleView }) {
   const busy = useRef(false);
   return (
     <FixedForm
-      initial={initial}
+      initial={changes.length === 0 ? initial : draftOfSchedule(withProposed(s, changes))}
       original={s}
       saving={save.isPending}
       onSave={(draft, minor) => {

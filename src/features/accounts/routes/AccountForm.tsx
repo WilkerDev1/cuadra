@@ -8,6 +8,7 @@ import { groupedText, MoneyInput } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { bornOf, useProposed, type Proposed } from '../../../app/proposals/useProposed';
 import { entityPath } from '../../../app/registry/entities';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
@@ -28,10 +29,33 @@ export function Component() {
   const openingId = account?.openingTransactionId ?? null;
   const opening = useTransaction(openingId).data;
   const locks = useCuadraQuery({ ...queryDefs.relations(ws, { type: 'movement', id: openingId ?? '' }), enabled: openingId !== null }).data?.locks;
-  if (accountId === undefined) return <Form />;
+  // «Cambiar» en una propuesta: llega con lo propuesto puesto.
+  const { pending, proposed, onSaved } = useProposed();
+  if (pending) return <Skeleton rows={4} />;
+  if (accountId === undefined) return <Form sent={sentOf(proposed)} onSent={onSaved} />;
   if (accounts.isPending || (openingId !== null && (opening === undefined || locks === undefined))) return <Skeleton rows={4} />;
   if (account === undefined) return <Banner tone="info">{t('accounts.page.missing')}</Banner>;
-  return <Form key={account.id} account={account} opening={opening?.status === 'active' ? opening : undefined} lock={locks?.find((l) => l.op === 'amount' || l.op === 'date')} />;
+  return <Form key={account.id} account={account} opening={opening?.status === 'active' ? opening : undefined} lock={locks?.find((l) => l.op === 'amount' || l.op === 'date')} sent={sentOf(proposed, account)} onSent={onSaved} />;
+}
+
+type Sent = Partial<{ name: string; type: AccountType; amount: Minor; direction: Direction; date: IsoDate }>;
+
+/** Lo que propone una IA para esta cuenta: la nueva entera, o lo que cambia de la que ya está. */
+function sentOf(p: Proposed | null, account?: AccountWithBalance): Sent {
+  if (p === null) return {};
+  const born = bornOf<{ name: string; type: AccountType; opening: Draft['opening'] }>(p, /^audit\.account\.create$/)?.born;
+  if (born !== undefined) return { name: born.name, type: born.type, ...(born.opening === null ? {} : { amount: born.opening.amountMinor, direction: born.opening.direction, date: born.opening.date }) };
+  if (account === undefined) return {};
+  // Una cuenta que aún no tenía saldo inicial: el que se propone ponerle.
+  const first = bornOf<{ amountMinor: Minor; direction: Direction; date: IsoDate }>(p, /^audit\.opening\.create$/)?.born;
+  if (first !== undefined) return { amount: first.amountMinor, direction: first.direction, date: first.date };
+  const opening = account.openingTransactionId;
+  const changed = {
+    name: p.changeOf(account.id, 'name'),
+    type: p.changeOf(account.id, 'type'),
+    ...(opening === null ? {} : { amount: p.changeOf(opening, 'amount_minor'), direction: p.changeOf(opening, 'direction'), date: p.changeOf(opening, 'date') }),
+  };
+  return Object.fromEntries(Object.entries(changed).filter(([, v]) => v !== undefined)) as Sent;
 }
 
 interface Draft {
@@ -40,7 +64,7 @@ interface Draft {
   opening: { amountMinor: number; direction: Direction; date: IsoDate } | null;
 }
 
-function Form({ account, opening, lock }: { account?: AccountWithBalance; opening?: Transaction | undefined; lock?: Lock | undefined }) {
+function Form({ account, opening, lock, sent, onSent }: { account?: AccountWithBalance; opening?: Transaction | undefined; lock?: Lock | undefined; sent: Sent; onSent: () => void }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -49,15 +73,15 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
   const currency = useCurrency();
   // Desde una pieza de Cuentas llega con la clase (y a veces el nombre) ya puestos.
   const [asked] = useSearchParams();
-  const [name, setName] = useState(account?.name ?? asked.get('nombre') ?? '');
-  const [picked, setType] = useState<AccountType | null>(account?.type ?? TYPE_ORDER.find((x) => x === asked.get('tipo')) ?? null);
+  const [name, setName] = useState(sent.name ?? account?.name ?? asked.get('nombre') ?? '');
+  const [picked, setType] = useState<AccountType | null>(sent.type ?? account?.type ?? TYPE_ORDER.find((x) => x === asked.get('tipo')) ?? null);
   const type = picked ?? accountTypeFromName(name);
   // `ok: false`: hay algo escrito que no es un monto.
-  const [money, setMoney] = useState<{ minor: Minor | null; ok: boolean }>({ minor: opening?.amountMinor ?? null, ok: true });
+  const [money, setMoney] = useState<{ minor: Minor | null; ok: boolean }>({ minor: sent.amount ?? opening?.amountMinor ?? null, ok: true });
   const written = money.minor !== null || !money.ok;
-  const [side, setDirection] = useState<Direction | null>(opening?.direction ?? null);
+  const [side, setDirection] = useState<Direction | null>(sent.direction ?? opening?.direction ?? null);
   const direction = side ?? (type === 'card' ? 'out' : 'in');
-  const [date, setDate] = useState(opening?.date ?? today);
+  const [date, setDate] = useState(sent.date ?? opening?.date ?? today);
   const [error, setError] = useState<{ field: 'name' | 'amount' | 'form'; message: string } | null>(null);
 
   const create = useCuadraMutation(
@@ -104,9 +128,9 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
     const draft = { name: name.trim(), type, opening: next };
     const onError = (err: unknown) => fail('form', errorMessage(err, t));
     if (account === undefined) {
-      create.mutate(draft, { onError, onSuccess: (r) => { sheet.setDirty(false); go(`/e/${ws}/cuentas/${r.value.id}`, { replace: true }); } });
+      create.mutate(draft, { onError, onSuccess: (r) => { onSent(); sheet.setDirty(false); go(`/e/${ws}/cuentas/${r.value.id}`, { replace: true }); } });
     } else {
-      update.mutate(draft, { onError, onSuccess: () => { sheet.setDirty(false); sheet.back(); } });
+      update.mutate(draft, { onError, onSuccess: () => { onSent(); sheet.setDirty(false); sheet.back(); } });
     }
   };
 

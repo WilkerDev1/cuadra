@@ -6,9 +6,10 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { bornOf, useProposed } from '../../../app/proposals/useProposed';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { isOpenAccount, type AccountWithBalance, type Minor } from '../../../core';
+import { isOpenAccount, type AccountWithBalance, type Id, type IsoDate, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, ctrlEnterSaves, DateField, Field, FieldGroup, focusFirstInvalid, Input, SheetSave, Shelf, Skeleton, TintMark } from '../../../ui';
 import { goalIcon } from '../components/looks';
@@ -22,22 +23,28 @@ const EMPTY: Typed = { minor: null, ok: true };
 /** Espera a las cuentas: sin la de siempre puesta, un Enter rápido no guardaba ni decía nada. */
 export function Component() {
   const accounts = useAccounts();
-  if (accounts.isPending) return <Skeleton rows={5} />;
+  // «Cambiar» en una propuesta: llega con lo propuesto puesto.
+  const { pending, proposed, onSaved } = useProposed();
+  if (accounts.isPending || pending) return <Skeleton rows={5} />;
+  const born = proposed === null ? null : bornOf<{ name: string; accountId: Id; targetMinor: Minor | null; targetDate: IsoDate | null }>(proposed, /^audit\.goal\.create$/);
+  const put = (born?.entry.changes.find((c) => c.path.startsWith('entry:'))?.new as { amountMinor: Minor } | undefined)?.amountMinor ?? null;
   // En una tarjeta no hay dinero que apartar.
-  return <Form accounts={(accounts.data ?? []).filter((a) => isOpenAccount(a) && a.type !== 'card')} />;
+  return <Form accounts={(accounts.data ?? []).filter((a) => isOpenAccount(a) && a.type !== 'card')} sent={born === null ? null : { ...born.born, initialMinor: put }} onSent={onSaved} />;
 }
 
-function Form({ accounts }: { accounts: readonly AccountWithBalance[] }) {
+interface Sent { name: string; accountId: Id; targetMinor: Minor | null; targetDate: IsoDate | null; initialMinor: Minor | null }
+
+function Form({ accounts, sent, onSent }: { accounts: readonly AccountWithBalance[]; sent: Sent | null; onSent: () => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
   const today = useToday();
   const [params] = useSearchParams();
-  const [name, setName] = useState(() => (params.get('cual') ?? '').slice(0, 80));
-  const [target, setTarget] = useState<Typed>(EMPTY);
-  const [initial, setInitial] = useState<Typed>(EMPTY);
-  const [date, setDate] = useState('');
-  const [picked, setAccount] = useState<string | null>(null);
+  const [name, setName] = useState(() => (sent?.name ?? params.get('cual') ?? '').slice(0, 80));
+  const [target, setTarget] = useState<Typed>(sent === null ? EMPTY : { minor: sent.targetMinor, ok: true });
+  const [initial, setInitial] = useState<Typed>(sent === null ? EMPTY : { minor: sent.initialMinor, ok: true });
+  const [date, setDate] = useState<string>(sent?.targetDate ?? '');
+  const [picked, setAccount] = useState<string | null>(sent?.accountId ?? null);
   const [tried, setTried] = useState(false);
   const accountId = picked ?? (accounts.find((a) => a.type === 'savings') ?? accounts.find((a) => a.type === 'bank') ?? accounts[0])?.id ?? null;
   const create = useCuadraMutation((c, input: Parameters<typeof c.goals.create>[0]) => c.goals.create(input), {
@@ -60,6 +67,7 @@ function Form({ accounts }: { accounts: readonly AccountWithBalance[] }) {
       { workspaceId: ws, accountId, name: name.trim(), color: `tint-${goalTint({ name, color: null })}`, targetMinor: goal, targetDate: date === '' || goal === null ? null : date, initialMinor: initial.minor ?? 0 },
       {
         onSuccess: () => {
+          onSent();
           sheet.setDirty(false);
           sheet.back();
         },

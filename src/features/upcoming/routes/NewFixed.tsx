@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { undoAction } from '../../../app/data/answers';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { bornOf, useProposed } from '../../../app/proposals/useProposed';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { nextOccurrence, type Minor, type Mutation, type ScheduleRule } from '../../../core';
@@ -11,7 +12,7 @@ import { Skeleton } from '../../../ui';
 import { FixedForm } from '../components/FixedForm';
 import type { Made } from '../components/answers';
 import { useIdeas } from '../components/Ideas';
-import { askOf, createInput, draftOfIdea, emptyFixed, type FixedDraft } from '../logic/form';
+import { askOf, createInput, draftOfIdea, draftOfProposed, emptyFixed, type FixedDraft, type ProposedFixed } from '../logic/form';
 import '../upcoming.css';
 
 export function Component() {
@@ -21,6 +22,9 @@ export function Component() {
   const [params] = useSearchParams();
   const ask = askOf(params);
   const ideas = useIdeas();
+  // «Cambiar» en una propuesta: llega con lo propuesto puesto.
+  const { pending, proposed, onSaved } = useProposed();
+  const sent = proposed === null ? null : bornOf<ProposedFixed>(proposed, /^audit\.(schedule|subscription)\.create$/);
   const create = useCuadraMutation(
     async (c, { draft, minor }: { draft: FixedDraft; minor: Minor }): Promise<Mutation<Made>> => {
       const input = createInput(draft, minor, ws, today);
@@ -37,11 +41,11 @@ export function Component() {
   );
   // `saving` llega un instante tarde: dos Enter seguidos crearían dos.
   const busy = useRef(false);
-  if (ask.idea !== undefined && ideas.isPending) return <Skeleton rows={7} />;
+  if (pending || (ask.idea !== undefined && ideas.isPending)) return <Skeleton rows={7} />;
   const idea = ideas.data?.find((i) => i.key === ask.idea);
   return (
     <FixedForm
-      initial={idea === undefined ? emptyFixed(today, ask) : draftOfIdea(idea, today)}
+      initial={sent !== null ? draftOfProposed(sent.born, sent.entry.changes.find((c) => c.path === 'subscription')?.new) : idea === undefined ? emptyFixed(today, ask) : draftOfIdea(idea, today)}
       saving={create.isPending}
       onSave={(draft, minor) => {
         if (busy.current) return;
@@ -50,6 +54,7 @@ export function Component() {
           { draft, minor },
           {
             onSuccess: () => {
+              onSaved();
               sheet.setDirty(false);
               sheet.back();
             },

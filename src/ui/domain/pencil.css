@@ -80,7 +80,7 @@
 /* El distintivo, solo en su contorno */
 .ui-pencil__mark { display: grid; flex: none; }
 .ui-pencil[data-state="draft"] .ui-pencil__mark > *, .ui-pencil__draft > * { background: none; outline: var(--bw-2) dashed currentColor; outline-offset: calc(var(--bw-2) * -1); }
-.ui-pencil[data-state="draft"] .ui-pencil__mark > .ui-tint { border-radius: var(--shape-md); }
+.ui-pencil[data-state="draft"] .ui-pencil__mark > .ui-tint { border-radius: var(--shape-md); color: color-mix(in srgb, var(--tint) 70%, var(--c-on-surface)); }
 .ui-pencil[data-state="draft"] .ui-pencil__mark > .ui-tint::before { background: none; }
 
 /* A tinta: la raya se cierra y el distintivo se rellena desde el centro */

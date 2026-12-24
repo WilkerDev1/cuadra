@@ -20,7 +20,7 @@
 //     la ponga aquí, y `decide.test.ts` recorre `INVERSES` entero para que ninguna quede sin decidir.
 // (3) Saldo inicial; RNC, teléfono, correo o límite de crédito de quien ya existía; perdonar o saldar sin que entre
 //     dinero, y dar por perdido lo de un san; un fijo que anota solo (crearlo, ponerlo así, reanudarlo o cambiarle el
-//     dinero); lo que no tiene vuelta; más de 20 cosas; un archivo (por su ruta o adjunto); después de un documento; una
+//     dinero); lo que no tiene vuelta (un arqueo no se retira); más de 20 cosas; un archivo (por su ruta o adjunto); después de un documento; una
 //     duda (cualquier aviso, menos el normal de un abono, o algo que la herramienta no supo).
 // (4) 50 cambios o 10 anulaciones por hora, o un monto mayor que el tope del libro (sin tope conocido, cualquier monto).
 //     Monto es todo lo que el ensayo escribió como dinero, sea de un movimiento, un fijo, una meta o un límite: el de
@@ -133,10 +133,11 @@ const EDITABLE: ReadonlySet<string> = new Set([
   ...of('budget', 'set clear set_goal clear_goal set_many'),
   ...of('goal', 'create edit put take put_many close reopen'),
   ...of('card', 'terms clear'),
-  ...of('cash', 'adjusted sold count'),
   ...of('question', 'ask close reopen'),
   'audit.allocation.apply',
 ]);
+/** Lo que se queda aunque se deshaga lo que anotó: un arqueo de caja no se retira. Con cualquier permiso, tarjeta. */
+const STAYS: ReadonlySet<string> = new Set(of('cash', 'adjusted sold count match'));
 /** No se ofrece nunca, ni con pantalla. */
 const NEVER = /^(connections\.|audit\.(backup|demo|integrity|code)\.|audit\.workspace\.purge$)/;
 const ARCHIVE = /\.archive$/;
@@ -203,7 +204,7 @@ function alwaysCard(permit: Permit, r: Rehearsal, changes: number): Why[] {
   const paid = (debt: Id | null) => has((e) => e.entityId === debt && (e.message === 'audit.debt.payment' || e.message === 'audit.debt.link_payment'));
   if (has((e) => e.message === 'audit.debt.forgiven' || e.message === 'audit.san.write_off' || (e.message === 'audit.debt.paid' && !paid(e.entityId)))) why.push('no_money_settle');
   if (has((e) => e.changes.some((c) => r.automatic.has(subject(e, c)) && feedsLater(c)))) why.push('automatic');
-  if (!undoOutlook(r.entries).can) why.push('no_way_back');
+  if (!undoOutlook(r.entries).can || has((e) => STAYS.has(e.message))) why.push('no_way_back');
   if (changes > MANY) why.push('too_many');
   if (permit.fromFile === true || has((e) => e.changes.some((c) => c.path.startsWith('attachment:') && (c.old === null || c.old === undefined)))) why.push('from_file');
   if (permit.afterDocument === true) why.push('after_document');

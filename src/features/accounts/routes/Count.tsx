@@ -8,6 +8,7 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { bornOf, useProposed } from '../../../app/proposals/useProposed';
 import { useSheet } from '../../../app/registry/sheet';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useToday } from '../../../app/state/day';
@@ -30,8 +31,10 @@ export function Component() {
   const accounts = useAccounts({ includeArchived: true });
   const account = accounts.data?.find((a) => a.id === accountId);
   const expectation = useCuadraQuery(queryDefs.cashExpected(ws, accountId));
+  // «Cambiar» en una propuesta: llega con lo contado puesto.
+  const { pending, proposed, onSaved } = useProposed();
 
-  if (accounts.isPending || (account !== undefined && expectation.isPending)) return <Skeleton rows={8} />;
+  if (pending || accounts.isPending || (account !== undefined && expectation.isPending)) return <Skeleton rows={8} />;
   if (account === undefined || expectation.data === undefined) return <Banner tone="info">{t('accounts.page.missing')}</Banner>;
   if (account.archivedAt !== null)
     return (
@@ -46,10 +49,11 @@ export function Component() {
         {t('cash.archived', { name: account.name })}
       </Banner>
     );
-  return <Count key={account.id} account={account} expectation={expectation.data} />;
+  const sent = proposed === null ? null : (bornOf<{ counted_minor: number; note: string }>(proposed, /^audit\.cash\./)?.born ?? null);
+  return <Count key={account.id} account={account} expectation={expectation.data} sent={sent} onSent={onSaved} />;
 }
 
-function Count({ account, expectation }: { account: AccountWithBalance; expectation: CashExpectation }) {
+function Count({ account, expectation, sent: proposed, onSent }: { account: AccountWithBalance; expectation: CashExpectation; sent: { counted_minor: number; note: string } | null; onSent: () => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
@@ -61,7 +65,7 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
   const { denominations } = expectation;
   // Cómo estaba al empezar: tras guardar, el último conteo ya es este.
   const [firstTime] = useState(expectation.last === null);
-  const { draft, patch, clear } = useCountDraft(account.id, today, denominations);
+  const { draft, patch, clear } = useCountDraft(account.id, today, denominations, proposed === null ? null : { by: 'total', total: keepText(proposed.counted_minor, currency, getLocale()), note: proposed.note });
   const [asked, setAsked] = useState(false);
   const [sale, setSale] = useState<boolean | null>(null);
   const [deposit, setDeposit] = useState<CashDeposit | null>(null);
@@ -136,6 +140,7 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
           sent.current = false;
         },
         onSuccess: () => {
+          onSent();
           clear();
           // Llevarlo al banco se ofrece la primera vez y a quien ya lo hace. A nadie más se le pregunta cada noche.
           void cuadra.cash.deposit(account.id).then(

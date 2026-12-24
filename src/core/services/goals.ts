@@ -368,7 +368,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
       await record(ctx, goal, {
         action: 'reserve',
         message: sign === 1 ? 'audit.goal.put' : 'audit.goal.take',
-        params: { name: goal.name, amountMinor: input.amountMinor, savedMinor: after.savedMinor, date, note },
+        params: { name: goal.name, amountMinor: input.amountMinor, savedMinor: after.savedMinor, targetMinor: goal.targetMinor, date, note },
         changes: [change],
       });
       ctx.fact(goalReached(goal, goal.savedMinor, after.savedMinor));
@@ -552,7 +552,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         await record(ctx, goal, {
           action: 'end',
           message: 'audit.goal.close',
-          params: { name: goal.name, amountMinor: goal.savedMinor },
+          params: { name: goal.name, amountMinor: goal.savedMinor, targetMinor: goal.targetMinor },
           changes: [{ entityId: id, path: 'closed_at', old: null, new: now }],
         });
         return requireGoal(ctx.tx, id, ctx.clock.today());
@@ -576,7 +576,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         await record(ctx, goal, {
           action: 'resume',
           message: 'audit.goal.reopen',
-          params: { name: goal.name, amountMinor: goal.savedMinor },
+          params: { name: goal.name, amountMinor: goal.savedMinor, targetMinor: goal.targetMinor },
           changes: [{ entityId: id, path: 'closed_at', old: goal.closedAt, new: null }],
         });
         return requireGoal(ctx.tx, id, today);

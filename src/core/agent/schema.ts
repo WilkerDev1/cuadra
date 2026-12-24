@@ -20,6 +20,13 @@ export interface ObjectSchema {
 }
 
 export const text = (description: string) => ({ type: 'string', description }) as const;
+/** Lo que en la app cabe más largo que un nombre (una pregunta, su respuesta). Va aparte: lo que se publica no cambia. */
+const LONGER = new WeakMap<object, number>();
+export const longText = (description: string, max: number) => {
+  const property = text(description);
+  LONGER.set(property, max);
+  return property;
+};
 export const oneOf = <const V extends readonly string[]>(values: V, description: string) => ({ type: 'string', enum: values, description }) as const;
 export const integer = (description: string) => ({ type: 'integer', description }) as const;
 export const flag = (description: string) => ({ type: 'boolean', description }) as const;
@@ -76,7 +83,7 @@ function check(schema: Property | ObjectSchema, value: unknown, field: Said, pro
   switch (schema.type) {
     case 'string':
       if (typeof value !== 'string') return wrong(typeof value === 'number' ? own('. Escríbelo entre comillas') : own(''));
-      if (value.length > MAX_STRING) return say(phrase`es demasiado largo: caben ${count(MAX_STRING)} letras`);
+      if (value.length > (LONGER.get(schema) ?? MAX_STRING)) return say(phrase`es demasiado largo: caben ${count(LONGER.get(schema) ?? MAX_STRING)} letras`);
       if (schema.enum === undefined || schema.enum.includes(value)) return value;
       return schema.enum.find((v) => fold(v) === fold(value)) ?? say(phrase`no vale ${echo(value)}. Valores posibles: ${listed(schema.enum)}`);
     case 'integer':

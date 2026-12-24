@@ -61,7 +61,7 @@ export function Ink({ ws, preview, group, undone, play = false, said, onUndone, 
           const entry = preview.entries.find((e) => e.id === x.id);
           return (
             <div key={x.id}>
-              <ThingRow thing={x} undone={undone} to={entry === undefined ? null : entryTarget(entry, ws)} />
+              <ThingRow thing={x} done undone={undone} to={entry === undefined ? null : entryTarget(entry, ws)} />
             </div>
           );
         })}

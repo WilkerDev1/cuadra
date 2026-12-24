@@ -94,6 +94,31 @@ export function draftOfSchedule(s: Pick<ScheduleView, 'kind' | 'description' | '
   };
 }
 
+/** El fijo que propone una IA, tal como lo dejó el ensayo. */
+export type ProposedFixed = Omit<Parameters<typeof draftOfSchedule>[0], 'next'>;
+
+/** `subscription`: lo que la propuesta guarda de ella, si es una suscripción. */
+export function draftOfProposed(d: ProposedFixed, subscription: unknown): FixedDraft {
+  const mark = subscription as { trialEndsOn: IsoDate | null } | undefined;
+  return { ...draftOfSchedule({ ...d, next: null }), subscription: mark !== undefined, trial: (mark?.trialEndsOn ?? null) !== null };
+}
+
+/** Los datos de un fijo como el historial los nombra. */
+const CHANGED = { description: 'description', amount_minor: 'amountMinor', amount_is_estimate: 'amountIsEstimate', rule: 'rule', mode: 'mode', notes: 'notes', account_id: 'accountId', to_account_id: 'toAccountId' } as const;
+
+/** El fijo como quedaría con lo que se propone cambiarle. */
+export function withProposed(s: ScheduleView, changes: readonly { path: string; new: unknown }[]): ScheduleView {
+  const out = { ...s, values: { ...s.values } };
+  for (const c of changes) {
+    if (c.path in CHANGED) Object.assign(out, { [CHANGED[c.path as keyof typeof CHANGED]]: c.new });
+    else if (c.path.startsWith('field:')) {
+      if (c.new == null) delete out.values[c.path.slice('field:'.length)];
+      else out.values[c.path.slice('field:'.length)] = c.new as FieldValue;
+    }
+  }
+  return out;
+}
+
 /** Lo que se repite en el libro, ya escrito en el formulario para retocarlo. */
 export function draftOfIdea(idea: Pick<ScheduleSuggestion, 'draft' | 'subscription'>, today: IsoDate): FixedDraft {
   const d = idea.draft;
