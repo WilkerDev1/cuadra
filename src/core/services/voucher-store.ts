@@ -371,9 +371,13 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
   }
   const rest = await linkedTo(ctx.tx, v.id);
   if (rest.length === 0) return true;
-  const theirs = await copyFor(ctx.tx, v, rest[0]!);
+  // Un anulado sin copia no cuenta: es como estaba antes de cambiar de cuenta lo que ahora se separa.
+  const copied = new Set((await copiesOf(ctx.tx, v)).flatMap((c) => c.links.map((l) => l.target)));
+  const gone = new Set(v.links.filter((l) => !l.alive && !copied.has(l.target)).map((l) => l.target));
+  const others = rest.filter((r) => !gone.has(COLUMN(r)[1]));
+  const theirs = others.length === 0 ? null : await copyFor(ctx.tx, v, others[0]!);
   const covered = new Set(theirs?.links.map((l) => l.target));
-  if (theirs !== null && rest.every((r) => covered.has(COLUMN(r)[1]))) {
+  if (theirs !== null && others.every((r) => covered.has(COLUMN(r)[1]))) {
     await revive(ctx, v.id, theirs);
     await ctx.tx.run(insertSql('voucher_links'), recordValues('voucher_links', linkRecord(ctx, v.id, target, ctx.clock.now().toISOString())));
     return true;
@@ -384,7 +388,7 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
   // Si cada uno de los que quedan tiene lo suyo en su copia, lo demás era del que se va. Si no, no se sabe y se queda.
   const [left] = await vigentes(ctx.tx, [v.id]);
   const shares = sharesOf(left!, await copiesOf(ctx.tx, left!), false);
-  const mine = shares.top.length > 0 && shares.own.length === 0 ? shares.ownMinor : null;
+  const mine = shares.top.length > 0 && shares.own.every((l) => !l.alive) ? shares.ownMinor : null;
   const [made] = await insertVouchers(ctx, v.workspaceId, [{ side: v.side as Voucher['side'], number: v.number, docDate: await dateOf(ctx.tx, target), target }], { shared: false });
   if (mine !== null) {
     await shiftAmounts(ctx, v.id, mine, -1);

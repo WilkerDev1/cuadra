@@ -369,6 +369,21 @@ describe('lo retenido sin comprobante', () => {
   });
 });
 
+describe('el pago al exterior cuya fecha se cambió', () => {
+  it('toca el 609 en el mes en que quedó, igual en la hoja del mes y en lo que tocaría', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Publicidad de Fuera', null);
+    const { value } = await k.cuadra.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 100_000, date: '2026-04-18', categoryOptionId: k.cat['contador']!, voucher: ncf('B17', 1) });
+    const paid = await k.cuadra.debts.addPayment(value.debt.id, { accountId: k.acc['banco']!, amountMinor: 50_000, date: '2026-05-27', taxes: [{ taxId: k.tax['ret_isr_27']!, baseMinor: 50_000, amountMinor: 13_500 }] });
+    await k.cuadra.transactions.update(paid.value.entry.transactionId!, { date: '2026-06-29' });
+    for (const [month, due] of [['2026-05', false], ['2026-06', true]] as const) {
+      const sheet = (await k.cuadra.fiscal.month(k.ws, month)).obligations.some((o) => o.key === '609');
+      const told = (await k.cuadra.fiscal.outlook(k.ws, {}, month)).obligations.some((o) => o.key === '609');
+      expect([month, sheet, told]).toEqual([month, due, due]);
+    }
+  });
+});
+
 describe('anular algo de un papel unido', () => {
   // El mismo papel pagado en dos veces, cada mitad anotada con lo suyo antes de unirlas.
   const halves = async (o: { parts?: number } = {}) => {
@@ -523,6 +538,41 @@ describe('anular algo de un papel unido', () => {
     await k.cuadra.transactions.update(pays[1]!, { values: { [k.field.reference]: { type: 'text', value: ncf('B01', 2) } } });
     expect(await paper()).toEqual([30_000, 500_000, 3_000]);
     await clean();
+  });
+
+  it('una mitad que cambió de cuenta sigue siendo suya: se lleva lo suyo al separarla o cambiarle el número', async () => {
+    for (const parts of [2, 3]) {
+      for (const moved of [0, 1]) {
+        for (const leave of ['separar', 'número'] as const) {
+          const { k, pays, id, paper, clean } = await halves({ parts });
+          const whole = await paper();
+          const tx = (await k.cuadra.transactions.moveToAccount(pays[moved]!, k.acc['caja']!)).value.id;
+          const own = moved === 0 ? [30_000, 500_000, 3_000] : [50_000, 500_000, 5_000];
+          if (leave === 'separar') await k.cuadra.vouchers.unlink(id, { transactionId: tx });
+          else await k.cuadra.transactions.update(tx, { values: { [k.field.reference]: { type: 'text', value: ncf('B01', 2) } } });
+          const mine = (await voucherOf(k, { transactionId: tx })).id;
+          const rest = (await voucherOf(k, { transactionId: pays[1 - moved]! })).id;
+          expect([parts, moved, leave, await paper(mine)]).toEqual([parts, moved, leave, own]);
+          expect([parts, moved, leave, await paper(rest)]).toEqual([parts, moved, leave, whole.map((x, i) => x - own[i]!)]);
+          await clean();
+        }
+      }
+    }
+  });
+
+  it('anular la que cambió de cuenta saca lo suyo, y anular la otra no se lo lleva', async () => {
+    for (const moved of [0, 1]) {
+      const { k, pays, paper, clean } = await halves();
+      const tx = (await k.cuadra.transactions.moveToAccount(pays[moved]!, k.acc['caja']!)).value.id;
+      const own = moved === 0 ? [30_000, 500_000, 3_000] : [50_000, 500_000, 5_000];
+      const other = moved === 0 ? [50_000, 500_000, 5_000] : [30_000, 500_000, 3_000];
+      await k.cuadra.transactions.void(pays[1 - moved]!, 'Prueba');
+      expect(await paper((await voucherOf(k, { transactionId: tx })).id)).toEqual(own);
+      await k.cuadra.transactions.restore(pays[1 - moved]!);
+      await k.cuadra.transactions.void(tx, 'Prueba');
+      expect(await paper((await voucherOf(k, { transactionId: pays[1 - moved]! })).id)).toEqual(other);
+      await clean();
+    }
   });
 
   it('un cargo anulado sale del papel que comparte con un pago de contado', async () => {

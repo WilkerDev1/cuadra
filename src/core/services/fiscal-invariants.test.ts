@@ -23,7 +23,8 @@ const BEFORE = '2025-12';
 const STEPS = 34;
 const SEEDS = process.env['SEMILLAS'] === undefined ? [1, 2, 3, 4, 5, 6, 7, 8] : Array.from({ length: Number(process.env['SEMILLAS']) }, (_, i) => i + Number(process.env['DESDE'] ?? 100));
 /** Lo que a una operación al azar se le puede contestar que no. */
-const REFUSED = ['period_closed', 'invalid_date', 'closing_date_invalid', 'already_voided'];
+// Lo que se tiene que negar: anular una factura cobrada, o el cargo de una factura emitida, y cambiar de cuenta un dividido.
+const REFUSED = ['period_closed', 'invalid_date', 'closing_date_invalid', 'already_voided', 'invoice_has_payments', 'invoice_issued', 'split_mismatch'];
 /** Lo que de un papel es de una de sus mitades. */
 type Own = Pick<Voucher, 'tipMinor' | 'vatToCostMinor' | 'otherTaxesMinor'>;
 const ownOf = (v: Own): Own => ({ tipMinor: v.tipMinor, vatToCostMinor: v.vatToCostMinor, otherTaxesMinor: v.otherTaxesMinor });
@@ -49,6 +50,8 @@ class Book {
   /** De cada papel unido, qué puso cada mitad; y las mitades que volvieron a ir por su cuenta. */
   readonly joined: Array<{ paper: Id; halves: Array<{ tx: Id; own: Own }> }> = [];
   readonly alone: Array<{ tx: Id; own: Own }> = [];
+  /** El que sustituyó a cada uno que cambió de cuenta. */
+  readonly moved = new Map<Id, Id>();
   /** De los papeles que se arman a sabiendas: monto e ITBIS que el 606 tiene que decir de ellos, se repitan las veces que se repitan. */
   readonly known = new Map<string, [netMinor: Minor, vatMinor: Minor]>();
   /** Desde cuándo declara y con qué saldo empezó, tal como se dijo la última vez. */
@@ -191,7 +194,9 @@ class Book {
     },
     restaurar: async () => {
       const id = await this.any('voided');
-      if (id !== undefined) await this.c.transactions.restore(id);
+      if (id === undefined) return;
+      await this.c.transactions.restore(id);
+      if (this.moved.has(id)) await this.twice(id);
     },
     lote: async () => {
       const ids = [...new Set([await this.any('active'), await this.any('active'), ...(this.joined.length === 0 ? [] : [this.rng.pick(this.rng.pick(this.joined).halves).tx])])].filter((x) => x !== undefined);
@@ -320,8 +325,18 @@ class Book {
 
   /** El que cambió de cuenta es otro movimiento: lo que se seguía, se sigue con él. */
   private renamed(from: Id, to: Id): void {
+    this.moved.set(from, to);
     for (const list of [this.plain, this.foreignCash]) for (const [i, id] of list.entries()) if (id === from) list[i] = to;
     for (const h of [...this.joined.flatMap((j) => j.halves), ...this.alone]) if (h.tx === from) h.tx = to;
+  }
+
+  /** Devuelto el que ya cambió de cuenta, esa compra está dos veces en el libro: de su papel ya no se sabe qué decir. */
+  private async twice(id: Id): Promise<void> {
+    for (const v of await this.c.vouchers.list(this.k.ws, { target: { transactionId: id } })) if (v.number !== null) this.known.delete(v.number);
+    let last = id;
+    while (this.moved.has(last)) last = this.moved.get(last)!;
+    for (let i = this.joined.length - 1; i >= 0; i -= 1) if (this.joined[i]!.halves.some((h) => h.tx === last)) this.joined.splice(i, 1);
+    for (let i = this.alone.length - 1; i >= 0; i -= 1) if (this.alone[i]!.tx === last) this.alone.splice(i, 1);
   }
 
   /** Una compra a crédito pagada en partes. Con `fixed`, en dos meses distintos: al exterior, o a una persona. */
@@ -390,7 +405,8 @@ class Book {
 
   /** Lo que decían los meses cerrados. Solo lo mueven estas, y se vuelve a leer después de cada una. */
   private closed: unknown[] = [];
-  private static readonly MOVES: readonly string[] = ['cerrar', 'reabrir', 'tarjeta', 'presentar', 'quitar'];
+  // Anular un comprobante con su motivo se admite con el mes cerrado: también lo mueve.
+  private static readonly MOVES: readonly string[] = ['cerrar', 'reabrir', 'tarjeta', 'presentar', 'quitar', 'anularPapel'];
   private async readClosed(): Promise<unknown[]> {
     const through = (await this.c.closings.current(this.k.ws))?.throughDate ?? '';
     const months = await Promise.all(MONTHS.filter((m) => monthRange(m).to <= through).map((m) => this.c.fiscal.month(this.k.ws, m)));
