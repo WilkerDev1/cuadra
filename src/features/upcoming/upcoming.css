@@ -400,8 +400,17 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
   .up-jars:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .up-jars:has(> :nth-child(3)) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-/* Estrecho, las rayas van sin su mes: ahí está el nombre. */
-@container jar (width < 12rem) { .up-jar__say { max-inline-size: 100%; } .up-jar__wall li:not([data-top]) > span { display: none; } .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); } }
+/* Estrecho, la pared es una columna a la derecha: el mes va encima de su raya (y la bandera encima del mes), y lo escrito
+   le deja su sitio. */
+@container jar (width < 12rem) {
+  .up-jar__say, .up-jar__foot { max-inline-size: calc(100% - 1.25rem); }
+  .up-jar__say .ui-amount { font: var(--type-title-md-em); }
+  .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); }
+  .up-jar__wall li:not([data-top]) { flex-direction: column; align-items: flex-end; gap: 0; translate: none; margin-block-end: -1px; line-height: 1.1; }
+  .up-jar__wall li:not([data-top]) > :is(span, svg) { margin-inline-end: var(--s-1); }
+  .up-jar__wall li[data-due] svg { inline-size: 0.75rem; block-size: 0.75rem; }
+  .up-jar__wall li:is([data-due], :not([data-top]))::after { inline-size: 1rem; }
+}
 
 /* ---------- ¿Y si apartas más? ---------- */
 .up-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block-end: var(--s-5); }
