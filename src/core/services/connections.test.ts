@@ -61,7 +61,7 @@ describe('conexiones', () => {
     const list = await t.cuadra.connections.outgoing(connection.id);
     expect(list).toHaveLength(MAX_OUTGOING);
     expect(list[0]).toEqual({ at: '2026-06-15T12:00:00.000Z', tool: `t${MAX_OUTGOING + 1}`, space: casa, rows: 3, face: 'mcp' });
-    expect(await t.cuadra.connections.get(connection.id)).toMatchObject({ client: 'claude-code 2.1', seenAt: '2026-06-15T12:00:00.000Z', total: { calls: MAX_OUTGOING + 2, rows: (MAX_OUTGOING + 2) * 3 } });
+    expect((await t.cuadra.connections.list())[0]).toMatchObject({ client: 'claude-code 2.1', seenAt: '2026-06-15T12:00:00.000Z', total: { calls: MAX_OUTGOING + 2, rows: (MAX_OUTGOING + 2) * 3 } });
   });
 
   it('no apunta (ni deja salir) lo de un espacio que ya no tiene', async () => {

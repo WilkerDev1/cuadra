@@ -55,6 +55,7 @@
 .cx-total { font: var(--type-body-md); color: var(--c-on-surface-variant); }
 
 @media (prefers-reduced-motion: reduce) {
+  @keyframes cx-arrive {}
   .cx-mark[data-state="waiting"]::before { animation: none; }
   .cx-hero[data-on] .cx-mark { animation: none; }
 }

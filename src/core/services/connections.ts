@@ -47,7 +47,6 @@ export interface Outgoing {
 export interface ConnectionsService {
   /** Las que valen, de la más nueva a la más vieja; con `removed`, también las quitadas. */
   list(opts?: { removed?: boolean }): Promise<Connection[]>;
-  get(id: Id): Promise<Connection>;
   /** Lo último que salió por ella, lo más nuevo primero. Como mucho `MAX_OUTGOING`. */
   outgoing(id: Id): Promise<Outgoing[]>;
   /** Da la clave UNA vez: después solo queda su huella. */
@@ -196,11 +195,6 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
   return {
     async list({ removed = false } = {}) {
       return (await readList(deps.driver)).filter((c) => removed || c.removedAt === null).reverse().map(publicOf);
-    },
-    async get(id) {
-      const found = (await readList(deps.driver)).find((c) => c.id === id);
-      if (found === undefined) throw new DomainError('not_found', { entity: 'connection', id });
-      return publicOf(found);
     },
     outgoing: (id) => readOut(deps.driver, id),
 
