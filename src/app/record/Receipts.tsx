@@ -98,6 +98,69 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled = true) {
   };
 }
 
+/**
+ * Soltar o pegar un archivo esté donde esté el foco, también sobre el título o las teclas: para Nuevo, que no tiene otro
+ * destino para ellos. Devuelve si hay uno encima.
+ */
+export function useWindowFiles(onFiles: (files: File[]) => void, enabled = true): boolean {
+  const [over, setOver] = useState(false);
+  const take = useRef(onFiles);
+  take.current = onFiles;
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let inside = 0;
+    const carries = (e: globalThis.DragEvent) => e.dataTransfer?.types.includes('Files') === true;
+    const enter = (e: globalThis.DragEvent) => {
+      if (!carries(e)) return;
+      inside += 1;
+      setOver(true);
+    };
+    const leave = (e: globalThis.DragEvent) => {
+      if (!carries(e)) return;
+      inside -= 1;
+      if (inside <= 0) setOver(false);
+    };
+    const hover = (e: globalThis.DragEvent) => {
+      if (!carries(e)) return;
+      // Sin esto el navegador abre el archivo y se sale de la app.
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    };
+    const dropped = (e: globalThis.DragEvent) => {
+      if (!carries(e)) return;
+      inside = 0;
+      setOver(false);
+      // Otra zona de soltar ya lo cogió.
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      const files = [...e.dataTransfer!.files];
+      if (files.length > 0) take.current(files);
+    };
+    const pasted = (e: globalThis.ClipboardEvent) => {
+      const data = e.clipboardData;
+      if (data === null || data.files.length === 0 || e.defaultPrevented) return;
+      // En un campo, si lo copiado trae también texto, lo que se quería pegar es el texto.
+      if (data.types.includes('text/plain') && e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]') !== null) return;
+      e.preventDefault();
+      take.current([...data.files]);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('dragover', hover);
+    window.addEventListener('drop', dropped);
+    window.addEventListener('paste', pasted);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('dragover', hover);
+      window.removeEventListener('drop', dropped);
+      window.removeEventListener('paste', pasted);
+      setOver(false);
+    };
+  }, [enabled]);
+  return over;
+}
+
 export interface AddReceiptProps {
   onFiles: (files: File[]) => void;
   busy?: boolean;

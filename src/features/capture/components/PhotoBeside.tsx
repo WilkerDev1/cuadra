@@ -1,16 +1,13 @@
-// La foto junto al formulario. Ancho: al lado, para copiar mirando. Teléfono: una miniatura que se amplía al tocarla. Con
-// una factura electrónica dice además qué puso el QR y qué no trae.
+// La foto junto al formulario. Con sitio, al lado, para copiar mirando; estrecho, una miniatura que se amplía al tocarla. Con
+// una factura electrónica dice además qué puso el QR y qué no trae. Un PDF sale como tal, con su nombre.
 import { useState } from 'react';
-import { CircleAlert, CircleDashed, QrCode, X } from 'lucide-react';
-import { Link } from 'react-router';
-import { useWorkspaceId } from '../../../app/data/hooks';
-import { knownPath } from '../../../app/record/ecfPhoto';
+import { CircleAlert, CircleDashed, FileText, QrCode, X } from 'lucide-react';
 import { PendingViewer, usePhotoUrl } from '../../../app/record/Receipts';
 import type { EcfWarning } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMoney } from '../../../i18n/format';
-import { IconButton, LoadingIndicator } from '../../../ui';
-import type { InvoiceMarks, PaperPart } from '../logic/invoice';
+import { Chip, IconButton, LoadingIndicator, cx } from '../../../ui';
+import { NO_MARKS, type InvoiceMarks, type PaperPart } from '../logic/invoice';
 import type { PhotoInvoice } from './usePhotoInvoice';
 
 /** De lo que avisa el núcleo, lo que cambia si conviene anotarla. El resto se ve en Impuestos. */
@@ -21,6 +18,8 @@ const inline = (label: string): string => (/^\p{Lu}{2}/u.test(label) ? label : l
 
 export interface PhotoBesideProps {
   invoice: PhotoInvoice;
+  /** Si no hay foto, el PDF que va con esto. */
+  doc: File | null;
   marks: InvoiceMarks;
   /** Al lado del formulario, o como miniatura encima. */
   wide: boolean;
@@ -31,23 +30,33 @@ export interface PhotoBesideProps {
   onUsePaper: () => void;
   onPart: (part: PaperPart) => void;
   onRemove: () => void;
-  /** Con el aparato prestado no se abre lo que ya hay. */
-  canOpen: boolean;
 }
 
-export function PhotoBeside({ invoice, marks, wide, nameOf, paper, onUsePaper, onPart, onRemove, canOpen }: PhotoBesideProps) {
+export function PhotoBeside({ invoice, doc, marks, wide, nameOf, paper, onUsePaper, onPart, onRemove }: PhotoBesideProps) {
   const t = useT('capture');
   const tc = useT('common');
-  const ws = useWorkspaceId();
   const [open, setOpen] = useState(false);
   const { photo, reading, searching, problem } = invoice;
   const url = usePhotoUrl(photo);
-  if (photo === null) return null;
-  const known = reading?.known ?? null;
-  const path = known === null || !canOpen ? null : knownPath(ws, known);
-  const warning = reading === null || known !== null ? undefined : WORTH_SAYING.find((w) => reading.draft.warnings.includes(w));
+  if (photo === null) {
+    return doc === null ? null : (
+      <section className="cap-photo" aria-label={tc('receipt.title')}>
+        <span className="cap-photo__face">
+          <FileText aria-hidden="true" />
+        </span>
+        <IconButton icon={X} className="cap-photo__remove" label={tc('receipt.removeOne', { name: doc.name })} onClick={onRemove} />
+        <div className="cap-photo__text">
+          <p className="cap-photo__title">{doc.name}</p>
+        </div>
+      </section>
+    );
+  }
+  // De una ya anotada no entra nada (`NO_MARKS`): de ella habla el aviso de arriba.
+  const warning = reading === null || marks === NO_MARKS ? undefined : WORTH_SAYING.find((w) => reading.draft.warnings.includes(w));
   const list = (parts: Iterable<PaperPart>) => [...parts].map((p) => inline(nameOf(p))).join(', ');
-  const title = reading !== null ? t('invoice.title', { number: reading.draft.voucher }) : searching ? t('invoice.searching') : wide ? null : t('invoice.photo');
+  const title = reading !== null ? t('invoice.title', { number: reading.draft.voucher }) : searching ? t('invoice.searching') : t('invoice.photo');
+  // Estrecho, el contacto queda dentro de «Más campos»: su nombre es lo que mejor dice que se leyó la que era.
+  const who = wide ? undefined : reading?.contact?.name;
 
   return (
     <section className="cap-photo" data-wide={wide || undefined} aria-label={t('invoice.photo')}>
@@ -57,23 +66,17 @@ export function PhotoBeside({ invoice, marks, wide, nameOf, paper, onUsePaper, o
       <IconButton icon={X} className="cap-photo__remove" label={t('invoice.remove')} onClick={onRemove} />
       <div className="cap-photo__text">
         <div role="status">
-          {title === null ? null : <p className="cap-photo__title num">{title}</p>}
-          {reading === null || known !== null ? null : (
-            <p className="visually-hidden">{t('invoice.summary', { read: list(marks.read) })} {marks.missing.length === 0 ? '' : t('invoice.lacks', { list: list(marks.missing) })}</p>
-          )}
-          {known === null ? null : (
-            <p className="cap-photo__warn">
-              <CircleAlert aria-hidden="true" />
-              <span>
-                {t('invoice.known')} {path === null ? null : <Link to={path} viewTransition>{t('invoice.see')}</Link>}
-              </span>
-            </p>
+          {who === undefined ? null : <p className="cap-photo__head cap-photo__title">{who}</p>}
+          <p className={cx('cap-photo__head num', who === undefined && 'cap-photo__title', reading === null && !searching && 'cap-photo__plain')}>{title}</p>
+          {/* Sin miniatura estrecha no hay fila de lo que falta: se dice aquí, una sola vez. */}
+          {marks === NO_MARKS ? null : (
+            <p className="visually-hidden">{marks.read.size === 0 ? '' : t('invoice.summary', { read: list(marks.read) })} {!wide || marks.missing.length === 0 ? '' : t('invoice.lacks', { list: list(marks.missing) })}</p>
           )}
           {warning === undefined ? null : <p className="cap-photo__warn"><CircleAlert aria-hidden="true" /><span>{t(`fiscal.ecf.${warning}`)}</span></p>}
-          {known !== null || marks.pesos === null ? null : <p className="cap-photo__note">{t('invoice.differs', { paper: formatMoney(marks.pesos, { currency: 'DOP' }) })}</p>}
+          {marks.pesos === null ? null : <p className="cap-photo__note">{t('invoice.differs', { paper: formatMoney(marks.pesos, { currency: 'DOP' }) })}</p>}
           {problem === null ? null : <p className="cap-photo__note">{problem}</p>}
         </div>
-        {known !== null || marks.other.length === 0 ? null : (
+        {marks.other.length === 0 ? null : (
           <p className="cap-photo__warn">
             <CircleAlert aria-hidden="true" />
             <span>
@@ -82,22 +85,17 @@ export function PhotoBeside({ invoice, marks, wide, nameOf, paper, onUsePaper, o
             </span>
           </p>
         )}
-        {/* De una en una: primero en qué no coincide, y resuelto eso, lo que falta. */}
-        {wide || known !== null || marks.other.length > 0 || marks.missing.length === 0 ? null : (
-          <p className="cap-photo__lacks">
-            <CircleDashed aria-hidden="true" />
-            <span>
-              {t('invoice.notInQr')}{' '}
-              {marks.missing.map((part, i) => (
-                <span key={part}>
-                  <button type="button" className="cap-photo__link" onClick={() => onPart(part)}>{inline(nameOf(part))}</button>
-                  {i < marks.missing.length - 1 ? ', ' : ''}
-                </span>
-              ))}
-            </span>
-          </p>
-        )}
       </div>
+      {/* De una en una: primero en qué no coincide, y resuelto eso, lo que falta. */}
+      {wide || marks.other.length > 0 || marks.missing.length === 0 ? null : (
+        <div className="cap-chips cap-chips--scroll cap-photo__lacks" role="group" aria-label={t('invoice.lacking')}>
+          {marks.missing.map((part) => (
+            <Chip key={part} icon={CircleDashed} onClick={() => onPart(part)}>
+              {nameOf(part)}
+            </Chip>
+          ))}
+        </div>
+      )}
       <PendingViewer file={open ? photo : null} onClose={() => setOpen(false)} />
     </section>
   );

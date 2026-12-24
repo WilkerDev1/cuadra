@@ -36,7 +36,7 @@ export interface AmountEntryProps {
   autoFocus?: boolean;
   /** Pide enfocar el monto (tras «Guardar y otro»). Cambia el número para volver a enfocar. */
   focusSignal?: number;
-  /** Escritorio: a la derecha del rótulo del monto. */
+  /** Junto al rótulo del monto. */
   aside?: ReactNode;
 }
 
@@ -44,7 +44,7 @@ export function AmountEntry(props: AmountEntryProps) {
   return props.keypad ? <KeypadEntry {...props} /> : <FieldEntry {...props} />;
 }
 
-function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel, busy, hideKeys, dimKeys, error, children, focusSignal }: AmountEntryProps) {
+function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel, busy, hideKeys, dimKeys, error, children, focusSignal, aside }: AmountEntryProps) {
   const currency = useCurrency();
   const ref = useRef<AmountKeypadHandle>(null);
   useEffect(() => {
@@ -62,6 +62,7 @@ function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabe
         {...(onAnother === undefined ? {} : { onAnother })}
         submitLabel={submitLabel}
         busy={busy === true}
+        aside={aside}
         {...(hideKeys === true ? { hideKeys: 'collapse' as const } : dimKeys === true ? { hideKeys: 'reserve' as const } : {})}
       >
         {children}

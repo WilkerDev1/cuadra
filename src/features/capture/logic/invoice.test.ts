@@ -89,6 +89,22 @@ describe('una factura leída de su foto', () => {
     expect(invoiceMarks({ ...s, expr: '200' }, reading(), { fields, currency: usd, taxes: false }).other).toEqual([]);
   });
 
+  it('la fecha de un mes cerrado no entra, ni forzando, ni cuenta como distinta', () => {
+    const r = reading();
+    const ctx = { fields, currency, closedThrough: '2026-11-30' };
+    const s = fillInvoice(said(), r, { ...ctx, openedOn: TODAY });
+    expect(s).toMatchObject({ expr: '11800', date: TODAY });
+    expect(fillInvoice(s, r, { ...ctx, openedOn: TODAY, force: true }).date).toBe(TODAY);
+    const m = invoiceMarks(s, r, { ...ctx, taxes: true });
+    expect([...m.read, ...m.other, ...m.missing]).not.toContain('date');
+  });
+
+  it('anotada otra vez, lo demás entra pero el número no', () => {
+    const s = fillInvoice(said(), reading({ contact: true }), { fields, currency, openedOn: TODAY, again: true });
+    expect(s).toMatchObject({ expr: '11800', date: '2026-11-05', values: { who: { type: 'list', optionId: 'almacen' } } });
+    expect(s.values['ref']).toBeUndefined();
+  });
+
   it('al quitar la foto se va lo que puso y queda lo escrito', () => {
     const before = said();
     const after = fill(before, reading());

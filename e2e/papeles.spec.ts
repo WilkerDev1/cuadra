@@ -43,6 +43,8 @@ async function openStatement(page: Page, ws: string, name: string, bytes: Uint8A
   return task;
 }
 const linesOf = (p: Paper): number => p.truth[0]!.lines.length;
+/** El último día del mes pasado: el mes que «Cerrar» cierra. */
+const endOfLastMonth = (): string => LOCAL.format(new Date(Date.now() - Number(LOCAL.format(new Date()).slice(0, 2)) * DAY)).replaceAll('/', '-');
 
 test('sin conexión, una factura se anota desde su foto y queda con su comprobante y su foto', async ({ page, context, colmado, mobile }) => {
   const seen = watchRequests(page);
@@ -62,7 +64,7 @@ test('sin conexión, una factura se anota desde su foto y queda con su comproban
     if (mobile) {
       await expect(page.locator('.ui-keypad__display')).toContainText('11,800');
       // Lo que falta se toca y lleva a su campo.
-      await page.getByRole('button', { name: 'concepto', exact: true }).click();
+      await page.getByRole('group', { name: 'No viene en el QR' }).getByRole('button', { name: 'Concepto', exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'Concepto' })).toBeFocused();
       // La miniatura se amplía.
       await page.getByRole('button', { name: 'Ampliar la foto' }).click();
@@ -76,7 +78,7 @@ test('sin conexión, una factura se anota desde su foto y queda con su comproban
       expect(photo!.x + photo!.width).toBeLessThanOrEqual(form!.x);
     }
     await page.getByRole('textbox', { name: 'Concepto' }).fill('Mercancía de prueba con foto');
-    await expect(page.getByRole('button', { name: 'concepto', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'No viene en el QR' }).getByRole('button', { name: 'Concepto', exact: true })).toHaveCount(0);
     await save(page, mobile).click();
     await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
 
@@ -110,8 +112,102 @@ test('lo que el QR no trae se pide, y la misma factura no entra dos veces', asyn
   // Nada de ella entra en el formulario, y lleva a la que ya hay.
   if (mobile) await expect(page.locator('.ui-keypad__display')).not.toContainText('1,180');
   else await expect(page.getByRole('textbox', { name: 'Monto' })).toHaveValue('');
-  await page.getByRole('button', { name: 'Quitar la foto' }).click();
+  // Ni anotando a mano entra sin decirlo.
+  if (mobile) await page.getByRole('button', { name: 'cinco', exact: true }).click();
+  else await page.getByRole('textbox', { name: 'Monto' }).fill('5');
+  await save(page, mobile).click();
+  await expect(page.getByText('Esta factura ya está anotada.')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Verla' })).toBeFocused();
+  // Quien la quiere anotar otra vez lo dice, y entonces entra lo del papel menos su número.
+  await page.getByRole('button', { name: 'Anotar otra vez' }).click();
   await expect(page.getByText('Esta factura ya está anotada.')).toHaveCount(0);
+  await expect(page.getByText(/^El papel dice /)).toBeVisible();
+  await page.getByRole('button', { name: 'Quitar la foto' }).click();
+  await expect(page.getByText(/^El papel dice /)).toHaveCount(0);
+});
+
+test('de un mes cerrado se dice antes de llenar nada: la fecha no se toca y lo demás entra', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/cierres`);
+  await page.getByRole('main').getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(page.getByRole('main').getByText(/^Cerrado: /)).toBeVisible();
+
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E310000000555', total: '3,540.00', date: endOfLastMonth() });
+  await expect(page.getByText(/un mes cerrado\. Se anota con la fecha de hoy\./)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ver el cierre' })).toBeVisible();
+  if (mobile) await expect(page.getByRole('button', { name: /^Fecha: / })).toContainText('Hoy');
+  await save(page, mobile).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+});
+
+test('anotado antes de que se lea el QR, la factura se le pone al acabar', async ({ page, colmado, mobile }) => {
+  // El lector tarda, como en un teléfono lento.
+  await page.addInitScript(() => {
+    window.Worker = new Proxy(window.Worker, {
+      construct(Real, args: [string | URL, WorkerOptions?]) {
+        const worker = new Real(...args);
+        if (String(args[0]).includes('qr.worker')) {
+          const post = worker.postMessage.bind(worker) as (message: unknown, transfer: Transferable[]) => void;
+          worker.postMessage = ((message: unknown, transfer: Transferable[]) => void setTimeout(() => post(message, transfer), 3_000)) as Worker['postMessage'];
+        }
+        return worker;
+      },
+    });
+  });
+  await page.reload();
+  await openNew(page, colmado);
+  if (mobile) for (const key of ['cinco', 'nueve', 'cero', 'cero']) await page.getByRole('button', { name: key, exact: true }).click();
+  else await page.getByRole('textbox', { name: 'Monto' }).fill('5900');
+  await addPhoto(page, { voucher: 'E310000000666', total: '5,900.00', date: ago(0) });
+  await save(page, mobile).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  await expect(page.getByText('Factura E310000000666 puesta de comprobante')).toBeVisible({ timeout: 30_000 });
+});
+
+test('una foto se pega o se suelta sobre Nuevo, y al quitarla el foco no se pierde', async ({ page, colmado }) => {
+  await openNew(page, colmado);
+  const base64 = (await invoicePhoto(page.context(), { voucher: 'E310000000123', total: '590.00', date: ago(1) })).toString('base64');
+  /** Sobre el título de la hoja. Devuelve si la página se quedó con el archivo en vez de abrirlo el navegador. */
+  const give = (kind: 'paste' | 'drop') =>
+    page.evaluate(
+      ({ kind, base64 }) => {
+        const data = new DataTransfer();
+        data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'factura.png', { type: 'image/png' }));
+        const at = document.querySelector('.ui-sheet__title, .inspector__title') ?? document.body;
+        if (kind === 'paste') return !at.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        const over = !at.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+        at.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+        return over;
+      },
+      { kind, base64 },
+    );
+  const title = page.getByText('Factura E310000000123', { exact: true });
+  expect(await give('paste')).toBe(true);
+  await expect(title).toBeVisible();
+  await page.getByRole('button', { name: 'Quitar la foto' }).click();
+  await expect(title).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('INPUT');
+  expect(await give('drop')).toBe(true);
+  await expect(title).toBeVisible();
+});
+
+test('con poca altura o poco ancho, la foto no tapa lo que falta ni se recorta', async ({ page, colmado, mobile }) => {
+  await page.setViewportSize(mobile ? { width: 360, height: 720 } : { width: 1024, height: 768 });
+  await openNew(page, colmado);
+  await addPhoto(page, { voucher: 'E320000000321', total: '1,180.00' });
+  await expect(page.getByText('Factura E320000000321', { exact: true })).toBeVisible();
+  if (mobile) {
+    // «Falta la fecha» se ve: no queda debajo de las teclas.
+    const chip = page.getByRole('button', { name: /^Fecha: / });
+    await expect.poll(() => chip.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+  } else {
+    // Sin sitio para dos columnas es una miniatura, no un trozo de la foto a lo ancho.
+    expect((await page.locator('.cap-photo__face').boundingBox())!.height).toBeLessThan(100);
+  }
 });
 
 test('una foto puesta a lo ya anotado le pone su comprobante, y se deshace', async ({ page, colmado, mobile }) => {
@@ -164,14 +260,19 @@ test('un PDF roto, una foto disfrazada y un papel escaneado dicen lo que pasa', 
   const photo = await invoicePhoto(page.context(), { voucher: 'E310000000888', total: '2,360.00', date: ago(1) });
   task = await openStatement(page, colmado, 'estado.pdf', photo);
   await expect(task.getByText('Se llama PDF, pero por dentro es una foto.')).toBeVisible();
+  // Pasa a Nuevo como la foto que es, y su QR se lee.
+  await task.getByRole('button', { name: 'Anotar con la foto' }).click();
+  await expect(page.getByText('Factura E310000000888', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Quitar la foto' }).click();
 
   task = await openStatement(page, colmado, 'escaneado.pdf', makePdf([[], []], { scanned: true }));
   await expect(task.getByText('Ese PDF es la foto de un papel: no trae texto que leer.')).toBeVisible();
   // La salida: anotarlo a mano con el papel ya puesto.
   await task.getByRole('button', { name: 'Anotar con la foto' }).click();
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toBeVisible();
-  if (mobile) await expect(page.getByRole('button', { name: '1 foto. Añadir otra' })).toBeVisible();
-  else await expect(page.getByRole('list', { name: 'Recibo' }).getByText('escaneado.pdf', { exact: true })).toBeVisible();
+  // El papel se ve arriba, con su nombre y cómo quitarlo.
+  await expect(page.getByRole('region', { name: 'Recibo' }).getByText('escaneado.pdf', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Quitar escaneado.pdf' })).toBeVisible();
 });
 
 test('sesenta páginas no paran la pantalla', async ({ page, colmado }) => {
