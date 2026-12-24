@@ -26,4 +26,6 @@ export default {
   'search.voided': 'Anulado',
   'search.archived': 'En archivo',
   'search.piece.range': '{from} a {to}',
+  'search.piece.day': 'el',
+  'search.piece.in': 'en',
 } as const;

@@ -4,14 +4,14 @@ import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react
 import { Search, SlidersHorizontal } from 'lucide-react';
 import type { DateRange, SavedView, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { useMoneyFormat, useSpaceClock, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PageHeader, PeriodPicker } from '../../../ui';
-import { filterChips } from '../logic/filterChips';
+import { filterChips, isDateLimited, withSearchText } from '../logic/filterChips';
 import { useCurrency, useFilterNames, useLookups } from '../data';
 import { FilterSheet, type FilterSection } from './FilterSheet';
 import { SearchBox } from './SearchBox';
@@ -43,8 +43,21 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sh
   };
   const money = useMoneyFormat();
   const names = useFilterNames(filter);
-  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names });
-  const clear = () => setFilter({ period: filter.period ?? defaultPeriod });
+  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, today, currency });
+  // El periodo que había antes de que una fecha escrita abriera «Todo»; vale mientras lo buscado sea lo que lo abrió.
+  const clock = useSpaceClock();
+  const memo = useRef<{ text: string; before: DateRange | null }>({ text: '', before: null });
+  const before = () => (memo.current.text === (filter.text ?? '') ? memo.current.before : null);
+  const search = (text: string, how?: { replace?: boolean }) => {
+    const next = withSearchText(filter, text, clock, before());
+    memo.current = { text: next.filter.text ?? '', before: next.before };
+    setFilter(next.filter, how);
+  };
+  const clear = () => {
+    const period = (isDateLimited(filter) ? null : before()) ?? filter.period ?? defaultPeriod;
+    memo.current = { text: '', before: null };
+    setFilter({ period });
+  };
 
   return (
     <div className="lg-bar">
@@ -60,7 +73,7 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sh
               {t('ledger.filter.button')}
             </Chip>
             <Chip ref={seek} icon={Search} aria-label={t('ledger.search.open')} onClick={() => setSeeking(true)} className="lg-seek" />
-            <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} open={seeking} onOpen={seekTo} />
+            <SearchBox value={filter.text ?? ''} onChange={(text) => search(text, { replace: true })} open={seeking} onOpen={seekTo} />
             <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} />
           </div>
         }
@@ -68,7 +81,16 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sh
       {chips.length > 0 ? (
         <div className="lg-bar__row lg-scroll">
           <FilterChips
-            filters={chips.map((c) => ({ id: c.id, label: c.lead, value: c.value, onOpen: () => (c.id === 'text' ? setSeeking(true) : setSection(sectionOf(c.id))), onRemove: () => setFilter(c.without) }))}
+            filters={chips.map((c) => {
+              const said = c.id.startsWith('text');
+              return {
+                id: c.id,
+                label: c.lead,
+                value: c.value,
+                onOpen: () => (said ? setSeeking(true) : setSection(sectionOf(c.id))),
+                onRemove: () => (said ? search(c.without.text ?? '') : setFilter(c.without)),
+              };
+            })}
             onClear={clear}
           />
           <SaveView filter={filter} />
