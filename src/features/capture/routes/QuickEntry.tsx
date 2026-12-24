@@ -17,7 +17,7 @@ import { captureDefs } from '../data';
 import { OpeningForm } from '../components/OpeningForm';
 import { LoadError, Loading, NoAccounts, OtherWorkspace, VoidedNotice } from '../components/States';
 import { TransferForm } from '../components/TransferForm';
-import { useCurrency, useToday } from '../hooks';
+import { useCurrency, useKeypadMode, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { categoryField, parseEntryParams, pickAccount, stateFromTransaction, type EntryParams } from '../logic/entry';
 import { clearInbox, peekInbox } from '../logic/inbox';
@@ -57,7 +57,11 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
   const [incoming] = useState(() => (delivered === null ? (peekSharedText() ?? text) : null));
   useEffect(() => clearInbox(delivered), [delivered]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
-  if (accounts.isPending || defaults.isPending) return <Loading />;
+  // En escritorio los campos van a la vista: si llegan después, empujan el botón de anotar y el clic se pierde.
+  const keypad = useKeypadMode();
+  const expense = useFormSchema('expense');
+  const income = useFormSchema('income');
+  if (accounts.isPending || defaults.isPending || (!keypad && (expense.isPending || income.isPending))) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, ...(defaults.data?.accountIds ?? [])]);
   if (accountId === null) return <NoAccounts />;
