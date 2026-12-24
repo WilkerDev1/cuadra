@@ -10,6 +10,7 @@ import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { readQuery, withoutPiece, type QueryPiece } from '../search/read';
 import { compileFilter } from '../sql/filter';
+import { textConditions } from '../sql/text-filter';
 import { normalizeSearch } from '../text';
 import type { InvoiceState } from '../invoice-math';
 import type { AccountType, ContactKind, DebtSide, Direction, Id, InvoiceKind, IsoDate, Minor, TxFilter, TxKind } from '../types';
@@ -166,9 +167,11 @@ export function createSearchService(deps: CoreDeps): SearchService {
     // Lo escrito se mira fila por fila: recorrer la tabla entera cuesta la mitad que ir saltando por un índice. Con pocas
     // coincidencias, esa pasada ya las trae todas; con muchas, se cuentan aparte y las primeras salen por el de fechas,
     // que se detiene en cuanto las tiene.
-    const found = await tx.all<{ id: Id }>(`SELECT t.id FROM transactions t NOT INDEXED WHERE ${where} LIMIT :lim`, { ...params, lim: FEW + 1 });
+    // Los anulados son pocos: a ellos se llega por el índice del estado.
+    const from = `transactions t ${status === 'voided' ? 'INDEXED BY tx_ws_status' : 'NOT INDEXED'}`;
+    const found = await tx.all<{ id: Id }>(`SELECT t.id FROM ${from} WHERE ${where} LIMIT :lim`, { ...params, lim: FEW + 1 });
     const few = found.length <= FEW;
-    const total = few ? found.length : Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions t NOT INDEXED WHERE ${where}`, params))!.n);
+    const total = few ? found.length : Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${from} WHERE ${where}`, params))!.n);
     if (total === 0 || limit === 0) return { total, hits: [] };
     const first = few
       ? `SELECT t.id FROM transactions t WHERE t.id IN (SELECT value FROM json_each(:ids)) ${NEWEST}`
@@ -440,11 +443,12 @@ export function createSearchService(deps: CoreDeps): SearchService {
     return new Set((input.only === undefined ? SEARCH_KINDS : [input.only]).filter((k) => !skip.has(k)));
   };
 
-  async function search(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], input: SearchInput): Promise<Pick<SearchResults, 'best' | 'groups'>> {
+  async function search(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], input: SearchInput): Promise<Pick<SearchResults, 'best' | 'groups'> & { things: readonly Named[] }> {
     const kinds = kindsFor(input);
     const limit = input.only === undefined ? SEARCH_LIMIT : SEARCH_LIMIT_ONE;
     const said = normalizeSearch(text);
-    const found = (await named(tx, scope, kinds)).filter((n) => matches(n, pieces, scope)).map((n) => ({ thing: n, score: score(n, pieces, said) }));
+    const things = await named(tx, scope, kinds);
+    const found = things.filter((n) => matches(n, pieces, scope)).map((n) => ({ thing: n, score: score(n, pieces, said) }));
     // Lo anulado, solo si no hay otra cosa.
     const alive = found.filter((f) => f.thing.state !== 'voided');
     const rank = (a: (typeof found)[number], b: (typeof found)[number]) =>
@@ -478,25 +482,46 @@ export function createSearchService(deps: CoreDeps): SearchService {
       groups.push({ kind, total: mine.length - (mine.length > 0 && best !== null && best.kind === kind ? 1 : 0), hits, score: shown[0]!.score });
     }
     groups.sort((a, b) => b.score - a.score);
-    return { best, groups: groups.map(({ kind, total, hits }) => ({ kind, total, hits })) };
+    return { things, best, groups: groups.map(({ kind, total, hits }) => ({ kind, total, hits })) };
   }
 
   /** Cuántas cosas salen, sin calcular nada más. */
-  async function count(tx: SqlExecutor, scope: Scope, text: string, things: readonly Named[], input: SearchInput): Promise<number> {
+  async function count(tx: SqlExecutor, scope: Scope, text: string, things: readonly Named[], movements: boolean): Promise<number> {
     const pieces = readQuery(text, scope.today);
     const own = things.filter((n) => n.state !== 'voided' && matches(n, pieces, scope)).length;
-    const moves = kindsFor(input).has('transaction') ? (await transactions(tx, scope, text, 'active', 0)).total : 0;
+    const moves = movements ? (await transactions(tx, scope, text, 'active', 0)).total : 0;
     return own + moves;
   }
 
+  /**
+   * ¿Algún movimiento cumple todo lo escrito (dos trozos o más) menos uno? Se mira en una pasada antes de probar a
+   * quitarlos de uno en uno: cada prueba recorre el libro, y con dos trozos que no dan nada ninguna va a salir.
+   */
+  async function nearly(tx: SqlExecutor, scope: Scope, text: string): Promise<boolean> {
+    const params: Record<string, string | number> = { ws: scope.workspaceId };
+    const add = (value: string | number): string => {
+      const key = `s${Object.keys(params).length}`;
+      params[key] = value;
+      return `:${key}`;
+    };
+    const all = textConditions(text, { t: 't', ws: ':ws', today: scope.today, add });
+    // Si falla como mucho uno, alguno de los dos primeros se cumple: es lo que descarta casi todas las filas.
+    const rest = all.length > 2 ? ` AND ${all.map((c) => `(${c})`).join(' + ')} >= ${all.length - 1}` : '';
+    const row = await tx.get<{ one: number }>(
+      `SELECT 1 AS one FROM transactions t NOT INDEXED WHERE t.workspace_id = :ws AND t.status = 'active' AND (${all[0]} OR ${all[1]})${rest} LIMIT 1`,
+      params,
+    );
+    return row !== undefined;
+  }
+
   /** Sin la fecha, si no sin el monto, si no sin la última palabra: lo primero que dé algo. */
-  async function relaxed(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], input: SearchInput): Promise<SearchResults['without']> {
+  async function relaxed(tx: SqlExecutor, scope: Scope, text: string, pieces: readonly QueryPiece[], things: readonly Named[], input: SearchInput): Promise<SearchResults['without']> {
     if (pieces.length < 2) return null;
     const order = [...pieces.filter((p) => p.type === 'date'), ...pieces.filter((p) => p.type === 'amount'), ...pieces.filter((p) => p.type === 'word').reverse()];
-    const things = await named(tx, scope, kindsFor(input));
+    const movements = kindsFor(input).has('transaction') && (await nearly(tx, scope, text));
     for (const piece of order) {
       const rest = withoutPiece(text, piece);
-      const total = await count(tx, scope, rest, things, input);
+      const total = await count(tx, scope, rest, things, movements);
       if (total > 0) return { piece, text: rest, total };
     }
     return null;
@@ -509,11 +534,11 @@ export function createSearchService(deps: CoreDeps): SearchService {
         const text = input.text.trim();
         const pieces = readQuery(text, scope.today);
         if (pieces.length === 0) return { text, pieces, best: null, groups: [], without: null, capture: null };
-        const { best, groups } = await search(tx, scope, text, pieces, input);
+        const { best, groups, things } = await search(tx, scope, text, pieces, input);
         const nothing = best === null && groups.length === 0;
         // Un monto y algo más se lee como un movimiento.
         const capture = input.only === undefined && pieces.filter((p) => p.type === 'amount').length === 1 && pieces.some((p) => p.type === 'word') ? text : null;
-        return { text, pieces, best, groups, without: nothing ? await relaxed(tx, scope, text, pieces, input) : null, capture };
+        return { text, pieces, best, groups, without: nothing ? await relaxed(tx, scope, text, pieces, things, input) : null, capture };
       }),
 
     lookup: (workspaceId, refs) =>
