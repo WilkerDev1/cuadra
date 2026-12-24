@@ -291,6 +291,8 @@ function casesFor(): Cases {
       san: each((w) => w.sans.map((id) => queryDefs.san(w.id, id))),
       contacts: each((w) => [queryDefs.contacts(w.id), queryDefs.contacts(w.id, { side: 'owed', text: 'a' })]),
       contact: each((w) => w.contacts.map((id) => queryDefs.contact(w.id, id))),
+      peopleOutlook: each((w) => [queryDefs.peopleOutlook(w.id)]),
+      contactHabits: each((w) => w.contacts.map((id) => queryDefs.contactHabits(w.id, id))),
       contactStatement: each((w) => w.contacts.map((id) => queryDefs.contactStatement(w.id, id))),
       contactDuplicates: each((w) => queryDefs.contactDuplicates(w.id)),
       debts: each((w) => [queryDefs.debts(w.id), queryDefs.debts(w.id, { side: 'owed', includeSettled: true })]),

@@ -416,6 +416,7 @@ export {
   type InvoiceTotals,
 } from './invoice-math';
 export { paperOf, type PaperInput } from './invoice-paper';
+export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';
 export {
   afterCharge,
   matchesContact,
