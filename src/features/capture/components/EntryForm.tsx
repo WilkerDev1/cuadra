@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useAuth, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { recordSaved } from '../../../app/moments';
 import { AddReceipt, PendingReceipts, PhotoChip, useAttach, useFileDrop } from '../../../app/record/Receipts';
 import { problemOf, restOf, toParts, type PartLine } from '../../../app/record/split';
@@ -15,7 +17,7 @@ import { TaxChips } from '../../../app/record/TaxChips';
 import { useModule } from '../../../app/registry/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
-import { addDays, isOpenAccount, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { addDays, electronicExempts, isOpenAccount, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AccountChip, Button, Chip, Field, Segmented, Textarea, cx, evaluateExpression, type SegmentedOption } from '../../../ui';
@@ -133,9 +135,18 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const category = categoryField(fields);
   const taxesOn = useModule('taxes');
   const ctx = useFillContext(quick !== undefined);
+  // Con un comprobante electrónico escrito, la retención de siempre del 30 % ya no se propone (Norma 02-26).
+  const referenceId = fields.find((f) => f.role === 'reference')?.id;
+  const typed = referenceId === undefined ? undefined : said.values[referenceId];
+  const voucher = typed?.type === 'text' ? typed.value : '';
+  const allTaxes = useCuadraQuery({ ...queryDefs.allTaxes(ws), enabled: taxesOn }).data;
+  const unwanted = useMemo(
+    () => (electronicExempts(voucher.trim().toUpperCase(), said.date) ? new Set((allTaxes ?? []).filter((x) => x.key === 'ret_itbis_30').map((x) => x.id)) : undefined),
+    [allTaxes, voucher, said.date],
+  );
   const proposal = useMemo(
-    () => propose(said, { ctx: quick === undefined ? undefined : ctx, fields: lines === null ? fields : fields.filter((f) => f.id !== category?.id), accountSaid, declined, taxes: taxesOn }),
-    [said, ctx, quick, fields, lines, category, accountSaid, declined, taxesOn],
+    () => propose(said, { ctx: quick === undefined ? undefined : ctx, fields: lines === null ? fields : fields.filter((f) => f.id !== category?.id), accountSaid, declined, taxes: taxesOn, ...(unwanted === undefined ? {} : { drop: unwanted }) }),
+    [said, ctx, quick, fields, lines, category, accountSaid, declined, taxesOn, unwanted],
   );
   const { state } = proposal;
   const word = tGlobal(`ui.kind.${state.kind}`);
@@ -485,6 +496,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       amountMinor={minor}
       taxIds={state.taxes ?? []}
       onChange={setTaxes}
+      voucher={voucher}
       {...(unchanged ? { saved: original.taxes } : {})}
       {...(proposed('taxes') ? { help: t('fill.usual') } : {})}
     />

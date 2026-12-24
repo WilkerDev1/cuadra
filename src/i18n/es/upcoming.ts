@@ -259,8 +259,6 @@ export default {
   'upcoming.budget.all': 'Ver las {n} categorías',
   'upcoming.budget.normal': '{n, plural, one {El mes pasado} other {Un mes normal}}',
   'upcoming.budget.use': 'Usar estos topes',
-  'upcoming.month.prev': 'Mes anterior',
-  'upcoming.month.next': 'Mes siguiente',
 
   // Apartados
   'upcoming.goals': 'Apartados',

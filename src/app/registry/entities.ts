@@ -1,10 +1,11 @@
 // Dónde se abre cada cosa. Una sola tabla: lo relacionado, los enlaces de una ficha y el buscador salen de aquí.
 import { matchPath } from 'react-router';
-import { CalendarClock, CalendarCheck2, Calculator, FileText, Handshake, Layers, PiggyBank, Receipt, RotateCw, Scale, UserRound, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarCheck2, Calculator, FileText, Handshake, Layers, Percent, PiggyBank, Receipt, RotateCw, Scale, UserRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Id } from '../../core';
 import { features } from './collect';
+import { hrefFor } from './links';
 
-export type EntityKind = 'transaction' | 'contact' | 'account' | 'invoice' | 'debt' | 'schedule' | 'goal' | 'reconciliation' | 'count' | 'closing' | 'batch' | 'san';
+export type EntityKind = 'transaction' | 'contact' | 'account' | 'invoice' | 'debt' | 'schedule' | 'goal' | 'reconciliation' | 'count' | 'closing' | 'batch' | 'san' | 'tax_month';
 
 const ENTITIES: Record<EntityKind, { path: string; icon: LucideIcon }> = {
   transaction: { path: 'movimientos', icon: Receipt },
@@ -19,6 +20,7 @@ const ENTITIES: Record<EntityKind, { path: string; icon: LucideIcon }> = {
   closing: { path: 'cierres', icon: CalendarCheck2 },
   batch: { path: 'lotes', icon: Layers },
   san: { path: 'personas/sanes', icon: RotateCw },
+  tax_month: { path: 'impuestos', icon: Percent },
 };
 
 export const entityIcon = (kind: EntityKind): LucideIcon => ENTITIES[kind].icon;
@@ -32,6 +34,8 @@ const opens = (path: string): boolean => {
 
 /** La ficha de una cosa (`/e/…/personas/…`), o `null` si todavía no tiene pantalla: entonces no es un enlace. */
 export function entityPath(wsId: Id, kind: EntityKind, id: Id): string | null {
+  // Un mes no es una ficha: es Impuestos puesto en ese mes (`impuestos/:form` es otra cosa).
+  if (kind === 'tax_month') return hrefFor({ type: 'tax_month', id }, wsId);
   const { path } = ENTITIES[kind];
   return opens(path) ? `/e/${wsId}/${path}/${id}` : null;
 }

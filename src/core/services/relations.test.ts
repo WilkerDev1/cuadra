@@ -106,6 +106,16 @@ describe('un movimiento', () => {
     expect(await locks(id)).toEqual([{ op: 'kind', code: 'debt_side_mismatch', ref: { type: 'debt', id: debt } }]);
   });
 
+  it('con comprobante, el mes en que se informa; sin él o anulado, nada', async () => {
+    const id = await spend();
+    const voucher = (await h.cuadra.vouchers.attach({ transactionId: id }, { number: 'B0100000007' })).value;
+    expect((await of('movement', id)).related).toMatchObject([{ role: 'reported_in', ref: { type: 'tax_month', id: '2026-06' } }]);
+    await h.cuadra.vouchers.update(voucher.id, { reportMonth: '2026-07' });
+    expect((await of('movement', id)).related.map((r) => r.ref)).toEqual([{ type: 'tax_month', id: '2026-07' }]);
+    await h.cuadra.vouchers.void(voucher.id, { reason: 'No era' });
+    expect((await of('movement', id)).related).toEqual([]);
+  });
+
   it('en una conciliación terminada: nada se mueve, y se dice cuál', async () => {
     const id = await spend();
     const ref: EntityRef = { type: 'statement', id: await statement([id], 'done') };

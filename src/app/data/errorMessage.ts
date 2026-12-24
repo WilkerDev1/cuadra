@@ -2,6 +2,7 @@
 // (adaptador, red, bug) cae en un texto genérico que no enseña detalles técnicos.
 import { isDomainError } from '../../core';
 import { hasKey, type TFunction, type TranslateParams } from '../../i18n';
+import { formatPeriod } from '../../i18n/format';
 
 export const UNKNOWN_ERROR_KEY = 'common.error.unknown';
 
@@ -12,7 +13,7 @@ function isMissing(key: string, translated: string): boolean {
 function paramsOf(details: Record<string, unknown> | undefined): TranslateParams {
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(details ?? {})) {
-    if (typeof v === 'string' || typeof v === 'number') out[k] = v;
+    if (typeof v === 'string' || typeof v === 'number') out[k] = k === 'month' && /^\d{4}-\d{2}$/.test(String(v)) ? formatPeriod(`${v}-01`, 'month') : v;
   }
   return out;
 }

@@ -112,13 +112,16 @@ const incompleteSql = (t: string, ws: string): string => {
  * comprobante sin número) también es una respuesta; uno anulado, no. Pagar lo que se compró a crédito no lo pide: el
  * comprobante es de la compra, que es el cargo de la deuda.
  */
-const receiptMissingSql = (t: string): string => {
+export const receiptMissingSql = (t: string, also?: string): string => {
   const voucher = (link: string) => `EXISTS (SELECT 1 FROM voucher_links vl JOIN vouchers vc ON vc.id = vl.voucher_id WHERE vc.voided_at IS NULL AND ${link})`;
   // Lo primero no depende de la fila: en un libro sin nada fiscal, que es el de casi todos, se mira una vez y ya.
-  return `((EXISTS (SELECT 1 FROM taxes k WHERE k.kind = 'vat') OR EXISTS (SELECT 1 FROM option_fiscal o WHERE o.purchase_type IS NOT NULL))
+  const fiscal = also === undefined ? `(EXISTS (SELECT 1 FROM taxes k WHERE k.kind = 'vat') OR EXISTS (SELECT 1 FROM option_fiscal o WHERE o.purchase_type IS NOT NULL))` : '1';
+  // `also`: categorías que todavía no van en el 606, para contar antes de ponérselo cuántos pasarían a pedirlo.
+  const proposed = also === undefined ? '' : ` OR EXISTS (SELECT 1 FROM transaction_field_values av WHERE av.transaction_id = ${t}.id AND av.value_option_id IN (${also}))`;
+  return `(${fiscal}
     AND ${t}.kind = 'expense'
     AND (EXISTS (SELECT 1 FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = ${t}.id AND k.kind = 'vat')
-      OR EXISTS (SELECT 1 FROM transaction_field_values cv JOIN option_fiscal o ON o.option_id = cv.value_option_id WHERE cv.transaction_id = ${t}.id AND o.purchase_type IS NOT NULL))
+      OR EXISTS (SELECT 1 FROM transaction_field_values cv JOIN option_fiscal o ON o.option_id = cv.value_option_id WHERE cv.transaction_id = ${t}.id AND o.purchase_type IS NOT NULL)${proposed})
     AND NOT EXISTS (SELECT 1 FROM debt_entries pe WHERE pe.transaction_id = ${t}.id AND pe.kind = 'payment' AND pe.voided_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM transaction_field_values rv JOIN fields rf ON rf.id = rv.field_id WHERE rv.transaction_id = ${t}.id AND rf.role = 'reference' AND trim(rv.value_text) <> '')
     AND NOT ${voucher(`vl.transaction_id = ${t}.id`)}

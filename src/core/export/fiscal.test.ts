@@ -36,6 +36,8 @@ describe('el Excel del mes fiscal', () => {
   it('sus textos copiados dicen lo mismo que la app', () => {
     const copied = Object.entries(FISCAL_LABELS).filter(([key]) => key.startsWith('fiscal.'));
     expect(copied.length).toBeGreaterThan(0);
+    // Todos los motivos del puente: uno sin copiar saldría con su clave en el Excel.
+    expect(Object.keys(es).filter((key) => key.startsWith('fiscal.bridge.') && !(key in FISCAL_LABELS))).toEqual([]);
     expect(copied.filter(([key, text]) => (es as Record<string, string>)[key] !== text)).toEqual([]);
   });
 });
