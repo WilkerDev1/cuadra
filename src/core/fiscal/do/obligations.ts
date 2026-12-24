@@ -104,12 +104,10 @@ const isSole = (p: FiscalProfile): boolean => p.person === 'natural' && p.solePr
 /** Quien retiene ISR y paga el impuesto a los activos: sociedades y negocios de único dueño. */
 const isBusiness = (p: FiscalProfile): boolean => p.person === 'company' || isSole(p);
 const isRst = (p: FiscalProfile): boolean => p.regime === 'rst_income' || p.regime === 'rst_purchases';
-/** El año fiscal de una persona física es el calendario. */
-/**
- * El IR-17 le toca seguro cada mes, haya retenido o no: en los demás hace falta saber en qué meses se retuvo.
- */
+/** El IR-17 le toca seguro cada mes, haya retenido o no: en los demás hace falta saber en qué meses se retuvo. */
 export const alwaysFilesIr17 = (p: FiscalProfile): boolean =>
   p.regime !== 'none' && isBusiness(p) && !p.unknown?.some((q) => q === 'person' || q === 'regime' || q === 'soleProprietor');
+/** El año fiscal de una persona física es el calendario. */
 export const closingOf = (p: Pick<FiscalProfile, 'person' | 'fiscalYearEnd'>): string => (p.person === 'company' ? p.fiscalYearEnd : '12-31');
 
 function monthly(p: FiscalProfile, month: string): Draft[] {
