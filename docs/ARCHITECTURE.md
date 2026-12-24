@@ -2326,7 +2326,7 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 **Un comprobante, varios movimientos.** `loadTaxDocuments` reparte el ITBIS al costo entre todo lo que respalda (`TaxDocument.toCost`), también lo que cae fuera de lo pedido, con el mismo orden que los libros. Unir suma los importes propios del que se anula y separar los resta, sin bajar de cero; queda en el historial.
 
-**Lo que tiene que cuadrar siempre.** `fiscal-invariants.test.ts` arma libros al azar y comprueba, mes a mes, que lo retenido, el ISR, el costo, el saldo a favor y lo pendiente son la misma cifra en todas partes, y que lo cerrado no se mueve. Quien añada una cifra que ya sale en otro sitio la suma ahí. En la batería van unos pocos libros; para muchos:
+**Lo que tiene que cuadrar siempre.** `fiscal-invariants.test.ts` arma libros al azar y comprueba, mes a mes, que lo retenido, el ISR, el costo, el saldo a favor y lo pendiente son la misma cifra en todas partes, y que lo cerrado no se mueve. Cada libro empieza con los casos que ya han fallado, para no depender de que el azar los traiga. Quien añada una cifra que ya sale en otro sitio la suma ahí, y un caso que falle, al principio. En la batería van unos pocos libros; para muchos:
 
 ```sh
 SEMILLAS=20 DESDE=1000 pnpm exec vitest run --project unit fiscal-invariants
@@ -2335,6 +2335,7 @@ SEMILLAS=20 DESDE=1000 pnpm exec vitest run --project unit fiscal-invariants
 **Límites.**
 
 - Las categorías nacen sin tipo de gasto. Hasta que se elijan con `setCategory`, el 606 no sale y dice por qué.
+- Anular uno de los movimientos de un comprobante unido no saca del papel sus importes propios (bienes y servicios, propina, selectivo, otros, al costo, proporcional): lo que queda los declara sumados. Separarlo (`vouchers.unlink`), antes o después de anularlo, lo arregla.
 - Con todo el ITBIS retenido a alguien con RNC no se sabe la casilla (vigilancia, RST u ONG): se pregunta en `extra.withholdingBox` y vale para los siguientes comprobantes de ese contacto.
 - Los datos del comprobante solo se editan desde un movimiento, no desde una factura ni desde un apunte de deuda.
 - La nota de crédito de un proveedor anotada como abono sin dinero no lleva ITBIS. Hay que anotarla como movimiento.
