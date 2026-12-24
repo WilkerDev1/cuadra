@@ -64,6 +64,20 @@ export function sparkPoints(values: readonly number[], w: number, h: number, pad
   return values.map((v, i) => ({ x: r(i * step), y: r(h - pad - ((v - min) / span) * (h - pad * 2)) }));
 }
 
+/**
+ * Un saldo en una caja de 100×100, con el cero siempre dentro. `at`: dónde cae cada punto a lo ancho, de 0 a 1.
+ * `area` baja hasta el cero, que solo está al pie si nada queda por debajo.
+ */
+export function trendShape(points: ReadonlyArray<{ at: number; minor: Minor }>, step: boolean): { line: string; area: string; dots: Point[] } {
+  if (points.length === 0) return { line: '', area: '', dots: [] };
+  const top = Math.max(0, ...points.map((p) => p.minor));
+  const bottom = Math.min(0, ...points.map((p) => p.minor));
+  const y = (minor: number) => r(((top - minor) / (top - bottom || 1)) * 100);
+  const dots = points.map((p) => ({ x: r(p.at * 100), y: y(p.minor) }));
+  const line = step ? stepPath(dots, 100) : linePath(dots);
+  return { line, area: `${line}V${y(0)}H${dots[0]!.x}Z`, dots };
+}
+
 export interface BalanceScale {
   /** Lo que marca el borde de arriba y el de abajo. El cero siempre está dentro: cuánto falta para quedarse sin nada. */
   top: Minor;

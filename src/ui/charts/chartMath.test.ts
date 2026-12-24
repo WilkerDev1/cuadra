@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceScale, ladderSeries, linePath, niceCeil, sparkPoints, stepPath, turningPoints } from './chartMath';
+import { balanceScale, ladderSeries, linePath, niceCeil, sparkPoints, stepPath, trendShape, turningPoints } from './chartMath';
 
 describe('niceCeil', () => {
   it('redondea a un tope legible', () => {
@@ -22,6 +22,22 @@ describe('ladderSeries', () => {
     );
     expect(s.map((d) => d.balance)).toEqual([5700, 5500]);
     expect(s[0]?.net).toBe(700);
+  });
+});
+
+describe('trendShape', () => {
+  it('el cero siempre está: lo que baja a la mitad se ve a la mitad', () => {
+    const { line, area, dots } = trendShape([{ at: 0, minor: 1000 }, { at: 0.5, minor: 500 }], true);
+    expect(dots).toEqual([{ x: 0, y: 0 }, { x: 50, y: 50 }]);
+    expect(line).toBe('M0 0H50V50H100');
+    expect(area).toBe('M0 0H50V50H100V100H0Z');
+  });
+  it('por debajo de cero, el relleno cuelga de la línea del cero', () => {
+    expect(trendShape([{ at: 0, minor: 300 }, { at: 1, minor: -100 }], false).area).toBe('M0 0L100 100V75H0Z');
+  });
+  it('sin nada, o todo en cero, no se rompe', () => {
+    expect(trendShape([], true).line).toBe('');
+    expect(trendShape([{ at: 0, minor: 0 }], false).dots).toEqual([{ x: 0, y: 0 }]);
   });
 });
 
