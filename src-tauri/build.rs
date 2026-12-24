@@ -16,6 +16,13 @@ const COMMANDS: &[&str] = &[
     "save_chunk",
     "save_end",
     "save_cancel",
+    "bridge_listen",
+    "bridge_reply",
+    "bridge_programs",
+    "bridge_connect",
+    "bridge_disconnect",
+    "bridge_connect_terminal",
+    "bridge_disconnect_terminal",
 ];
 
 fn main() {

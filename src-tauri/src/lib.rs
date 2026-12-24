@@ -1,6 +1,8 @@
 //! Cáscara nativa de Cuadra (escritorio y Android). Solo expone SQL sobre una conexión única y el diálogo de
 //! guardado; la lógica de negocio vive en TypeScript (ADR-1).
 
+#[cfg(desktop)]
+mod bridge;
 mod db;
 mod image;
 mod save;
@@ -240,7 +242,8 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build());
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(bridge::Bridge::default());
 
     #[cfg(target_os = "linux")]
     let builder = builder.on_page_load(|webview, payload| {
@@ -283,7 +286,21 @@ pub fn run() {
             save_begin,
             save_chunk,
             save_end,
-            save_cancel
+            save_cancel,
+            #[cfg(desktop)]
+            bridge::bridge_listen,
+            #[cfg(desktop)]
+            bridge::bridge_reply,
+            #[cfg(desktop)]
+            bridge::bridge_programs,
+            #[cfg(desktop)]
+            bridge::bridge_connect,
+            #[cfg(desktop)]
+            bridge::bridge_disconnect,
+            #[cfg(desktop)]
+            bridge::bridge_connect_terminal,
+            #[cfg(desktop)]
+            bridge::bridge_disconnect_terminal
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Cuadra")

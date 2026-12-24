@@ -2,7 +2,8 @@
 // entre pestañas → OPFS → respaldo :memory:+IndexedDB → migrar) y crea la fachada del núcleo.
 import { createCuadra, type Cuadra } from '../core';
 import { setLocale } from '../i18n/format';
-import { createDeviceCopies, DataError, nativeFileSaver, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { createDeviceCopies, DataError, nativeFileSaver, openAgentLink, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { setAgentLink } from './data/agentLink';
 import { setNativeSaver } from './data/download';
 import { createDemoBuilder } from './demo/builder';
 
@@ -88,6 +89,7 @@ export async function boot(hooks: BootHooks): Promise<void> {
       } catch {
         // sin diálogo nativo: queda la descarga del webview
       }
+      setAgentLink(await openAgentLink().catch(() => null));
     }
     // El formato regional guardado (Ajustes de instalación) vale desde el primer pintado.
     try {

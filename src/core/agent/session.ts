@@ -6,10 +6,10 @@ import type { Clock } from '../ports';
 import type { Id, Workspace } from '../types';
 import { readerOf, type AnyCuadra, type ReadCuadra } from './coverage';
 import { pick } from './names';
-import { DATA_NOTICE, fixed, isPartial, joined, MAX_CHARS, OPEN, own, phrase, quote, trim, type OutObject } from './out';
+import { DATA_NOTICE, fixed, isPartial, joined, MAX_CHARS, OPEN, own, phrase, quote, rowCount, trim, type OutObject } from './out';
 import { RefBook } from './refs';
 import { MAX_STRING, text, validate, type ObjectSchema, type Property } from './schema';
-import { Desk, moduleOff, ToolFault, type AgentTool, type ModuleId, type Phrases, type Piece } from './tool';
+import { Desk, moduleOff, ToolFault, type AgentTool, type FaultCode, type ModuleId, type Phrases, type Piece } from './tool';
 import { TOOLS } from './tools';
 import { spaceList } from './tools/contexto';
 
@@ -22,6 +22,8 @@ export interface AgentHost {
   phrases: Phrases;
   /** Un fallo del programa. El modelo solo recibe que algo falló. */
   onFault?: (error: unknown, tool: string) => void;
+  /** La marca de sus referencias: `newMark()`, una nueva cada vez que se abre una sesión. */
+  mark: string;
 }
 export interface OfferedTool {
   name: string;
@@ -32,18 +34,26 @@ export interface OfferedTool {
 }
 export interface ToolReply {
   ok: boolean;
+  /** Por qué no, cuando no. */
+  code?: FaultCode;
   /** JSON, para el modelo. */
   text: string;
   /** Para la pantalla, con identificadores de verdad: nunca se le da al modelo. */
   show: readonly Piece[];
+  /** Qué se llevó, para apuntarlo: de qué libro (null: de ninguno, o la lista de los que tiene) y cuántas filas. */
+  took: { space: Id | null; rows: number };
 }
 export interface AgentSession {
   tools: () => Promise<OfferedTool[]>;
   call: (name: string, input: unknown) => Promise<ToolReply>;
+  /** Los libros que tiene, con su referencia. */
+  books: () => Promise<ToolReply>;
+  /** Cuál es un libro, por su nombre o su referencia (sin decirlo, el único que haya). `reply`: por qué no se sabe. */
+  book: (espacio?: string) => Promise<{ space: Workspace } | { reply: ToolReply }>;
 }
 
 /** Lo que se añade a cada herramienta cuando hay más de un libro. */
-export const SPACE_PROPERTY: Property = text('De qué libro hablas: su nombre o su referencia (esp_1). contexto_del_libro sin espacio dice cuáles hay.');
+export const SPACE_PROPERTY: Property = text('De qué libro hablas: su nombre o su referencia (esp_…). contexto_del_libro sin espacio dice cuáles hay.');
 /** Sitio para lo que se añade después de recortar: el aviso y la nota. */
 const MARGIN = 500;
 
@@ -55,7 +65,7 @@ const withSpace = (tool: AgentTool): ObjectSchema => ({
 const usable = (tool: AgentTool, modules: ReadonlySet<ModuleId>): boolean => tool.modules === undefined || tool.modules.some((m) => modules.has(m));
 
 /** `paged`: es la continuación de una lista, y lo que falta ya se vio en las páginas de antes. */
-function wrap(value: OutObject, paged = false): string {
+function wrap(value: OutObject, paged = false): { text: string; rows: number } {
   const { value: fits, cut } = trim(value, MAX_CHARS - MARGIN);
   if (JSON.stringify(fits).length > MAX_CHARS - MARGIN) throw new ToolFault('no_se_puede', own('La respuesta es demasiado larga. Pide un periodo más corto, un filtro o menos filas.'));
   const out: Record<string, OutObject[string]> = { ...fits };
@@ -66,7 +76,7 @@ function wrap(value: OutObject, paged = false): string {
     out['recortado'] ??= own('No cabía todo. Cada lista dice cuántas filas hay en total. Para ver las demás, acota el periodo o el filtro.');
   }
   const text = JSON.stringify(out);
-  return text.includes(OPEN) ? JSON.stringify({ ...out, aviso: DATA_NOTICE }) : text;
+  return { text: text.includes(OPEN) ? JSON.stringify({ ...out, aviso: DATA_NOTICE }) : text, rows: rowCount(fits) };
 }
 
 const faultValue = (f: ToolFault): OutObject => ({
@@ -78,7 +88,7 @@ const faultValue = (f: ToolFault): OutObject => ({
 
 export function createAgentSession(host: AgentHost): AgentSession {
   const cuadra: ReadCuadra = readerOf(host.cuadra);
-  const refs = new RefBook();
+  const refs = new RefBook(host.mark);
 
   /** Los que se le dieron y siguen existiendo, en ese orden. */
   const allowed = async (): Promise<Workspace[]> => {
@@ -103,27 +113,35 @@ export function createAgentSession(host: AgentHost): AgentSession {
     const s = await host.cuadra.auth.status();
     return s.locked || s.lent !== null;
   };
+  const open = async (): Promise<Workspace[]> => {
+    if (await shut()) throw new ToolFault('bloqueada', own('Cuadra está bloqueada.'));
+    return allowed();
+  };
 
-  async function run(name: string, input: unknown): Promise<{ value: OutObject; show: readonly Piece[] }> {
-    const tool = TOOLS.find((t) => t.name === name);
-    if (tool === undefined) throw new ToolFault('no_existe', phrase`No hay ninguna herramienta ${quote(name, 60)}. Hay: ${joined(TOOLS.map((t) => fixed(t.name)))}.`);
-    if (await shut()) throw new ToolFault('libro_no_disponible', own('Cuadra está bloqueada.'));
-    const spaces = await allowed();
+  /** El libro del que se habla: el único que tiene, o el que dice `espacio`, que solo se busca entre los que se le dieron. */
+  function choose(spaces: readonly Workspace[], espacio: unknown): Workspace {
     if (spaces.length === 0) throw new ToolFault('libro_no_disponible', own('Esta conversación no tiene ningún libro. La persona lo elige en Cuadra.'));
-
-    // `espacio` se quita antes de validar: vale en todas, y solo se busca entre los que se le dieron.
-    const isObject = typeof input === 'object' && input !== null && !Array.isArray(input);
-    const { espacio, ...rest } = (isObject ? input : {}) as Record<string, unknown>;
-    let space = spaces[0]!;
     if (espacio !== undefined && espacio !== null) {
       if (typeof espacio !== 'string' || espacio.length > MAX_STRING) throw new ToolFault('datos_invalidos', own('Escribe el nombre del libro o su referencia, como texto.'), { field: own('espacio') });
-      space = pick({ refs, ws: '' }, 'espacio', own('espacio'), spaces, espacio);
-    } else if (spaces.length > 1) {
-      if (tool.anySpace === true) return { value: spaceList(spaces, refs), show: [] };
+      return pick({ refs, ws: '' }, 'espacio', own('espacio'), spaces, espacio);
+    }
+    if (spaces.length > 1) {
       const options = spaces.slice(0, 20).map((s) => phrase`${quote(s.name)} (${refs.give(s.id, 'espacio', s.id)})`);
       throw new ToolFault('datos_invalidos', phrase`Hay varios libros. Di en espacio de cuál hablas: ${joined(options)}.`, { field: own('espacio'), options });
     }
+    return spaces[0]!;
+  }
 
+  async function run(name: string, input: unknown, about: (space: Id) => void): Promise<{ value: OutObject; show: readonly Piece[] }> {
+    const tool = TOOLS.find((t) => t.name === name);
+    if (tool === undefined) throw new ToolFault('no_existe', phrase`No hay ninguna herramienta ${quote(name, 60)}. Hay: ${joined((await offered()).map((t) => fixed(t.name)))}.`);
+    const spaces = await open();
+    // `espacio` se quita antes de validar: vale en todas.
+    const isObject = typeof input === 'object' && input !== null && !Array.isArray(input);
+    const { espacio, ...rest } = (isObject ? input : {}) as Record<string, unknown>;
+    if ((espacio === undefined || espacio === null) && spaces.length > 1 && tool.anySpace === true) return { value: spaceList(spaces, refs), show: [] };
+    const space = choose(spaces, espacio);
+    about(space.id);
     const modules = new Set(await host.modulesOf(space));
     if (!usable(tool, modules)) {
       throw moduleOff(tool.modules![0]!);
@@ -155,20 +173,46 @@ export function createAgentSession(host: AgentHost): AgentSession {
     return new ToolFault('fallo', own('Cuadra no pudo contestar. No inventes la cifra: dile a la persona que esto falló y que lo mire en la app.'));
   }
 
+  function failed(error: unknown, name: string, space: Id | null): ToolReply {
+    const fault = explain(error, name);
+    // Un error también puede llevar nombres del libro: los parecidos que ofrece.
+    return { ok: false, code: fault.code, text: wrap(faultValue(fault)).text, show: [], took: { space, rows: fault.extra.options?.length ?? 0 } };
+  }
+
+  async function offered(): Promise<OfferedTool[]> {
+    // Cerrada, la lista es la de siempre: no se mira qué libros hay ni qué llevan.
+    if (await shut()) return TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: t.input }));
+    const spaces = await allowed();
+    const modules = new Set((await Promise.all(spaces.map((s) => host.modulesOf(s)))).flat());
+    return TOOLS.filter((t) => usable(t, modules)).map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: spaces.length > 1 ? withSpace(t) : t.input }));
+  }
+
   return {
-    async tools() {
-      // Cerrada, la lista es la de siempre: no se mira qué libros hay ni qué llevan.
-      if (await shut()) return TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: t.input }));
-      const spaces = await allowed();
-      const modules = new Set((await Promise.all(spaces.map((s) => host.modulesOf(s)))).flat());
-      return TOOLS.filter((t) => usable(t, modules)).map((t) => ({ name: t.name, title: t.title, description: t.description, risk: t.risk, input: spaces.length > 1 ? withSpace(t) : t.input }));
-    },
+    tools: offered,
     async call(name, input) {
+      let space: Id | null = null;
       try {
-        const { value, show } = await run(name, input);
-        return { ok: true, text: wrap(value, typeof input === 'object' && input !== null && 'continuar' in input), show };
+        const { value, show } = await run(name, input, (id) => (space = id));
+        const { text, rows } = wrap(value, typeof input === 'object' && input !== null && 'continuar' in input);
+        // La ficha de una sola cosa no trae lista, y es un dato que sale.
+        return { ok: true, text, show, took: { space, rows: show.some((p) => p.kind === 'entity') ? Math.max(rows, 1) : rows } };
       } catch (error) {
-        return { ok: false, text: wrap(faultValue(explain(error, name))), show: [] };
+        return failed(error, name, space);
+      }
+    },
+    async books() {
+      try {
+        const { text, rows } = wrap(spaceList(await open(), refs));
+        return { ok: true, text, show: [], took: { space: null, rows } };
+      } catch (error) {
+        return failed(error, 'books', null);
+      }
+    },
+    async book(espacio) {
+      try {
+        return { space: choose(await open(), espacio) };
+      } catch (error) {
+        return { reply: failed(error, 'book', null) };
       }
     },
   };

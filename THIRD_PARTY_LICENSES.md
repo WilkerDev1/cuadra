@@ -73,6 +73,17 @@ Solo compilan el sitio. Lo que se publica es HTML, CSS, imágenes y la fuente Ar
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://serde.rs |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 
+### Puente con otras IA (`src-tauri/puente/Cargo.toml`)
+
+El ejecutable `cuadra`, y la parte de la app que le contesta.
+
+| Crate | Versión (Cargo.lock) | Licencia (SPDX) | Proyecto |
+|---|---|---|---|
+| rmcp (features `server`, `transport-io`) | 3.17.0 | Apache-2.0 | https://github.com/modelcontextprotocol/rust-sdk |
+| tokio | 1.54.1 | MIT | https://tokio.rs |
+| toml_edit | 0.25.21 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
+| windows-sys (solo Windows) | 0.61.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+
 ## Bibliotecas de Android (`src-tauri/gen/android/app/build.gradle.kts`)
 
 Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1.7.1, `androidx.activity` 1.10.1, `androidx.lifecycle` 2.10.0 y `com.google.android.material` 1.12.0, todas Apache-2.0. El envoltorio de Gradle (`gradlew`, `gradle-wrapper.jar`) también es Apache-2.0 y solo se usa para compilar.
@@ -113,6 +124,12 @@ Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1
 - Licencia: ISC (https://lucide.dev/license), a través de `lucide-react`.
 - Parte de los iconos de Lucide derivan de Feather (MIT).
 - El `LICENSE` del paquete lleva el aviso "Copyright (c) 2026 Lucide Icons and Contributors" y, para los iconos derivados de Feather, el aviso MIT de ese proyecto.
+
+### Iconos de otros programas (`src/features/connections/glyphs.ts`)
+
+- Claude, Claude Code, ChatGPT (OpenAI) y Antigravity: trazos de Lobe Icons (`@lobehub/icons-static-svg` 1.107.0), licencia MIT, Copyright (c) 2023 LobeHub (https://github.com/lobehub/lobe-icons).
+- T3 Code: trazo de su repositorio, licencia MIT, Copyright (c) 2026 T3 Tools Inc. (https://github.com/pingdotgg/t3code).
+- La licencia cubre el dibujo, no la marca: cada nombre y cada logotipo es de su dueño. Cuadra los usa solo para que se reconozca el programa que se conecta, a un color, y no tiene relación con ninguno.
 
 ### Skill modern-web-guidance (GoogleChrome)
 

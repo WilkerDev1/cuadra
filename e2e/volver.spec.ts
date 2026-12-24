@@ -7,13 +7,18 @@ import { chooseItem, sheet } from './helpers';
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('main').getByRole('heading', { level: 1, name });
 const rows = (page: Page) => page.getByRole('main').locator('a.lg-t__link, .ui-row__main').filter({ visible: true });
 const detail = (page: Page, mobile: boolean) => sheet(page, mobile, /^Movimiento/);
+/** Movimientos ya pintada: mientras llega su código se ven las filas de Inicio, y se pulsaría una de ellas. */
+const open = async (page: Page, path: string) => {
+  await go(page, path);
+  await expect(h1(page, 'Movimientos')).toBeAttached();
+};
 const duplicate = async (page: Page, mobile: boolean) => {
   await detail(page, mobile).getByRole('button', { name: 'Más acciones' }).click();
   await chooseItem(page, 'Duplicar');
 };
 
 test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos?q=venta`);
+  await open(page, `/e/${colmado}/movimientos?q=venta`);
   await rows(page).first().click();
   await expect(detail(page, mobile)).toBeVisible();
   await detail(page, mobile).getByRole('link').filter({ hasText: /Caja|Banco|Efectivo/ }).first().click();
@@ -27,7 +32,7 @@ test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos
 });
 
 test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos`);
+  await open(page, `/e/${colmado}/movimientos`);
   await expect(rows(page).first()).toBeVisible();
   // Insiste: con la lista recién pintada, el primer giro puede dar todavía en el esqueleto, que no tiene a dónde bajar.
   await expect(async () => {
@@ -58,7 +63,7 @@ test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', 
 });
 
 test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos`);
+  await open(page, `/e/${colmado}/movimientos`);
   // Una venta: según el día, lo primero del ejemplo es una transferencia, y su menú es otro.
   await rows(page).filter({ hasText: /Ventas? de/ }).first().click();
   await expect(detail(page, mobile)).toBeVisible();
@@ -77,7 +82,7 @@ test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, col
 });
 
 test('recargar y el enlace directo ponen detrás la lista que toca', async ({ page, colmado, mobile }) => {
-  await go(page, `/e/${colmado}/movimientos?q=venta`);
+  await open(page, `/e/${colmado}/movimientos?q=venta`);
   await rows(page).first().click();
   await expect(detail(page, mobile)).toBeVisible();
   await page.reload();
