@@ -4,7 +4,7 @@
 //
 //   const task = useTask(['archivo', 'columnas', 'revisar'] as const, { reachable: (s) => s === 'archivo' || file !== null });
 //   <TaskFrame task={task} labels={{ archivo: t('…'), … }} primary={{ label: t('…'), onSelect: task.next }}>…</TaskFrame>
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useT } from '../../i18n';
 import { Button, cx } from '../../ui';
@@ -94,10 +94,12 @@ export interface TaskFrameProps<S extends string> {
   secondary?: ReactNode;
   /** Lo que acompaña todo el rato: el total, la foto, la ayuda. Al lado en ancho; en estrecho, bajo el título. */
   aside?: ReactNode;
+  /** Las teclas de la tarea entera, pie incluido (`enterSaves`). */
+  onKeyDown?: KeyboardEventHandler;
   children: ReactNode;
 }
 
-export function TaskFrame<S extends string>({ task, labels, primary, secondary, aside, children }: TaskFrameProps<S>) {
+export function TaskFrame<S extends string>({ task, labels, primary, secondary, aside, onKeyDown, children }: TaskFrameProps<S>) {
   const t = useT('common');
   const heading = useRef<HTMLHeadingElement>(null);
   const seen = useRef(task.step);
@@ -116,7 +118,7 @@ export function TaskFrame<S extends string>({ task, labels, primary, secondary, 
   }, [task.step]);
   const many = task.steps.length > 1;
   return (
-    <div className="task">
+    <div className="task" onKeyDown={onKeyDown}>
       {many ? (
         <nav className="task__steps" aria-label={t('task.steps')}>
           <ol>

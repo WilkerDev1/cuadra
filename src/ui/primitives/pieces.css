@@ -200,6 +200,10 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-detail__history[open] summary svg { rotate: 180deg; }
 .ui-detail__count { font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .ui-detail__historybody { padding: var(--s-1) var(--s-4) var(--s-4); }
+/* Con campos dentro, la tarjeta es solo la del renglón: los campos traen su propio bloque. */
+.ui-detail__history:has(.ui-fields) { background: none; }
+.ui-detail__history:has(.ui-fields) > summary { background: var(--card); border-radius: var(--seg-outer); }
+.ui-detail__history:has(.ui-fields) > .ui-detail__historybody { padding: var(--s-2) 0 0; }
 .ui-detail__history::details-content { block-size: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) { .ui-detail__history::details-content { transition: block-size var(--motion-effects), content-visibility var(--motion-effects) allow-discrete; } }
 .ui-detail__history[open]::details-content { block-size: auto; }

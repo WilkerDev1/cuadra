@@ -180,6 +180,8 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Fecha que puede faltar | `clearable` | Vacía se lee «Sin fecha» |
 | Una de 2 a 4, cortas | `ButtonGroup` | Todas a la vista. No para navegar |
 | Una de pocas y fijas | `Select` | Con 8 o más trae buscador |
+| Lo que se cuenta: un día del mes | `Select columns={7}` | Rejilla como un calendario, sin buscador. `short` es lo que dice la casilla |
+| Varias de una tira fija: días de la semana, números de un san | `ToggleGrid` | Casillas iguales que se encienden. Con Tab se entra una vez; las flechas se mueven |
 | Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
 | Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
 | Las de siempre, a un toque | `Shelf` | Siete categorías con su icono, o tres cuentas con su saldo (`shape="row"`). La elegida se llena entera; la última pieza abre la lista completa |
@@ -188,7 +190,7 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
 | Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
 | Varios textos | `TextList` | Enter añade, pegar varias líneas también |
-| Varias filas con lo mismo | `EditableRows` con `blank` | El renglón en blanco sustituye al botón «Añadir» |
+| Varias filas con lo mismo | `EditableRows` con `blank` | El renglón en blanco sustituye al botón «Añadir». `keep`, la fila que no se quita |
 | Lo que no se puede cambiar | `Field lock="Mes cerrado hasta el 30 nov"` | El porqué, siempre |
 | Lo que calcula la app | Texto o `AmountText`, fuera de un `Field` | Nunca un campo de solo lectura |
 | Cualquiera, en una fila de filtros | `Select` y `DateField` con `size="chip"` y `aria-label` | Sin `Field`. Elegido, se entinta |
@@ -268,6 +270,9 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 6. **Lo de casi siempre se ve sin desplazarse** a 390 × 844, y el botón principal no sale nunca de la vista: `SheetSave` en una hoja, el pie de `TaskFrame` en una tarea. Dice lo que hace: «Emitir n.º 12».
 7. **Un botón suelto no gasta una fila.** Va dentro de lo que cambia («Poner descuento», en el renglón de conceptos) o en ⋯.
 8. **No deshabilites el botón principal**: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+9. **El título de la hoja repite lo que se hace**: «Nueva suscripción», «Revertir asiento». Al crear, el foco empieza en el primer campo.
+10. **Lo que falta se dice igual en todas partes**: en su campo, «Escribe un nombre.» o «Escribe un monto.». Lo que no es de un solo campo, en un `FieldNote` junto a lo que lo causa, nunca en un párrafo propio.
+11. **Nada se guarda dos veces ni a medias**: un segundo Enter no repite, una fecha borrada no deja el saldo sin guardar y lo pegado entra entero o no entra. Lo que solo se prueba (Proyección) no es un `<form>`: un Enter suelto no guarda.
 
 *¿Una columna o dos?* Una, siempre, en hoja y en panel; las parejas no son columnas. Dos solo en página o tarea, y la segunda no lleva más campos de lo mismo: lleva el papel que se está rellenando, o lo que no sale en él. Si lo que se rellena acaba siendo un documento, se escribe sobre el documento (la factura) o se ve cambiar a su lado (Datos del negocio). No las dos cosas a la vez.
 
@@ -377,7 +382,7 @@ nav: [
 
 **Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`). **Sin nada elegido:** `RestPanel`, del mismo sitio (§4).
 
-**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. En una lista que se despacha (`accept`), además: las flechas recorren, `Enter` acepta, `E` empareja, `X` marca o deja fuera y `Z` deshace lo último. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
+**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. En una lista que se despacha (`accept`), además: las flechas recorren, `Enter` acepta, `E` empareja, `X` marca o deja fuera y `Z` deshace lo último. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda (`ctrlEnterSaves` en su `onKeyDown`; `focusFirstInvalid` lleva a lo que falta). `Ctrl Z` deshace lo que ofrezca el aviso.
 
 ## 6. Movimiento
 
@@ -464,7 +469,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 
 | Feature | Qué |
 |---|---|
-| `auth`, `capture`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
+| `capture` | La casilla de sí o no de la rejilla está hecha a mano → `Checkbox` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
 | `insights`, `reports`, `settings`, `backup` | Cabeceras propias → `PageHeader`; listas propias → `List` |

@@ -9,9 +9,10 @@ import {
   Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MoneyPath, MonthBars, MovementRow, PageCreateButton, PageHeader,
-  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, RhythmBars, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type RhythmRange, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker, PersonMark, Piece,
+  Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand, SumBands, Switch, Table,
+  Textarea, TextList, TintMark, ToastProvider, ToggleGrid, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay,
+  type SumPart, type TableColumn, type TableSort, MoneyPath, RhythmBars, Slider, type RhythmRange,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -228,6 +229,8 @@ const FEW = [
   { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, hint: 'Corta el 20' },
 ];
 
+const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => (i === 30 ? { value: '31', label: 'Último día', span: 5 } : { value: String(i + 1), label: `Día ${i + 1}`, short: String(i + 1) }));
+
 /** Un formulario entero, como se compone: el protagonista, un bloque por asunto y las parejas de dos en dos. */
 function Fields() {
   const [date, setDate] = useState(TODAY);
@@ -243,6 +246,8 @@ function Fields() {
   const [picking, setPicking] = useState(false);
   const [usual, setUsual] = useState<string | null>('Supermercado');
   const [shelfDay, setShelfDay] = useState(TODAY);
+  const [day, setDay] = useState('15');
+  const [days, setDays] = useState<number[]>([1, 3]);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
@@ -319,6 +324,17 @@ function Fields() {
             <Field label="Desde" aside={picking ? 'Lista abierta' : undefined}>
               <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
             </Field>
+            <Field label="Contraseña">
+              <Input type="password" defaultValue="una frase de ejemplo" />
+            </Field>
+          </FieldGroup>
+          <FieldGroup title="En rejilla">
+            <Field label="Qué día">
+              <Select columns={7} value={day} onChange={setDay} options={MONTH_DAYS} />
+            </Field>
+            <Field label="Qué días">
+              <ToggleGrid label="Qué días" columns={7} value={days} onChange={setDays} options={['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((label, i) => ({ value: i + 1, label }))} />
+            </Field>
           </FieldGroup>
           <p className="t-meta">El estante: lo de siempre a un toque, por su dibujo</p>
           <Shelf
@@ -352,8 +368,8 @@ function Fields() {
         <div className="gal-column">
           <p className="t-meta">Una lista de textos</p>
           <TextList label="Opciones" values={options} onChange={setOptions} placeholder="Escribe otra opción" />
-          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere</p>
-          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
+          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere. La primera no se quita.</p>
+          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} keep={(row) => row.id === lines[0]!.id} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
             {(line) => (
               <div className="gal-line">
                 <Field label="Concepto">

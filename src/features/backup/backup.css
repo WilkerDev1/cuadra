@@ -32,23 +32,6 @@
   align-items: center;
   gap: var(--s-3);
 }
-.bk-linkbtn {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--target);
-  padding-inline: var(--s-4);
-  border: var(--bw) solid var(--control);
-  border-radius: var(--r-2);
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: var(--w-strong);
-  text-decoration: none;
-}
-@media (hover: hover) {
-  .bk-linkbtn:hover {
-    background: var(--surface-2);
-  }
-}
 
 /* ───────────── Estado del respaldo ───────────── */
 .bk-status {
@@ -94,16 +77,6 @@
   display: grid;
   gap: var(--s-4);
   min-inline-size: 0;
-}
-.bk-scope {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  flex-wrap: wrap;
-}
-.bk-encrypt {
-  display: grid;
-  gap: var(--s-3);
 }
 .bk-plainwarn {
   display: flex;
@@ -290,62 +263,35 @@
   font-size: var(--t-meta);
   color: var(--ink-3);
 }
+/* Lo que trae el archivo, bajo el nombre: qué es, cuánto y, plegado, el detalle. */
+.bk-contents {
+  display: grid;
+  gap: var(--s-2);
+  min-inline-size: 0;
+}
 .bk-lists {
   display: grid;
-}
-.bk-details {
-  border-block-start: var(--bw) solid var(--rule);
-}
-.bk-details:last-child {
-  border-block-end: var(--bw) solid var(--rule);
-}
-.bk-details > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  min-block-size: var(--target);
-  cursor: pointer;
-  font-weight: var(--w-strong);
-}
-.bk-details__n {
-  color: var(--ink-3);
-  font-weight: var(--w-body);
+  gap: var(--s-4);
 }
 .bk-detaillist {
   display: grid;
-  margin: 0 0 var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .bk-detaillist li {
   display: flex;
   justify-content: space-between;
   gap: var(--s-3);
-  padding-block: var(--s-2);
-  font-size: var(--t-small);
-  border-block-start: var(--bw) solid var(--rule);
+  padding-block: var(--s-1);
+  font: var(--type-body-sm);
 }
 .bk-detaillist__meta {
-  color: var(--ink-3);
+  color: var(--c-on-surface-variant);
   text-align: end;
 }
-.bk-include {
-  display: grid;
-  gap: var(--s-2);
-  margin: 0;
-}
 .bk-legend {
-  margin-block-end: var(--s-1);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
-@supports (interpolate-size: allow-keywords) {
-  .bk-details::details-content {
-    block-size: 0;
-    overflow: clip;
-    transition: block-size var(--motion-spatial), content-visibility var(--dur-spatial) allow-discrete;
-  }
-  .bk-details[open]::details-content {
-    block-size: auto;
-  }
+  margin: 0 0 var(--s-1);
+  color: var(--c-on-surface-variant);
+  font: var(--type-title-sm);
 }

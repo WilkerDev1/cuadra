@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { facturePdf, sample } from '../scripts/gen-facturas';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { choose, concept, fillDate, sheet as entrySheet } from './helpers';
+import { choose, concept, sheet as entrySheet } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 /** La misma tarea es hoja en el teléfono y panel de detalle en escritorio. */
@@ -37,6 +37,7 @@ async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entra
     await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
     await choose(form.getByRole('combobox', { name: 'Categoría' }), m.category);
   }
+  // En el teléfono «Más datos» ocupa el sitio de las categorías: se abre con la categoría ya puesta.
   if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   if (m.contact !== undefined) {
     const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
@@ -465,6 +466,15 @@ test('pago al exterior: se pregunta el concepto, y el documento que había vuelv
   await expect(sheet(page).or(main(page)).getByText('XK1234567').first()).toBeVisible();
 });
 
+/** En Cierres, elige hasta qué día y pulsa cerrar. La fecha es una ficha: al tocarla se abre el calendario, con su casilla. */
+async function closeUntil(page: Page, day: Date): Promise<void> {
+  await main(page).getByRole('button', { name: /^Cerrar hasta el día/ }).click();
+  const typed = page.getByRole('dialog', { name: 'Cerrar hasta el día' }).getByRole('textbox', { name: 'Escribir la fecha' });
+  await typed.fill(`${day.getDate()}/${day.getMonth() + 1}/${day.getFullYear()}`);
+  await typed.press('Enter');
+  await main(page).getByRole('button', { name: /^Cerrar (?!hasta )/ }).click();
+}
+
 test('deshacer un comprobante electrónico quita también el ITBIS que puso', async ({ page, colmado: _, mobile }) => {
   // Anota a mano y recorre varias pantallas: con la máquina cargada no le cabe el plazo de siempre.
   test.slow();
@@ -500,10 +510,7 @@ test('en un periodo cerrado no se ofrece anular números, y el saldo inicial se 
   await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial primera', ncf: 'B1400000001' });
   await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial tercera', ncf: 'B1400000003' });
   await go(page, `/e/${ws}/cierres`);
-  await main(page).getByRole('button', { name: 'Otra fecha' }).click();
-  const today = new Date();
-  await fillDate(main(page).getByRole('textbox', { name: 'Cerrar hasta el día' }), `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`);
-  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|.+)$/ }).click();
+  await closeUntil(page, new Date());
   await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
   await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
 
@@ -540,9 +547,7 @@ test('con el mes del comprobante cerrado, su hoja sale bloqueada aunque el movim
   await expect(page.getByText('Comprobante puesto')).toBeVisible();
 
   await go(page, `/e/${ws}/cierres`);
-  await main(page).getByRole('button', { name: 'Otra fecha' }).click();
-  await fillDate(main(page).getByRole('textbox', { name: 'Cerrar hasta el día' }), `${last.getDate()}/${last.getMonth() + 1}/${last.getFullYear()}`);
-  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|.+)$/ }).click();
+  await closeUntil(page, last);
   await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
   await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
 

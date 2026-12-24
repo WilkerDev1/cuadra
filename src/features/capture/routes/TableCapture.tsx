@@ -13,7 +13,7 @@ import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { CaptureDrafts, CaptureInput, Id, IsoDate } from '../../../core';
 import { hasKey, t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { Button, ButtonGroup, Dialog, Field, FieldGroup, InfoTip, Input, PageHeader, formatExpression } from '../../../ui';
+import { Button, ButtonGroup, Dialog, Field, FieldGroup, FieldNote, InfoTip, Input, PageHeader, formatExpression } from '../../../ui';
 import { BurstCapture } from '../components/BurstCapture';
 import { CaptureGrid } from '../components/CaptureGrid';
 import { DateGroup } from '../components/DateGroup';
@@ -282,9 +282,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
       <div className="cap-actions">
         <InfoTip>{t('grid.keys')}</InfoTip>
         {saveError === null ? null : (
-          <p className="cap-error" role="alert">
-            {saveError}
-          </p>
+          <FieldNote>{saveError}</FieldNote>
         )}
         {errorRows > 0 && showAll ? <p className="cap-meta">{t('grid.errorRows', { n: errorRows })}</p> : null}
         {filled === 0 ? null : (

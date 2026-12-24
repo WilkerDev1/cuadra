@@ -63,6 +63,10 @@
 .ui-fields--row > .ui-fields__box { display: flex; flex-wrap: wrap; }
 .ui-fields--row > .ui-fields__box > * { flex: 1 1 12rem; }
 .ui-fields__box > :is(.ui-switch, .ui-choice) { margin: 0; padding: var(--s-2) var(--s-4); min-block-size: calc(var(--touch) + var(--s-2)); background-color: var(--field-bg); }
+/* El estante, dentro del bloque, es una parte más: en piezas, sobre el papel del campo; en filas, cada una es el suyo. */
+.ui-fields__box > .ui-shelf--tile { padding: var(--s-2); background-color: var(--field-bg); }
+.ui-fields__box > .ui-shelf--row > .ui-shelf__grid { gap: var(--seg-gap); }
+.ui-fields__box > .ui-shelf--row .ui-shelf__item:not([aria-pressed="true"]) { border-radius: var(--seg-inner); }
 
 /* ---------- Texto ---------- */
 .ui-input, .ui-select { --in-h: var(--ctl-h); position: relative; display: flex; align-items: center; min-inline-size: 0; min-block-size: var(--in-h); font: var(--type-title-md); color: var(--c-on-surface); }
@@ -121,7 +125,8 @@
 /* El protagonista: la cifra es el formulario. */
 .ui-field--lead { padding-block: var(--s-4); }
 .ui-field--lead > .ui-field__head > .ui-field__label { font: var(--type-label-lg); }
-.ui-field--lead .ui-input[data-bare] { --in-h: 3.25rem; font: var(--w-bold) var(--fig-lg)/1.2 var(--font); letter-spacing: var(--track-headline); }
+/* Con letra muy grande, la cifra cede antes que cortarse: nunca más que lo que cabe en su bloque. */
+.ui-field--lead .ui-input[data-bare] { --in-h: 3.25rem; font: var(--w-bold) min(var(--fig-lg), 14cqi)/1.2 var(--font); letter-spacing: var(--track-headline); }
 .ui-field--lead .ui-input[data-bare] .ui-input__prefix { font: var(--type-title-lg); }
 
 /* ---------- Elegir ---------- */
@@ -204,6 +209,15 @@
 .ui-opt--tile .ui-opt__label { font: var(--type-title-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ui-opt--tile > .ui-opt__detail { margin-block-start: auto; }
 .ui-opt--tile > .ui-opt__check { position: absolute; inset: var(--s-3) var(--s-3) auto auto; }
+
+/* En rejilla (`Select columns`): casillas iguales, como las del calendario. */
+.ui-options__pop:has([data-grid]) { min-inline-size: min(20rem, calc(100vw - 2 * var(--gutter))); }
+.ui-options .ui-options__list[data-grid] { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--seg-gap); }
+.ui-options .ui-options__list[data-grid] > .ui-opt.ui-opt--cell {
+  justify-content: center; min-block-size: var(--ctl-h); min-inline-size: 0; padding: 0 2px; border-radius: var(--shape-md);
+  font: var(--type-label-lg); font-variant-numeric: var(--num); text-align: center;
+}
+.ui-options .ui-options__list[data-grid] > .ui-opt.ui-opt--cell[aria-selected="true"] { border-radius: calc(var(--ctl-h) / 2); background-color: var(--c-primary); color: var(--c-on-primary); }
 
 /* ---------- Fecha ---------- */
 .ui-date { display: block; min-inline-size: 0; container: date / inline-size; }
@@ -289,7 +303,7 @@
   transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast), color var(--motion-effects-fast), --state var(--motion-effects-fast);
 }
 .ui-shelf__mark { flex: none; display: grid; place-items: center; min-inline-size: var(--tile-mark, 2.5rem); min-block-size: var(--tile-mark, 2.5rem); }
-.ui-shelf--tile .ui-shelf__mark > .ui-cat { --size: var(--tile-mark, 2.5rem); }
+.ui-shelf--tile .ui-shelf__mark > :is(.ui-cat, .ui-tint) { --size: var(--tile-mark, 2.5rem); }
 .ui-shelf__mark > svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
 .ui-shelf__item--more .ui-shelf__mark { border-radius: 30%; background: var(--c-surface-container-highest); color: var(--c-on-surface-variant); }
 /* El número de un día es su dibujo. */
@@ -353,8 +367,29 @@
 [data-sort-axis="x"] [data-drop="after"]::after { inset-inline: auto -2px; }
 @media (forced-colors: active) { [data-drop]::after { background: Highlight; } }
 
+/* ---------- Varias de una tira fija: casillas que se encienden ---------- */
+.ui-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--touch), 1fr)); gap: var(--seg-gap); }
+/* Con columnas dichas, esas como mucho: con letra muy grande se parten en más filas antes que cortar la palabra. */
+.ui-toggles[data-cols] { grid-template-columns: repeat(auto-fit, minmax(max(2.5rem, (100% - (var(--cols) - 1) * var(--seg-gap)) / var(--cols)), 1fr)); }
+.ui-toggle {
+  display: grid; place-items: center; min-inline-size: 0; min-block-size: var(--touch); padding: 0;
+  border-radius: var(--shape-sm); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-surface-container-highest));
+  font: var(--type-label-lg); font-variant-numeric: var(--num); touch-action: manipulation; user-select: none;
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast), --state var(--motion-effects-fast);
+}
+/* Redondas las puntas, como un grupo de botones. */
+.ui-toggle:first-child { border-start-start-radius: calc(var(--touch) / 2); border-end-start-radius: calc(var(--touch) / 2); }
+.ui-toggle:last-child { border-start-end-radius: calc(var(--touch) / 2); border-end-end-radius: calc(var(--touch) / 2); }
+@media (hover: hover) { .ui-toggle:hover { --state: var(--state-hover); } }
+.ui-toggle:active { --state: var(--state-press); }
+.ui-toggle[aria-pressed="true"] { border-radius: calc(var(--touch) / 2); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-primary)); color: var(--c-on-primary); }
+.ui-toggle:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+.ui-toggle[aria-pressed="true"]:focus-visible { outline-color: var(--c-on-primary); outline-offset: -4px; }
+
 /* ---------- Alto contraste: el color no basta ---------- */
 @media (forced-colors: active) {
+  .ui-toggle { outline: 1px solid ButtonBorder; outline-offset: -1px; }
+  .ui-toggle[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -3px; }
   .ui-field, .ui-rowedit, .ui-input:not([data-bare]), .ui-textarea:not([data-bare]) { outline: 1px solid ButtonBorder; outline-offset: -1px; }
   .ui-fields__box { overflow: visible; }
   .ui-field:has([data-control]:is(:focus-visible, [aria-expanded="true"])), .ui-rowedit:has(:focus-visible) { outline: 2px solid Highlight; }

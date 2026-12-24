@@ -1,5 +1,5 @@
 // Utilidades internas del sistema de diseño: clases, detección de funciones y top layer.
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { haptic } from './haptics';
 
 /** Une clases ignorando falsos. */
@@ -36,6 +36,30 @@ const hasWindow = typeof window !== 'undefined';
 export function enterFocus(body: Element | null | undefined, title: HTMLElement | null | undefined): void {
   if (body?.contains(document.activeElement) === true) return;
   (body?.querySelector<HTMLElement>('[data-autofocus]') ?? title)?.focus({ preventScroll: true });
+}
+
+/** En un formulario, Ctrl Enter (⌘ Enter en Mac) guarda: pulsa su botón, así vale lo mismo que tocarlo, y no dos veces. */
+export function ctrlEnterSaves(e: ReactKeyboardEvent<HTMLFormElement>): void {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+}
+
+/**
+ * Donde no hay formulario (los pasos de una tarea): dice si esta tecla vale por el botón principal. Ctrl (o ⌘) Enter
+ * desde donde sea, o Enter en un renglón. No si ya se atendió, se repite al dejarla pulsada o se está componiendo.
+ */
+export function enterSaves(e: ReactKeyboardEvent): boolean {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing || e.keyCode === 229) return false;
+  const t = e.target as Partial<HTMLInputElement>;
+  if (!(e.ctrlKey || e.metaKey) && (t.tagName !== 'INPUT' || t.getAttribute?.('role') === 'combobox')) return false;
+  e.preventDefault();
+  return true;
+}
+
+/** Tras un intento que no pasa, el foco va al primer campo que dice qué falta, ya pintado. */
+export function focusFirstInvalid(form: HTMLElement): void {
+  requestAnimationFrame(() => form.querySelector<HTMLElement>(':is(input, textarea, button)[aria-invalid="true"], .ui-field--invalid :is(input, textarea, button:not(.ui-field__action))')?.focus());
 }
 
 export const supports = {

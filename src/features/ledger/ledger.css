@@ -225,12 +225,10 @@
 .lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
 .lg-bulk p { margin: 0; }
 .lg-bulk__count { font: var(--type-title-md); overflow-wrap: anywhere; }
-.lg-bulk__preview, .lg-bulk__preview section, .lg-bulk__value { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); }
-.lg-bulk__preview > *, .lg-bulk__preview section > *, .lg-bulk__value > .ui-field { inline-size: 100%; }
+.lg-bulk__preview, .lg-bulk__preview section { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); }
+.lg-bulk__preview > *, .lg-bulk__preview section > * { inline-size: 100%; }
 .lg-bulk__preview h2 { margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
-.lg-bulk__set { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-.lg-bulk__set legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-label-lg); }
-.lg-bulk__set .ui-field__error { flex-basis: 100%; }
+.lg-bulk__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .lg-asked { display: grid; gap: var(--s-2); margin: 0; }
 
 /* ── La ficha de un movimiento ── */
@@ -250,5 +248,3 @@
 /* ── Dividir ── */
 .lg-split { display: grid; gap: var(--s-4); }
 .lg-split__total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); padding-inline: var(--s-4); font: var(--type-title-md); overflow-wrap: anywhere; }
-.lg-split__join { justify-self: start; }
-.lg-split__problem { padding-block-end: var(--s-2); color: var(--c-out); font: var(--type-body-md); }

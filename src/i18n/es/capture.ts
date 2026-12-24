@@ -17,7 +17,7 @@ export default {
   'capture.kind.label': 'Tipo',
   'capture.kind.staleValues': '{n, plural, one {Al guardar se quita {list}: no aplica a este tipo.} other {Al guardar se quitan {list}: no aplican a este tipo.}}',
   'capture.amount.label': 'Monto',
-  'capture.amount.zero': 'Escribe un monto',
+  'capture.amount.zero': 'Escribe un monto.',
   'capture.amount.invalid': 'Eso no parece un monto. Usa cifras y + − ×.',
   'capture.description.label': 'Concepto',
   'capture.account.label': 'Cuenta',
