@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, test } from './fixtures';
-import { chooseItem, concept, keypad, searchList, sheet } from './helpers';
+import { chooseItem, concept, keypad, searchList, sheet, titleMenu } from './helpers';
 
 const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
 
@@ -179,10 +179,10 @@ test('tocar «Salió» deja solo las salidas, y tocarlo otra vez lo quita', asyn
   await expect(amounts(/^entrada de /).first()).toBeAttached();
 });
 
-test('una vista guardada se abre desde el título', async ({ page, colmado }) => {
+test('una vista guardada se abre desde el título', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const main = page.getByRole('main');
-  const title = main.getByRole('heading', { level: 1 });
+  const title = titleMenu(page, mobile);
   // El ejemplo trae esta: las salidas del mes.
   await title.getByRole('button', { name: 'Movimientos', exact: true }).click();
   await chooseItem(page, 'Gastos de este mes');

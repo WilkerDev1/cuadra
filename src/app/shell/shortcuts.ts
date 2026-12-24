@@ -31,7 +31,7 @@ export interface ShortcutContext {
   goEntries: readonly NavEntry[];
   /**
    * Atajos de una sola tecla (letras, «/», «?», «g» + letra). Por defecto activos; quien dicta por voz o pulsa
-   * teclas sin querer los apaga en «Más» o en la hoja de atajos (WCAG 2.1.4). Ctrl/⌘+K funciona siempre.
+   * teclas sin querer los apaga en la puerta del espacio o en la hoja de atajos (WCAG 2.1.4). Ctrl/⌘+K funciona siempre.
    */
   singleKey?: boolean;
 }

@@ -1,9 +1,9 @@
 // La barra del teléfono y las pestañas de un destino, en miniatura. Las piezas son las de verdad (shell.css).
-import { Ellipsis, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../../ui';
 import type { Destination } from '../registry/select';
-import type { DestinationId, NavEntry } from '../registry/types';
+import type { NavEntry } from '../registry/types';
 import './mini.css';
 
 /** Un sitio de la barra: icono en su pastilla y nombre debajo. `still`: no se mueve. */
@@ -15,24 +15,6 @@ export function BarItem({ icon: Icon, label, mark, still }: { icon: LucideIcon; 
       </span>
       <span className="navitem__label">{label}</span>
     </span>
-  );
-}
-
-export function BarMini({ tabs, more, mark }: { tabs: readonly Destination[]; more: boolean; mark?: readonly DestinationId[] }) {
-  const t = useT();
-  return (
-    <ul className="ajbar" inert>
-      {tabs.map(({ id, icon, labelKey }) => (
-        <li key={id}>
-          <BarItem icon={icon} label={t(labelKey)} mark={mark?.includes(id) === true} />
-        </li>
-      ))}
-      {more ? (
-        <li>
-          <BarItem icon={Ellipsis} label={t('common.nav.more')} />
-        </li>
-      ) : null}
-    </ul>
   );
 }
 

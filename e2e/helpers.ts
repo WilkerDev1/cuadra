@@ -8,6 +8,17 @@ export function accountChip(page: Page, name: string) {
   return main.getByRole('link', { name: label, exact: true }).or(main.getByRole('button', { name: label, exact: true }));
 }
 
+/** El botón del espacio, arriba a la izquierda en el teléfono: detrás están los espacios y lo que no cabe en la barra. */
+export const door = (page: Page) => page.getByRole('button', { name: /: cambiar de espacio y lo demás$/ });
+
+/** Abre la puerta del teléfono y devuelve su hoja. */
+export async function openDoor(page: Page): Promise<Locator> {
+  await door(page).click();
+  const behind = page.getByRole('dialog', { name: 'Tus espacios' });
+  await expect(behind).toBeVisible();
+  return behind;
+}
+
 /** Saldo de una cuenta leído en la tira de cuentas de Inicio. */
 export async function balanceOf(page: Page, ws: string, name: string): Promise<number> {
   await go(page, `/e/${ws}`);
@@ -130,4 +141,9 @@ export async function expectBalance(page: Page, ws: string, name: string, expect
   await go(page, `/e/${ws}`);
   const chip = accountChip(page, name);
   await expect.poll(async () => minorOf(await chip.innerText()), { timeout: 20_000 }).toBe(expected);
+}
+
+/** Donde se lee el nombre de la pantalla cuando es un menú: en el teléfono lo pinta el marco; en ancho, su cabecera. */
+export function titleMenu(page: Page, mobile: boolean): Locator {
+  return mobile ? page.getByRole('banner') : page.getByRole('main').getByRole('heading', { level: 1 });
 }

@@ -17,8 +17,11 @@ export { Fab, Toolbar } from './primitives/Fab';
 export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitives/Fab';
 
 // Estructura
-export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, Skeleton } from './primitives/Layout';
+export { PageActionsSlot, PageHeader, Stack, Card, Banner, Skeleton } from './primitives/Layout';
 export type { PageHeaderProps, StackProps, CardProps, BannerProps, SkeletonProps } from './primitives/Layout';
+export { useInBarMenu } from './primitives/barItems';
+export { LinkTile, LinkTiles } from './primitives/LinkTiles';
+export type { LinkTileProps } from './primitives/LinkTiles';
 export { PageCreateButton } from './primitives/PageCreate';
 export type { PageCreate } from './primitives/PageCreate';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';

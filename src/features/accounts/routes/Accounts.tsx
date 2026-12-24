@@ -63,7 +63,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('accounts.title')}
-      {...(accounts.data === undefined || active.length === 0 || (ordering && !wide) ? {} : { create: { label: t('accounts.new'), onSelect: create } })}
+      {...(accounts.data === undefined || active.length === 0 || (ordering && !wide) ? {} : { create: { label: t('accounts.new'), short: t('accounts.new.short'), onSelect: create } })}
       actions={
         wide && !few ? undefined : ordering ? (
           <Button variant="filled" onClick={() => setOrdering(false)}>

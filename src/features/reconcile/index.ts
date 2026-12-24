@@ -6,7 +6,7 @@ export const feature: FeatureModule = {
   id: 'reconcile',
   routes: [
     { path: 'cuentas/:accountId/conciliar', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'reconciliation.start.title', lazy: () => import('./routes/Start') },
-    { path: 'conciliaciones/:statementId', scope: 'workspace', titleKey: 'reconciliation.title', fab: false, lazy: () => import('./routes/Statement') },
+    { path: 'conciliaciones/:statementId', scope: 'workspace', titleKey: 'reconciliation.title', lazy: () => import('./routes/Statement') },
     { path: 'conciliaciones/:statementId/emparejar/:lineId', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'reconciliation.pair.title', lazy: () => import('./routes/Pair') },
   ],
 };

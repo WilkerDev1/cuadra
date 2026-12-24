@@ -4,6 +4,7 @@ export default {
   'sans.one': 'San',
   'sans.new': 'Nuevo san',
   'sans.add': 'Nuevo san',
+  'sans.add.short': 'San',
   'sans.round': 'Ronda',
   'sans.numbers': 'Quién lleva cada número',
   'sans.empty': 'Ningún san',

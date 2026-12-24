@@ -119,8 +119,8 @@ function useBegin(person: string | null, quotes: boolean): PageCreate {
     const q = new URLSearchParams({ ...(quote ? { tipo: 'cotizacion' } : {}), ...(person === null ? {} : { persona: person }) }).toString();
     go(`facturas/nueva${q === '' ? '' : `?${q}`}`);
   };
-  const invoice = { id: 'invoice', label: t('invoices.create'), icon: ReceiptText, onSelect: () => start(false) };
-  const quote = { id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => start(true) };
+  const invoice = { id: 'invoice', label: t('invoices.create'), short: t('invoices.create.short'), icon: ReceiptText, onSelect: () => start(false) };
+  const quote = { id: 'quote', label: t('invoices.newQuote'), short: t('invoices.newQuote.short'), icon: FileText, onSelect: () => start(true) };
   const [main, other] = quotes ? [quote, invoice] : [invoice, quote];
-  return { ...main, at: 'title', more: [other], moreLabel: t('invoices.new.more') };
+  return { label: main.label, short: main.short, onSelect: main.onSelect, at: 'title', more: [other], moreLabel: t('invoices.new.more') };
 }

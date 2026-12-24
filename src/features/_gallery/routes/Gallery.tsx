@@ -9,10 +9,10 @@ import {
   Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker, PersonMark, Piece,
-  Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand, SumBands, Switch, Table,
-  Textarea, TextList, TintMark, ToastProvider, ToggleGrid, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay,
-  type SumPart, type TableColumn, type TableSort, MoneyPath, RhythmBars, Slider, type RhythmRange,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker,
+  PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand,
+  SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
+  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -148,7 +148,8 @@ function Buttons() {
       <Row label="Crear algo en una pantalla: flota en la esquina">
         <PageCreateButton at="float" create={{ label: 'Nuevo fijo', onSelect: noop }} />
         <PageCreateButton at="float" create={{ label: 'Nueva factura', onSelect: noop, moreLabel: 'Otras formas de facturar', more: [{ id: 'q', label: 'Nueva cotización', icon: Plus, onSelect: noop }] }} />
-        <PageCreateButton at="bar" create={{ label: 'Nuevo fijo', onSelect: noop }} />
+        <PageCreateButton at="bar" create={{ label: 'Nuevo fijo', short: 'Fijo', onSelect: noop }} />
+        <PageCreateButton at="bar" create={{ label: 'Nueva factura', short: 'Factura', onSelect: noop, moreLabel: 'Otras formas de facturar', more: [{ id: 'q', label: 'Nueva cotización', icon: Plus, onSelect: noop }] }} />
       </Row>
       <Row label="Barra de herramientas">
         <Toolbar label="Acciones de lo marcado" lead="3 marcados">
@@ -176,6 +177,11 @@ function Choices() {
         Respuestas a pantalla completa
       </h3>
       <ChoiceTiles multiple labelledBy={`${name}-tiles`} columns={3} value={tiles} onChange={setTiles} options={[{ value: 'casa', label: 'Alquiler', icon: House }, { value: 'agua', label: 'Agua', icon: Droplets }, { value: 'tel', label: 'Teléfono', icon: Smartphone }]} />
+      <LinkTiles label="Sitios a los que ir">
+        <LinkTile icon={House} label="Alquiler" current href="#" onOpen={noop} />
+        <LinkTile icon={Droplets} label="Agua" href="#" onOpen={noop} />
+        <LinkTile icon={Plus} label="Nuevo espacio" onOpen={noop} />
+      </LinkTiles>
       <Row label="Grupo conectado: una entre pocas">
         <ButtonGroup label="Periodo" value={period} onChange={setPeriod} options={[{ value: 'mes', label: 'Mes' }, { value: 'tri', label: 'Trimestre' }, { value: 'ano', label: 'Año' }]} />
       </Row>

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { ChevronUp, Plus, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, type LucideIcon } from 'lucide-react';
 import { useScrollingDown } from '../lib';
-import { Button, IconButton } from './Button';
+import { Button } from './Button';
 import { Fab, type FabHandle, type FabMenuItem } from './Fab';
 import { Menu } from './Overlay';
 import { SplitButton } from './SplitButton';
@@ -9,6 +9,8 @@ import { SplitButton } from './SplitButton';
 /** Lo que se crea desde una pantalla: «Nuevo fijo». Una cosa; sus hermanas («Nueva cotización»), en `more`. */
 export interface PageCreate {
   label: string;
+  /** En el teléfono, junto al título: «Factura», «Fiar». Una palabra que esté dentro de `label`. */
+  short?: string;
   /** Por defecto, un más. */
   icon?: LucideIcon;
   onSelect: () => void;
@@ -20,18 +22,33 @@ export interface PageCreate {
 }
 
 /**
- * El mismo botón según dónde cae: flotando en la esquina de abajo a la derecha (`float`), con su icono en la barra del
- * teléfono (`bar`), donde esa esquina es de «Anotar», o en la fila del título si no hay marco (`row`).
+ * El mismo botón según dónde cae: flotando en la esquina de abajo a la derecha (`float`), en la cabecera del
+ * teléfono con su nombre corto (`bar`) o en la fila del título si no hay marco (`row`).
  */
 export function PageCreateButton({ create, at }: { create: PageCreate; at: 'float' | 'bar' | 'row' }) {
-  const { label, icon = Plus, onSelect, more = [], moreLabel = label } = create;
+  const { label, short = label, icon: Icon = Plus, onSelect, more = [], moreLabel = label } = create;
+  const icon = Icon;
   const fab = useRef<FabHandle>(null);
   const down = useScrollingDown(at === 'float');
   if (at === 'bar')
-    return more.length === 0 ? (
-      <IconButton icon={icon} label={label} onClick={onSelect} />
-    ) : (
-      <Menu icon={icon} label={moreLabel} items={[{ id: 'main', label, icon, onSelect }, ...more]} />
+    return (
+      <span className="ui-own" data-split={more.length > 0 ? '' : undefined}>
+        <button type="button" className="ui-own__main ui-state" aria-label={short === label ? undefined : label} onClick={onSelect}>
+          <Icon aria-hidden="true" />
+          <span>{short}</span>
+        </button>
+        {more.length === 0 ? null : (
+          <Menu
+            label={moreLabel}
+            items={more}
+            trigger={(props) => (
+              <button type="button" className="ui-own__more ui-state" {...props}>
+                <ChevronDown aria-hidden="true" />
+              </button>
+            )}
+          />
+        )}
+      </span>
     );
   if (at === 'row')
     return more.length === 0 ? (

@@ -40,7 +40,7 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
         />
         {open ? <Wordmark /> : null}
       </div>
-      <WorkspaceSwitcher presentation="popover" wsId={wsId} />
+      <WorkspaceSwitcher wsId={wsId} />
       <Anotar variant="rail" extended={open} wsId={wsId} />
       <nav className="rail__nav" aria-label={t('common.nav.primary')}>
         <ul>

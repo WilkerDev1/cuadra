@@ -207,7 +207,7 @@
   --z-base: 0;  --z-sticky: 10;  --z-header: 20;  --z-nav: 30;  --z-fab: 40;
 
   /* ---------- Medidas de estructura ---------- */
-  --nav-h: 4.5rem;                /* barra inferior, sin el área segura */
+  --nav-h: 4rem;                  /* barra inferior, sin el área segura */
   --rail-w: 6rem;
   --rail-w-open: 15rem;
   --inspector-w: 23.75rem;

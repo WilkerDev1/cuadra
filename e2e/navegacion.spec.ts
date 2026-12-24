@@ -1,8 +1,8 @@
-// Navegación: barra inferior y «Más» en el móvil, riel en el escritorio, pestañas de sección, Anotar, búsqueda y cambio
-// de espacio. Todo a dos toques como mucho, y las rutas de siempre siguen llevando a su pantalla.
+// Navegación: barra inferior y la puerta del espacio en el móvil, riel en el escritorio, pestañas de sección, Anotar,
+// búsqueda y cambio de espacio. Todo a dos toques como mucho, y las rutas de siempre siguen llevando a su pantalla.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { chooseItem } from './helpers';
+import { chooseItem, openDoor } from './helpers';
 
 const primary = (page: Page) => page.getByRole('navigation', { name: 'Principal' }).filter({ visible: true });
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
@@ -16,22 +16,19 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
   await expect(h1(page, 'Movimientos')).toBeAttached();
   await expect(nav.getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current', 'page');
-  // Un colmado lleva Por venir y Personas en la barra del teléfono; Cuentas queda en «Más».
-  if (mobile) await nav.getByRole('link', { name: 'Más' }).click();
-  await (mobile ? page.getByRole('main') : nav).getByRole('link', { name: 'Cuentas' }).click();
+  // Un colmado lleva Por venir y Personas en la barra del teléfono; Cuentas queda detrás del botón del espacio.
+  await (mobile ? await openDoor(page) : nav).getByRole('link', { name: 'Cuentas' }).click();
   await expect(h1(page, 'Cuentas')).toBeVisible();
 
   const names = await nav.getByRole('link').allInnerTexts();
   if (mobile) {
     expect(names.length).toBeLessThanOrEqual(5);
-    // El resto, a dos toques: «Más» y la pantalla, también traer datos y el respaldo aunque sean de Ajustes. La barra
-    // sigue ahí en las páginas que no son del espacio.
-    await nav.getByRole('link', { name: 'Más' }).click();
-    await page.getByRole('main').getByRole('link', { name: 'Respaldo' }).click();
+    // El resto, a dos toques: el botón del espacio y la pantalla, también traer datos y el respaldo aunque sean de
+    // Ajustes. La barra sigue ahí en las páginas que no son del espacio, y su último sitio dice que es de Ajustes.
+    await (await openDoor(page)).getByRole('link', { name: 'Respaldo' }).click();
     await expect(h1(page, 'Respaldo')).toBeVisible();
-    await expect(primary(page).getByRole('link', { name: 'Más' })).toHaveAttribute('aria-current', 'true');
-    await primary(page).getByRole('link', { name: 'Más' }).click();
-    await page.getByRole('main').locator('a[href$="/historial"]').click();
+    await expect(primary(page).getByRole('link', { name: 'Ajustes' })).toHaveAttribute('aria-current', 'page');
+    await (await openDoor(page)).locator('a[href$="/historial"]').click();
     await expect(h1(page, 'Historial')).toBeAttached();
   } else {
     expect(names.map((n) => n.trim())).toEqual(expect.arrayContaining(['Inicio', 'Movimientos', 'Análisis', 'Cuentas', 'Control', 'Ajustes']));
@@ -50,8 +47,9 @@ test('las pantallas de un destino son pestañas y el detalle no las lleva', asyn
   await expect(tabs.getByRole('link', { name: 'Resumen' })).toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('link', { name: 'Informes' }).click();
   await expect(tabs.getByRole('link', { name: 'Informes' })).toHaveAttribute('aria-current', 'page');
-  // En la barra del teléfono de un colmado, Análisis va dentro de «Más».
-  await expect(primary(page).getByRole('link', { name: mobile ? 'Más' : 'Análisis' })).toHaveAttribute('aria-current', mobile ? 'true' : 'page');
+  // En la barra del teléfono de un colmado no está Análisis: mientras se visita, toma el último sitio.
+  await expect(primary(page).getByRole('link', { name: 'Análisis' })).toHaveAttribute('aria-current', 'page');
+  if (mobile) await expect(primary(page).getByRole('link')).toHaveCount(4);
   await page.goBack();
   await expect(page).toHaveURL(/\/resumen/);
   await go(page, `/e/${colmado}/informes/resumido`);
@@ -98,8 +96,11 @@ test('buscar lleva a cualquier pantalla y cambiar de espacio conserva el marco',
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/historial$/);
 
-  await page.getByRole('button', { name: /^Cambiar de espacio/ }).click();
-  await page.getByRole('link', { name: /^Mis finanzas/ }).click();
+  if (mobile) await (await openDoor(page)).getByRole('link', { name: /^Mis finanzas/ }).click();
+  else {
+    await page.getByRole('button', { name: /^Cambiar de espacio/ }).click();
+    await page.getByRole('link', { name: /^Mis finanzas/ }).click();
+  }
   await expect(h1(page, /Mis finanzas/)).toBeVisible();
   expect(page.url()).not.toContain(colmado);
   await expect(primary(page).getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page');
@@ -108,13 +109,17 @@ test('buscar lleva a cualquier pantalla y cambiar de espacio conserva el marco',
 test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) => {
   if (mobile) {
     await page.setViewportSize({ width: 320, height: 640 });
-    for (const path of ['movimientos', 'resumen', 'mas']) {
+    for (const path of ['movimientos', 'resumen']) {
       await go(page, `/e/${colmado}/${path}`);
       await expect(h1(page, /./)).toBeAttached();
       await noSideScroll(page);
     }
     const cut = await primary(page).locator('.navitem__label').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
     expect(cut, 'nombres cortados en la barra').toEqual([]);
+    // Lo que no cabe en la barra tampoco desborda a 320 px.
+    const behind = await openDoor(page);
+    await noSideScroll(page);
+    expect(await behind.evaluate((d) => [d, ...d.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).length), 'algo se sale de la hoja').toBe(0);
     return;
   }
   // El riel entero, sin cortar nada, en un portátil bajo.

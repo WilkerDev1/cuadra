@@ -977,6 +977,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 }
 .ui-tile__mark svg { position: relative; inline-size: var(--icon-row); block-size: var(--icon-row); }
 .ui-tile__label { min-inline-size: 0; }
+.ui-tile:has(.ui-tile__picture) { padding-block: var(--s-3); background-color: var(--c-surface-container); }
 .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) { background-color: var(--c-primary-container); color: var(--c-on-primary-container); border-radius: var(--shape-xl); }
 .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) .ui-tile__mark { color: var(--c-on-primary); scale: 1.08; }
 .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) .ui-tile__mark::before { background: var(--c-primary); clip-path: var(--morph-clover); }
