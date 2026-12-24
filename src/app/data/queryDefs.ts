@@ -44,7 +44,7 @@ export const FIELD_TABLES: readonly TableName[] = ['fields', 'field_options'];
 export const TAX_TABLES: readonly TableName[] = ['taxes', 'transaction_taxes'];
 const INVOICE_TABLES: readonly TableName[] = ['invoices', 'invoice_payments'];
 /** Un cierre y el código con que se comprueba su papel. */
-export const CLOSING_TABLES: TableName[] = ['period_closings', 'verification_codes'];
+export const CLOSING_TABLES: TableName[] = ['period_closings', 'verification_codes', 'accounts'];
 /** Un movimiento suelto, como lo pinta su ficha: sus valores, su compra dividida, su impuesto y si ya se concilió. */
 export const TX_ONE_TABLES: TableName[] = ['transactions', 'transaction_field_values', 'transaction_groups', 'transaction_taxes', 'statements', 'statement_items'];
 

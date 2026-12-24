@@ -90,6 +90,8 @@ export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { Agenda } from './domain/Agenda';
 export type { AgendaItem } from './domain/Agenda';
 export { DayStrip } from './domain/DayStrip';
+export { YearStrip } from './domain/YearStrip';
+export type { YearStripProps, YearMonth, YearState } from './domain/YearStrip';
 export type { DayStripProps, StripDay } from './domain/DayStrip';
 export { RhythmBars } from './domain/RhythmBars';
 export type { RhythmBarsProps, RhythmColumn, RhythmRange } from './domain/RhythmBars';

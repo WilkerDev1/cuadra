@@ -396,7 +396,9 @@ function casesFor(): Cases {
       usedOptions: each((w) => reviewDefs.usedOptions(w.id, field(w, 'category').id, 'expense')),
     },
     closingDefs: {
+      year: each((w) => closingDefs.year(w.id, null)),
       list: each((w) => closingDefs.list(w.id)),
+      get: each((w) => w.closings.map((id) => closingDefs.get(w.id, id))),
       review: each((w) => closingDefs.review(w.id, RANGE.to)),
     },
     backupDefs: {

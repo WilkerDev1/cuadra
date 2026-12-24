@@ -107,6 +107,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
 | Qué días pasa algo y cuánto pesa cada uno | `DayStrip` | Ver §4 «Los días en fila» |
+| Un año del libro: cuánto quedó cada mes y cuál está cerrado | `YearStrip` | Ver §4 «El año en frascos». Solo en Cierres |
 | Probar cuánto, viendo cómo cambia el resultado | `Slider` | Montos que se dicen (500, 1,000, 1,500), no una escala al centavo. `notch` marca dónde se está hoy. `says`, obligatorio, dice el punto y su resultado. Para una cifra exacta, un campo |
 | Cuánto entró y salió cada día de un periodo, para filtrar con él | `RhythmBars` | Ver §4 «El pulso» |
 | De qué cuenta a qué cuenta o persona fue el dinero | `MoneyPath` | En la ficha. Con un nombre largo, uno debajo del otro: no se corta |
@@ -236,6 +237,8 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 
 **El camino a cero.** `Road` (`features/people`): todas las deudas en cuotas sobre la misma línea de meses, una barra por deuda y un tramo por cuota, desde hoy hasta el día en que queda en cero. Así se compara cuál acaba antes sin leer una fecha. Si no se sabe cuándo acaba, la barra se queda abierta y en su sitio se dice qué falta. Debajo, «Si pones más en cada cuota»: un `Slider` que acorta la barra de verdad. Solo se ofrece donde el núcleo puede contestarlo sin suponer un interés.
 
+**El año en frascos.** `YearStrip` es la portada de Cierres. Doce frascos: lo lleno es lo que quedó al acabar el mes, sobre el que más. Cerrado, lleno en bosque y con su sello (solo si lo de antes y los movimientos dan ese saldo); terminado sin cerrar, rayado, porque todavía puede cambiar; el que toca, con el hueco donde va a caer el sello; el que corre, claro; sin nada, apagado. En estrecho van seis y seis. Cada mes abre su cierre o sus movimientos.
+
 **Los días en fila.** `DayStrip` enseña un día detrás de otro. **El relleno dice cuánto sale** al lado del día que más; **el color, cuánto urge** (los de `SumBand`); **las caras, de qué es**, la que más pesa delante. El día de cobro va entero en verde con su flecha y el resuelto, con su visto. Se abre en lo atrasado de hace poco o en hoy. Tocar un día cambia la cifra de arriba por la suya y deja abajo solo lo de ese día; tocarlo otra vez lo suelta. Un día sin nada no se toca. Es una sola parada del tabulador: dentro, flechas, Inicio y Fin.
 
 **Agenda y Proyección no se repiten.** La Agenda dice qué sale, qué día y si ya se pagó; la Proyección, hasta dónde baja el saldo y qué pasaría si se mueve algo. El camino del saldo solo se dibuja en Proyección, y la losa de Por venir es la suya. «Saldo» es lo que hay en total al acabar un día; «Te queda», lo que se puede gastar hasta cobrar: es de Inicio y de «Hasta que cobres», y la Agenda solo enlaza ahí. La cifra de la Agenda es la suma de las filas que se ven debajo.
@@ -362,7 +365,7 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 | Cuentas (`accounts`) | Cuentas | |
 | Personas (`people`) | Personas, Deudas | Facturas (módulo `invoices`) |
 | Análisis (`analysis`) | Resumen, Informes, Libros | Impuestos |
-| Control (`control`) | Señales, Cierres, Verificación, Historial | |
+| Control (`control`) | Cierres, Señales, Verificar, Historial | Preguntas (cuando hay alguna) |
 | Ajustes (`settings`) | Ajustes | |
 
 - Móvil (< 600): barra inferior con cinco sitios como mucho: **Inicio · Movimientos · Por venir · Análisis · Más**. En un negocio el cuarto sitio es **Personas**: lo dice la plantilla (`navBar`), no un ajuste. «Más» enseña el resto con todas sus pantallas. «Anotar» flota encima. Con la letra grande no caben cinco nombres: se escribe el del sitio donde estás y los demás quedan en su icono, con su nombre para el lector.

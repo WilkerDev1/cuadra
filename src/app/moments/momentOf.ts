@@ -25,6 +25,7 @@ const LEVEL = {
   debt_settled: 'celebrate',
   goal_reached: 'celebrate',
   month_ready: 'confirm',
+  month_closed: 'celebrate',
 } as const satisfies Record<string, MomentLevel>;
 
 export type MomentKind = keyof typeof LEVEL;
@@ -85,6 +86,9 @@ export const debtSettled = (debtId: Id): Moment => moment('debt_settled', { subj
 
 /** Al mes de Impuestos no le queda nada por arreglar. */
 export const monthReady = (name: string): Moment => moment('month_ready', { params: { name } });
+
+/** Un mes cerrado. Lleva sello solo si lo de antes y los movimientos dan el saldo con que se cerró. */
+export const monthClosed = (closingId: Id, name: string, squares: boolean): Moment => moment('month_closed', { subjectId: closingId, stamp: squares, params: { name } });
 
 // ── Lo que dice el libro ──────────────────────────────────────────────────────────────
 
