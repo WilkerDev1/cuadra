@@ -273,6 +273,7 @@ describe.each(BOOKS)('%s', (name) => {
         'itbis.de_donde_sale.cobrado_en_ventas': cash(line('charged')),
         'itbis.de_donde_sale.menos_adelantado_en_compras': cash(line('advanced')),
         'itbis.de_donde_sale.menos_lo_que_le_retuvieron': cash(line('withheld')),
+        'itbis.de_donde_sale.menos_saldo_a_favor_de_antes': cash(line('carried')),
         cosas_por_arreglar: fixesOf(m).length,
         'que_declarar.total': m.obligations.length,
       });
