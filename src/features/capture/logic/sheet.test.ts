@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseQuickText, type FillContext } from '../../../core';
 import { countSheet, gapOf, paperOfBatch, partsOf } from './count';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from './grid';
-import { COL_ACCOUNT, COL_KIND, aboutAll, commonOf, readLine, readRow, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
+import { COL_ACCOUNT, COL_KIND, aboutAll, commonOf, readLine, readRow, rowsOf, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
 
 const TODAY = '2026-12-24';
 const list = (id: string, label: string, role: string, options: Array<[string, string, ('in' | 'out')?]>): ListField =>
@@ -180,5 +180,35 @@ describe('un papel entero en texto', () => {
     expect(aboutAll(read('pan 100\nleche 200\nTotal 300\nluz 50\ngas 70\nTotal 120'), ctx).totalMinor).toBeNull();
     const all = aboutAll(read('pan 100\nleche\nluz 50'), ctx);
     expect([all.date, all.drafts.length]).toEqual([null, 3]);
+  });
+});
+
+describe('lo que no vale en una fila', () => {
+  const extra = [
+    ...fields,
+    { ...person, id: 'paga', label: 'Pagado', role: null, type: 'bool', options: [] }, { ...person, id: 'kilos', label: 'Kilos', role: null, type: 'number', options: [] }, { ...person, id: 'vence', label: 'Vence', role: null, type: 'date', options: [] },
+  ] as unknown as ListField[];
+  const all = { ...ctx, fields: extra };
+  const issues = (cells: Record<string, string>, c: SheetContext = all) => readRow(row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '100', ...cells }), c);
+  it('señala la columna y no deja guardar la fila', () => {
+    for (const [cells, col, issue] of [
+      [{ cat: 'Ventas' }, 'cat', 'applies'], [{ cat: 'Nada' }, 'cat', 'option'], [{ [COL_ACCOUNT]: 'Cooperativa' }, COL_ACCOUNT, 'account'], [{ [COL_DATE]: '45/80' }, COL_DATE, 'date'],
+      [{ paga: 'quizá' }, 'paga', 'bool'], [{ kilos: 'muchos' }, 'kilos', 'number'], [{ vence: 'pronto' }, 'vence', 'date'], [{ [COL_ACCOUNT]: '→ Caja' }, COL_ACCOUNT, 'same'],
+    ] as const) expect(issues(cells as Record<string, string>)).toMatchObject({ state: 'bad', draft: null, issues: [{ col, issue }] });
+  });
+  it('un sí o no, un número y una fecha se guardan como tales', () => {
+    expect(issues({ paga: 'sí', kilos: '12.5', vence: '30/12/2026' })).toMatchObject({ state: 'ok', values: { paga: { type: 'bool', value: true }, vence: { type: 'date', value: '2026-12-30' } } });
+  });
+  it('lo que el espacio exige falta en un gasto y no en una transferencia', () => {
+    const must = { ...all, required: ['cat'] };
+    expect(issues({}, must)).toMatchObject({ state: 'lacks', draft: null, issues: [{ col: 'cat', issue: 'required' }] });
+    expect(issues({ [COL_KIND]: 'transfer', [COL_ACCOUNT]: '→ Banco' }, must).state).toBe('ok');
+  });
+  it('escribir en una celda dudosa le quita la duda y deja las demás', () => {
+    expect(writeCell(row({ cat: 'Mercancía' }, { check: ['cat', COL_DATE] }), 'cat', 'Suministros').check).toEqual([COL_DATE]);
+  });
+  it('cada fila de un texto sabe de qué renglón y de qué papel salió', () => {
+    const reading = { result: parseQuickText('pan 100\n\nleche 200', { today: TODAY, currency: { code: 'DOP', minorDigits: 2 }, accounts, fields, suggestions: [] }), fields };
+    expect(rowsOf(reading, line, () => 'x', 'papel').map((r) => [r.line, r.paper])).toEqual([[0, 'papel'], [2, 'papel']]);
   });
 });

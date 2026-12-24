@@ -1,4 +1,4 @@
-// Un lote a medio anotar no se pierde: se guarda solo mientras se escribe y, al volver, sigue donde estaba.
+// Lo que se está anotando en varios no se pierde: se guarda solo mientras se escribe y, al volver, sigue donde estaba.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import type { CaptureDrafts, Id } from '../../../core';
@@ -6,7 +6,7 @@ import type { CaptureDrafts, Id } from '../../../core';
 export interface DraftBox {
   /** Lo que había al abrir. */
   found: CaptureDrafts;
-  /** Lo que hay ahora en una de las dos formas; `undefined`: nada, el lote se guardó o se descartó. */
+  /** Lo que hay ahora en una de sus formas; `undefined`: nada, se guardó o se descartó. */
   keep: <K extends keyof CaptureDrafts>(slot: K, draft: CaptureDrafts[K] | undefined) => void;
 }
 

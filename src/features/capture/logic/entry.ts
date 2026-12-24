@@ -242,7 +242,7 @@ export function isDirty(initial: EntryState, current: EntryState): boolean {
   return false;
 }
 
-/** Tras «Guardar y otro»: se vacían monto, concepto, notas e impuestos; cuenta, fecha, tipo y categoría se quedan (Ráfaga). */
+/** Tras «Guardar y otro»: se vacían monto, concepto, notas e impuestos; cuenta, fecha, tipo y categoría se quedan. */
 export function nextEntry({ taxes: _, ...state }: EntryState): EntryState {
   return { ...state, expr: '', description: '', notes: '' };
 }

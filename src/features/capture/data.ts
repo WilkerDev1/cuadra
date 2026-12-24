@@ -1,6 +1,6 @@
 // Lo que Anotar lee por su cuenta. Cada consulta dice de qué tablas sale (src/test/queryTables.test.ts lo comprueba).
 import { def, FIELD_TABLES, GOAL_TABLES, TAX_TABLES, tablesOf, TX_ONE_TABLES, TX_TABLES } from '../../app/data/queryDefs';
-import type { CaptureInput, CreateManyDraft, Id, TableName, TransferDraft, TxDraft } from '../../core';
+import type { CreateManyDraft, Id, TableName, TransferDraft, TxDraft } from '../../core';
 
 /** Lo que se mira antes de guardar: repetidos, saldo que quedaría y avisos ya contestados. */
 const CHECK_TABLES: TableName[] = tablesOf('transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'fields', GOAL_TABLES, 'signal_reviews');
@@ -28,5 +28,4 @@ export const captureDefs = {
         }),
       ),
     ),
-  preview: (ws: Id, input: CaptureInput) => def(['capture.preview', ws, input], tablesOf('accounts', FIELD_TABLES, 'taxes', 'period_closings', 'workspaces'), (c) => c.batches.previewCapture(input)),
 };

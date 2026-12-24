@@ -354,7 +354,6 @@ function casesFor(): Cases {
       optionCounts: each((w) => captureDefs.optionCounts(w.id, field(w, 'category').id, 'expense')),
       duplicate: each((w) => w.txs.filter((_, i) => i < 8).map((id) => def(['capture.duplicate', w.id, id], captureDefs.duplicate(w.id, id).tables, (c) => captureDefs.duplicate(w.id, id).fn(c).catch(() => null)))),
       reviewCheck: each((w) => captureDefs.reviewCheck(w.id, [draft(w), null])),
-      preview: each((w) => captureDefs.preview(w.id, { workspaceId: w.id, accountId: w.accounts[0]!.id, kind: 'expense', date: TODAY, rows: [{ amount: '10', description: 'Gasto de ejemplo' }] })),
     },
     settingsDefs: {
       optionUses: each((w) => w.fields.map((f) => settingsDefs.optionUses(w.id, f.id))),

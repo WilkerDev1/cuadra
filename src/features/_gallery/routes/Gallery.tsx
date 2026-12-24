@@ -118,7 +118,7 @@ function Buttons() {
         ))}
         <Button loading>Guardando</Button>
         <Button disabled disabledReason="Añade una fila.">
-          Guardar lote
+          Anotar
         </Button>
       </Row>
       <Row label="Partido, icono y conmutador">
@@ -844,17 +844,24 @@ function States() {
 
 function Keypad() {
   const [kind, setKind] = useState<TxKind>('expense');
+  const tint = { background: `color-mix(in oklab, var(--c-${kind === 'expense' ? 'out' : 'in'}-container) 55%, var(--c-surface-container-low))` };
   return (
-    <div className="gal-keypad" style={{ background: `color-mix(in oklab, var(--c-${kind === 'expense' ? 'out' : 'in'}-container) 55%, var(--c-surface-container-low))` }}>
-      <ButtonGroup
-        fullWidth
-        label="Tipo"
-        value={kind}
-        onChange={setKind}
-        options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
-      />
-      <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} onAnother={noop} />
-    </div>
+    <>
+      <div className="gal-keypad" style={tint}>
+        <ButtonGroup
+          fullWidth
+          label="Tipo"
+          value={kind}
+          onChange={setKind}
+          options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
+        />
+        <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} onAnother={noop} />
+      </div>
+      <div className="gal-keypad" style={tint}>
+        <h3 className="t-title-sm">Solo suma una fila más (sin lima)</h3>
+        <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} adding submitLabel="Añadir" />
+      </div>
+    </>
   );
 }
 

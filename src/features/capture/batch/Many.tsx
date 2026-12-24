@@ -106,8 +106,11 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
       const added = sheet.readText(reading, id);
       if (added.length > 0) papers.put([{ id, name: t('many.paper.text'), text: reading.result.text }]);
       setFresh(new Set(added.map((r) => r.id)));
+      const declined = reading.result.ignored.filter((i) => i.reason === 'declined').length;
+      if (reading.result.truncated) pushToast({ message: 'capture.many.text.truncated', tone: 'warn' });
+      if (declined > 0) pushToast({ message: 'capture.many.text.declined', params: { n: declined } });
     },
-    [sheet.readText, papers.put, t],
+    [sheet.readText, papers.put, pushToast, t],
   );
   useEffect(() => {
     if (incoming === null || took.current === incoming || !sheet.ready) return;

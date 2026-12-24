@@ -9,7 +9,7 @@ import { backWithEcf } from '../../../app/record/ecfPhoto';
 import { useAttach } from '../../../app/record/Receipts';
 import type { CreateManyInput, Cuadra, Id, Minor } from '../../../core';
 import { t as tGlobal } from '../../../i18n';
-import { defaultBatchLabel } from '../components/useSaveBatch';
+import { defaultBatchLabel } from '../logic/batchLabel';
 import { paperOfBatch } from '../logic/count';
 import { isBlank, type SheetResult, type SheetRow } from '../logic/sheet';
 import type { ManySheet, SheetData } from './useManySheet';

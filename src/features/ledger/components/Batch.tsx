@@ -9,7 +9,6 @@ import { hrefOf } from '../../../app/registry/links';
 import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import { Start, type StartItem } from '../../../app/registry/start';
-import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, DoubleRule, LeafRows, List, ListItem, Piece, Stamp, StartLead, TintMark, type Tint } from '../../../ui';
@@ -155,19 +154,21 @@ export function StartBatch({ more = false }: { more?: boolean }) {
   );
 }
 
-/** El lote que quedó a medias en la captura: se ve aquí y se sigue desde aquí. */
+/** Lo que quedó a medias en «Anotar varios»: se ve aquí y se sigue desde aquí. */
 export function Unfinished() {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
   const currency = useCurrency();
   const [drafts] = useWorkspaceSetting('capture.draft');
-  // Es la misma elección que hace la captura: teclado en el móvil, tabla en lo demás.
-  const compact = useBreakpoint() === 'compact';
-  const draft = compact ? drafts?.keypad : drafts?.grid;
-  if (draft === undefined) return null;
-  const n = 'lines' in draft ? draft.lines.length : draft.rows.length;
-  const sum = 'lines' in draft ? Money.sum(draft.lines.map((l) => l.minor)) : null;
+  // Lo mismo que abrirá la hoja: la suya y, si no hay, lo de versiones anteriores.
+  const sheet = drafts?.sheet;
+  const grid = sheet === undefined && drafts?.grid !== undefined && drafts.grid.rows.length > 0 ? drafts.grid : undefined;
+  const keypad = sheet === undefined && grid === undefined ? drafts?.keypad : undefined;
+  const n = sheet?.rows.length ?? grid?.rows.length ?? keypad?.lines.length ?? 0;
+  if (n === 0) return null;
+  // Solo las teclas de antes eran todas de un lado: en lo demás se mezclan entradas y salidas y aquí no se suman.
+  const sum = keypad === undefined ? null : Money.sum(keypad.lines.map((l) => l.minor));
   return (
     <List label={t('ledger.batches.unfinished')}>
       <div role="listitem">
@@ -175,7 +176,7 @@ export function Unfinished() {
           icon={PencilLine}
           title={t('ledger.batches.unfinished')}
           meta={t('ledger.batches.unfinishedMeta', { n })}
-          {...(sum === null ? {} : { trailing: <AmountText minor={sum} currency={currency} size="row" kind={draft.kind} /> })}
+          {...(keypad === undefined || sum === null ? {} : { trailing: <AmountText minor={sum} currency={currency} size="row" kind={keypad.kind} /> })}
           onOpen={() => go(`/e/${ws}/captura`)}
         />
       </div>
