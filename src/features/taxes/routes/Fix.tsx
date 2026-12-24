@@ -544,10 +544,11 @@ function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
   const ws = useWorkspaceId();
   const words = useTaxWords();
   const number = fix.data['number'];
-  // Los números perdidos no son un papel: se enseña cuáles son.
+  // Los números perdidos no son un papel: se enseña cuáles son, sin abrir la venta de al lado.
   const gap = fix.fix.do === 'void_unused' ? fix.fix : null;
+  const open = useOpen(fix);
   return (
-    <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...useOpen(fix)}>
+    <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...(gap === null ? open : {})}>
       {gap === null ? (
         <FieldGroup>
           <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
@@ -557,7 +558,7 @@ function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
       ) : (
         <>
           <p className="tx-range num">{gap.from === gap.to ? gap.from : `${gap.from} – ${gap.to}`}</p>
-          <p>{t('taxes.unused.closed')}</p>
+          <p>{t('taxes.unused.closed', { n: Number(fix.data['count'] ?? 1) })}</p>
         </>
       )}
     </Frame>

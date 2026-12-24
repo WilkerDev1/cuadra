@@ -466,8 +466,9 @@ test('en un periodo cerrado no se ofrece anular números, y el saldo inicial se 
   await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
 
   await fixStep(page, ws, 'Faltan números tuyos en la secuencia', 'B1400000002');
-  await expect(sheet(page).getByText('Van al 608 de un periodo cerrado: ya no cambia.')).toBeVisible();
-  await expect(sheet(page).getByRole('button', { name: /^Anular/ })).toHaveCount(0);
+  await expect(sheet(page).getByText('Va al 608 de un periodo cerrado: ya no cambia.')).toBeVisible();
+  // Ni se anula ni se abre la venta de al lado, que no es lo que falta.
+  await expect(sheet(page).getByRole('button', { name: /^(Anular|Abrir)/ })).toHaveCount(0);
   await sheet(page).getByRole('button', { name: 'Ver los cierres' }).click();
   await expect(page).toHaveURL(new RegExp(`#/e/${ws}/cierres`));
 

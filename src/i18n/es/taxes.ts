@@ -457,7 +457,7 @@ export default {
   'taxes.unused.to': 'Último número',
   'taxes.unused.date': 'Fecha',
   'taxes.unused.note': 'Van al 608 de ese mes. No se puede deshacer.',
-  'taxes.unused.closed': 'Van al 608 de un periodo cerrado: ya no cambia.',
+  'taxes.unused.closed': '{n, plural, one {Va} other {Van}} al 608 de un periodo cerrado: ya no cambia.',
   'taxes.unused.why': 'No están en tu libro. Si se dañaron o se perdieron, anúlalos. Si los usaste, falta anotar la venta.',
   'taxes.unused.save': '{n, plural, one {Anular ese número} other {Anular los # números}}',
   'taxes.unused.used': 'Números que ya están usados',
