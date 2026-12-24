@@ -777,6 +777,8 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row-swipe--stacked .ui-row__trail { grid-area: 1 / 3 / 2 / 4; align-self: end; }
   .ui-row-swipe--stacked .ui-row__control { grid-area: 2 / 3 / 3 / 4; position: relative; justify-self: end; padding-block-end: var(--s-2); }
   .ui-row-swipe--stacked .ui-row__main:not(:has(> .ui-row__trail)) + .ui-row__control { grid-row-start: 1; padding-block: 0; }
+  /* Sin datos ni botón, la fila es de un renglón: la cifra va a la altura del nombre y no encima. */
+  .ui-row-swipe--bare.ui-row-swipe--stacked .ui-row__main:not(:has(+ .ui-row__control)) > .ui-row__trail { grid-row: 1 / -1; align-self: center; }
 }
 /* La fila ancha (`WideRow`). Los datos, bajo el nombre con «·»; con sitio, cada uno en su columna. */
 .ui-row-swipe--wide .ui-row__title { font: var(--type-title-md); hyphens: manual; }
