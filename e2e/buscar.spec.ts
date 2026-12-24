@@ -100,6 +100,60 @@ test('lo de un módulo apagado no sale, y desde aquí mismo se apaga', async ({ 
   await expect(option(page, /^Fondo para emergencias/)).toHaveCount(0);
 });
 
+test('la ficha dibuja lo marcado sin mover la lista, y la hoja mide lo que lleva', async ({ page, colmado: _, mobile }) => {
+  test.skip(mobile);
+  const sheet = page.locator('.search__in');
+  const tall = async () => (await sheet.boundingBox())!.height;
+  await button(page).click();
+  await box(page).fill('pan');
+  await expect(option(page, /^Ver los \d+ en Movimientos$/)).toBeAttached();
+  const long = await tall();
+  await box(page).fill('doña carmen');
+  const row = option(page, /^(DC\s*)?Doña Carmen/).first();
+  await expect(row).toBeVisible();
+  const before = (await row.boundingBox())!.y;
+  // Lo que debe, desde cuándo y hasta hoy.
+  const debt = page.getByRole('img', { name: /^Doña Carmen: RD\$[\d,.]+ el .+, RD\$[\d,.]+ hoy$/ });
+  await expect(debt).toBeVisible();
+  expect((await row.boundingBox())!.y).toBe(before);
+  await expect.poll(tall).toBeLessThan(long);
+
+  // Un fijo: las últimas veces, la última en color y con su monto; señalar otra enseña el suyo.
+  await box(page).fill('alquiler del local');
+  const times = page.getByRole('figure', { name: 'Alquiler del local, las últimas veces' });
+  await expect(times.getByRole('listitem').nth(3)).toContainText('RD$35,000.00');
+  await expect(times.locator('.ui-columns__amount')).toHaveCount(1);
+  await times.getByRole('listitem').first().hover();
+  await expect(times.getByRole('listitem').first().locator('.ui-columns__amount')).toBeVisible();
+
+  // Tocar donde la hoja no llega también es tocar fuera.
+  await box(page).fill('iglesia');
+  await expect(page.getByRole('group', { name: 'Espacios' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'En la app' })).toHaveCount(0);
+  await expect.poll(tall).toBeLessThan(320);
+  const at = (await sheet.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height + 80);
+  await expect(box(page)).toBeHidden();
+});
+
+test('lo que se hace con cada cosa: editar un movimiento, registrar un fijo', async ({ page, colmado: _, mobile }) => {
+  await button(page).click();
+  if (!mobile) {
+    await box(page).fill('alquiler del local 35000');
+    await expect(page.getByRole('group', { name: 'Movimientos' })).toBeVisible();
+    await page.getByRole('group', { name: 'Movimientos' }).getByRole('option').first().hover();
+    await expect(page.getByRole('complementary').getByRole('group').getByRole('button')).toHaveText(['Editar', 'Duplicar']);
+  }
+  await box(page).fill('recogida de basura del local');
+  const doing = page.getByRole('group', { name: 'Recogida de basura del local' }).getByRole('button');
+  await expect(doing).toHaveText(['Registrar', 'Abrir']);
+  // Su monto cambia cada vez: antes de registrarlo se dice cuánto fue.
+  await doing.first().click();
+  await expect(page).toHaveURL(/\/fijos\/[\w-]+$/);
+  await expect(page.getByRole('button', { name: 'Pagado: Recogida de basura del local' })).toBeVisible();
+  await expect(box(page)).toBeHidden();
+});
+
 test('con teclado: abrir, recorrer, abrir lo marcado y cerrar', async ({ page, colmado: _, mobile }) => {
   test.skip(mobile);
   const from = page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Inicio' });
