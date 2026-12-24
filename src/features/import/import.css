@@ -15,6 +15,9 @@
 .imp-unlock { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s-3); }
 .imp-unlock > .ui-field { flex: 1 1 16rem; min-inline-size: 0; }
 .imp-squares { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
+/* La columna de al lado es estrecha aunque la pantalla no: el botón de un aviso va debajo de lo que dice. */
+.imp-aside .ui-banner:has(> .ui-banner__action) { grid-template-columns: auto 1fr; }
+.imp-aside .ui-banner__action { grid-column: 2; }
 
 .imp-aside, .imp-aside__set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 /* En estrecho va encima de lo dudoso: las cifras y una sola fila de controles. */
