@@ -227,8 +227,7 @@ describe('marcar un fijo que ya existía', () => {
 describe('lo que quizá ya no se usa', () => {
   const seen = async () => {
     await pay('Netflix', ['2026-03-10', '2026-04-10', '2026-05-10', '2026-06-10'], 69_500);
-    const [s] = await subs().suggest(ws);
-    return (await subs().accept(ws, s!.key)).value.scheduleId;
+    return (await make('Netflix', 69_500)).value.scheduleId;
   };
   const one = async (id: Id) => (await subs().overview(ws)).active.find((v) => v.scheduleId === id)!;
 
@@ -243,6 +242,12 @@ describe('lo que quizá ya no se usa', () => {
     await subs().keep(id);
     h.clock.setToday('2026-12-15');
     expect((await one(id)).askUse).toBe(true);
+  });
+  it('decir «sí, la sigo pagando» ya contesta: no se pregunta otra vez enseguida', async () => {
+    await pay('Netflix', ['2026-03-10', '2026-04-10', '2026-05-10', '2026-06-10'], 69_500);
+    const m = await subs().accept(ws, (await subs().suggest(ws))[0]!.key);
+    expect(m.value).toMatchObject({ keptOn: h.clock.today(), askUse: false });
+    expect(await one(m.value.scheduleId)).toMatchObject({ paidMinor: 278_000, askUse: false });
   });
   it('a prueba o en pausa no se pregunta', async () => {
     const id = await seen();

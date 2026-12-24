@@ -224,6 +224,13 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
     return viewOf(ctx.tx, schedule.workspaceId, schedule.id);
   }
 
+  const writeKept = async (ctx: UowCtx, workspaceId: Id, scheduleId: Id, on: IsoDate | null): Promise<void> => {
+    // Solo las que siguen llevándose: una quitada no guarda su respuesta.
+    const marks = await loadMarks(ctx.tx, workspaceId);
+    const rest = Object.entries(await readWsSetting(ctx.tx, workspaceId, 'subscriptions.kept')).filter(([id]) => id !== scheduleId && marks.has(id));
+    await writeWsSetting(ctx, workspaceId, 'subscriptions.kept', Object.fromEntries([...rest, ...(on === null ? [] : [[scheduleId, on] as const])]));
+  };
+
   const dismissed = async (tx: SqlExecutor, workspaceId: Id): Promise<string[]> => {
     const row = await tx.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = ? AND key = 'subscriptions.dismissed'", [workspaceId]);
     return row === undefined ? [] : (JSON.parse(row.value) as string[]);
@@ -256,7 +263,10 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
         const found = (await suggestIn(ctx.tx, workspaceId)).find((s) => s.key === key);
         if (found === undefined) throw new DomainError('not_found', { entity: 'suggestion', key });
         const { kind: _k, toAccountId: _t, debtId: _d, ...draft } = found.draft;
-        return insertNew(ctx, draft);
+        const { scheduleId } = await insertNew(ctx, draft);
+        // Decir que se sigue pagando ya contesta si se usa: no se vuelve a preguntar en un rato.
+        await writeKept(ctx, workspaceId, scheduleId, today());
+        return viewOf(ctx.tx, workspaceId, scheduleId);
       }),
 
     async dismiss(workspaceId, key, on = true) {
@@ -341,10 +351,7 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
       const workspaceId = await workspaceOf(scheduleId);
       await mutate(deps, workspaceId, 'subscriptions.keep', async (ctx) => {
         await markOf(ctx.tx, workspaceId, scheduleId);
-        // Solo las que siguen llevándose: una quitada no guarda su respuesta.
-        const marks = await loadMarks(ctx.tx, workspaceId);
-        const rest = Object.entries(await readWsSetting(ctx.tx, workspaceId, 'subscriptions.kept')).filter(([id]) => id !== scheduleId && marks.has(id));
-        await writeWsSetting(ctx, workspaceId, 'subscriptions.kept', Object.fromEntries([...rest, ...(on === null ? [] : [[scheduleId, on] as const])]));
+        await writeKept(ctx, workspaceId, scheduleId, on);
       });
     },
 

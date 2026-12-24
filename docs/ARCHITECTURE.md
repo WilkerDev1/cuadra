@@ -1562,7 +1562,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
 - `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). `dismiss` recuerda la `key` de lo que se descartó.
 - Cada fijo trae `monthlyMinor` y `yearlyMinor`, y el resumen del mes, `outMinor` y `outYearlyMinor`: lo que pesa, sea cual sea su regla. Quien pinta no multiplica por doce.
-- `subscriptions.keep` guarda en `keptOn` que se miró y se sigue usando; con la fecha de antes, lo deshace. `subscriptions.dismiss(ws, key, false)` vuelve a ofrecer lo descartado.
+- `subscriptions.keep` guarda en `keptOn` que se miró y se sigue usando; con la fecha de antes, lo deshace. `accept` también lo guarda: quien acaba de decir que la paga no necesita otra pregunta. `subscriptions.dismiss(ws, key, false)` vuelve a ofrecer lo descartado.
 - `forecast.get({ trying })` proyecta un fijo cambiado (regla o monto) sin guardarlo, con la misma `patchRule` que usa `update`: lo que se prueba es lo que sale.
 - `forecast.get` da de cada cosa cuánto mueve el saldo (`netMinor`: lo que solo cambia de cuenta, cero) y `crowded`, el día de más adelante en que se junta más de lo que sale: dos cosas o más y al menos un cuarto del tramo.
 - `schedules.settled(ws, { from, to })` es lo ya resuelto, de lo último a lo primero: fechas de fijos, abonos y pagos de tarjeta. Cada cosa de la agenda dice de quién es (`contactId`) o que es de un san.
