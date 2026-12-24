@@ -16,7 +16,8 @@ async function history(panel: Locator): Promise<Locator> {
 
 test('editar, anular y restaurar con historial', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
-  await page.getByRole('main').locator('a[href*="/movimientos/"]').first().click();
+  // Una venta: según el día, lo primero del ejemplo es una transferencia, que no lleva concepto.
+  await page.getByRole('main').locator('a[href*="/movimientos/"]').filter({ hasText: /Ventas? de/ }).first().click();
   await page.waitForURL(/\/movimientos\/[\w-]+$/);
   const txPath = new URL(page.url()).hash.replace(/^#/, '');
 

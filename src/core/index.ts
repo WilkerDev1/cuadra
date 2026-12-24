@@ -638,7 +638,10 @@ export type {
 export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, StatementBalance } from './statements/balance';
 export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
+export { pairGap, type PairGap, type PairProblem } from './statements/pair';
+export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
+export { reviewedLayout } from './statements/reviewed';
 export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';

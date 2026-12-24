@@ -59,7 +59,8 @@ test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', 
 
 test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
-  await rows(page).first().click();
+  // Una venta: según el día, lo primero del ejemplo es una transferencia, y su menú es otro.
+  await rows(page).filter({ hasText: /Ventas? de/ }).first().click();
   await expect(detail(page, mobile)).toBeVisible();
   await expect(detail(page, mobile).getByRole('button', { name: 'Atrás' })).toBeHidden();
   const first = page.url();

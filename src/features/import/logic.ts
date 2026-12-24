@@ -1,6 +1,6 @@
 // Lo que la pantalla de traer calcula sin React: qué es cada columna, lo que se está revisando y las filas por días. Se
 // prueba en logic.test.ts.
-import { decide, startReview, type Cell, type ColumnMapping, type Cuadra, type DateFormat, type Decision, type Direction, type Doubt, type ExpectedMatch, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type RawTable, type Review } from '../../core';
+import { decide, startReview, type Cell, type ColumnMapping, type Cuadra, type DateFormat, type Decision, type Direction, type Doubt, type ExpectedMatch, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type Minor, type RawTable, type Review, type StatementPreview } from '../../core';
 import type { Source } from './source';
 
 // ── Qué es cada columna ─────────────────────────────────────────────────────────────
@@ -232,4 +232,20 @@ export async function linkExpected({ schedules, debts }: Pick<Cuadra, 'schedules
     }
   }
   return failed;
+}
+
+// ── Conciliar ───────────────────────────────────────────────────────────────────────
+
+/**
+ * De lo escrito al empezar a conciliar (cuánto dice el banco y a qué fecha), lo que vale para este archivo. La fecha que
+ * dice el archivo manda; la de su última línea, no: el saldo puede ser de un día posterior. Un saldo de otra fecha no
+ * es el de este archivo, y se vuelve a preguntar.
+ */
+export function saidFor(read: Pick<StatementPreview, 'throughDate' | 'throughDeclared'>, said: { saldo: string | null; fecha: string | null } | null): { closingMinor: Minor | null; throughDate: IsoDate | null } {
+  const date = (said?.fecha ?? null) as IsoDate | null;
+  const sameDay = date === null || read.throughDate === null || (read.throughDeclared ? date === read.throughDate : date >= read.throughDate);
+  return {
+    closingMinor: said?.saldo == null || !sameDay ? null : Number(said.saldo),
+    throughDate: sameDay && !read.throughDeclared ? date : null,
+  };
 }
