@@ -167,3 +167,18 @@ test('un tope: se toca la categoría, se escribe en las teclas y queda en grande
   await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
 });
 
+test('un campo: la pieza lo trae nombrado y, creado, se abre el suyo', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/ajustes/campos`);
+  const main = page.getByRole('main');
+  const more = main.getByRole('region', { name: '¿Qué más quieres apuntar?' });
+  // Lo que el libro ya apunta (quién, cómo se pagó) no se ofrece otra vez.
+  await expect(more.getByRole('button', { name: 'Cómo se pagó', exact: true })).toHaveCount(0);
+  await more.getByRole('button', { name: 'Dónde', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Nuevo campo' });
+  await expect(form.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Dónde');
+  await form.getByRole('button', { name: 'Crear campo' }).click();
+  await page.waitForURL(/\/ajustes\/campos\/[^/]+$/);
+  await expect(main.getByRole('heading', { name: 'Dónde' })).toBeVisible();
+});
+
