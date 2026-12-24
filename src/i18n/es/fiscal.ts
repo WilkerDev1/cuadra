@@ -81,6 +81,7 @@ export default {
   'fiscal.check.withheld_differs': 'La casilla 60 no cuadra con el ITBIS que retuviste',
   'fiscal.check.withheld_rounded': 'Se sumaron {amount} a la casilla {box} para que cuadre con lo retenido',
   'fiscal.check.withheld_reduced': 'Retuviste sobre ITBIS del 16 % y esa casilla calcula con el 18 %: su base es la que da lo retenido, no la de la factura',
+  'fiscal.check.withheld_no_voucher': 'Retuviste ITBIS en una compra sin comprobante y no está en la casilla 60: ponle el comprobante',
   'fiscal.check.withholding_box_missing': 'Falta decir qué servicio fue en una retención',
   'fiscal.check.withheld_by_missing': 'No se sabe quién te retuvo en una venta',
   'fiscal.check.note_date_missing': 'Una nota de crédito no dice de cuándo es la factura que corrige',

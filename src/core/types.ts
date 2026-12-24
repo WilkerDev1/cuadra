@@ -823,6 +823,8 @@ export interface VoucherExtra {
   costReason?: 'exempt' | 'building' | 'other';
   /** Parte del ITBIS sujeta a proporcionalidad. */
   proportionalMinor?: Minor;
+  /** En un papel unido, lo apartado por ser de algo anulado: vuelve al restaurarlo (voucher-store.ts). Solo lo escribe el núcleo. */
+  aside?: Partial<Record<'goodsMinor' | 'servicesMinor' | 'selectiveMinor' | 'otherTaxesMinor' | 'tipMinor' | 'vatToCostMinor' | 'proportionalMinor', Minor>>;
   /** Pago al exterior (609). */
   foreign?: { country: string; serviceDetail: number | null; related: boolean; /** Para el IR-17. Sin ello, sale del detalle del servicio. */ concept?: 'royalties' | 'digital' | 'other'; /** Para el 609. Sin ello, una empresa. */ person?: 'natural' | 'company' };
   /** Lo que no venía en el comprobante y se calculó. Mientras esté, es un borrador por confirmar. */

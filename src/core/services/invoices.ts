@@ -716,7 +716,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
       ctx.touch('debt_entries');
       changes.push({ entityId: i.debtId!, path: `entry:${i.debtEntryId}`, old: 'active', new: 'voided' });
     }
-    if (i.fiscalNumber !== null) await releaseVouchers(ctx, { invoiceId: i.id }, { code: input.code ?? null, reason });
+    if (i.fiscalNumber !== null) changes.push(...(await releaseVouchers(ctx, { invoiceId: i.id }, { code: input.code ?? null, reason })));
     return changes;
   }
 

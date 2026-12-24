@@ -141,12 +141,14 @@ export async function readPending(tx: SqlExecutor, clock: Clock, periods: readon
 export async function readAbroad(tx: SqlExecutor, workspaceIds: readonly Id[], from: string, needed: (workspaceId: Id, month: string) => boolean = () => true): Promise<Map<Id, Set<string>>> {
   const out = new Map<Id, Set<string>>(workspaceIds.map((id) => [id, new Set()]));
   const maybe = await tx.all<{ ws: Id; month: string }>(
-    `SELECT DISTINCT v.workspace_id AS ws, substr(COALESCE(t.date, p.date), 1, 7) AS month
+    // De un abono vale la fecha de su movimiento: si se cambió, la de la línea de la deuda se queda atrás.
+    `SELECT DISTINCT v.workspace_id AS ws, substr(COALESCE(t.date, pt.date, p.date), 1, 7) AS month
      FROM json_each(:ids) j CROSS JOIN vouchers v ON v.workspace_id = j.value JOIN voucher_links l ON l.voucher_id = v.id
        LEFT JOIN transactions t ON t.id = l.transaction_id AND t.status = 'active'
        LEFT JOIN debt_entries e ON e.id = l.debt_entry_id
        LEFT JOIN debt_entries p ON p.debt_id = e.debt_id AND p.kind = 'payment' AND p.voided_at IS NULL
-     WHERE v.side = 'received' AND v.voided_at IS NULL AND substr(v.number, 1, 3) IN ('B17', 'E47') AND substr(COALESCE(t.date, p.date), 1, 7) >= :from`,
+       LEFT JOIN transactions pt ON pt.id = p.transaction_id
+     WHERE v.side = 'received' AND v.voided_at IS NULL AND substr(v.number, 1, 3) IN ('B17', 'E47') AND substr(COALESCE(t.date, pt.date, p.date), 1, 7) >= :from`,
     { ids: JSON.stringify(workspaceIds), from },
   );
   for (const { ws, month } of maybe) if (needed(ws, month) && (await loadFiscalRows(tx, ws, month, null)).foreign.length > 0) out.get(ws)!.add(month);
