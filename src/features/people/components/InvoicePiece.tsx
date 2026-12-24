@@ -15,7 +15,7 @@ import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, Piece, StartLead, TintMark } from '../../../ui';
 import { dueText } from '../logic/people';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
-import { usePaperWords, usePlace } from '../use';
+import { usePlace, useScreenPaperWords } from '../use';
 import { invoicePath } from './InvoiceList';
 import { StateWord } from './StateWord';
 
@@ -33,7 +33,7 @@ export function StartInvoices() {
   const ws = useWorkspaceId();
   const today = useToday();
   const currency = useCurrency();
-  const words = usePaperWords();
+  const words = useScreenPaperWords();
   const { open } = usePlace();
   const sets = useCuadraQuery(queryDefs.invoiceDefaults(ws, { kind: 'invoice', date: today })).data;
   const paper = useMemo(
@@ -71,7 +71,7 @@ export function InvoicePiece({ i, alone }: { i: InvoiceSummary; alone: boolean }
   const today = useToday();
   const money = useMoneyFormat();
   const currency = useCurrency();
-  const words = usePaperWords();
+  const words = useScreenPaperWords();
   const { go, open } = usePlace();
   const doc = useCuadraQuery({ ...queryDefs.invoiceDocument(ws, i.id), enabled: alone }).data;
   const paper = useMemo(() => (doc === undefined ? null : invoicePaper(doc, words)), [doc, words]);

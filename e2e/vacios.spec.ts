@@ -13,6 +13,17 @@ async function fresh(page: Page): Promise<string> {
   return wsFromUrl(page);
 }
 
+/** Un gasto de 350.00. */
+async function spend(page: Page, ws: string, mobile: boolean, what: string): Promise<void> {
+  await go(page, `/e/${ws}/nuevo?tipo=salida`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  if (mobile) await keypad(page, '350');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
+  await concept(form).fill(what);
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
+  await expect(form).toBeHidden();
+}
+
 test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en grande', async ({ page, mobile }) => {
   const ws = await fresh(page);
   await go(page, `/e/${ws}/por-venir/fijos`);
@@ -206,6 +217,20 @@ test('Presupuesto: a cualquier categoría se le pone tope, no solo a las que cab
   await expect.poll(() => tiles.count()).toBeGreaterThan(12);
 });
 
+test('Presupuesto: lo gastado sin categoría también sale en la hoja, y lleva a sus movimientos', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  // Un concepto que no dice de qué categoría es.
+  await spend(page, ws, mobile, 'Cosas sueltas');
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  const row = main.getByRole('listitem').filter({ hasText: 'Sin categoría' });
+  await expect(row).toContainText('350.00');
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos\\?`));
+  await expect(main.getByText('Cosas sueltas').first()).toBeVisible();
+});
+
 test('«Quién», creado desde su pieza, es el campo de Personas', async ({ page, mobile }) => {
   await fresh(page);
   await go(page, '/bienvenida/plantillas');
@@ -277,13 +302,7 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   await expect(main.getByRole('link', { name: 'Traer del banco' })).toBeVisible();
   await main.getByRole('link', { name: 'Anotar algo' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
-  await go(page, `/e/${ws}/nuevo?tipo=salida`);
-  const form = sheet(page, mobile, 'Nuevo movimiento');
-  if (mobile) await keypad(page, '350');
-  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await concept(form).fill('Gasolina');
-  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
-  await expect(form).toBeHidden();
+  await spend(page, ws, mobile, 'Gasolina');
   await go(page, `/e/${ws}/resumen`);
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
   await expect(main.getByRole('link', { name: /Gasolina/ })).toContainText('350.00');
