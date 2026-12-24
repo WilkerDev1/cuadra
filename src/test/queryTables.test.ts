@@ -303,6 +303,7 @@ function casesFor(): Cases {
       debt: each((w) => w.debts.map((id) => queryDefs.debt(w.id, id))),
       debtTotals: each((w) => queryDefs.debtTotals(w.id)),
       invoices: each((w) => [queryDefs.invoices(w.id), queryDefs.invoices(w.id, { text: 'a', limit: 5 })]),
+      invoiceOutlook: each((w) => [queryDefs.invoiceOutlook(w.id), queryDefs.invoiceOutlook(w.id, w.contacts[0] === undefined ? {} : { contactId: w.contacts[0] })]),
       invoice: each((w) => w.invoices.map((id) => queryDefs.invoice(w.id, id))),
       invoiceDocument: each((w) => w.invoices.map((id) => queryDefs.invoiceDocument(w.id, id))),
       invoiceDefaults: each((w) => (['invoice', 'quote', 'credit_note'] as const).map((kind) => queryDefs.invoiceDefaults(w.id, { kind, date: TODAY, contactId: w.contacts[0] ?? null }))),

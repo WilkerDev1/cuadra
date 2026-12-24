@@ -308,6 +308,7 @@ export const queryDefs = {
   debt: (ws: Id, id: Id) => def(['debts.get', ws, id], PEOPLE_TABLES, (c) => c.debts.get(id)),
   debtTotals: (ws: Id) => def(['debts.totals', ws], PEOPLE_TABLES, (c) => c.debts.totals(ws)),
   invoices: (ws: Id, filter: NonNullable<Parameters<Cuadra['invoices']['list']>[1]> = {}) => def(['invoices.list', ws, filter], PEOPLE_TABLES, (c) => c.invoices.list(ws, filter)),
+  invoiceOutlook: (ws: Id, opts: { contactId?: Id } = {}) => def(['invoices.outlook', ws, opts], PEOPLE_TABLES, (c) => c.invoices.outlook(ws, opts)),
   invoice: (ws: Id, id: Id) => def(['invoices.get', ws, id], PEOPLE_TABLES, (c) => c.invoices.get(id)),
   /** El papel: con qué se pinta, se imprime y se hace el PDF. */
   invoiceDocument: (ws: Id, id: Id) => def(['invoices.document', ws, id], PEOPLE_TABLES, (c) => c.invoices.document(id)),
