@@ -16,7 +16,7 @@ export function useDocumentTitle(title: string | null): void {
 /** La última página que se vio, del marco que sea: así se distingue abrir la app de cambiar de marco. */
 let seen: string | null = null;
 
-function focusTitle(main: HTMLElement): void {
+export function focusTitle(main: HTMLElement): void {
   const target = main.querySelector<HTMLElement>('h1') ?? main;
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
   target.focus({ preventScroll: true });

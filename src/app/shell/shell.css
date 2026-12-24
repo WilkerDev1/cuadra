@@ -309,13 +309,14 @@
 .shell-create {
   position: fixed; z-index: var(--z-fab); inset: auto calc(var(--content-end, 0px) + var(--gutter)) var(--s-6) auto;
   view-transition-name: cuadra-create;
-  transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast) allow-discrete;
+  transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast);
 }
 .shell-create:empty { display: none; }
 .shell-main:has(> .shell-create:not(:empty)) { padding-block-end: 7rem; }
 .shell:has(.shell-create:not(:empty)) { --toast-bottom: 4.5rem; }
 /* Se aparta mientras hay filas marcadas o un formulario abierto al lado */
-.shell:has(.ui-selbar, .inspector form) .shell-create { scale: 0.6; opacity: 0; visibility: hidden; }
+/* `visibility` solo tarda al irse: al volver tiene que aceptar el foco en ese mismo instante. */
+.shell:has(.ui-selbar, .inspector form) .shell-create { scale: 0.6; opacity: 0; visibility: hidden; transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast); }
 
 /* Pantallas bajas: sin aire entre bloques; si aun así no cabe, se desplazan solo los destinos */
 @media (height < 50rem) {
@@ -470,6 +471,6 @@ dialog[open]:has(.ui-sheet__slot:not(:empty)) .ui-toasts { inset-block-start: ca
 }
 
 /* Con filas marcadas, su barra ocupa el sitio de «Anotar». */
-.anotar--float { transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast) allow-discrete; }
-.shell:has(.ui-selbar) .anotar--float { scale: 0.6; opacity: 0; visibility: hidden; }
+.anotar--float { transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast); }
+.shell:has(.ui-selbar) .anotar--float { scale: 0.6; opacity: 0; visibility: hidden; transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast); }
 .shell:has(.ui-selbar) .shell-main { padding-block-end: calc(var(--nav-h) + 8rem + env(safe-area-inset-bottom)); }
