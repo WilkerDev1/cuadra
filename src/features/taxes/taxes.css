@@ -181,45 +181,45 @@
 
 /* Casillas: número, nombre, lo que va escrito y copiar. La última columna mide lo que el botón, lo tenga o no: las
    cifras quedan en una sola línea, se escriban o las calcule el formulario. */
+.tx-how { font: var(--type-body-md); font-weight: var(--w-medium); text-wrap: pretty; }
 .tx-boxpart { display: grid; gap: var(--s-1); }
 .tx-boxpart h3 { font: var(--type-title-sm); color: var(--c-on-surface-variant); }
 .tx-boxes { display: grid; margin: 0; padding: 0; list-style: none; }
 .tx-boxes li { display: flex; align-items: center; gap: var(--s-2) var(--s-3); min-block-size: var(--touch); border-block-end: var(--bw) solid var(--c-outline-variant); }
 .tx-boxes li:last-child { border-block-end: 0; }
-.tx-boxes li.tx-box { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto var(--touch); }
-.tx-box__n { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
-.tx-box__what { display: grid; justify-items: start; min-inline-size: 0; }
-.tx-box__name { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--s-1); min-block-size: var(--touch); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.tx-boxes li.tx-box { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto var(--touch); row-gap: 0; align-content: center; }
+.tx-box > .tx-box__n { grid-area: 1 / 1; font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.tx-box__name { flex: 1; min-inline-size: 0; display: block; align-content: center; min-block-size: var(--touch); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.tx-box > .tx-box__name { grid-area: 1 / 2; }
+.tx-box__end { white-space: nowrap; }
 a.tx-box__name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-.tx-box__name svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); color: var(--c-on-surface-variant); }
-.tx-box__meta { margin-block-start: calc(var(--s-2) * -1); padding-block-end: var(--s-2); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.tx-box__name svg { display: inline-block; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-inline-start: var(--s-1); vertical-align: text-bottom; color: var(--c-on-surface-variant); }
+.tx-box > .tx-box__meta { grid-area: 2 / 2; margin-block-start: calc(var(--s-2) * -1); padding-block-end: var(--s-2); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .tx-boxes li[data-total] { font: var(--type-title-md); }
-.tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-column: 3; justify-self: end; }
+.tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-area: 1 / 3; justify-self: end; }
 /* Lo que se escribe pesa; lo que calcula el formulario está para comprobar. */
-.tx-box:is([data-filled='hand']) :is(.ui-amount, .tx-box__percent) { font: var(--type-title-md); }
-.tx-box:not([data-filled='hand']) .ui-amount { color: var(--c-on-surface-variant); }
-.tx-box > .tx-copy { grid-column: 4; }
+.tx-box[data-filled='hand'] :is(.ui-amount, .tx-box__percent) { font: var(--type-title-md); }
+.tx-box:not([data-filled='hand']) .ui-amount { color: var(--c-on-surface-variant); font-weight: var(--w-regular); }
+.tx-box > .tx-copy { grid-area: 1 / 4; }
 /* Las columnas del pagado van una debajo de otra, nunca en una tabla que haya que arrastrar. */
-.tx-boxes li.tx-box:has(.tx-cols) { align-items: start; row-gap: 0; }
-.tx-box:has(.tx-cols) > :is(.tx-box__n) { padding-block-start: var(--s-3); }
-.tx-box:has(.tx-cols) > .tx-box__what { grid-column: 2 / -1; }
-.tx-cols { grid-column: 2 / -1; display: grid; margin: 0; padding: 0; list-style: none; }
+.tx-box:has(.tx-cols) > .tx-box__name { grid-column: 2 / -1; min-block-size: 2rem; }
+.tx-cols { grid-area: 2 / 2 / auto / -1; display: grid; margin: 0; padding: 0; list-style: none; }
 .tx-boxes .tx-cols li { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--touch); border-block-end: 0; color: var(--c-on-surface-variant); }
-.tx-cols li > .ui-amount { grid-column: 2; color: var(--c-on-surface); }
-.tx-box:not([data-filled='hand']) .tx-cols .ui-amount { color: var(--c-on-surface-variant); }
+.tx-cols li > .ui-amount { grid-column: 2; }
+.tx-box[data-filled='hand'] .tx-cols .ui-amount { color: var(--c-on-surface); }
 .tx-cols li > .tx-copy { grid-column: 3; }
 /* En estrecho, la cifra baja debajo de su nombre: los nombres de la DGII son largos y no se cortan. */
 @container page (width < 37.5rem) {
-  .tx-boxes li.tx-box { grid-template-columns: 2.25rem minmax(0, 1fr) var(--touch); column-gap: var(--s-2); padding-block: var(--s-1); }
-  .tx-box > .tx-box__n { grid-row: 1; align-self: start; padding-block-start: var(--s-3); }
-  .tx-box > .tx-box__what { grid-column: 2; }
-  .tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-column: 2; grid-row: 2; justify-self: start; padding-block-end: var(--s-2); }
-  .tx-box > .tx-copy { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
-  .tx-box:has(.tx-cols) > .tx-box__what { grid-column: 2 / -1; }
+  .tx-boxes li.tx-box { grid-template-columns: 2.25rem minmax(0, 1fr) var(--touch); column-gap: var(--s-2); padding-block: var(--s-2); }
+  .tx-box > .tx-box__n { align-self: start; line-height: 1.5rem; }
+  .tx-box > .tx-box__name { min-block-size: 1.5rem; }
+  .tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-area: 2 / 2; justify-self: start; }
+  .tx-box > .tx-box__meta { grid-area: 3 / 2; margin: 0; padding: 0; }
+  .tx-box > .tx-copy { grid-area: 1 / 3 / span 3; align-self: center; }
   .tx-boxes .tx-cols li { grid-template-columns: minmax(0, 1fr) var(--touch); gap: 0 var(--s-2); }
-  .tx-cols li > span:first-child { grid-column: 1; grid-row: 1; align-self: end; font: var(--type-body-sm); }
-  .tx-cols li > .ui-amount { grid-column: 1; grid-row: 2; justify-self: start; align-self: start; }
-  .tx-cols li > .tx-copy { grid-column: 2; grid-row: 1 / span 2; }
+  .tx-cols li > span:first-child { grid-area: 1 / 1; align-self: end; font: var(--type-body-sm); }
+  .tx-cols li > .ui-amount { grid-area: 2 / 1; justify-self: start; align-self: start; }
+  .tx-cols li > .tx-copy { grid-area: 1 / 2 / span 2; }
 }
 .tx-copy { flex: none; }
 .tx-copy[data-done] { color: var(--c-in); }
@@ -233,9 +233,10 @@ a.tx-box__name:hover { text-decoration: underline; text-underline-offset: 0.2em;
 .tx-outlook ul { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
 .tx-outlook li { padding: var(--s-1) var(--s-3); border-radius: var(--shape-sm); background: var(--c-surface-container-lowest); color: var(--c-on-surface); font: var(--type-label-lg); }
 .tx-outlook .tx-note { color: inherit; }
-.tx-pick .ajrow__text { flex: 1 1 0; }
-.tx-pick .ajrow__control { flex: 0 1 12.5rem; }
-.tx-pick .ajrow__control > * { inline-size: 100%; min-inline-size: 0; }
+.tx-long { flex-wrap: wrap; }
+.tx-long .ajrow__text { flex: 999 1 9rem; }
+.tx-long .ajrow__control { flex: 1 1 12.5rem; }
+.tx-long .ajrow__control > * { inline-size: 100%; min-inline-size: 0; }
 .tx-propose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-title-md); }
 .tx-propose p { flex: 1 1 14rem; }
 .tx-type .ajrow__text { flex: 1 1 0; }
@@ -274,12 +275,15 @@ a.tx-box__name:hover { text-decoration: underline; text-underline-offset: 0.2em;
   .tx-withheld { grid-template-columns: minmax(0, 1fr); }
   .tx-sum .ui-amount { flex-wrap: wrap; overflow-wrap: anywhere; }
   .tx-doc :is(h2, h3, p) { overflow-wrap: anywhere; }
-  .tx-boxes li.tx-box { grid-template-columns: minmax(0, 1fr) var(--touch); }
-  .tx-box > .tx-box__n { grid-column: 1 / -1; padding-block-start: var(--s-2); }
-  .tx-box > .tx-box__what, .tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-column: 1; grid-row: auto; }
-  .tx-box > .tx-copy { grid-column: 2; grid-row: auto; }
-  .tx-box > .ui-amount { flex-wrap: wrap; overflow-wrap: anywhere; }
-  .tx-cols, .tx-box:has(.tx-cols) > .tx-box__what { grid-column: 1 / -1; }
+  /* La cifra necesita el ancho entero: copiar baja a su propia línea y no la pisa. */
+  .tx-boxes li.tx-box, .tx-boxes .tx-cols li { grid-template-columns: minmax(0, 1fr); }
+  .tx-box > .tx-box__n { grid-area: 1 / 1; }
+  .tx-box > .tx-box__name { grid-area: 2 / 1; }
+  .tx-box > .ui-amount, .tx-box > .tx-box__percent { grid-area: 3 / 1; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .tx-box > .tx-copy { grid-area: 4 / 1; justify-self: start; }
+  .tx-box > .tx-box__meta { grid-area: 5 / 1; }
+  .tx-cols { grid-area: 3 / 1; }
+  .tx-cols li > .tx-copy { grid-area: 3 / 1; justify-self: start; }
   .tx-alldone { flex-wrap: wrap; }
   .tx-alldone strong { min-inline-size: 0; overflow-wrap: anywhere; }
 }

@@ -228,7 +228,7 @@ export type Filled = 'hand' | 'form' | 'sent';
 
 /** Del instructivo y la hoja de la DGII (docs/FISCAL.md). Lo que no está aquí lo calcula el formulario. */
 const TYPED: ReadonlySet<string> = new Set([
-  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32, 43, 45, 46, 47, 49, 50, 51, 53, 54].map((n) => `A${n}`),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 43, 45, 46, 47, 49, 50, 51, 53, 54].map((n) => `A${n}`),
   ...[2, 3, 4, 5, 8, 11, 12, 13, 14, 15, 28, 29, 31, 32, 37, 39, 40, 42, 43, 44, 45, 47, 48, 61, 66].map(String),
 ]);
 export function it1Filled(box: string, sent607: boolean): Filled {

@@ -150,7 +150,8 @@ describe('qué casilla se escribe a mano y cuál la calcula el formulario (docs/
   const written = (boxes: string[], from607 = false) => boxes.filter((b) => it1Filled(b, from607) === 'hand');
 
   it('en el Anexo A, los totales y lo que sale de otras no se escriben', () => {
-    expect(written(['A1', 'A9', 'A10', 'A11', 'A12', 'A18', 'A19', 'A20', 'A25', 'A26', 'A27', 'A32', 'A33', 'A43', 'A44'])).toEqual(['A1', 'A9', 'A10', 'A12', 'A18', 'A20', 'A25', 'A27', 'A32', 'A43']);
+    // La A32, ITBIS percibido, no está habilitada: como la 59.
+    expect(written(['A1', 'A9', 'A10', 'A11', 'A12', 'A18', 'A19', 'A20', 'A25', 'A26', 'A27', 'A31', 'A32', 'A33', 'A43', 'A44'])).toEqual(['A1', 'A9', 'A10', 'A12', 'A18', 'A20', 'A25', 'A27', 'A31', 'A43']);
     expect(written(['A45', 'A46', 'A47', 'A48', 'A49', 'A50', 'A51', 'A52', 'A53', 'A54', 'A55', 'A56'])).toEqual(['A45', 'A46', 'A47', 'A49', 'A50', 'A51', 'A53', 'A54']);
   });
   it('en el IT-1, lo cobrado, lo deducible y lo retenido lo saca el formulario', () => {

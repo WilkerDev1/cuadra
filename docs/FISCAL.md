@@ -87,8 +87,8 @@ La pantalla enseña en cada casilla lo que va escrito en ella y solo pone botón
 
 | Dónde | Se escriben | Las calcula el formulario |
 | --- | --- | --- |
-| Anexo A del IT-1 | A1 a A10 (cantidad y monto), A12 a A18, A20 a A25, A27 a A32, A43, y en cada columna (compras locales, servicios, importaciones) A45 a A47, A49 a A51 y A53; A54 | A11, A19, A26, A33, A48, A52, A55, A56 |
-| IT-1 | 2 a 5, 8, 11 a 15, 28, 29, 31, 32, 37, 39, 40, 42 a 45, 47, 48, 61, 66 | El resto: 1, 6 y 7 (salen del anexo), 9, 10, 16 a 27, 30, 33, 34, 38, 41, 46, 49 a 58, 60, 62, 63, 67 y 68. En 35, 36, 64 y 65 se escribe el porcentaje y sale el monto. La 59 no está habilitada |
+| Anexo A del IT-1 | A1 a A10 (cantidad y monto), A12 a A18, A20 a A25, A27 a A31, A43, y en cada columna (compras locales, servicios, importaciones) A45 a A47, A49 a A51 y A53; A54 | A11, A19, A26, A33, A48, A52, A55, A56 |
+| IT-1 | 2 a 5, 8, 11 a 15, 28, 29, 31, 32, 37, 39, 40, 42 a 45, 47, 48, 61, 66 | El resto: 1, 6 y 7 (salen del anexo), 9, 10, 16 a 27, 30, 33, 34, 38, 41, 46, 49 a 58, 60, 62, 63, 67 y 68. En 35, 36, 64 y 65 se escribe el porcentaje y sale el monto. La 59 y la A32 (ITBIS percibido) no están habilitadas |
 | IR-17 | El monto imponible de las casillas 1 a 24; compensable, pagado a cuenta, saldo anterior, recargo e interés (30, 31, 32, 35 y 36) | El impuesto de cada concepto, convenios (del anexo), retribuciones complementarias (del anexo IR-9) y los totales |
 
 - **A1 a A8.** La Oficina Virtual las llena con el 607, salvo en el RST, con el libro de ventas de una solución fiscal o con e-CF. Cuadra no las pide a quien factura en papel. Con facturación electrónica, mixta o sin contestar, se escriben.

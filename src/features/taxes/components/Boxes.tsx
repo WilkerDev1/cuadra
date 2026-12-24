@@ -36,7 +36,7 @@ export function Boxes({ form, m }: { form: 'it1' | 'ir17'; m: FiscalMonth }) {
       {empty ? (
         form === 'ir17' ? <p className="tx-doc__none">{t('taxes.none.ir17', { month: words.month(m.month) })}</p> : null
       ) : (
-        <p className="tx-note">{t(`taxes.boxes.how.${form}`)}</p>
+        <p className="tx-how">{t(`taxes.boxes.how.${form}`)}</p>
       )}
       {parts.map((p) => <It1Part key={p.id} part={p} m={m} />)}
       {form === 'ir17' && sheet != null && ir17.length > 0 ? <Ir17Boxes sheet={sheet} rows={ir17} month={m.month} /> : null}
@@ -63,20 +63,22 @@ function Box({ n, name, to, value, filled, copy, copyName, meta, total = false, 
   children?: ReactNode;
 }) {
   const t = useT();
+  // La flecha va pegada a la última palabra: sola en su línea no dice nada.
+  const cut = name.lastIndexOf(' ') + 1;
   return (
     <li className="tx-box" data-filled={filled} data-total={total || undefined}>
       <span className="tx-box__n num">{n}</span>
-      <div className="tx-box__what">
-        {to === null ? (
-          <span className="tx-box__name">{name}</span>
-        ) : (
-          <Link className="tx-box__name" to={to} viewTransition>
-            {name}
+      {to === null ? (
+        <span className="tx-box__name">{name}</span>
+      ) : (
+        <Link className="tx-box__name" to={to} viewTransition>
+          {name.slice(0, cut)}
+          <span className="tx-box__end">
+            {name.slice(cut)}
             <ChevronRight aria-hidden="true" />
-          </Link>
-        )}
-        {meta == null ? null : <span className="tx-box__meta num">{meta}</span>}
-      </div>
+          </span>
+        </Link>
+      )}
       {children ?? (
         <>
           {value}
@@ -84,6 +86,7 @@ function Box({ n, name, to, value, filled, copy, copyName, meta, total = false, 
           {filled === 'hand' ? null : <span className="visually-hidden">{t('taxes.boxes.computed')}</span>}
         </>
       )}
+      {meta == null ? null : <span className="tx-box__meta num">{meta}</span>}
     </li>
   );
 }
@@ -102,14 +105,17 @@ function It1Part({ part, m }: { part: SheetPart; m: FiscalMonth }) {
   const all = [...m.vat.sheet.annex, ...m.vat.sheet.boxes];
   const sent607 = from607(m.profile);
   const href = (box: string) => taxHref(ws, `detras/${box === '29' ? 'saldo' : `it1-${box}`}`, m.month);
+  const words = useTaxWords();
+  // Los centavos sumados a una base se dicen en su casilla: no hay nada que hacer con ellos.
+  const rounded = new Map(m.vat.sheet.checks.flatMap((c) => (c.code === 'withheld_rounded' ? [[c.box, c.addedMinor] as const] : [])));
   const rows = part.rows.map((b) => ({ b, filled: it1Filled(b.box, sent607) }));
   const sent = rows.some((r) => r.filled === 'sent');
   const line = ({ b, filled }: { b: PartRow; filled: Filled }) => {
     const name = nameOf('it1', b, all);
     const count = filled === 'hand' && b.amountMinor !== 0 ? it1Count(b) : null;
-    return (
-      <Box key={b.box} n={b.box} name={name} to={b.amountMinor === 0 ? null : href(b.box)} value={amount(b.amountMinor)} filled={filled} copy={copyOf(filled, b.amountMinor)} meta={count === null ? null : t('taxes.boxes.count', { n: count })} total={b.box === '68'} />
-    );
+    const added = rounded.get(b.box);
+    const meta = added !== undefined ? t('taxes.boxes.rounded', { amount: words.money(added) }) : count === null ? null : t('taxes.boxes.count', { n: count });
+    return <Box key={b.box} n={b.box} name={name} to={b.amountMinor === 0 ? null : href(b.box)} value={amount(b.amountMinor)} filled={filled} copy={copyOf(filled, b.amountMinor)} meta={meta} total={b.box === '68'} />;
   };
   return (
     <section className="tx-boxpart">
@@ -187,7 +193,7 @@ function Ir17Boxes({ sheet, rows, month }: { sheet: Ir17Sheet; rows: readonly Ir
         const name = nameOf('ir17', b, sheet.boxes);
         // En un concepto se escribe el monto imponible; el impuesto que sale, al lado, para comprobarlo.
         const minor = line?.baseMinor ?? b.amountMinor;
-        const meta = line === null ? null : line.rateBp === null ? t('taxes.ir17.withheldOn', { amount: words.money(line.withheldMinor) }) : t('taxes.ir17.taxOn', { amount: words.money(line.taxMinor) });
+        const meta = line === null ? null : line.rateBp === null ? t('taxes.ir17.withheldOn', { amount: words.money(line.withheldMinor) }) : t('taxes.ir17.baseNote', { amount: words.money(line.taxMinor) });
         return (
           <Box key={b.box} n={b.box} name={name} to={minor === 0 && b.amountMinor === 0 ? null : taxHref(ws, `detras/ir17-${b.box}`, month)} value={amount(minor)} filled={filled} copy={copyOf(filled, minor)} meta={meta} {...(line === null ? {} : { copyName: t('taxes.box.base', { name }) })} />
         );
@@ -196,20 +202,14 @@ function Ir17Boxes({ sheet, rows, month }: { sheet: Ir17Sheet; rows: readonly Ir
   );
 }
 
-/** Lo que la hoja no ve claro, cada cosa una vez. Los centavos sumados solo se cuentan: no hay nada que hacer. */
+/** Lo que la hoja no ve claro, cada cosa una vez. */
 function Checks({ m }: { m: FiscalMonth }) {
   const t = useT();
-  const words = useTaxWords();
-  const seen = new Map(m.vat.sheet.checks.map((c) => [c.code, c]));
+  const seen = new Set(m.vat.sheet.checks.map((c) => c.code));
+  seen.delete('withheld_rounded');
   // Sin casilla para una retención, la 60 no cuadra por eso: se dice solo la causa.
   if (seen.has('withholding_box_missing')) seen.delete('withheld_differs');
-  return [...seen.values()].map((c) =>
-    c.code === 'withheld_rounded' ? (
-      <p key={c.code} className="tx-note">{t('fiscal.check.withheld_rounded', { amount: words.money(c.addedMinor), box: c.box })}</p>
-    ) : (
-      <Banner key={c.code} tone="warn">{t(`fiscal.check.${c.code}`)}</Banner>
-    ),
-  );
+  return [...seen].map((code) => <Banner key={code} tone="warn">{t(`fiscal.check.${code}`)}</Banner>);
 }
 
 /** Por qué el ITBIS de aquí no es el que dicen los libros por fecha. */

@@ -26,6 +26,8 @@ interface Row {
   meta: string;
   /** null: de ese comprobante no se sabe cuánto va en la casilla. */
   minor: Minor | null;
+  /** Bajo la cifra, donde no la corta una segunda línea larga. */
+  note?: string;
 }
 
 export function Component() {
@@ -82,7 +84,7 @@ function Box({ form, box, list, m, docs, measure, line, card = false }: { form: 
     const title = who === '' ? d.description : who;
     // El monto imponible de cada uno, cuando la tasa lo confirma: un pago a medias no lleva el del comprobante entero.
     const base = line?.rateBp != null && Math.abs(Math.round((d.baseMinor * line.rateBp) / 10_000) - d.isrWithheldMinor) <= 1 ? t('taxes.behind.on', { amount: words.money(d.baseMinor) }) : null;
-    return { key: d.id, to: { movement: d.ref }, title, meta: dots([who === '' ? null : without(d.description, who), d.number, words.date(d.date), base]), minor: signed(d, measure) };
+    return { key: d.id, to: { movement: d.ref }, title, meta: dots([who === '' ? null : without(d.description, who), d.number, words.date(d.date)]), minor: signed(d, measure), ...(base === null ? {} : { note: base }) };
   });
   if (card && m.cardWithheldMinor !== null && m.cardWithheldMinor !== 0) rows.push({ key: 'card', to: { path: taxHref(ws, 'tarjeta', m.month) }, title: t('taxes.card.title'), meta: t('taxes.card.noted'), minor: m.cardWithheldMinor });
   // La hoja calcula sobre el total y cada comprobante por su lado: lo que sobra o falta, en su línea.
@@ -91,7 +93,7 @@ function Box({ form, box, list, m, docs, measure, line, card = false }: { form: 
   // En una columna del pagado puede ir solo parte del ITBIS de un comprobante (al costo, en proporcionalidad): entonces
   // no se le pone cifra a cada uno, que no sumarían la casilla.
   const split = form === 'it1' && isPaidBox(box.box) && rounding !== off;
-  const listed = split ? rows.map((r): Row => ({ ...r, meta: dots([r.meta, t('taxes.behind.vat', { amount: words.money(r.minor ?? 0) })]), minor: null })) : rows;
+  const listed = split ? rows.map((r): Row => ({ ...r, note: t('taxes.behind.vat', { amount: words.money(r.minor ?? 0) }), minor: null })) : rows;
   const isBase = line !== undefined;
   return (
     <div className="tx-behind">
@@ -138,7 +140,7 @@ function Rows({ rows, label, rounding = 0, heading = false }: { rows: readonly R
       <List label={label}>
         {rows.slice(0, shown).map((r) => {
           const to = 'path' in r.to ? r.to.path : hrefFor(r.to.movement, ws);
-          return <ListItem key={r.key} className="tx-row" title={r.title} meta={r.meta} {...(r.minor === null ? {} : { trailing: <AmountText minor={r.minor} currency={currency} neutral /> })} href={hrefOf(to)} onOpen={() => go(to)} />;
+          return <ListItem key={r.key} className="tx-row" title={r.title} meta={r.meta} {...(r.minor === null ? {} : { trailing: <AmountText minor={r.minor} currency={currency} neutral /> })} {...(r.note === undefined ? {} : { trailingMeta: r.note })} href={hrefOf(to)} onOpen={() => go(to)} />;
         })}
         {rounding === 0 || rows.length > shown ? null : <ListItem className="tx-row" title={t('fiscal.bridge.rounding')} trailing={<AmountText minor={rounding} currency={currency} neutral notation="sign" />} />}
       </List>
