@@ -1,11 +1,13 @@
 // Ficha de una tarjeta: el corte que hay que pagar y hasta cuándo. Pagarla es una transferencia con ese monto ya puesto.
 import { CalendarClock } from 'lucide-react';
+import { dueText } from '../../../app/data/dueText';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { payCardPath } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { Money, type Id } from '../../../core';
+import type { Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, cx } from '../../../ui';
@@ -28,12 +30,12 @@ export function CardBill({ accountId }: { accountId: Id }) {
       </Button>
     );
   const owes = bill.leftMinor > 0;
-  const pay = `/e/${ws}/transferencia?hacia=${accountId}&monto=${Money.toDecimalString(bill.leftMinor, currency.minorDigits)}`;
+  const pay = payCardPath(ws, accountId, bill.leftMinor, currency.minorDigits);
   return (
     <section className="card-bill" aria-label={t('accounts.card.title')}>
       <div className="card-bill__main">
         <p className={cx('card-bill__when', bill.state === 'late' && 'is-late')}>
-          {t(owes ? (bill.state === 'late' ? 'accounts.card.late' : 'accounts.card.open') : bill.state === 'none' ? 'accounts.card.none' : 'accounts.card.paid', { date: formatShortDate(bill.dueOn, today) })}
+          {owes ? dueText(bill.dueOn, today, t) : t(bill.state === 'none' ? 'accounts.card.none' : 'accounts.card.paid')}
         </p>
         {owes ? <AmountText minor={bill.leftMinor} currency={currency} size="m" neutral /> : null}
         <p className="card-bill__meta">

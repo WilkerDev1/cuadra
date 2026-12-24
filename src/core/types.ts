@@ -362,6 +362,8 @@ export interface AuditEntry {
   message: string;
   params: Record<string, unknown> | null;
   changes: Array<{ entityId: Id | null; path: string; old: unknown; new: unknown }>;
+  /** Solo en el historial general: otra acción ya la deshizo, entera o en parte. */
+  reverted?: 'all' | 'part';
 }
 
 // ── Consultas e informes (3.5): formas de resultado ──────────────────────────────────

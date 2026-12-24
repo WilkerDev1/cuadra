@@ -7,7 +7,7 @@ import { readBreakdown, resolveTaxes, sameTaxes, taxInForce } from '../tax-math'
 import type { Id, Mutation, TaxAmount } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { loadByIds, recordBulk, selectUnits, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
+import { leftBy, loadByIds, recordBulk, revertedOf, selectUnits, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { loadWorkspaceContext, type WorkspaceContext } from './validation';
 
@@ -142,7 +142,9 @@ export async function revertTaxes(deps: CoreDeps, workspaceId: Id, actionId: Id)
     );
     const old = new Map<Id, Map<Id, TaxAmount | null>>();
     const later = new Set<Id>();
+    const gone = await revertedOf(ctx.tx, workspaceId, actionId);
     for (const l of lines) {
+      if (gone.has(l.entity_id)) continue;
       const mine = old.get(l.entity_id) ?? new Map<Id, TaxAmount | null>();
       old.set(l.entity_id, mine);
       const taxId = l.path.slice('tax:'.length);
@@ -159,7 +161,7 @@ export async function revertTaxes(deps: CoreDeps, workspaceId: Id, actionId: Id)
     );
     if (plan.result.changed === 0) return plan.result;
     const changes = await writeTaxes(ctx, plan);
-    await recordBulk(ctx, workspaceId, { action: 'edit', message: MESSAGE.revert, result: plan.result, params: { op: 'taxes', reverts: actionId }, changes });
+    await recordBulk(ctx, workspaceId, { action: 'edit', message: MESSAGE.revert, result: plan.result, params: { op: 'taxes', reverts: actionId, ...leftBy(plan.result) }, changes });
     return plan.result;
   });
 }

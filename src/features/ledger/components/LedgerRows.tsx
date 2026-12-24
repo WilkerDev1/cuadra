@@ -5,13 +5,13 @@ import type { Id, TransactionRow } from '../../../core';
 import { hrefOf } from '../../../app/registry/links';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
+import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import { useT } from '../../../i18n';
+import { formatDayTitle } from '../../../i18n/format';
 import { AmountText, IconButton, ListItem, MovementRow, cx } from '../../../ui';
 import { placeOf, type DayItem, type RowItem } from '../logic/days';
-import { dayHeader } from './format';
 import type { LedgerListProps } from './LedgerView';
 import { categoryOf, useRowActions, useRowText } from './rowParts';
-import { useTokenPx, useVirtualLedger } from './useVirtualLedger';
 
 export function DayTotal({ day, currency }: { day: DayItem; currency: LedgerListProps['ctx']['currency'] }) {
   // Un día con solo transferencias o saldos iniciales no tiene neto que mostrar.
@@ -41,7 +41,7 @@ export function LedgerRows({ items, ctx, entering, selection, keys, openParts, o
   const ws = useWorkspaceId();
   const today = useToday();
   const px = useTokenPx({ row: 'var(--row-h)', day: 'var(--ctl-h)', above: 'var(--sticky-top)' });
-  const { v, virtual, margin, active } = useVirtualLedger(items, { ref: keys.ref, ...px, onEnd });
+  const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd });
   keys.scrollTo.current = (i) => v.scrollToIndex(i);
   const text = useRowText();
   const actions = useRowActions(onVoid);
@@ -57,7 +57,7 @@ export function LedgerRows({ items, ctx, entering, selection, keys, openParts, o
         if (item.type === 'day')
           return (
             <div key={vi.key} {...at} className={cx('lg-day', stuck ? 'lg-day--stuck' : 'lg-abs')}>
-              <h2>{dayHeader(item.date, today, t)}</h2>
+              <h2>{formatDayTitle(item.date, today)}</h2>
               <DayTotal day={item} currency={ctx.currency} />
             </div>
           );

@@ -1,4 +1,4 @@
-// El libro no cuadra consigo mismo: se dice en todas las pantallas del espacio, menos donde Pendientes ya lo dice arriba.
+// El libro no cuadra consigo mismo: se dice en todas las pantallas del espacio, menos en Inicio si su tarjeta ya lo dice.
 import { Link, useLocation } from 'react-router';
 import { useT } from '../../i18n';
 import { Banner } from '../../ui';
@@ -17,7 +17,7 @@ function InSpace({ ws }: { ws: string }) {
   const n = useAttention((items) => items.find((it) => it.kind === 'integrity_failed')?.count ?? 0).data ?? 0;
   const control = useDestinations().find((d) => d.id === 'control');
   const card = useHomeCards().some((c) => c.id === 'attention');
-  if (n === 0 || pathname === `/e/${ws}/pendientes` || (card && pathname === `/e/${ws}`)) return null;
+  if (n === 0 || (card && pathname === `/e/${ws}`)) return null;
   return (
     <div className="shell-banners">
       <Banner

@@ -12,7 +12,7 @@ import type { Id, IsoDate, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { revertTaxes, taxInBulk } from './bulk-taxes';
-import { loadByIds, recordBulk, selectUnits, STEPS_PER_TRIP, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
+import { leftBy, loadByIds, recordBulk, revertedOf, selectUnits, STEPS_PER_TRIP, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
 import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type LinkEffect, type MovementLinks, type MovementState } from './movement-guard';
 import { insertMovements, type TxDraft } from './transactions';
 import { assertAccount, assertDate, assertMaxLength, computeWarnings, loadWorkspaceContext, MAX_NOTES_LENGTH, type Contribution, type Leg, type WorkspaceContext } from './validation';
@@ -275,9 +275,14 @@ export async function revertMove(deps: CoreDeps, workspaceId: Id, actionId: Id, 
     );
     let result: BulkChangeResult;
     let changes: AuditRecordInput['changes'] = [];
+    const gone = await revertedOf(ctx.tx, workspaceId, actionId);
     if (op === 'account') {
-      const from = lines.filter((l) => l.path === 'status').map((l) => l.entity_id);
-      const to = lines.filter((l) => l.path === '*').map((l) => l.entity_id);
+      const origins = lines.filter((l) => l.path === 'status').map((l) => l.entity_id);
+      const moved = lines.filter((l) => l.path === '*').map((l) => l.entity_id);
+      // Van en pareja: el que se fue y el que lo sustituyó.
+      const pending = moved.flatMap((id, i) => (gone.has(id) ? [] : [{ from: origins[i]!, to: id }]));
+      const from = pending.map((p) => p.from);
+      const to = pending.map((p) => p.to);
       const origin = new Map((await loadByIds(ctx.tx, workspaceId, from)).map((u) => [u.id, u.rows[0]!.account_id]));
       const home = new Map(to.map((id, i) => [id, origin.get(from[i]!)!]));
       const units = await loadByIds(ctx.tx, workspaceId, to, { whole: true });
@@ -289,6 +294,7 @@ export async function revertMove(deps: CoreDeps, workspaceId: Id, actionId: Id, 
       const before = new Map<Id, Target>();
       const later = new Set<Id>();
       for (const l of lines) {
+        if (gone.has(l.entity_id)) continue;
         const target = before.get(l.entity_id) ?? {};
         before.set(l.entity_id, target);
         const old = l.old_value === null ? null : (JSON.parse(l.old_value) as string | null);
@@ -309,7 +315,7 @@ export async function revertMove(deps: CoreDeps, workspaceId: Id, actionId: Id, 
     }
     if (result.changed === 0) return result;
     const restores = op === 'void' && lines.some((l) => l.path === 'status' && l.old_value === '"active"');
-    await recordBulk(ctx, workspaceId, { action: restores ? 'restore' : op === 'void' ? 'void' : 'edit', message: MESSAGES.revert, result, params: { op, reverts: actionId }, changes });
+    await recordBulk(ctx, workspaceId, { action: restores ? 'restore' : op === 'void' ? 'void' : 'edit', message: MESSAGES.revert, result, params: { op, reverts: actionId, ...leftBy(result) }, changes });
     return result;
   });
 }

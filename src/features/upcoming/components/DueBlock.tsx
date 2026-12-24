@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { doneKey, useLinkNoted, usePost, useSkip } from '../../../app/data/answers';
 import { blockText } from '../../../app/data/blockText';
+import { scheduleText } from '../../../app/data/dueText';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
@@ -27,7 +28,6 @@ export function DueBlock({ item, noted, asked }: { item: ScheduleAgendaItem; not
   const [date, setDate] = useState(item.date > today || closed ? today : item.date);
   const [other, setOther] = useState(false);
   const [bad, setBad] = useState(false);
-  const title = item.state === 'overdue' ? 'upcoming.due.overdue' : item.state === 'today' ? 'upcoming.due.today' : 'upcoming.due.next';
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -39,7 +39,7 @@ export function DueBlock({ item, noted, asked }: { item: ScheduleAgendaItem; not
 
   return (
     <section className="up-due" aria-labelledby="up-due" data-late={item.state === 'overdue' || undefined}>
-      <h3 id="up-due">{t(title, { date: words.long(item.date) })}</h3>
+      <h3 id="up-due">{scheduleText(item.kind, item.date, today, t)}</h3>
       {noted !== undefined && !other ? (
         <>
           <p>

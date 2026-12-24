@@ -21,8 +21,6 @@ export default {
   'ledger.kind.transfer': 'Transferencia',
   'ledger.kind.opening': 'Saldo inicial',
 
-  'ledger.day.today': 'Hoy',
-  'ledger.day.yesterday': 'Ayer',
 
   'ledger.col.date': 'Fecha',
   'ledger.col.seq': 'N.º',

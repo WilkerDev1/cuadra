@@ -187,11 +187,13 @@ cuadra/
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
     │   ├── record/              # PÚBLICO: piezas de la ficha de un registro que usan varias features: Receipts (fotos
-    │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras), relations
+    │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras),
+    │   │                        # ChangeLines (antes y después), relations
     │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
     │       ├── day.ts           # useToday(): el día de hoy, que cambia solo; PÚBLICO
+    │       ├── useVirtualDays.ts # lista por días, virtualizada (Movimientos, Historial); PÚBLICO
     │       └── uiStore.ts       # zustand: tema, hoja abierta, borradores; PÚBLICO (solo lectura de tipos)
     ├── ui/                      # SISTEMA DE DISEÑO
     │   ├── tokens.css           # variables CSS (DESIGN.md)
@@ -1275,7 +1277,7 @@ export interface AuditEntry {
 }
 export interface AuditService {
   list(workspaceId: Id, input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[];
-                                  entityType?: string; limit?: number; cursor?: string }): Promise<Page<AuditEntry>>;
+                                  entityType?: string; entityTypes?: readonly string[]; limit?: number; cursor?: string }): Promise<Page<AuditEntry>>;
   forEntity(entityType: string, entityId: Id): Promise<AuditEntry[]>;
 }
 // Interno (core/services/audit.ts), lo usan todos los servicios dentro de la misma transacción:
@@ -1551,7 +1553,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Importar es atómico (0.2).** `importCsv.commit` crea las opciones nuevas y los movimientos en la misma transacción y la misma acción (`reason: 'import.commit'`); si algo falla no queda nada. `preview` añade a cada fila `filled` (lo que se propone) y `match` (el fijo o la deuda que cumple, solo si está claro y cada fecha una vez), con las mismas lecturas sean cuantas sean las filas. Nada entra sin aceptarlo: `commit({ fill: [filas] })` pone los valores propuestos, y `match` se acepta después con `schedules.link` o `debts.addPayment` y el movimiento de `value.rows`.
 
 **Opciones canónicas (0.2).** Fusionar pasa al destino lo que sigue vivo (movimientos de periodos abiertos, fijos, deudas, borradores de factura, comprobantes de meses abiertos, la ficha del contacto) y no toca lo cerrado, lo emitido ni los cargos: conservan la opción de antes y cuentan por el destino. Quien agrupe por opción pasa la clave por `canonicalOf` (`core/canonical.ts`); quien filtre con `any_of` no hace nada, porque `sql/filter.ts` ya trae las absorbidas; quien busque por su cuenta usa `withMerged`. Los topes de presupuesto se suman al leer. Cuenta contable e impuestos: gana el destino (`merge_links_differ`), y si no tiene, hereda. Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Una fusionada no se reactiva. `services/option-links.ts` guarda la lista de tablas que apuntan a una opción (`OPTION_USES`): borrar, desactivar y cambiar de papel la usan, y una prueba la compara con las claves ajenas del esquema. Solo un campo activo puede tener cada papel de `category`, `contact`, `payment_method` y `reference` (`role_in_use`).
-- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir sola aunque se anule su movimiento; a mano se puede registrar de nuevo (`post`) o enlazar con otro (`link`). Deshacer (`undo(auditActionId)`, para «Pagado», «Registrar los 6», enlazar y omitir) es otra cosa: no se pagó, así que anula lo registrado y la vuelve a pedir. La 009 es lo único que lo permite en la base, y solo con el movimiento anulado o enlazado a mano. Un fijo en pausa no cubre la deuda que paga (`debtItems`): mientras dure la pausa, la deuda se pide entera.
+- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir sola aunque se anule su movimiento; a mano se puede registrar de nuevo (`post`) o enlazar con otro (`link`). Deshacer (`undo(auditActionId)`, para «Pagado», «Anotar los 6», enlazar y omitir) es otra cosa: no se pagó, así que anula lo registrado y la vuelve a pedir. La fecha a la que se le volvió a contestar después se queda como está y vuelve en `failed` (`occurrence_resolved`). La 009 es lo único que lo permite en la base, y solo con el movimiento anulado o enlazado a mano. Un fijo en pausa no cubre la deuda que paga (`debtItems`): mientras dure la pausa, la deuda se pide entera.
 - `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
 - Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
 - Quien ya anotó el pago lo enlaza: `schedules.link(fijo, fecha, movimiento)` da la fecha por registrada sin anotar nada, y abona la deuda del fijo si el movimiento no la abonaba ya. Las condiciones (misma cuenta y tipo, 5 días, mismo monto o a menos de un 35 % si es estimado) están en `core/schedule-match.ts`, que también propone: `matchSchedules` con lo que aún no se guardó, `schedules.linkCandidates` con lo guardado. `clear` dice si una sola fecha encaja mejor que las demás. Nada se enlaza solo. Un movimiento cumple una sola fecha. `schedules.noted` hace la pregunta al revés: qué fechas pendientes ya están anotadas.
@@ -1761,10 +1763,10 @@ Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dic
 
 **Dónde se lee.** Las dos vistas salen de las mismas líneas (`useAttentionLines`), por grupos: el libro dañado, lo atrasado, lo de hoy, lo que viene y lo demás.
 
-- La hoja `/e/:ws/pendientes` (`features/home/routes/Pending.tsx`) las enseña todas, y debajo cuánto espera en cada otro espacio (`attention.waiting`). Un grupo con dos o más fijos que se pueden anotar tal cual ofrece «Registrar los N»: una sola acción, con su «Deshacer».
-- La tarjeta de Inicio (`cards/Attention.tsx`) enseña las tres primeras, el número de la insignia y el acceso a la hoja. Sin nada pendiente no está; si se vacía delante de la persona, lo dice. Sale también en un libro sin movimientos.
-- La fila (`components/PendingRow.tsx`) abre donde se resuelve. Un fijo de una sola fecha se anota con «Pagado» o «Cobrado» sin salir; con monto estimado, pregunta antes cuánto fue. En la hoja, su menú pospone, y en un fijo omite esa fecha.
-- Una verificación fallida se ve además en una banda en todas las pantallas del espacio (`app/shell/IntegrityBanner.tsx`), menos donde la hoja o la tarjeta ya la dicen.
+- La página `/e/:ws/pendientes` (`features/home/routes/Pending.tsx`) las enseña todas, con lo pospuesto y cuánto espera en cada otro espacio (`attention.waiting`). Más de cuatro del mismo tipo se juntan en una línea; lotes descuadrados y posibles duplicados, desde dos. Un grupo con dos o más fijos que se pueden anotar tal cual ofrece «Anotar los N»: una sola acción, con su «Deshacer».
+- La tarjeta de Inicio (`cards/Attention.tsx`) enseña las tres primeras, el número de la insignia y el acceso a la página. Sin nada pendiente no está; si se vacía delante de la persona, lo dice. Sale también en un libro sin movimientos.
+- La fila (`components/PendingRow.tsx`) abre donde se resuelve. Un fijo de una sola fecha se anota con «Pagado», «Llegó» o «Hecho» sin salir; con monto estimado, pregunta antes cuánto fue. En la página, su menú pospone, y en un fijo omite esa fecha.
+- Una verificación fallida se ve además en una banda en todas las pantallas del espacio (`app/shell/IntegrityBanner.tsx`), menos en Inicio si su tarjeta ya la dice.
 - Con la tarjeta puesta, «Lo que viene» empieza hoy: lo atrasado es de Pendientes, así que lo pospuesto no vuelve por ahí. Lo de hoy en adelante que la tarjeta ya dice tampoco se repite (`toldIn`).
 - Contestar a una fecha (anotar, anotar varias, omitir o dar por hecha con lo ya anotado) vive solo en `app/data/answers.ts`, con su «Deshacer»; Por venir y Pendientes usan lo mismo, y el monto de un fijo sale de `app/data/FixedAmount.tsx`.
 

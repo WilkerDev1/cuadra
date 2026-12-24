@@ -83,6 +83,17 @@ describe('fecha', () => {
     await ok();
   });
 
+  it('deshacer otra vez lo que quedó no cuenta como cambiado lo que ya volvió, y consta en parte', async () => {
+    const [a, b] = [await tx(100), await tx(200)];
+    const m = await move([a, b], { op: 'date', date: '2026-06-12' });
+    await c.transactions.update(a, { date: '2026-06-14' });
+    await c.bulk.revert(m.auditActionId!);
+    const again = await c.bulk.revert(m.auditActionId!);
+    expect(again).toMatchObject({ auditActionId: null, value: { matched: 1, changed: 0 } });
+    expect(skips(again.value)).toEqual({ changed_later: [a] });
+    expect((await c.audit.list(ws, {})).items.find((e) => e.id === m.auditActionId)).toMatchObject({ reverted: 'part' });
+  });
+
   it('al deshacer, quien ya tiene otra fecha puesta después se queda', async () => {
     const [a, b] = [await tx(100), await tx(200)];
     const m = await move([a, b], { op: 'date', date: '2026-06-12' });

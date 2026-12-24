@@ -165,6 +165,7 @@ export function createAllocationService(deps: CoreDeps): AllocationService {
         const today = ctx.clock.today();
         const closed = await closedThrough(ctx.tx, past.workspaceId);
         const changes = await voidMovements(ctx, closed, (past.params['transfers'] as Id[] | undefined) ?? []);
+        const voided = changes.length > 0;
         for (const l of past.lines) {
           if (!l.path.startsWith('entry:')) continue;
           const goal = await requireGoal(ctx.tx, l.entityId as Id, today);
@@ -177,7 +178,7 @@ export function createAllocationService(deps: CoreDeps): AllocationService {
         const last = await readWsSetting(ctx.tx, past.workspaceId, 'allocation.last');
         if (last.transactionId === past.params['transactionId']) await writeWsSetting(ctx, past.workspaceId, 'allocation.last', { ...last, transactionId: null });
         await ctx.audit.record(ctx.tx, {
-          workspaceId: past.workspaceId, action: 'restore', entityType: 'goal', entityId: null, accountId: null, batchId: null,
+          workspaceId: past.workspaceId, action: voided ? 'void' : 'restore', entityType: 'goal', entityId: null, accountId: null, batchId: null,
           message: 'audit.allocation.undo', params: { amountMinor: past.params['amountMinor'], reverts: actionId }, changes,
         });
       });

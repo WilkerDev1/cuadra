@@ -3,33 +3,19 @@ import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { FixedAmount } from '../../../app/data/FixedAmount';
 import { doneKey, useLinkNoted, usePost } from '../../../app/data/answers';
+import { itemPath } from '../../../app/data/agendaPath';
 import { blockText } from '../../../app/data/blockText';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
-import { entityPath } from '../../../app/registry/entities';
-import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { hrefOf, payCardPath } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
-import type { Id, NotedDate, ScheduleAgendaItem } from '../../../core';
+import type { NotedDate, ScheduleAgendaItem } from '../../../core';
 import { useT } from '../../../i18n';
-import { minorToDecimalString } from '../../../i18n/format';
 import { Button, IconButton, ListItem } from '../../../ui';
 import { answerOf, blockOf, refOf } from '../logic/agenda';
 import { useRowParts } from './rowParts';
 import { useWords } from './words';
-
-/** A dónde lleva: la ficha del fijo en esa fecha, la deuda, la factura, la tarjeta o el movimiento ya anotado. */
-export function itemPath(item: ScheduleAgendaItem, ws: Id): string | null {
-  if (item.source === 'transaction' && item.transactionId !== null) return hrefFor({ type: 'movement', id: item.transactionId }, ws);
-  if (item.source === 'card' && item.toAccountId !== null) return hrefFor({ type: 'account', id: item.toAccountId }, ws);
-  if (item.source === 'invoice' && item.invoice !== undefined) return entityPath(ws, 'invoice', item.invoice.id);
-  if (item.scheduleId !== null) return hrefFor({ type: 'schedule', id: item.scheduleId, dueDate: item.dueDate }, ws);
-  return item.debtId === null ? null : entityPath(ws, 'debt', item.debtId);
-}
-
-/** Pagar el corte es una transferencia con el monto ya puesto, la misma que desde la ficha de la tarjeta. */
-export const payCardPath = (item: Pick<ScheduleAgendaItem, 'toAccountId' | 'amountMinor'>, ws: Id, minorDigits: number): string =>
-  `/e/${ws}/transferencia?hacia=${item.toAccountId ?? ''}&monto=${minorToDecimalString(item.amountMinor, minorDigits)}`;
 
 const EXTRA: Partial<Record<ScheduleAgendaItem['source'], string>> = { card: 'upcoming.source.card', bonus: 'upcoming.source.bonus', transaction: 'upcoming.source.transaction', invoice: 'upcoming.source.invoice' };
 
@@ -92,7 +78,7 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
         onClick={() => (answer === 'ask' ? go(path) : post.mutate({ ...refOf(item), ...(item.date > today ? { overrides: { date: today } } : {}) }))}
       />
     ) : answer === 'pay_card' ? (
-      <Button size="sm" variant="secondary" onClick={() => go(payCardPath(item, ws, currency.minorDigits))} aria-label={t('upcoming.payCard', { name: item.description })}>
+      <Button size="sm" variant="secondary" onClick={() => go(payCardPath(ws, item.toAccountId ?? '', item.amountMinor, currency.minorDigits))} aria-label={t('upcoming.payCard', { name: item.description })}>
         {t('upcoming.pay')}
       </Button>
     ) : undefined;

@@ -2,7 +2,7 @@ import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'rea
 import { Calendar, CalendarDays, Hash, List, ToggleLeft, Type, type LucideIcon } from 'lucide-react';
 import type { DateRange, Field as FieldDef, FieldType, FieldValue, PeriodPreset } from '../../core/types';
 import { useT } from '../../i18n';
-import { formatDate } from '../../i18n/format';
+import { formatDate, formatShortDate } from '../../i18n/format';
 import { cx, htmlAttrs } from '../lib';
 import { Button } from '../primitives/Button';
 import { Chip } from '../primitives/Choice';
@@ -189,10 +189,11 @@ export function PeriodPicker({ value, onChange, today, presets = DEFAULT_PRESETS
     label ??
     ('preset' in value
       ? t(`ui.period.${value.preset}`)
-      : t('ui.period.range', {
-          from: value.from === undefined ? '…' : formatDate(value.from),
-          to: value.to === undefined ? '…' : formatDate(value.to),
-        }));
+      : value.to === undefined && value.from !== undefined
+        ? t('ui.period.since', { from: formatShortDate(value.from, today) })
+        : value.from === undefined && value.to !== undefined
+          ? t('ui.period.upTo', { to: formatShortDate(value.to, today) })
+          : t('ui.period.range', { from: formatDate(value.from ?? today), to: formatDate(value.to ?? today) }));
   const pick = (range: DateRange) => {
     onChange(range);
     popRef.current?.hidePopover();
