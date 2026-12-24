@@ -86,7 +86,9 @@ function Mark({ obligation, period, o, filing, m }: { obligation: ObligationKey;
   const [reference, setReference] = useState(start.reference);
   // El mes siguiente arrastra lo que se declaró, que puede no ser lo que da el libro: tampoco cuando el libro no da nada.
   const asksCredit = obligation === 'it1';
-  const [credit, setCredit] = useState<{ minor: Minor | null; ok: boolean }>({ minor: start.creditMinor, ok: true });
+  // Sin escribir nada, lo que se enseña sigue al libro (o a lo declarado): con la hoja abierta puede cambiar.
+  const [typedCredit, setCredit] = useState<{ minor: Minor | null; ok: boolean } | null>(null);
+  const credit = typedCredit ?? { minor: markStart(filing, m.vat.newCreditMinor, today).creditMinor, ok: true };
   const todays = asksCredit && filing !== undefined && credit.minor !== m.vat.newCreditMinor;
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
