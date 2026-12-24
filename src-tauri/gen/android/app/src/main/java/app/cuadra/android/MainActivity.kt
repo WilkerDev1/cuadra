@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
 import android.print.PrintAttributes
@@ -29,6 +30,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /** Lo que Tauri no cubre en Android: barras del sistema, teclado, lo compartido, impresión y vibración. */
@@ -53,9 +55,16 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
 
+    if (savedInstanceState == null) dropCameraPhotos()
+
     // Al reabrir desde «Recientes» llega otra vez el mismo intent: ese texto ya se recibió.
     val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
     if (savedInstanceState == null && !fromHistory) receive(intent)
+  }
+
+  /** Lo que dejó la cámara: la foto elegida ya está en el libro, y nadie más limpia esta carpeta. */
+  private fun dropCameraPhotos() = thread {
+    getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
   }
 
   override fun onNewIntent(intent: Intent) {

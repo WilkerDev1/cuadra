@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Sin permiso de INTERNET a propósito: la app no puede mandar nada fuera. El de desarrollo está en src/debug. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- «Hacer foto» abre la cámara del teléfono: hay que decir que se busca. Sin el permiso CAMERA, que aquí sobra. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -51,5 +57,15 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+        <!-- Donde la cámara deja la foto. El nombre lo pone wry (RustWebChromeClient). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

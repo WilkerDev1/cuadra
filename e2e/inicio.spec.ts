@@ -38,6 +38,8 @@ test('las preguntas abren un espacio a medida', async ({ page }) => {
   // Lo que falta: poner un monto pasa al siguiente sin cerrar la hoja.
   await expect(page.getByRole('region', { name: '¿Cuánto tienes?' })).toBeVisible();
   await expect(page.getByRole('region', { name: '¿Qué más?' }).getByRole('link', { name: 'Corte de la tarjeta' })).toBeVisible();
+  // Las preguntas no quedan detrás: en el teléfono, Atrás desde aquí sale de la app.
+  expect(await page.evaluate(() => (history.state as { idx: number }).idx)).toBe(0);
   await page.getByRole('button', { name: '¿Cuánto hay en Efectivo?' }).click();
   const sheet = page.getByRole('dialog', { name: '¿Cuánto hay en Efectivo?' });
   for (const key of ['dos', 'cinco', 'cero', 'cero']) await sheet.getByRole('button', { name: key, exact: true }).click();
