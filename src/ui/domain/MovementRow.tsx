@@ -8,6 +8,8 @@ import { KindBadge } from './Marks';
 export interface MovementRowProps {
   /** Concepto; si está vacío, la categoría. */
   title: string;
+  /** Cómo nombrar su casilla y sus acciones cuando el concepto solo no la distingue. */
+  name?: string;
   /** Datos cortos en orden: categoría, cuenta, comprobante. Los vacíos se saltan. */
   meta?: ReadonlyArray<string | null | undefined>;
   kind: TxKind;

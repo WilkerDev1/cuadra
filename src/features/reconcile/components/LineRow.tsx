@@ -11,6 +11,7 @@ import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, EditableValue, KindBadge, ListItem, Menu, normalizeForSearch, type ListItemProps, type MenuItem } from '../../../ui';
 import { categoryOf, dateOf, offerOf, shut, type Offer } from '../logic/desk';
 import type { Desk } from './useDesk';
+import { useRowName } from './useRowName';
 
 /** Lo que pide una hoja aparte. */
 export type Asking = { what: 'leave' | 'transfer' | 'debt'; line: StatementLineView };
@@ -43,7 +44,7 @@ export const LineRow = memo(function LineRow({ desk, line, editable, about, sele
   const currency = useCurrency();
   const { offer, to, says } = useOffer(desk, line, about);
   const waiting = desk.waiting(line.id);
-  const name = line.description;
+  const name = useRowName(desk.today)(line.description, line.date, line.amountMinor);
   const failed = desk.failed.get(line.id);
   const date = dateOf(line, desk.ctx);
   const records = offer === null || offer.do === 'record';
@@ -79,7 +80,7 @@ export const LineRow = memo(function LineRow({ desk, line, editable, about, sele
       name={name}
       selected={selected}
       lead={<KindBadge kind={offer?.do === 'record' && offer.proposal.as === 'transfer' ? 'transfer' : line.amountMinor < 0 ? 'expense' : 'income'} iconOnly size="mark" />}
-      title={name}
+      title={line.description}
       meta={
         <>
           {formatShortDate(line.date, desk.today)}

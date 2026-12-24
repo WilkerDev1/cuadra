@@ -13,6 +13,7 @@ import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Input, KindBadge, List, ListItem, MovementRow, SheetSave, Skeleton } from '../../../ui';
 import { useHistory } from '../components/useHistory';
+import { useRowName } from '../components/useRowName';
 import { openLines } from '../logic/desk';
 import { candidatesFor, search } from '../logic/pair';
 import '../reconcile.css';
@@ -37,6 +38,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   const cuadra = useCuadra();
   const history = useHistory(v.statement.id, () => undefined);
   const today = useToday();
+  const rowName = useRowName(today);
   const currency = useCurrency();
   const money = useMoneyFormat({ reveal: true });
   const [query, setQuery] = useState('');
@@ -105,6 +107,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
                 <MovementRow
                   rowId={m.id}
                   title={m.description}
+                  name={rowName(m.description, m.date, m.amountMinor)}
                   meta={[formatShortDate(m.date, today)]}
                   kind={m.kind === 'transfer' || m.kind === 'opening' ? m.kind : m.amountMinor < 0 ? 'expense' : 'income'}
                   minor={Math.abs(m.amountMinor)}
@@ -130,6 +133,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
                 <ListItem
                   rowId={l.id}
                   title={l.description}
+                  name={rowName(l.description, l.date, l.amountMinor)}
                   lead={<KindBadge kind={l.amountMinor < 0 ? 'expense' : 'income'} iconOnly size="mark" />}
                   meta={formatShortDate(l.date, today)}
                   trailing={<AmountText minor={l.amountMinor} currency={currency} kind={l.amountMinor < 0 ? 'expense' : 'income'} />}

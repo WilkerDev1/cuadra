@@ -9,6 +9,7 @@ import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { IconButton, MovementRow, type ListItemProps } from '../../../ui';
 import type { Desk } from './useDesk';
+import { useRowName } from './useRowName';
 
 export interface BookRowProps {
   desk: Desk;
@@ -29,12 +30,14 @@ export const BookRow = memo(function BookRow({ desk, movement: m, checked, edita
   const go = useGo();
   const ws = useWorkspaceId();
   const currency = useCurrency();
+  const name = useRowName(desk.today)(m.description, m.date, m.amountMinor);
   const open = () => go(hrefFor({ type: 'movement', id: m.id }, ws));
   const toggle = () => void desk.mark(m.id, !checked);
   return (
     <MovementRow
       rowId={m.id}
       title={m.description}
+      name={name}
       meta={[formatShortDate(m.date, desk.today), solves ? t('reconciliation.hint.here') : null]}
       kind={m.kind === 'transfer' || m.kind === 'opening' ? m.kind : m.amountMinor < 0 ? 'expense' : 'income'}
       minor={Math.abs(m.amountMinor)}
@@ -46,7 +49,7 @@ export const BookRow = memo(function BookRow({ desk, movement: m, checked, edita
         ? {
             mark: { checked, picking: true, onToggle: toggle },
             onOpen: toggle,
-            control: <IconButton icon={ChevronRight} label={t('reconciliation.book.open', { name: m.description })} onClick={open} />,
+            control: <IconButton icon={ChevronRight} label={t('reconciliation.book.open', { name })} onClick={open} />,
           }
         : { onOpen: open })}
     />
