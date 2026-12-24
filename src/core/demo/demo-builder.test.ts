@@ -3,7 +3,7 @@
 // deja nada a medio llenar.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { digestBook, dumpBook } from '../../test/demoBook';
-import { scratchBuilder } from '../../test/demoBuilder';
+import { scratchBuilder, wasmBuilder } from '../../test/demoBuilder';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { DemoBuilder, DemoProfileId, DemoProgress } from '../index';
 import type { ChangeEvent } from '../events';
@@ -199,6 +199,20 @@ describe('cerrar o fallar a medias', () => {
     await verified(h);
   }, 120_000);
 });
+
+it('sin constructor, en el libro de la persona no se apagan los disparadores: cada guardado es uno normal', async () => {
+  const h = await book();
+  await h.driver.exec(`CREATE TEMP TABLE apagados (n); CREATE TEMP TRIGGER mirar AFTER INSERT ON main.settings
+    WHEN NEW.key = 'sys.maintenance' BEGIN INSERT INTO apagados VALUES (1); END`);
+  await h.cuadra.demo.seed('colmado', SHORT);
+  expect(await h.driver.get('SELECT COUNT(*) AS n FROM temp.apagados')).toEqual({ n: 0 });
+}, 60_000);
+
+it('un libro que llega como imagen a un motor que no la sabe adjuntar falla: no se da por guardado vacío', async () => {
+  const h = await book(wasmBuilder());
+  await expect(h.cuadra.demo.seed('personal', SHORT)).rejects.toThrow(/no la sabe adjuntar/);
+  expect(await names(h)).toEqual([]);
+}, 60_000);
 
 it('los cuatro perfiles de la prueba son los de la demo', async () => {
   const h = await book();
