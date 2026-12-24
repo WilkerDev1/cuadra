@@ -25,7 +25,14 @@ describe('el tramo en el dibujo', () => {
     expect(rangeOf(month, { from: '2026-11-20', to: '2026-12-02' })).toEqual([0, 1]);
   });
   it('suma lo suyo', () => {
-    expect(sumOf(month, [18, 19])).toEqual({ inMinor: 3700, outMinor: 100 });
+    expect(sumOf(month, [18, 19], TODAY)).toEqual({ inMinor: 3700, outMinor: 100 });
+  });
+  it('lo fechado después de hoy cuenta solo si el tramo entero lo es', () => {
+    const steps = [step('2026-12-23', undefined, 100, 10), step('2026-12-24', undefined, 200, 20), ...['2026-12-25', '2026-12-26'].map((d) => ({ ...step(d), later: { inMinor: 0, outMinor: 5_000 } }))];
+    expect(sumOf(steps, [2, 3], TODAY)).toEqual({ inMinor: 0, outMinor: 10_000 });
+    expect(sumOf(steps, [1, 3], TODAY)).toEqual({ inMinor: 200, outMinor: 20 });
+    // Una semana que ya empezó: su parte de después de hoy sigue aparte.
+    expect(sumOf([{ ...step('2026-12-21', '2026-12-27', 300, 30), later: { inMinor: 0, outMinor: 900 } }], [0, 0], TODAY)).toEqual({ inMinor: 300, outMinor: 30 });
   });
   it('se corre un paso sin salirse', () => {
     expect(nextTo([18, 19], 1, 31)).toEqual([19, 20]);

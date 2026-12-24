@@ -43,6 +43,12 @@ describe('cuándo queda en cero', () => {
   it('si las que quedan no alcanzan, no hay fecha y se dice cuánto faltaría', () => {
     expect(plan({ balanceMinor: 10_000_000, dates: months(10), finite: true })).toMatchObject({ end: null, why: 'short', shortMinor: 800_000 });
   });
+  it('con más cuotas acordadas de las que se leen, no se dice que no alcanzan', () => {
+    // 700 cuotas de 100 para 70,000: la lista llega cortada en 601.
+    const long = { chargedMinor: 7_010_000, paidMinor: 10_000, balanceMinor: 7_000_000, schedules: [{ id: 's', amountMinor: 10_000, paused: false }], dates: months(601), finite: true };
+    expect(plan({ ...long, installments: paid(1, 10_000, 10_000) })).toMatchObject({ end: null, why: 'far', shortMinor: 0 });
+    expect(plan({ ...long, installments: [] })).toMatchObject({ end: null, why: 'unpaid', shortMinor: 0 });
+  });
   it('en pausa, con dos fijos, sin bajar nada o a siglos vista: sin fecha', () => {
     expect(plan({ schedules: [{ id: 's', amountMinor: 920_000, paused: true }] })).toMatchObject({ end: null, why: 'paused' });
     expect(plan({ schedules: [{ id: 's', amountMinor: 920_000, paused: false }, { id: 'z', amountMinor: 1, paused: false }] })).toMatchObject({ end: null, why: 'several' });

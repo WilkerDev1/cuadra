@@ -29,8 +29,13 @@ export function rangeOf(steps: readonly RhythmStep[], stretch: Stretch | null): 
 }
 export const stretchOf = (steps: readonly RhythmStep[], [a, b]: StepRange): Stretch => ({ from: steps[a]!.from, to: steps[b]!.to });
 
-export function sumOf(steps: readonly RhythmStep[], [a, b]: StepRange): { inMinor: number; outMinor: number } {
-  return steps.slice(a, b + 1).reduce((sum, s) => ({ inMinor: sum.inMinor + s.inMinor, outMinor: sum.outMinor + s.outMinor }), { inMinor: 0, outMinor: 0 });
+/** Lo que entró y salió en un tramo. Lo fechado después de hoy no cuenta, salvo que todo el tramo lo sea: como en la lista (`cashEnd`). */
+export function sumOf(steps: readonly RhythmStep[], [a, b]: StepRange, today: IsoDate): { inMinor: number; outMinor: number } {
+  const ahead = steps[a]!.from > today;
+  return steps.slice(a, b + 1).reduce(
+    (sum, { inMinor, outMinor, later }) => ({ inMinor: sum.inMinor + inMinor + (ahead ? (later?.inMinor ?? 0) : 0), outMinor: sum.outMinor + outMinor + (ahead ? (later?.outMinor ?? 0) : 0) }),
+    { inMinor: 0, outMinor: 0 },
+  );
 }
 
 /** El tramo de al lado, igual de largo. `null` si no queda. */

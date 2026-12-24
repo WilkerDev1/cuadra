@@ -78,22 +78,24 @@ export function debtPlan(d: PlanInput, today: IsoDate): DebtPlan {
       end: last === undefined ? null : last < today ? today : last, why, shortMinor, ahead,
     };
   };
+  // Con la lista cortada no se sabe cuántas quedan: ni «no alcanza» ni «acaba con la última acordada».
+  const finite = d.finite && left <= MAX_STEPS;
   if (d.schedules.length > 1) return out(0, interest, 'several');
   if (schedule!.paused) return out(0, interest, 'paused');
   // Como mucho 601 cuotas de las que caben: el producto es exacto.
   const reach = left * quota - d.balanceMinor;
-  if (d.finite && reach < 0) return out(0, interest, 'short', -reach);
+  if (finite && reach < 0) return out(0, interest, 'short', -reach);
   if (interest === null) {
-    if (!d.finite) return out(0, null, 'unpaid');
+    if (!finite) return out(0, null, 'unpaid');
     // Si las cuotas suman la deuda, no llevan interés; si suman más, la última es la que se acordó.
     return reach < quota ? out(steps(d.balanceMinor, quota), 0, null) : out(left, null, null);
   }
   const each = Money.sub(quota, interest);
-  if (each <= 0) return d.finite ? out(left, null, null) : out(0, interest, 'interest');
+  if (each <= 0) return finite ? out(left, null, null) : out(0, interest, 'interest');
   const need = steps(d.balanceMinor, each);
   if (need <= left && need <= MAX_STEPS) return out(need, interest, null);
   // Al ritmo de ahora no daría, pero las acordadas sí la cubren: manda lo acordado.
-  return d.finite ? out(left, null, null) : out(0, interest, 'far');
+  return finite ? out(left, null, null) : out(0, interest, 'far');
 }
 
 export interface Payoff {

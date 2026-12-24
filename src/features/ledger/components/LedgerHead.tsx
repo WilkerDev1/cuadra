@@ -33,6 +33,7 @@ const isOneDay = ({ period }: TxFilter): boolean => period !== undefined && ('pr
 
 export function LedgerHead({ filter, stretch, onStretch, cash, totals, currency, onFilter, tools }: LedgerHeadProps) {
   const t = useT();
+  const today = useToday();
   const single = isOneDay(filter);
   /** El lado al que se redujo la lista tocando su cifra. */
   const side = filter.kinds?.length !== 1 ? undefined : filter.kinds[0] === 'income' ? 'in' : filter.kinds[0] === 'expense' ? 'out' : undefined;
@@ -45,7 +46,7 @@ export function LedgerHead({ filter, stretch, onStretch, cash, totals, currency,
   const range = draft ?? picked;
   // Lo del tramo sale de los pasos, que ya están: la cifra no espera a la lista.
   const steps = drawn?.steps ?? (side === undefined ? null : (rhythm?.steps ?? null));
-  const sums = steps === null || steps.length === 0 || (range === null && side === undefined) ? cash : sumOf(steps, range ?? [0, steps.length - 1]);
+  const sums = steps === null || steps.length === 0 || (range === null && side === undefined) ? cash : sumOf(steps, range ?? [0, steps.length - 1], today);
   const press = (way: 'in' | 'out') =>
     onFilter === undefined ? {} : { pressed: side === way ? 'all' : null, onPress: () => onFilter(side === way ? both : { ...both, kinds: [way === 'in' ? 'income' : 'expense'] }) };
   const pick = (next: RhythmRange | null) => onStretch(next === null || drawn === null ? null : stretchOf(drawn.steps, next));

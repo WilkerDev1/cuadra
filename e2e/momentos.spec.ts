@@ -185,7 +185,7 @@ test('un lote que llega a su total: el sello se dibuja una vez por vez que cuadr
 
 test('lo recién anotado entra en su lista una vez, y el resaltador no se vuelve a trazar', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
-  await expect(page.getByRole('main').getByText(/movimientos/).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText(/^[\d,]+ movimientos/).first()).toBeVisible();
   await forget(page);
   await quickExpense(page, colmado, mobile, '321', 'Entra una vez');
   await expect(page.locator('.ui-toast')).toContainText('Anotado');
