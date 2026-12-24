@@ -160,6 +160,65 @@ test('lo que se repite: «Sí» lo pone, y «Deshacer» lo quita del todo', asyn
   await expect(main.getByText('Terminados')).toHaveCount(0);
 });
 
+test('fijos: lo que se descubre va de uno en uno; «No» se deshace', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  const main = page.getByRole('main');
+  const ask = main.locator('.up-ask');
+  const question = ask.getByRole('heading');
+  const first = await question.innerText();
+  const left = /\d+/.exec(await ask.getByRole('button', { name: /^Quedan? \d+/ }).innerText())![0];
+  // Pasar no contesta: siguen quedando las mismas.
+  await ask.getByRole('button', { name: /^Quedan? \d+/ }).click();
+  await expect(question).not.toHaveText(first);
+  await expect(ask.getByRole('button', { name: `Quedan ${left}` })).toBeVisible();
+  const no = ask.getByRole('button', { name: /no se repite$|^No: / });
+  while ((await no.count()) === 0) await ask.getByRole('button', { name: /^Quedan? \d+/ }).click();
+  const refused = await question.innerText();
+  await no.click();
+  await expect(question).not.toHaveText(refused);
+  await undo(page).click();
+  await expect(question).toHaveText(refused);
+});
+
+test('fijos: apagar uno dice cuánto se ahorra al año y no cambia nada', async ({ page, mobile, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  const main = page.getByRole('main');
+  const total = main.locator('.up-head__figure .ui-amount').first();
+  const before = minorOf(await total.innerText());
+  if (mobile) await main.getByRole('button', { name: '¿Qué cortarías?' }).click();
+  const series = page.getByRole('switch', { name: /Plataforma de series/ });
+  await expect(series).toBeChecked();
+  await series.press('Space');
+  await expect(series).not.toBeChecked();
+  await expect(page.locator('.up-cut__sum')).toContainText('7,800');
+  await expect.poll(async () => minorOf(await total.innerText())).toBe(before - 65_000);
+  // La casa y la escuela no se ofrecen.
+  await expect(page.getByRole('switch', { name: /Alquiler|colegio/ })).toHaveCount(0);
+  await page.reload();
+  await expect.poll(async () => minorOf(await total.innerText())).toBe(before);
+
+  // La misma pantalla, solo con las suscripciones.
+  await main.getByRole('radio', { name: 'Suscripciones' }).click();
+  await expect(page).toHaveURL(/\/por-venir\/suscripciones$/);
+  await expect(main.getByRole('link', { name: /Plataforma de series/ })).toBeVisible();
+  await expect(main.getByRole('link', { name: /Alquiler/ })).toHaveCount(0);
+});
+
+test('fijos, presupuesto y apartados se ven también como tabla', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  const main = page.getByRole('main');
+  for (const [path, first] of [['fijos', /Alquiler del apartamento/], ['suscripciones', /Plataforma de series/], ['apartados', /Fin de semana en la playa/]] as const) {
+    await go(page, `/e/${ws}/por-venir/${path}`);
+    await page.getByRole('button', { name: 'Ver como tabla' }).click();
+    await expect(page).toHaveURL(/vista=tabla/);
+    await expect(main.getByRole('table').getByText(first).first(), path).toBeVisible();
+    await expect(page.getByRole('button', { name: /Exportar/ }).first(), path).toBeVisible();
+    expect(await overflow(page), path).toBeLessThanOrEqual(0);
+  }
+});
+
 test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que se pide', async ({ page, mobile, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/proyeccion`);
@@ -231,6 +290,54 @@ test('apartados: crear uno, meter y sacar', async ({ page, colmado: _ }) => {
   await page.getByRole('textbox', { name: 'Cuánto sacas' }).fill('500');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Faltan RD$48,500.00').last()).toBeVisible();
+});
+
+test('presupuesto: lo que falta en una categoría sale de otra, solo este mes', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  const rows = main.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Tope de / }) });
+  await expect(rows.first()).toBeVisible();
+  const names: string[] = [];
+  for (const row of await rows.all()) if (minorOf(await row.innerText()) > 10_000) names.push(/^Tope de (.+?): /.exec((await row.getByRole('button', { name: /^Tope de / }).getAttribute('aria-label')) ?? '')![1]!);
+  const [short, rich] = names as [string, string];
+  const put = async (name: string, amount: string) => {
+    await main.getByRole('button', { name: `Tope de ${name}` }).click();
+    await main.getByRole('textbox', { name: `Tope de ${name}` }).fill(amount);
+    await page.keyboard.press('Enter');
+  };
+  await put(short, '100');
+  await put(rich, '900000');
+  await main.getByRole('button', { name: 'Usar estos topes' }).click();
+  await expect(main.getByText('Queda del mes')).toBeVisible();
+  const row = rows.filter({ has: page.getByRole('button', { name: `Tope de ${short}` }) });
+  await expect(row).toContainText('Se pasó por');
+
+  // Con más de una que no alcanza, se elige cuál.
+  const pick = page.getByRole('button', { name: short, exact: true });
+  if ((await pick.count()) > 0) await pick.click();
+  await page.getByRole('button', { name: `de ${rich} a ${short}` }).click();
+  await expect(row).not.toContainText('Se pasó por');
+  // El mes que viene vuelve a su tope.
+  await main.getByRole('button', { name: 'Mes siguiente' }).click();
+  await expect(row.getByRole('button', { name: `Tope de ${short}` })).toContainText('100.00');
+});
+
+test('apartados: apartar un poco más dice cuándo se llega, y se aparta desde ahí', async ({ page, mobile, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/apartados`);
+  if (mobile) await page.getByRole('main').getByRole('link', { name: 'Fin de semana en la playa' }).click();
+  else await page.getByRole('button', { name: 'Fin de semana en la playa' }).click();
+  const slider = page.getByRole('slider', { name: /Fin de semana en la playa/ });
+  const now = await slider.getAttribute('aria-valuetext');
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).not.toHaveAttribute('aria-valuetext', now!);
+  await expect(page.getByText(/Llegas (en|este mes)/).last()).toBeVisible();
+  const put = page.getByRole('button', { name: /^Apartar RD\$/ });
+  const amount = minorOf(await put.innerText());
+  await put.click();
+  await expect.poll(async () => minorOf(await page.getByRole('textbox', { name: 'Cuánto apartas' }).inputValue())).toBe(amount);
 });
 
 test('espacio nuevo: cada pantalla trae lo que la llena, y el primer tope se pone en su fila', async ({ page, colmado: _ }) => {
