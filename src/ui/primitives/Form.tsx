@@ -7,6 +7,7 @@ import {
   useId,
   useMemo,
   useState,
+  type ButtonHTMLAttributes,
   type CSSProperties,
   type InputHTMLAttributes,
   type ReactNode,
@@ -64,6 +65,8 @@ export interface FieldProps {
   half?: boolean | 'wide';
   /** No se puede cambiar, y por qué: «Mes cerrado hasta el 30 nov». */
   lock?: ReactNode;
+  /** Nombre del trozo (`data-part`), para poder llevar a él el foco sin envolverlo. */
+  part?: string | undefined;
   children: ReactNode;
   className?: string;
 }
@@ -71,7 +74,7 @@ export interface FieldProps {
 const given = (node: ReactNode): boolean => node !== undefined && node !== null && node !== false && node !== '';
 
 /** Un campo: rótulo, control, ayuda y error en el mismo papel. Tocar cualquier parte es tocar el control. */
-export function Field({ label, help, error, aside, id, icon: Icon, lead = false, half = false, lock, children, className }: FieldProps) {
+export function Field({ label, help, error, aside, id, icon: Icon, lead = false, half = false, lock, part, children, className }: FieldProps) {
   const auto = useId();
   const anchor = useAnchor();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -88,6 +91,7 @@ export function Field({ label, help, error, aside, id, icon: Icon, lead = false,
     <div
       className={cx('ui-field', lead && 'ui-field--lead', errorId !== undefined && 'ui-field--invalid', lockId !== undefined && 'ui-field--locked', className)}
       data-half={half === false ? undefined : half === true ? 'always' : half}
+      data-part={part}
       style={{ anchorName: anchor } as CSSProperties}
     >
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-field__icon" />}
@@ -130,16 +134,18 @@ export interface FieldGroupProps {
   /** De qué va el bloque, si el formulario tiene más de uno. */
   title?: ReactNode;
   aside?: ReactNode;
+  /** Los campos van en fila mientras quepan: lo que vale para todo un lote o una tabla. */
+  row?: boolean;
   children: ReactNode;
   className?: string;
 }
 
 /** Campos de lo mismo, en un solo bloque: juntos por dentro, redondos por fuera. Caben también interruptores y casillas. */
-export function FieldGroup({ title, aside, children, className }: FieldGroupProps) {
+export function FieldGroup({ title, aside, row = false, children, className }: FieldGroupProps) {
   const id = useId();
   const titled = given(title);
   return (
-    <div className={cx('ui-fields', className)} {...(titled ? { role: 'group', 'aria-labelledby': id } : {})}>
+    <div className={cx('ui-fields', row && 'ui-fields--row', className)} {...(titled ? { role: 'group', 'aria-labelledby': id } : {})}>
       {titled ? (
         <div className="ui-fields__head">
           <p id={id} className="ui-fields__title">
@@ -151,6 +157,11 @@ export function FieldGroup({ title, aside, children, className }: FieldGroupProp
       <div className="ui-fields__box">{children}</div>
     </div>
   );
+}
+
+/** Una acción sobre el campo, junto a su rótulo: «Dividir». No es un botón de formulario. */
+export function FieldAction({ className, type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type={type} className={cx('ui-field__action', 'ui-state', className)} {...rest} />;
 }
 
 /** Lo que un control toma del `Field` que lo envuelve. */

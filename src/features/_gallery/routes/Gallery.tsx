@@ -7,10 +7,10 @@ import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
-  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
-  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  Hole, PeriodPicker, PersonMark, PickGrid, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   StartLead, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
@@ -235,6 +235,8 @@ function Fields() {
   const [pay, setPay] = useState<'cash' | 'credit'>('credit');
   const [note, setNote] = useState('Entregar en la obra antes del mediodía.\nPreguntar por el encargado.');
   const [on, setOn] = useState(true);
+  const [picking, setPicking] = useState(false);
+  const [usual, setUsual] = useState<string | null>('c0');
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
@@ -293,6 +295,32 @@ function Fields() {
               <Input format="taxId" value={taxId} onChange={(e) => setTaxId(e.currentTarget.value)} />
             </Field>
           </FieldGroup>
+          <FieldGroup title="En fila: lo de un lote" row>
+            <Field label="Lote">
+              <Input placeholder="Semana 48" />
+            </Field>
+            <Field label="Cuenta">
+              <Select value={account} onChange={setAccount} options={FEW} />
+            </Field>
+            <Field label="Forma de pago">
+              <ButtonGroup label="Forma de pago del lote" options={PAY} value={pay} onChange={setPay} />
+            </Field>
+          </FieldGroup>
+          <FieldGroup title="Con una acción, y con la lista aparte">
+            <Field label="Categoría" aside={<FieldAction aria-label="Dividir entre categorías">Dividir</FieldAction>}>
+              <Select value={category} placeholder="Sin categoría" onChange={setCategory} options={MANY} />
+            </Field>
+            <Field label="Desde" aside={picking ? 'Lista abierta' : undefined}>
+              <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
+            </Field>
+          </FieldGroup>
+          <PickGrid
+            label="Categorías de siempre"
+            options={MANY.slice(0, 5).map((m, i) => ({ ...m, mark: `var(--tint-${i + 1})` }))}
+            value={usual}
+            onChange={setUsual}
+            more={{ label: 'Otra', expanded: false, onPress: noop }}
+          />
           <FieldGroup title="Con icono, todos o ninguno">
             <Field label="Concepto" icon={Tag}>
               <Input placeholder="Qué fue" />

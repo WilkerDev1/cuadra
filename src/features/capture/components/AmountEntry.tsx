@@ -1,10 +1,10 @@
 // Monto + acciones de guardar, en sus dos formas (DESIGN §10.6): teclado propio en móvil (AmountKeypad, con el
 // resto del formulario entre el visor y las teclas) y, en escritorio, un campo de texto con el MISMO parser.
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountKeypad, AmountText, Button, Field, Input, SheetSave, formatExpression, type AmountKeypadHandle } from '../../../ui';
+import { AmountKeypad, AmountText, Button, Field, FieldGroup, Input, SheetSave, formatExpression, type AmountKeypadHandle } from '../../../ui';
 import { useCurrency } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 
@@ -30,7 +30,9 @@ export interface AmountEntryProps {
   dimKeys?: boolean;
   /** Error de guardado en línea (no en un toast). */
   error?: ReactNode;
-  /** Texto bajo los botones (avisos suaves). */
+  /** Escritorio: los campos que van en el mismo bloque que el monto. */
+  fields?: ReactNode;
+  /** Lo que sigue al monto: en el teléfono, entre el visor y las teclas. */
   children?: ReactNode;
   /** Monto por encima del formulario en escritorio: se enfoca al abrir (el teclado físico va directo aquí). */
   autoFocus?: boolean;
@@ -73,13 +75,11 @@ function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabe
   );
 }
 
-function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, children, autoFocus, focusSignal }: AmountEntryProps) {
+function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, fields, children, autoFocus, focusSignal }: AmountEntryProps) {
   const t = useT('capture');
   const currency = useCurrency();
   const locale = getLocale();
   const inputRef = useRef<HTMLInputElement>(null);
-  const resultId = useId();
-  const inputId = useId();
   // El texto se guarda tal cual se escribe; la expresión canónica la decide el parser.
   const [text, setText] = useState(() => (expr === '' ? '' : formatExpression(expr, locale)));
   const [touched, setTouched] = useState(false);
@@ -114,7 +114,7 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
     if (another) onAnother?.(minor);
     else onSubmit(minor);
   };
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
     if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     submit(e.shiftKey && onAnother !== undefined);
@@ -122,62 +122,67 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
 
   const invalid = touched && (parsed.status === 'invalid' || zero);
   const message = parsed.status === 'invalid' ? t('amount.invalid') : t('amount.zero');
+  // Un formulario de verdad: Enter en cualquier campo de una línea guarda, como el botón.
   return (
-    <div className="cap-form" onKeyDown={onKey}>
-      <Field id={inputId} label={t('amount.label')} {...(invalid ? { error: message } : {})}>
-        <Input
-          ref={inputRef}
-          className="cap-form__amount num"
-          inputMode="decimal"
-          autoComplete="off"
-          enterKeyHint="done"
-          value={text}
-          placeholder={t('amount.placeholder')}
-          onChange={(e) => {
-            const v = e.currentTarget.value;
-            setText(v);
-            setZero(false);
-            const p = parseAmountText(v, locale, currency.minorDigits);
-            onExprChange(p.expr, p.status === 'ok' ? p.minor : null);
-          }}
-          onBlur={() => setTouched(text.trim() !== '')}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
-            // Enter en el monto guarda, salvo mientras un IME compone (ime-safe-enter-submit).
-            e.preventDefault();
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            submit(false);
-          }}
-        />
-      </Field>
-      {/* La cuenta, solo si hay alguna que hacer: el monto ya se lee en su campo. */}
-      <output id={resultId} className="cap-form__result" aria-live="polite" htmlFor={inputId}>
-        {parsed.status === 'ok' && parsed.hasOps ? (
-          <>
-            {formatExpression(parsed.expr, locale)} = <AmountText reveal minor={parsed.minor} neutral currency={currency} />
-          </>
-        ) : null}
-      </output>
+    <form
+      className="cap-form"
+      noValidate
+      onKeyDown={onKey}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(false);
+      }}
+    >
+      <FieldGroup>
+        <Field label={t('amount.label')} lead {...(invalid ? { error: message } : {})}>
+          <Input
+            ref={inputRef}
+            className="num"
+            // El panel tarda un fotograma en verse: así el marco sabe que el foco empieza aquí y no en su título.
+            {...(autoFocus === true ? { 'data-autofocus': '' } : {})}
+            inputMode="decimal"
+            autoComplete="off"
+            enterKeyHint="done"
+            prefix={currency.symbol ?? currency.code}
+            value={text}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              setText(v);
+              setZero(false);
+              const p = parseAmountText(v, locale, currency.minorDigits);
+              onExprChange(p.expr, p.status === 'ok' ? p.minor : null);
+            }}
+            onBlur={() => setTouched(text.trim() !== '')}
+          />
+          {/* La cuenta, solo si hay alguna que hacer: el monto ya se lee en su campo. */}
+          <output className="cap-form__result" aria-live="polite">
+            {parsed.status === 'ok' && parsed.hasOps ? (
+              <>
+                {formatExpression(parsed.expr, locale)} = <AmountText reveal minor={parsed.minor} neutral currency={currency} />
+              </>
+            ) : null}
+          </output>
+        </Field>
+        {fields}
+      </FieldGroup>
       {children}
       {error === undefined || error === null ? null : (
         <p className="cap-error" role="alert">
           {error}
         </p>
       )}
-      <p className="cap-form__keys">{onAnother === undefined ? t('keys.save') : t('keys.saveAnother')}</p>
       <SheetSave>
         <div className="cap-form__actions">
           {onAnother === undefined ? null : (
-            <Button variant="secondary" size="lg" onClick={() => submit(true)} disabled={busy === true} aria-keyshortcuts="Control+Shift+Enter">
+            <Button variant="secondary" size="lg" onClick={() => submit(true)} disabled={busy === true} aria-keyshortcuts="Control+Shift+Enter" title={t('keys.saveAnother')}>
               {anotherLabel ?? t('saveAnother')}
             </Button>
           )}
-          <Button variant="primary" size="lg" onClick={() => submit(false)} loading={busy === true} aria-keyshortcuts="Control+Enter">
+          <Button type="submit" variant="primary" size="lg" loading={busy === true} aria-keyshortcuts="Control+Enter" title={t('keys.save')}>
             {submitLabel}
           </Button>
         </div>
       </SheetSave>
-    </div>
+    </form>
   );
 }
-

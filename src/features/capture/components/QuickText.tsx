@@ -8,7 +8,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
 import type { Minor, QuickDraft } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Chip, Field, IconButton, Textarea, cx } from '../../../ui';
+import { Button, Chip, Field, FieldAction, IconButton, Textarea, cx } from '../../../ui';
 import { useCurrency, useQuickReader, useSignedAmount } from '../hooks';
 import { deliver } from '../logic/inbox';
 import { destination, echo, unseen, type QuickPart, type Reading } from '../logic/quick';
@@ -158,10 +158,10 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
   if (!writing) {
     return (
       <div className="cap-chips cap-chips--scroll">
-        {beside}
         <Chip icon={ClipboardPaste} aria-expanded={false} onClick={() => onOpenChange(true)}>
           {t('text.open')}
         </Chip>
+        {beside}
       </div>
     );
   }
@@ -174,7 +174,23 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
   };
   return (
     <div className="cap-quick">
-      <Field label={t('text.label')} {...(problem === null ? {} : { error: t(problem) })}>
+      <Field
+        label={t('text.label')}
+        {...(problem === null ? {} : { error: t(problem) })}
+        // En ancho es un solo campo: lo que se puede hacer con él va junto a su rótulo y no roba alto al monto.
+        {...(keypad
+          ? {}
+          : {
+              aside:
+                text.trim() === '' ? (
+                  <AiPrompt compact />
+                ) : (
+                  <FieldAction onClick={() => void read(text)} disabled={busy}>
+                    {t('text.read')}
+                  </FieldAction>
+                ),
+            })}
+      >
         <Textarea
           ref={input}
           rows={keypad ? 3 : 1}
@@ -199,13 +215,15 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
           }}
         />
       </Field>
-      <div className="cap-quick__actions">
-        <Button variant="secondary" onClick={() => void read(text)} loading={busy}>
-          {t('text.read')}
-        </Button>
-        <AiPrompt />
-        {keypad ? <IconButton label={t('text.cancel')} icon={Keyboard} onClick={() => { setEditing(reading === null); onOpenChange(false); }} /> : null}
-      </div>
+      {!keypad ? null : (
+        <div className="cap-quick__actions">
+          <Button variant="secondary" onClick={() => void read(text)} loading={busy}>
+            {t('text.read')}
+          </Button>
+          <AiPrompt />
+          <IconButton label={t('text.cancel')} icon={Keyboard} onClick={() => { setEditing(reading === null); onOpenChange(false); }} />
+        </div>
+      )}
     </div>
   );
 }

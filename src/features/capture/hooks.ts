@@ -71,18 +71,43 @@ export function useSuggestions(prefix: string, kind: 'income' | 'expense'): Desc
 const NO_SUGGESTIONS: DescriptionSuggestion[] = [];
 
 /** Las costumbres del espacio, para rellenar solo. Se leen una vez y se consultan en cada tecla. */
-export function useFillContext(enabled: boolean): FillContext | undefined {
+export function useFillContext(enabled: boolean): { ctx: FillContext | undefined; pending: boolean } {
   const ws = useWorkspaceId();
   // Prestado no se propone nada: lo habitual cuenta a quién se le paga y qué se suele hacer.
   const on = useAuth().lent === null && enabled;
-  const { data } = useCuadraQuery({ ...captureDefs.fill(ws), enabled: on, keepPrevious: true });
-  return on ? data : undefined;
+  const q = useCuadraQuery({ ...captureDefs.fill(ws), enabled: on, keepPrevious: true });
+  return { ctx: on ? q.data : undefined, pending: on && q.isPending };
 }
 
 const NONE: readonly Id[] = [];
 /** Los campos sin los que este espacio no guarda un movimiento nuevo (Ajustes › Al anotar). */
-export function useRequiredFields(): readonly Id[] {
-  return useCuadraQuery(queryDefs.captureDefaults(useWorkspaceId())).data?.required ?? NONE;
+export function useRequiredFields(): { required: readonly Id[]; pending: boolean } {
+  const q = useCuadraQuery(queryDefs.captureDefaults(useWorkspaceId()));
+  return { required: q.data?.required ?? NONE, pending: q.isPending };
+}
+
+// ── Guardar deprisa ───────────────────────────────────────────────────────────────────
+
+/**
+ * Guardar antes de que llegue lo que hace falta (cuentas, campos, lo habitual): la petición se apunta y se cumple al
+ * llegar, con lo que haya escrito entonces. Mientras tanto `waiting`, para que el botón lo diga.
+ */
+export function useWhenReady<A extends unknown[]>(ready: boolean, run: (...args: A) => void): { ask: (...args: A) => void; waiting: boolean } {
+  const [queued, setQueued] = useState<A | null>(null);
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    if (!ready || queued === null) return;
+    setQueued(null);
+    latest.current(...queued);
+  }, [ready, queued]);
+  return {
+    ask: (...args) => {
+      if (ready) latest.current(...args);
+      else setQueued(args);
+    },
+    waiting: queued !== null,
+  };
 }
 
 /** Cuántos movimientos usan cada opción de la categoría en los últimos 12 meses (para los chips frecuentes). */

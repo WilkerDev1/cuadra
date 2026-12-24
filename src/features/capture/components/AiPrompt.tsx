@@ -5,11 +5,12 @@ import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { useT } from '../../../i18n';
 import { usePushToast } from '../../../app/data/hooks';
-import { Button, Dialog, Textarea } from '../../../ui';
+import { Button, Dialog, FieldAction, Textarea } from '../../../ui';
 import { useToday } from '../hooks';
 import { isoToDmy } from '../logic/dates';
 
-export function AiPrompt() {
+/** `compact`: junto al rótulo de un campo. */
+export function AiPrompt({ compact = false }: { compact?: boolean }) {
   const t = useT('capture');
   const toast = usePushToast();
   const today = useToday();
@@ -25,18 +26,22 @@ export function AiPrompt() {
       setFailed(true);
     }
   };
+  const ask = () => {
+    setFailed(false);
+    setOpen(true);
+  };
   return (
     <>
-      <Button
-        variant="ghost"
-        icon={Sparkles}
-        onClick={() => {
-          setFailed(false);
-          setOpen(true);
-        }}
-      >
-        {t('ai.open')}
-      </Button>
+      {compact ? (
+        <FieldAction onClick={ask}>
+          <Sparkles aria-hidden="true" />
+          {t('ai.open')}
+        </FieldAction>
+      ) : (
+        <Button variant="ghost" icon={Sparkles} onClick={ask}>
+          {t('ai.open')}
+        </Button>
+      )}
       <Dialog open={open} onClose={() => setOpen(false)} title={t('ai.title')} description={t('ai.body')} confirmLabel={t('ai.copy')} onConfirm={() => void copy()}>
         <p className="cap-ai__warning">{t('ai.warning')}</p>
         {failed ? (
