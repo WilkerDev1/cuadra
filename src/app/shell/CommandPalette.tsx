@@ -313,7 +313,7 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
 
   const tiles = start.recent.length === 0 || wide;
   const label = (b: Block): string | undefined =>
-    b.title === null ? undefined : b.title === 'app' ? t('common.search.app') : b.title === 'spaces' ? t('common.switcher.title') : b.title === 'fresh' ? t('common.fab.label') : typeof b.title === 'string' ? t(`common.search.${b.title}`) : t(`common.search.kind.${b.title.kind}`);
+    b.title === null ? undefined : b.title === 'fresh' ? t('common.fab.label') : typeof b.title === 'string' ? t(`common.search.${b.title}`) : t(`common.search.kind.${b.title.kind}`);
   const block = (b: Block) => {
     const name = label(b);
     const pieces = b.id === 'fresh' || (b.id === 'frequent' && tiles);

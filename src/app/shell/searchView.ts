@@ -81,13 +81,17 @@ export function viewOf({ query, found, app, only }: ViewSources): View {
 
   const cut = blocks.some((b) => b.entries.some((e) => e.type === 'more')) || groups.reduce((n, g) => n + g.total, 0) > PLENTY;
   const inBook = best !== null || groups.length > 0;
-  const others = only === null ? app.filter((a) => !a.whole).slice(0, inBook ? APP_FEW : APP_MANY) : [];
+  // Un espacio es un libro, no una pantalla: va en su grupo.
+  const rest = only === null ? app.filter((a) => !a.whole) : [];
+  const spaces = rest.filter((a) => a.item.section === 'workspaces').slice(0, inBook ? FEW : MANY);
+  if (spaces.length > 0) blocks.push({ id: 'spaces', title: 'spaces', entries: spaces.map(appEntry) });
+  const others = rest.filter((a) => a.item.section !== 'workspaces').slice(0, inBook ? APP_FEW : APP_MANY);
   if (others.length > 0) blocks.push({ id: 'app', title: 'app', entries: others.map(appEntry) });
   const next = [...without, ...capture];
   // Sin nada en el libro, lo que se puede hacer va delante de lo que haya en la app.
   if (next.length > 0) blocks.splice(inBook ? blocks.length : whole.length > 0 ? 1 : 0, 0, { id: 'next', title: null, entries: next });
 
-  const shown = whole.length + others.length;
+  const shown = whole.length + spaces.length + others.length;
   const nothing = !inBook && shown === 0;
   return {
     query,

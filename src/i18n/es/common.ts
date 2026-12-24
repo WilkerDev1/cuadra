@@ -188,6 +188,7 @@ export default {
   'common.search.pieces': 'Lo que se entendió',
   'common.search.recent': 'Lo último',
   'common.search.frequent': 'Lo que más mueves',
+  'common.search.spaces': 'Espacios',
   'common.search.app': 'En la app',
   'common.search.via': 'por «{word}»',
   'common.search.nothing': 'Nada con «{query}»',

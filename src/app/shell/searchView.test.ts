@@ -4,7 +4,7 @@ import type { AppHit, PaletteItem } from './palette';
 import { entriesOf, startOf, viewOf } from './searchView';
 
 const icon = (() => null) as unknown as PaletteItem['icon'];
-const hit = (kind: FoundKind, id: string): FoundHit => ({ kind, id, to: `/${kind}/${id}`, title: id, marks: [], about: null, when: null, amount: null, mark: { icon, tint: 1 }, state: 'active' });
+const hit = (kind: FoundKind, id: string): FoundHit => ({ kind, id, to: `/${kind}/${id}`, title: id, marks: [], about: null, when: null, amount: null, side: null, mark: { icon, tint: 1 }, state: 'active' });
 const group = (kind: FoundKind, total: number, more: string | null = null): FoundGroup => ({ kind, total, hits: Array.from({ length: Math.min(total, 8) }, (_, i) => hit(kind, `${kind}${i}`)), more });
 const found = (extra: Partial<Found> = {}): Found => ({ query: 'x', pieces: [], best: null, groups: [], without: null, capture: null, ...extra });
 const item = (id: string, section: PaletteItem['section'] = 'go'): PaletteItem => ({ id, section, label: id, icon, run: { type: 'help' } });
@@ -39,6 +39,14 @@ describe('lo que sale al escribir', () => {
     const many = Array.from({ length: 12 }, (_, i) => app(`a${i}`));
     expect(viewOf({ query: 'x', found: found({ groups: [group('debt', 1)] }), app: many, only: null }).blocks.at(-1)!.entries).toHaveLength(4);
     expect(viewOf({ query: 'x', found: found(), app: many, only: null }).blocks.at(-1)!.entries).toHaveLength(8);
+  });
+
+  it('un espacio no es una pantalla: va en su grupo, delante de lo de la app', () => {
+    const church = app('ws:1', { item: item('ws:1', 'workspaces') });
+    const v = viewOf({ query: 'x', found: found({ groups: [group('debt', 1)] }), app: [app('Respaldo'), church], only: null });
+    expect(v.blocks.map((b) => [b.title, b.entries.map((e) => e.id)])).toEqual([[{ kind: 'debt', total: 1 }, ['debt:debt0']], ['spaces', ['ws:1']], ['app', ['Respaldo']]]);
+    expect(v.total).toBe(3);
+    expect(viewOf({ query: 'x', found: undefined, app: [church], only: null })).toMatchObject({ nothing: false, total: 1 });
   });
 
   it('solo se enseñan como fichas los montos y las fechas: las palabras ya están en el campo', () => {
