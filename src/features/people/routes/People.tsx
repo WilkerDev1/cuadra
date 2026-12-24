@@ -16,7 +16,7 @@ import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, EmptyState, FEW, IconButton, Input, PageHeader, PersonMark, Pieces, Skeleton, SplitButton, WideRow, type ListItemProps } from '../../../ui';
 import { peopleView, partText, type PeopleFilter, type PersonRow } from '../logic/agenda';
-import { creditTexts, crowdOf, positionOf, remindedText } from '../logic/people';
+import { creditTexts, crowdOf, inPieces, remindedText } from '../logic/people';
 import { Group } from '../components/Group';
 import { PeopleHead } from '../components/PeopleHead';
 import { PeopleExport, PeopleTable } from '../components/PeopleTable';
@@ -129,9 +129,9 @@ export function Component() {
   const clear = view.clear.length === 0 ? null : <Group title={t('contacts.group.clear')} tiles items={view.clear} render={quiet} />;
 
   if (crowd === 'blank') return <div className="ppl"><PageHeader title={t('contacts.title')} /><StartPeople /></div>;
-  // Quien llega por un lado (desde Inicio: «Debes») ve ese lado, aunque sean pocos: las piezas enseñan los dos.
-  if (crowd === 'few' && side === null && !table) {
-    const inPiece = all.items.filter((c) => positionOf(c) !== null);
+  // Quien llega por un lado (desde Inicio, «Debes») ve ese lado, aunque sean pocos: las piezas enseñan los dos.
+  if (crowd === 'few' && !table && side === null) {
+    const inPiece = inPieces(all.items);
     return (
       <div className="ppl">
         <PageHeader title={t('contacts.title')} />
