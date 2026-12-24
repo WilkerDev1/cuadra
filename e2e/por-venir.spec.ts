@@ -78,10 +78,11 @@ test('agenda: el día en que se junta todo lleva a probar a moverlo', async ({ p
   await page.getByRole('button', { name: 'Probar otro día' }).first().click();
   await expect(page).toHaveURL(/\/proyeccion\?probar=/);
   await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('1');
-  await expect(page.getByText(/^Lo más bajo pasa de/)).toBeVisible();
-  await expect(page.getByText(/^Sin tocar nada, RD\$/)).toBeVisible();
+  // En qué queda se dice una vez: en la losa si está a la vista; en el teléfono, junto a lo que se escribe.
+  const said = page.getByText(/^(Lo más bajo pasa de|Sin tocar nada, RD\$)/);
+  await expect(said).toHaveText(mobile ? /^Lo más bajo pasa de/ : /^Sin tocar nada/);
   await page.getByRole('button', { name: 'Elegir otro' }).click();
-  await expect(page.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
+  await expect(said).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Elige un fijo' })).toBeVisible();
 });
 
@@ -159,7 +160,7 @@ test('lo que se repite: «Sí» lo pone, y «Deshacer» lo quita del todo', asyn
   await expect(main.getByText('Terminados')).toHaveCount(0);
 });
 
-test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que se pide', async ({ page, colmado: _ }) => {
+test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que se pide', async ({ page, mobile, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/proyeccion`);
   const main = page.getByRole('main');
@@ -172,10 +173,18 @@ test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que
   // En ancho, lo que se prueba va en el panel de al lado.
   await page.getByRole('combobox', { name: 'Elige un fijo' }).fill('Alquiler');
   await page.getByRole('option', { name: /Alquiler del apartamento/ }).click();
-  await page.getByRole('textbox', { name: 'Monto' }).fill('30000');
-  await expect(page.getByText(/^Lo más bajo pasa de/)).toBeVisible();
+  await page.getByRole('textbox', { name: 'Monto' }).fill('90000');
+  // Según el día del mes, lo que se mueve es el punto más bajo o con cuánto se acaba.
+  const said = page.getByText(/^(Lo más bajo pasa de|Sin tocar nada, RD\$|El .+ acabas con RD\$)/);
+  await expect(said).toBeVisible();
+  // La tabla, en el mismo sitio que en la Agenda; con un cambio a medias, dice también cómo estaba.
+  await page.getByRole('button', { name: 'Ver como tabla' }).click();
+  const table = main.getByRole('table', { name: 'Proyección' });
+  await expect(table.getByText('Hoy', { exact: true })).toBeVisible();
+  if (!mobile) await expect(table.getByRole('columnheader', { name: 'Sin tocar nada' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ver la gráfica' }).click();
   await page.getByRole('button', { name: 'Dejarlo como estaba' }).click();
-  await expect(page.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
+  await expect(said).toHaveCount(0);
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('link', { name: /Alquiler del apartamento/ }).first()).toBeVisible();
   await expect(main.getByText('18,000').first()).toBeVisible();
