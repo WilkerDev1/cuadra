@@ -20,8 +20,9 @@ test('preguntar por un movimiento, contestar, cerrar y reabrir', async ({ page, 
   // En un negocio que declara sí se pregunta.
   await allBooks(page);
   await page.getByRole('main').getByRole('link', { name: /^Estudio Creativo Brisa/ }).click();
-  await expect(page).toHaveURL(/#\/e\/[^/]+$/);
+  await expect(page.getByRole('heading', { level: 1, name: /Estudio Creativo Brisa/ })).toBeVisible();
   const ws = wsFromUrl(page);
+  expect(ws).not.toBe(colmado);
   await go(page, `/e/${ws}/preguntas`);
   await expect(none).toBeVisible();
   await pick.click();
