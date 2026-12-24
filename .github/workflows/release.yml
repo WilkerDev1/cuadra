@@ -50,7 +50,7 @@ jobs:
           # La más vieja disponible: un binario enlazado con una glibc nueva no arranca en distribuciones anteriores.
           - { nombre: linux, runner: ubuntu-22.04, args: '--bundles deb,rpm,appimage' }
           - { nombre: windows, runner: windows-latest, args: '--bundles nsis' }
-          - { nombre: macos, runner: macos-latest, args: '--bundles dmg --target universal-apple-darwin' }
+          - { nombre: macos, runner: macos-15-intel, args: '--bundles dmg --target universal-apple-darwin' }
     runs-on: ${{ matrix.runner }}
     env:
       # Firma «ad hoc»: no identifica a nadie, pero sin ella macOS se niega a abrir la app en Apple Silicon.

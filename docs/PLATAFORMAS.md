@@ -12,8 +12,8 @@ Fecha de esta tabla: 24 de diciembre de 2026, versión 0.2.0-beta.1. «Sin proba
 | Linux (escritorio) | Compila y está recorrido | Arch Linux x86-64, WebKitGTK 2.54, Wayland y X11, en una sesión gráfica virtual |
 | Android | Compila y está recorrido en el emulador | Emulador con Android 16 (x86-64) |
 | Android en un teléfono real (ARM) | El APK lleva el código ARM de 64 bits, **sin probar** | |
-| Windows | **Sin compilar ni probar** aquí; `release.yml` lo compila | |
-| macOS | **Sin compilar ni probar** aquí; `release.yml` lo compila | |
+| Windows | Compila y pasa las pruebas de Rust; **nadie la ha abierto** | Las máquinas de GitHub (`release.yml`) |
+| macOS | Compila y pasa las pruebas de Rust; **nadie la ha abierto** | Las máquinas de GitHub (`release.yml`) |
 | iOS | No existe | |
 
 ### Función por función
@@ -23,9 +23,9 @@ Fecha de esta tabla: 24 de diciembre de 2026, versión 0.2.0-beta.1. «Sin proba
 | Función | Linux | Android (emulador) |
 |---|---|---|
 | Cargar los ejemplos, anotar, cerrar y reabrir con los datos | Sí | Sí |
-| Abrir un libro de la versión anterior y pasarlo al esquema nuevo | Sí (8.625 movimientos) | Sí, instalando el APK nuevo encima del anterior |
 | Guardar un respaldo con el diálogo del sistema | Sí | Sí (8,7 MB en Descargas) |
-| Elegir un respaldo y restaurarlo | Sí | Sí (un espacio de 1.177 movimientos) |
+| Elegir un respaldo y restaurarlo | Sí | Sí (8.764 movimientos en unos 3 segundos) |
+| Traer un Excel con 975 líneas, conciliar con un PDF con clave, leer una factura en PDF y en foto | Sin probar | Sí |
 | Cancelar al guardar avisa y no da el respaldo por hecho | Sí | Sí |
 | Tema claro y oscuro del sistema | Sí | Sí, barras incluidas |
 | Una sola ventana, tamaño y posición recordados | Sí | No aplica |
@@ -39,9 +39,8 @@ Fecha de esta tabla: 24 de diciembre de 2026, versión 0.2.0-beta.1. «Sin proba
 
 ### Lo que se sabe que va peor
 
-- **Los ejemplos tardan en Android.** Son unas 22.500 consultas a SQLite, una a una, y en Android cada una es un viaje de ida y vuelta entre la pantalla y Rust. En el emulador tardaron 2 minutos y 11 segundos; en Linux, 31 segundos. En un teléfono real no se ha medido. Anotar un movimiento son unas 20 consultas. El arreglo de fondo sería cargarlos desde un respaldo ya hecho.
-- **El emulador dibuja por software y, con el equipo cargado, cada cuadro tarda cerca de un segundo.** Las respuestas de Rust esperan a ese mismo hilo, así que la app parece lenta: leer un texto compartido llegó a tardar más de 30 segundos, y 9 con el equipo más libre. También salieron tres avisos de «no responde» al abrir la app con el equipo sin CPU ni memoria; Ajustes de Android tardaba entonces 6 segundos en abrir. Con más margen abre en 1,2 segundos y no hubo avisos. Falta confirmarlo todo en un teléfono.
-- **Si se cierra la app mientras carga los ejemplos**, queda un espacio de ejemplo a medias. Se puede eliminar.
+- **Abrir la app con un libro grande.** Con 8.764 movimientos, en el emulador tarda unos 4 segundos desde cero; ya abierta, cambiar de mes tarda menos de medio segundo y las demás pantallas, menos de uno y medio. En un teléfono real no se ha medido.
+- **Pegar columnas en «Escribir o pegar».** El texto separado por tabuladores no se reconoce ahí; en Traer datos, «Pegar una lista» sí.
 
 ## Dónde quedan los datos
 
