@@ -216,9 +216,9 @@
   a.ui-sides__name:hover > span:first-child { color: var(--c-on-surface); text-decoration: underline; text-underline-offset: 0.2em; }
 }
 .ui-sides__part:focus-visible { outline: 3px solid currentColor; outline-offset: -5px; border-radius: var(--shape-md); }
-@media (prefers-reduced-motion: reduce) { .ui-sides__bar > li { animation: none; } }
 @media (forced-colors: active) { .ui-sides__bar > li, .ui-sides__name::before { background: CanvasText; color: Canvas; } }
 @keyframes ui-sides-grow { from { scale: 0 1; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-sides-grow { from { opacity: 0; } } }
 
 /* De un vistazo, dentro de una ficha: llena el alto que le den, sin tabla, y señalar una columna dice su monto. */
 .ui-monthbars--glance { container-type: inline-size; position: relative; display: grid; cursor: default; min-block-size: 0; font: var(--type-label-md); }
