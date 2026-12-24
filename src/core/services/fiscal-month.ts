@@ -759,7 +759,11 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
     const late = o.confirmed ? o.dueDate < today : o.dueDate.slice(0, 7) < today.slice(0, 7);
     const state = filing === null || reopened.includes(filing) ? (late ? 'overdue' : 'pending') : changed.includes(filing) ? 'changed' : 'filed';
     const figures = isDeliverable(o.key) ? figuresOf(o.key, b, carried.amountMinor) : null;
-    return { ...o, state, filing, deliverable: isDeliverable(o.key), figures, changes: state === 'changed' ? changesOf(filing!.figures, figures) : [] };
+    // El IT-1 presentado puede dar hoy otra cosa por el saldo a favor que arrastra, que no entra en su huella. Que solo
+    // difiera el saldo que se escribió al marcarlo no lo es, salvo que después se volviera a presentar un mes anterior.
+    const carriedSince = state === 'filed' && o.key === 'it1' && filing!.status !== 'not_applicable' ? changesOf(filing!.figures, figures) : [];
+    const real = carriedSince.some((c) => c.figure !== 'newCreditMinor') || filings.slice(0, filings.indexOf(filing!)).some((f) => f.obligation === 'it1' && f.period < month);
+    return { ...o, state, filing, deliverable: isDeliverable(o.key), figures, changes: state === 'changed' ? changesOf(filing!.figures, figures) : real ? carriedSince : [] };
   });
 
   const sheet = it1Of(b, carried.amountMinor);

@@ -22,6 +22,8 @@ export function Hero({ m, running }: { m: FiscalMonth; /** El mes no ha terminad
   const account = accountOf(m);
   const it1 = m.obligations.find((o) => o.key === 'it1');
   const done = it1?.state === 'filed';
+  // La cifra grande es la de hoy: si lo declarado fue otro, se dice debajo.
+  const differs = done ? (it1.changes.find((c) => c.figure === (account.kind === 'credit' ? 'newCreditMinor' : 'totalMinor')) ?? it1.changes[0]) : undefined;
   // Antes del IT-1 suele vencer otra cosa: también cabe.
   const before = toFile(m).find((o) => it1 === undefined || (o.dueDate < it1.dueDate && o.dueDate >= words.today));
   const label = account.kind === 'credit' ? 'taxes.hero.credit' : done ? 'taxes.hero.filed' : running ? 'taxes.hero.running' : 'taxes.hero.pay';
@@ -38,6 +40,7 @@ export function Hero({ m, running }: { m: FiscalMonth; /** El mes no ha terminad
           ) : (
             <span data-late={it1.state === 'overdue' || undefined}>{words.due(it1)}</span>
           )}
+          {differs === undefined ? null : <Link className="tx-hero__differs" to={taxHref(ws, 'it1', m.month)} viewTransition>{t(`taxes.declared.hero.${differs.figure === 'newCreditMinor' ? 'credit' : 'total'}`, { amount: words.money(differs.before) })}<ChevronRight aria-hidden="true" /></Link>}
           <ClosedNote m={m} />
           {account.alsoCreditMinor > 0 ? <span>{t('taxes.hero.alsoCredit', { amount: words.money(account.alsoCreditMinor) })}</span> : null}
           {before === undefined || done ? null : <span>{t('taxes.hero.before', { name: words.name(before), date: before.confirmed ? words.date(before.dueDate) : words.month(before.dueDate.slice(0, 7)) })}</span>}
