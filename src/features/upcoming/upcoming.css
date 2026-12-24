@@ -153,7 +153,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-head { display: grid; gap: var(--s-4); min-inline-size: 0; }
 .up-head__figure { display: grid; justify-items: start; gap: var(--s-1); }
 .up-head__label { font: var(--type-title-sm); }
-.up-head__meta { display: flex; align-items: center; min-block-size: 2rem; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.up-head__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); min-block-size: 2rem; font: var(--type-body-md); color: var(--c-on-surface-variant); }
 
 /* Cada día, con su número en grande: encima de lo suyo en el teléfono, al lado con sitio. */
 .up-list { container: uplist / inline-size; display: grid; gap: var(--s-5); min-inline-size: 0; }
@@ -213,7 +213,9 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-cap1::first-letter { text-transform: uppercase; }
 
 /* ---------- Fijos: el mes, partido ---------- */
-.up-mosaic { position: relative; block-size: 15rem; border-radius: var(--shape-xl); overflow: clip; }
+/* El hueco entre piezas es su borde: por fuera sobra, y se saca. */
+.up-mosaic { position: relative; block-size: 15rem; margin: -2px; }
+.up-cutting { justify-self: start; }
 .up-tile {
   container: tile / size; position: absolute; box-sizing: border-box; inset: calc(100% * var(--y)) auto auto calc(100% * var(--x)); inline-size: calc(100% * var(--w)); block-size: calc(100% * var(--h));
   border: 2px solid var(--page); border-radius: calc(var(--shape-lg) + 2px); background: var(--tint-soft); background-clip: padding-box; cursor: pointer; transition: opacity var(--motion-effects), background-color var(--motion-effects);
@@ -232,7 +234,10 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 @container tile (width < 1.75rem) or (height < 1.75rem) { .up-tile__icon { display: none; } }
 @container tile (width >= 14rem) and (height >= 9rem) { .up-tile__in { padding: var(--s-3) var(--s-4); } .up-tile__name { font: var(--type-title-md); } .up-tile__icon { inline-size: 3rem; block-size: 3rem; } .up-tile__icon svg { inline-size: 1.5rem; block-size: 1.5rem; } }
 .up-tile:hover { background-color: color-mix(in oklab, var(--tint) 16%, var(--tint-soft)); }
-.up-tile[data-rest] { --tint-soft: var(--c-surface-container-highest); cursor: default; }
+.up-tile[data-rest] { --tint-soft: var(--c-surface-container-highest); --tint: var(--c-on-surface-variant); cursor: default; }
+.up-tile[data-sum] { cursor: default; }
+.up-tile[data-rest] .up-tile__icon { inline-size: auto; min-inline-size: 2rem; padding-inline: var(--s-1); background: none; color: var(--c-on-surface); }
+@container tile (width >= 6.5rem) and (height >= 3.5rem) { .up-tile[data-rest] .up-tile__icon { display: none; } .up-tile[data-rest] .up-tile__in { grid-template-rows: none; } }
 /* Lo que queda: del color de las filas, para que lo teñido sea lo que se va. */
 .up-tile[data-free] { --tint-soft: var(--card); cursor: default; }
 .up-tile[data-free] .up-tile__in { grid-template-rows: none; }
@@ -277,8 +282,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-bar__track { position: absolute; inset: 0; overflow: clip; border-radius: var(--shape-full); background: linear-gradient(to right, color-mix(in oklab, var(--fill) 24%, var(--card)) calc(100% * var(--cap)), transparent 0); }
 .up-bar__track > i { position: absolute; inset-block: 0; inset-inline-start: calc(100% * var(--from)); inline-size: calc(100% * (var(--to) - var(--from))); background: var(--fill); transition: inline-size var(--motion-spatial-slow), inset-inline-start var(--motion-spatial-slow); }
 .up-bar__track > i[data-kind="committed"] { background: repeating-linear-gradient(135deg, var(--fill) 0 2px, color-mix(in oklab, var(--fill) 45%, var(--card)) 2px 6px); }
-/* La que no va a alcanzar cambia de color: es lo que se busca con la vista. El distintivo ya dice cuál es. */
-.up-bar[data-tone="warn"] { --fill: var(--c-warn); }
+/* En la que no va a alcanzar, lo que se adelantó: es lo que se busca con la vista. */
+.up-bar__track > i[data-ahead] { --fill: var(--c-warn); }
 /* Lo que se sale: otro color y un corte donde estaba el tope. */
 .up-bar__track > i[data-over] { --fill: var(--c-out); }
 .up-bar[data-over] .up-bar__track::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: calc(100% * var(--cap) - 1.5px); inline-size: 3px; background: var(--card); }
@@ -287,8 +292,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 /* Hoy, yendo justo. */
 .up-bar > b { position: absolute; inset-block: -0.3125rem; inset-inline-start: calc(100% * var(--at)); inline-size: 4px; translate: -50% 0; border-radius: var(--shape-full); background: var(--c-on-surface); box-shadow: 0 0 0 2px var(--card); }
 .up-gauge__say > .up-gauge__day { margin-inline: 0; color: var(--c-on-surface-variant); }
-.ui-piece .up-bar:not([data-tone="warn"]) { --fill: var(--tint); }
-.ui-piece .up-bar { --card: var(--tint-soft); }
+.ui-piece .up-bar { --fill: var(--tint); --card: var(--tint-soft); }
 
 .up-race { display: grid; gap: var(--s-4); }
 .up-race__run { display: grid; gap: var(--s-2); }

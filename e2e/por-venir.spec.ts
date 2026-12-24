@@ -327,7 +327,7 @@ test('apartados: apartar un poco más dice cuándo se llega, y se aparta desde a
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/apartados`);
   if (mobile) await page.getByRole('main').getByRole('link', { name: 'Fin de semana en la playa' }).click();
-  else await page.getByRole('button', { name: 'Fin de semana en la playa' }).click();
+  else await page.getByRole('button', { name: 'Fin de semana en la playa', exact: true }).click();
   const slider = page.getByRole('slider', { name: /Fin de semana en la playa/ });
   const now = await slider.getAttribute('aria-valuetext');
   await slider.focus();

@@ -19,6 +19,7 @@ export function TryCut({ items, cut, onCut }: { items: readonly CutItem[]; cut: 
   const words = useWords();
   const currency = useCurrency();
   const saved = items.reduce((n, i) => (cut.has(i.id) ? n + i.yearlyMinor : n), 0);
+  const all = items.reduce((n, i) => n + i.yearlyMinor, 0);
   const turn = (id: Id) => (on: boolean) => {
     const next = new Set(cut);
     if (on) next.delete(id);
@@ -28,8 +29,8 @@ export function TryCut({ items, cut, onCut }: { items: readonly CutItem[]; cut: 
   return (
     <div className="up-cut" data-some={saved > 0 || undefined}>
       <p className="up-cut__sum" aria-live="polite">
-        <span>{t('upcoming.cut.saved')}</span>
-        <AmountText minor={saved} currency={currency} size="l" neutral animate />
+        <span>{t(saved === 0 ? 'upcoming.cut.all' : 'upcoming.cut.saved')}</span>
+        <AmountText minor={saved === 0 ? all : saved} currency={currency} size="l" neutral animate />
       </p>
       <ul className="up-cut__list" aria-label={t('upcoming.cut')}>
         {items.map((i) => (

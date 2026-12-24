@@ -138,7 +138,7 @@ function Head({ b, past }: { b: BudgetMonth; past: boolean }) {
       <div className="up-head__figure">
         <p className="up-head__label">{t(past ? 'upcoming.budget.was' : 'upcoming.budget.remaining')}</p>
         <AmountText minor={out.remainingMinor} currency={currency} size="l" neutral animate />
-        {out.perDayMinor === null || out.perDayMinor === 0 ? null : <p className="up-head__meta">{t('upcoming.budget.perDayLeft', { amount: words.money(out.perDayMinor), n: b.daysLeft })}</p>}
+        {out.perDayMinor === null || out.perDayMinor === 0 || out.remainingMinor <= 0 ? null : <p className="up-head__meta">{t('upcoming.budget.perDayLeft', { amount: words.money(out.perDayMinor), n: b.daysLeft })}</p>}
       </div>
       <div className="up-race__run">
         <p className="up-race__legend">

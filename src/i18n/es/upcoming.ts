@@ -139,6 +139,7 @@ export default {
   'upcoming.mosaic.rest': '{n} más',
   'upcoming.mosaic.free': 'Queda libre',
   'upcoming.cut': '¿Qué cortarías?',
+  'upcoming.cut.all': 'Todo esto, al año',
   'upcoming.cut.saved': 'Te ahorras al año',
   'upcoming.ask.more': '{n, plural, one {Queda otra} other {Quedan {n}}}',
   'upcoming.ask.on': '{amount} el {date}',

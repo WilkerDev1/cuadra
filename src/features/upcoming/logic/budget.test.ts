@@ -66,6 +66,17 @@ describe('los días bajo la barra', () => {
   });
 });
 
+describe('la que no va a alcanzar', () => {
+  const r = { amountMinor: 100, usedMinor: 90, committedMinor: 0, evenMinor: 60 };
+  it('lo que se adelantó al ritmo va aparte; si alcanza, no se señala', () => {
+    expect(barOf({ ...r, state: 'at_risk' }).parts).toEqual([{ from: 0, to: 0.6, kind: 'used', over: false }, { from: 0.6, to: 0.9, kind: 'used', over: false, ahead: true }]);
+    expect(barOf({ ...r, state: 'on_track' }).parts).toEqual([{ from: 0, to: 0.9, kind: 'used', over: false }]);
+  });
+  it('con lo que está por salir se pasa: cada tramo con lo suyo', () => {
+    expect(barOf({ ...r, committedMinor: 35, state: 'committed_over' }).parts.map((p) => [p.kind, p.over, p.ahead ?? false])).toEqual([['used', false, false], ['used', false, true], ['committed', false, true], ['committed', true, false]]);
+  });
+});
+
 describe('lo que se calcula a futuro', () => {
   it('se dice en redondo', () => {
     expect([619_917, 1_360_083, 84_530, 7_750, 50, 123_456_789].map((n) => roughly(n, 2))).toEqual([620_000, 1_360_000, 84_500, 7_800, 50, 123_000_000]);

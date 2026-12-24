@@ -13,13 +13,15 @@ export const toneOf = (r: Pick<BudgetRow, 'state'>): 'ok' | 'warn' | 'over' => (
 const RANK = ['over', 'committed_over', 'at_risk', 'behind', 'on_track', 'reached'];
 export const byNeed = (rows: readonly BudgetRow[]): BudgetRow[] => [...rows].sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state) || shareOf(b).value - shareOf(a).value);
 
-type Barred = Pick<BudgetRow, 'amountMinor' | 'usedMinor' | 'committedMinor' | 'evenMinor'>;
+type Barred = Pick<BudgetRow, 'amountMinor' | 'usedMinor' | 'committedMinor' | 'evenMinor'> & Partial<Pick<BudgetRow, 'state'>>;
 export interface BarPart {
   from: number;
   to: number;
   /** Lo gastado va lleno; lo que está por salir, rayado. */
   kind: 'used' | 'committed';
   over: boolean;
+  /** Se adelantó: es lo gastado de más para el día que es, en una que no va a alcanzar. */
+  ahead?: true;
 }
 export interface Bar {
   parts: BarPart[];
@@ -28,18 +30,26 @@ export interface Bar {
   /** Hasta dónde llegaría hoy yendo justo. */
   even: number | null;
 }
-/** La barra de una categoría, en partes de 0 a 1. Lo que se pasa del tope se ve pasado: la barra encoge para que quepa. */
+/**
+ * La barra de una categoría, en partes de 0 a 1. Lo que se pasa del tope se ve pasado: la barra encoge para que quepa. Si no va
+ * a alcanzar, lo que se adelantó al ritmo va aparte.
+ */
 export function barOf(r: Barred): Bar {
   if (r.amountMinor <= 0) return { parts: [], cap: 1, even: null };
   const used = Math.max(0, r.usedMinor);
   const sure = used + Math.max(0, r.committedMinor);
   const whole = Math.max(r.amountMinor, sure);
-  const cut = (from: number, to: number, kind: BarPart['kind']): BarPart[] =>
-    [
-      { from, to: Math.min(to, r.amountMinor), kind, over: false },
-      { from: Math.max(from, r.amountMinor), to, kind, over: true },
-    ].flatMap((p) => (p.to > p.from ? [{ ...p, from: p.from / whole, to: p.to / whole }] : []));
-  return { parts: [...cut(0, used, 'used'), ...cut(used, sure, 'committed')], cap: r.amountMinor / whole, even: r.evenMinor === null ? null : Math.min(1, Math.max(0, r.evenMinor / whole)) };
+  const even = r.evenMinor === null ? null : Math.min(whole, Math.max(0, r.evenMinor));
+  const late = r.state !== undefined && toneOf({ state: r.state }) === 'warn' && even !== null && even < r.amountMinor ? even : null;
+  const cut = (from: number, to: number, kind: BarPart['kind']): BarPart[] => {
+    const stops = [from, ...[late, r.amountMinor].filter((x) => x !== null && x > from && x < to), to] as number[];
+    return stops.slice(1).flatMap((end, i) => {
+      const start = stops[i]!;
+      const over = start >= r.amountMinor;
+      return end > start ? [{ from: start / whole, to: end / whole, kind, over, ...(late !== null && start >= late && !over ? { ahead: true as const } : {}) }] : [];
+    });
+  };
+  return { parts: [...cut(0, used, 'used'), ...cut(used, sure, 'committed')], cap: r.amountMinor / whole, even: even === null ? null : even / whole };
 }
 
 /** Los días que se marcan bajo la barra del mes, además de hoy. */
