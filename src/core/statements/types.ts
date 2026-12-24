@@ -81,6 +81,8 @@ export interface ParsedStatement {
   account: { number: string | null; name: string | null; currency: string | null };
   fromDate: IsoDate | null;
   throughDate: IsoDate | null;
+  /** `throughDate` la dice el archivo. Si no, es la de su última línea, y el saldo puede ser de un día posterior. */
+  throughDeclared: boolean;
   openingMinor: Minor | null;
   closingMinor: Minor | null;
   /** De la más vieja a la más nueva. */

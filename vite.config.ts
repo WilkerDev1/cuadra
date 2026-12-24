@@ -46,11 +46,21 @@ function firstScreenChunks(bundle: NonNullable<IndexHtmlTransformContext['bundle
 }
 
 /**
+/**
  * Lectores que solo hacen falta con un PDF o una foto en la mano: 2,8 MB (1 MB comprimidos) que mucha gente no usa nunca.
  * Fuera de lo que la app instalada se descarga de entrada; se guardan la primera vez que se abre su pantalla
  * (src/app/data/readers.ts), y desde ahí valen sin conexión.
  */
 const READERS = /\/assets\/(lector-pdf|pdf\.worker|qr\.worker|zxing_reader)-[\w-]+\.(js|wasm)$/;
+
+/**
+ * Las hojas de estilo, al final de <body>: así la marca de `.boot` (con su estilo en el propio HTML) se pinta sin
+ * esperarlas, en vez de una página en blanco mientras bajan. La app no se monta sin ellas: `src/main.tsx`.
+ */
+function stylesLast(html: string): string {
+  const links = html.match(/[ \t]*<link rel="stylesheet"[^>]*>\n?/g) ?? [];
+  return links.reduce((out, link) => out.replace(link, ''), html).replace('</body>', `${links.join('')}  </body>`);
+}
 
 /**
  * Arranque sin cascada: el worker de SQLite y su .wasm se piden desde el HTML, a la vez que el bloque principal, en
@@ -66,12 +76,13 @@ function bootHints(): Plugin {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(_html, ctx) {
+      handler(source, ctx) {
+        const html = stylesLast(source);
         const tags: HtmlTagDescriptor[] = [
           { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
         ];
         // En la app nativa SQLite es el de Rust: ni worker ni wasm.
-        if (NATIVE) return tags;
+        if (NATIVE) return { html, tags };
         const files = Object.keys(ctx.bundle ?? {});
         const wasm = files.find((f) => /(^|\/)sqlite3-[\w-]+\.wasm$/.test(f));
         const worker = files.find((f) => /(^|\/)db\.worker-[\w-]+\.js$/.test(f));
@@ -85,7 +96,7 @@ function bootHints(): Plugin {
         for (const file of firstScreenChunks(ctx.bundle ?? {})) {
           tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: base + file, crossorigin: '' }, injectTo: 'head' });
         }
-        return tags;
+        return { html, tags };
       },
     },
   };

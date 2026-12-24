@@ -13,6 +13,7 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
+import { firstRows, isYoung } from '../../../app/data/young';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { formatDate, formatShortDate, getLocale, typographicMinus } from '../../../i18n/format';
@@ -47,6 +48,7 @@ import { FiltersSheet } from '../components/FiltersSheet';
 import { SmallSpendSection } from '../components/SmallSpend';
 import { ViewList } from '../components/ViewList';
 import { summarySheet } from '../model/sheet';
+import { Early } from '../components/Early';
 import { boolValue, removeField, selectedOptions } from '../model/filters';
 import { buildPoints, change, groupTxFilter, measureOf, previousTotal, movementsHref, sumGroups, type Point, type TableRow } from '../model/series';
 import {
@@ -79,6 +81,8 @@ import '../insights.css';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 
 type Dimension = Field & { groupable: boolean; filterable: boolean };
+/** Cuántos movimientos se miran para saber si el libro acaba de empezar. */
+const LATEST = 10;
 type NameDialog = { mode: 'save' | 'rename'; name: string; error: string | null } | null;
 
 export function Component() {
@@ -138,6 +142,8 @@ export function Component() {
   const filter = stateFilter(state);
   const input = { filter, groupBy: state.groupBy, ...(state.split === null ? {} : { split: state.split }) };
   const summary = useSummary(input);
+  // Con un libro que empieza no se suma ni se compara; con filtros o una vista abierta, sí se hace lo que se pidió.
+  const latestRows = useCuadraQuery(queryDefs.transactions(ws, { period: { preset: 'all' } }, { limit: LATEST, sort: { by: 'date', dir: 'desc' } }));
   const resolved = resolvePeriod(state.period, clock);
   const canCompare = resolved.from !== null && resolved.to !== null;
   // Lo de hoy va a medias: se compara con los mismos días del periodo anterior, no con uno entero.
@@ -413,7 +419,6 @@ export function Component() {
   if (summary.isError) {
     body = (
       <EmptyState
-        variant="no-results"
         message={t('insights.error')}
         action={
           <Button variant="secondary" onClick={() => void summary.refetch()}>
@@ -429,7 +434,6 @@ export function Component() {
       <>
         {hasFilters(state.filters) ? (
           <EmptyState
-            variant="no-results"
             message={t('insights.empty.filtered')}
             action={
               <Button variant="secondary" onClick={() => setFilters({})}>
@@ -438,7 +442,11 @@ export function Component() {
             }
           />
         ) : (
-          <EmptyState message={t('preset' in state.period && state.period.preset === 'all' ? 'insights.empty.first' : 'insights.empty.period')} />
+          'preset' in state.period && state.period.preset === 'all' ? (
+            <EmptyState message={t('insights.empty.first')} />
+          ) : (
+            <EmptyState message={t('insights.empty.period')} action={<Button variant="secondary" onClick={() => update({ period: { preset: 'all' } })}>{t('insights.empty.all')}</Button>} />
+          )
         )}
         <MoneyNotes todayMinor={0} scheduledMinor={laterMinor} currency={currency} className="ins-later" />
       </>
@@ -536,6 +544,15 @@ export function Component() {
       </FormField>
     </>
   );
+
+  const plain = viewId === null && !hasFilters(state.filters);
+  if (plain && !latestRows.isError && (latestRows.data === undefined || isYoung(latestRows.data.items, LATEST)))
+    return (
+      <div className="ins">
+        <PageHeader title={title} />
+        {latestRows.data === undefined ? <Skeleton rows={6} /> : <Early rows={firstRows(latestRows.data.items)} />}
+      </div>
+    );
 
   return (
     <div className="ins">

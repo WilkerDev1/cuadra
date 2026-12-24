@@ -1,8 +1,10 @@
 // Nuevo movimiento y editar (RECORRIDOS R1 y R5). Basta el monto: lo demás es opcional y lo habitual se rellena solo, a la
-// vista y con cómo quitarlo (`logic/propose`). Móvil: teclado propio; tocar la cuenta, la fecha, «Otra» o «Más campos» pone
-// su panel en el sitio de las teclas. Escritorio: una columna de campos, con Ctrl+Enter / Ctrl+Mayús+Enter.
-import { CalendarDays, QrCode, Search, SlidersHorizontal, Split, Tag } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// vista y con cómo quitarlo (`logic/propose`). Móvil: monto, papel, estante y teclas, siempre en el mismo sitio; tocar la
+// cuenta o la fecha cambia lo que ofrece el estante, y solo las listas largas ocupan el de las teclas. Escritorio: una columna
+// de campos, con Ctrl+Enter / Ctrl+Mayús+Enter. Con la foto de una factura, lo que trae su QR entra solo y lo que no, se dice.
+import { Camera, CalendarDays, CircleDashed, ClipboardPaste, Keyboard, QrCode, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useAuth, useFormSchema, usePushToast, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
@@ -10,22 +12,24 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { recordSaved } from '../../../app/moments';
-import { AddReceipt, PendingReceipts, PhotoChip, useAttach, useWindowFiles } from '../../../app/record/Receipts';
+import { AddReceipt, PendingReceipts, TakePhoto, useAttach, useWindowFiles } from '../../../app/record/Receipts';
 import { problemOf, restOf, toParts, type PartLine } from '../../../app/record/split';
 import { SplitParts } from '../../../app/record/SplitParts';
 import { TaxChips } from '../../../app/record/TaxChips';
 import { useModule } from '../../../app/registry/hooks';
 import { useSheet } from '../../../app/registry/sheet';
+import { SheetBar } from '../../../app/registry/SheetBar';
 import { useGo } from '../../../app/registry/navigation';
 import { isPhoto } from '../../../app/state/sharedText';
 import { backWithEcf, knownPath } from '../../../app/record/ecfPhoto';
 import { useBackMovement } from '../../../app/record/useBackMovement';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { addDays, electronicExempts, formatTaxId, isDomainError, isOpenAccount, type EcfReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
+import { electronicExempts, formatTaxId, isDomainError, isOpenAccount, type EcfReading, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AccountChip, Banner, Button, Chip, Field, Segmented, Textarea, cx, evaluateExpression, type SegmentedOption } from '../../../ui';
-import { useCurrency, useFillContext, useKeypadMode, useOptionCounts, useRequiredFields, useSignedAmount, useSoftWarnings, useSuggestions, useToday } from '../hooks';
+import { ACCOUNT_ICON, Button, ButtonGroup, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
+import { haptic } from '../../../ui/haptics';
+import { useCurrency, useFillContext, useClearToasts, useKeypadMode, useRequiredFields, useSignedAmount, useSoftWarnings, useSuggestions, useToday, useWhenReady } from '../hooks';
 import {
   buildPatch,
   buildTxDraft,
@@ -37,8 +41,8 @@ import {
   nextEntry,
   staleValues,
   stateFromTransaction,
-  topOptions,
   validateEntry,
+  visibleSuggestions,
   type EntryError,
   type EntryState,
 } from '../logic/entry';
@@ -51,14 +55,19 @@ import { DateGroup } from './DateGroup';
 import { DescriptionInput } from './DescriptionInput';
 import { FieldsPanel } from './FieldsPanel';
 import { focusPart } from './focusPart';
+import { formatSlotDay, PanelIn, Slot, Slots } from './Paper';
 import { PaperMark, PhotoBeside } from './PhotoBeside';
 import { QuickText } from './QuickText';
+import { Divided, AccountShelf, Beside, CategoryShelf, ConceptShelf, StartShelf } from './Shelves';
 import { MiniTape, type TapeLine } from './Tape';
 import { SoftWarnings } from './SoftWarnings';
 import { usePhotoInvoice } from './usePhotoInvoice';
 import { useTransferTax } from './useTransferTax';
 
-type Panel = 'account' | 'date' | 'category' | 'fields' | 'split' | null;
+/** Lo que ofrece el estante: sin pedir nada, las categorías. */
+type ShelfOf = 'category' | 'account' | 'date' | 'concept';
+/** Lo que no cabe en él y ocupa también el sitio de las teclas. */
+type Panel = 'account' | 'category' | 'fields' | 'split' | null;
 type SegValue = 'income' | 'expense' | 'transfer';
 
 const NOTHING: ReadonlySet<ProposedPart> = new Set();
@@ -117,7 +126,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const filledBy = useRef(reading === null ? null : { before: initial, after: said });
   const [quickOpen, setQuickOpen] = useState(takesText && quick !== undefined && (quick.open || quick.incoming !== null));
   const [quickRev, setQuickRev] = useState(0);
+  const phrase = useRef('');
   const root = useRef<HTMLDivElement>(null);
+  const clearToasts = useClearToasts();
   const [baseline, setBaseline] = useState<EntryState>(initial);
   const minorOf = useCallback(
     (expr: string): Minor | null => {
@@ -128,7 +139,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   );
   const [minor, setMinor] = useState<Minor | null>(() => minorOf(said.expr));
   const [panel, setPanel] = useState<Panel>(null);
-  const [descFocused, setDescFocused] = useState(false);
+  const [shelf, setShelf] = useState<ShelfOf>('category');
+  /** Escritorio: buscar una categoría que no está entre las de siempre. */
+  const [finding, setFinding] = useState(false);
   const [errors, setErrors] = useState<EntryError[]>([]);
   const [tried, setTried] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -136,6 +149,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const [focusSignal, setFocusSignal] = useState(0);
   // `busy` llega un render tarde: dos toques seguidos anotaban el movimiento dos veces.
   const saving = useRef(false);
+  /** Cuántas veces se ha querido anotar una factura repetida: su pieza lo acusa. */
+  const [nudge, setNudge] = useState(0);
   const cuadra = useCuadra();
   const pushToast = usePushToast();
   const [, saveLastAccount] = useWorkspaceSetting('capture.lastAccountId');
@@ -147,7 +162,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const taxesOn = useModule('taxes');
   /** Sin la fecha del papel, lo que depende del día se calcula con hoy. No se guarda así: antes hay que ponerla. */
   const day = said.date === '' ? today : said.date;
-  const ctx = useFillContext(quick !== undefined);
+  const fill = useFillContext(quick !== undefined);
+  const ctx = fill.ctx;
   // Con un comprobante electrónico escrito, la retención de siempre del 30 % ya no se propone (Norma 02-26).
   const referenceId = fields.find((f) => f.role === 'reference')?.id;
   const contactId = fields.find((f) => f.role === 'contact')?.id;
@@ -170,9 +186,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const fromSchema = useFormSchema(originalKind);
   const fromFields = fromSchema.data?.fields;
   const stale = editing && state.kind !== originalKind && fromFields !== undefined && schema.data !== undefined ? staleValues(state.values, fromFields, fields) : [];
-  const required = useRequiredFields();
-  const counts = useOptionCounts(category?.id, state.kind);
+  const { required, pending: requiredPending } = useRequiredFields();
   const usual = useSuggestions('', state.kind);
+  const similar = useSuggestions(state.description, state.kind);
 
   const draft = buildTxDraft(state, minor, fields, word);
   const warnings = useSoftWarnings(draft, original?.id);
@@ -212,7 +228,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     },
   );
   const tax = useTransferTax({ enabled: !editing && lines === null, state: { ...state, date: day }, minor, fields, account: accounts.find((a) => a.id === state.accountId) });
-  const busy = create.isPending || createSplit.isPending || update.isPending || tax.busy;
+  // Cuentas, campos y costumbres llegan después que la pantalla: guardar antes de tenerlos dejaría el movimiento a medias.
+  const waiting = all === undefined || schema.isPending || (editing && fromSchema.isPending) || requiredPending || fill.pending || tax.loading;
 
   const patch = (next: Partial<EntryState>) => {
     setSaid((s) => ({ ...s, ...next }));
@@ -234,8 +251,10 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     patch({ accountId });
   };
   const setTaxes = (taxes: readonly Id[]) => patch({ taxes });
+  /** A como se abrió: categorías en el estante, teclas debajo y el foco en el monto. */
   const back = () => {
     setPanel(null);
+    setShelf('category');
     setFocusSignal((n) => n + 1);
   };
 
@@ -271,10 +290,10 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       setErrors([]);
       setSaveError(null);
       setPanel(null);
+      setShelf('category');
     },
     [currency.minorDigits, minorOf],
   );
-
   // ── Factura electrónica leída de su foto ──
   /** El formulario antes y después de leerla: al quitar la foto se va con ella lo que puso. */
   const paperBy = useRef<{ before: EntryState; after: EntryState } | null>(null);
@@ -283,10 +302,10 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const closingQuery = useCuadraQuery(queryDefs.closing(ws));
   const closedThrough = closingQuery.data?.closing?.throughDate ?? null;
   /** `anyway`: aunque ya esté anotada. */
-  const putPaper = (reading: EcfReading | null, { force = false, anyway = false } = {}) => {
+  const putPaper = (read: EcfReading | null, { force = false, anyway = false } = {}) => {
     const last = paperBy.current;
     const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
-    const after = reading === null || (reading.known !== null && !anyway) ? before : fillInvoice(before, reading, { fields, currency, openedOn: baseline.date, closedThrough, force, again: reading.known !== null });
+    const after = read === null || (read.known !== null && !anyway) ? before : fillInvoice(before, read, { fields, currency, openedOn: baseline.date, closedThrough, force, again: read.known !== null });
     paperBy.current = after === before ? null : { before, after };
     setSaid(after);
     setMinor(minorOf(after.expr));
@@ -298,7 +317,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const repeated = invoice.reading !== null && invoice.reading.known !== null && again !== invoice.reading;
   const paper = repeated ? null : invoice.reading;
   const marks = paper === null ? NO_MARKS : invoiceMarks(state, paper, { fields, currency, closedThrough, taxes: taxesOn });
-  const mark = (part: PaperPart) => (paper === null ? undefined : <PaperMark part={part} marks={marks} />);
+  const mark = (part: PaperPart) => (marks.read.has(part) || marks.missing.includes(part) ? <PaperMark part={part} marks={marks} /> : undefined);
 
   /** El nombre y el valor de un campo, tal como se ve. */
   const valueText = (id: Id): { name: string; value: string } => {
@@ -329,15 +348,15 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       back();
       return;
     }
-    if (keypad) setPanel(part === 'account' || part === 'date' ? part : part === `field:${category?.id}` ? 'category' : part === 'taxes' || part.startsWith('field:') ? 'fields' : null);
+    const own = part === `field:${category?.id}`;
+    setShelf(part === 'account' || part === 'date' ? part : 'category');
+    setPanel(keypad && (part === 'taxes' || part.startsWith('field:')) && !own ? 'fields' : null);
     requestAnimationFrame(() => focusPart(root.current, part));
   };
-  const often = keypad ? frequent(usual, state) : [];
-  // En el móvil es un atajo para empezar: con el monto puesto, su sitio es de las teclas. Con una foto se copia de ella: se
-  // quita al ponerla, y no al llegar lo leído, para que nada salte después.
+  // Con una foto se copia de ella: la entrada de texto se quita al ponerla, y no al llegar lo leído, para que nada salte.
   const hasPhoto = files.some(isPhoto);
   const quickView =
-    quick === undefined || !takesText || (hasPhoto && reading === null && !quickOpen) || (invoice.reading !== null && reading === null) || (keypad && state.expr !== '' && !quickOpen && reading === null) ? null : (
+    quick === undefined || !takesText || (hasPhoto && reading === null && !quickOpen) || (invoice.reading !== null && reading === null) ? null : (
       <QuickText
         key={quickRev}
         form="entry"
@@ -347,6 +366,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           setQuickOpen(o);
           if (o) setPanel(null);
         }}
+        pending={phrase}
         incoming={quickRev === 0 ? quick.incoming : null}
         onIncomingRead={quick.onIncomingRead}
         autoFocus={quick.open}
@@ -354,32 +374,26 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         onReading={onReading}
         describe={describePart}
         onPart={goToPart}
+        seen={(part) => !part.startsWith('field:') || part === `field:${category?.id}`}
         amountMinor={minor}
         onAmount={(m) => {
           patch({ expr: exprFromMinor(m, currency.minorDigits) });
           setMinor(m);
           setFocusSignal((n) => n + 1);
         }}
-        beside={often.map((s) => (
-          <Chip
-            key={s.description}
-            onClick={() => {
-              patch({ description: s.description, expr: exprFromMinor(s.usualMinor, currency.minorDigits) });
-              setMinor(s.usualMinor);
-            }}
-          >
-            {t('frequent.one', { name: s.description, amount: money(s.usualMinor) })}
-          </Chip>
-        ))}
       />
     );
 
   const backMovement = useBackMovement();
   const save = async (amount: Minor, another: boolean) => {
     if (saving.current) return;
-    // La misma factura no entra dos veces sin decirlo.
+    // La misma factura no entra dos veces sin decirlo. En el teléfono su pieza está a la vista y basta con que lo acuse.
     if (repeated) {
-      setSaveError(t('invoice.known'));
+      setPanel(null);
+      if (keypad) {
+        haptic('warn');
+        setNudge((n) => n + 1);
+      } else setSaveError(t('invoice.known'));
       requestAnimationFrame(() => focusPart(root.current, 'repeated'));
       return;
     }
@@ -388,11 +402,16 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     const errs = validateEntry(state, amount, fields, editing ? [] : divided ? required.filter((id) => id !== category?.id) : required);
     setErrors(errs);
     if (errs.length > 0) {
-      if (errs.includes('account')) setPanel('account');
-      else if (errs.includes('date')) goToPart('date');
+      if (errs.includes('account')) {
+        setPanel(null);
+        setShelf('account');
+        requestAnimationFrame(() => focusPart(root.current, 'account'));
+      } else if (errs.includes('date')) goToPart('date');
       else if (missingOf(errs).size > 0) {
         const first = errs.find((e) => e.startsWith('field:')) as QuickPart;
-        if (keypad) setPanel(first === `field:${category?.id}` ? 'category' : 'fields');
+        // La categoría ya está a la vista, en el estante; lo demás, en «Más datos».
+        setShelf('category');
+        if (keypad) setPanel(first === `field:${category?.id}` ? null : 'fields');
         requestAnimationFrame(() => focusPart(root.current, first));
       }
       return;
@@ -402,6 +421,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       setTried(true);
       setPanel('split');
       setSaveError(tGlobal(`common.split.${problem}`, { amount: money(-restOf(amount, lines!)) }));
+      // A la parte que falla; si ninguna está marcada (se pasa del total), a la primera.
+      requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>('.cap-split [aria-invalid="true"]') ?? root.current?.querySelector<HTMLElement>('.cap-split input'))?.focus());
       return;
     }
     setSaveError(null);
@@ -441,7 +462,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         setMinor(null);
         setErrors([]);
         setPanel(null);
+        setShelf('category');
         setReading(null);
+        phrase.current = '';
         filledBy.current = null;
         setQuickOpen(false);
         setQuickRev((n) => n + 1);
@@ -460,47 +483,36 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   };
 
   /** El número ya va en su campo; esto dice que salió del QR, la fecha del papel y de quién es. */
-  const backWithPaper = (id: Id, reading: EcfReading) => {
+  const backWithPaper = (id: Id, read: EcfReading) => {
     const written = referenceId === undefined ? undefined : state.values[referenceId];
     // Se corrigió a mano: manda lo escrito.
-    if (written !== undefined && (written.type !== 'text' || written.value.trim().toUpperCase() !== reading.draft.voucher)) return;
+    if (written !== undefined && (written.type !== 'text' || written.value.trim().toUpperCase() !== read.draft.voucher)) return;
     const who = contactId === undefined ? undefined : state.values[contactId];
-    backWithEcf(cuadra, id, reading, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: proposal.parts.includes('taxes') && (state.taxes ?? []).length > 0 }).catch((error: unknown) =>
+    backWithEcf(cuadra, id, read, { contactId: who?.type === 'list' ? who.optionId : null, vatIsGuess: proposal.parts.includes('taxes') && (state.taxes ?? []).length > 0 }).catch((error: unknown) =>
       pushToast({ message: 'capture.invoice.unbacked', params: { message: errorMessage(error, tGlobal) }, tone: 'warn' }),
     );
   };
 
-  const kindOptions: SegmentedOption<SegValue>[] = [
+  const later = useWhenReady(!waiting, (another: boolean) => {
+    if (minor !== null) void save(minor, another);
+  });
+  const submit = (amount: Minor, another: boolean) => (waiting ? later.ask(another) : void save(amount, another));
+  const busy = create.isPending || createSplit.isPending || update.isPending || tax.busy || later.waiting;
+
+  const kindOptions: GroupOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },
     { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
     ...(editing || lent ? [] : [{ value: 'transfer' as const, label: tGlobal('ui.kind.transfer'), tone: 'var(--xfer)' }]),
   ];
   const lockedKind = original !== undefined && original.kind !== 'income' && original.kind !== 'expense';
   const segmented = lockedKind ? null : (
-    <Segmented<SegValue> label={t('kind.label')} options={kindOptions} value={state.kind} onChange={changeKind} fullWidth />
+    <ButtonGroup<SegValue> label={t('kind.label')} options={kindOptions} value={state.kind} onChange={changeKind} fullWidth />
   );
-
-  const description = (
-    <div data-part="description">
-      <DescriptionInput
-        value={state.description}
-        onChange={(text) => patch({ description: text })}
-        onPick={(s) => {
-          patch({ description: s.description });
-          if (keypad) setFocusSignal((n) => n + 1);
-        }}
-        kind={state.kind}
-        {...(keypad ? { onDone: () => setFocusSignal((n) => n + 1), suggestWhenIdle: false } : {})}
-        onFocusChange={setDescFocused}
-        aside={keypad ? undefined : mark('description')}
-      />
-    </div>
-  );
+  // Al crear, el tipo va en la barra, donde iría un título que no dice nada nuevo; al editar o duplicar, el título sí dice qué se hace.
+  const kinds = segmented === null || quick === undefined ? segmented : <SheetBar>{segmented}</SheetBar>;
 
   const account = accounts.find((a) => a.id === state.accountId);
   const moves = original !== undefined && state.accountId !== original.accountId ? t('account.moves', { from: accountName(original.accountId), to: accountName(state.accountId) }) : null;
-  const usualFields = new Set(proposal.parts.flatMap((p) => (p.startsWith('field:') ? [p.slice('field:'.length)] : [])));
-  const proposed = (part: ProposedPart) => proposal.parts.includes(part);
 
   const warningsView = (
     <>
@@ -517,10 +529,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     </>
   );
   const missing = new Set(fields.filter((f) => missingOf(errors).has(f.id) && state.values[f.id] === undefined).map((f) => f.id));
-  const saveErr =
-    saveError ??
-    (errors.includes('account') ? t('account.required') : errors.includes('date') && state.date === '' ? t('date.required') : missing.size > 0 ? t('fields.required', { list: fields.filter((f) => missing.has(f.id)).map((f) => f.label).join(', ') }) : null);
-  const submitLabel = editing ? t('saveChanges') : keypad ? tGlobal(`ui.keypad.submit.${state.kind}`) : t('save');
+  const submitLabel = editing ? t('saveChanges') : tGlobal(`ui.keypad.submit.${state.kind}`);
 
   const catValue = category === undefined ? undefined : state.values[category.id];
   const selectedCat = catValue?.type === 'list' ? catValue.optionId : null;
@@ -533,6 +542,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       { key: 'second', optionId: null, minor: null },
     ]);
     setPanel('split');
+    // Con teclado físico, la acción desaparece: el foco pasa a la primera parte.
+    if (!keypad) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.cap-split input')?.focus());
   };
   const join = () => {
     setLines(null);
@@ -540,24 +551,32 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     setSaveError(null);
     setPanel(null);
   };
+  const joinButton = (
+    <Button {...(keypad ? { variant: 'secondary' as const, size: 'sm' as const } : { variant: 'ghost' as const })} onClick={join}>
+      {t('split.join')}
+    </Button>
+  );
   const splitView =
     lines === null || editing ? null : (
       <div className="cap-split">
         <SplitParts reveal totalMinor={minor ?? 0} lines={lines} category={category} kind={state.kind} tried={tried} onChange={(next) => { setLines(next); setSaveError(null); }} />
-        <Button variant="ghost" size="sm" onClick={join}>
-          {t('split.join')}
-        </Button>
+        {keypad ? null : joinButton}
       </div>
     );
-  const splitButton =
-    canSplit && lines === null ? (
-      <Button variant="secondary" icon={Split} className="cap-split__open" onClick={startSplit}>
-        {t('split.open')}
+  // Siempre en su sitio, aunque aún no haya monto: que salga al escribirlo movería las categorías.
+  const divide =
+    editing || category === undefined || lines !== null ? null : keypad ? (
+      <Button variant="secondary" size="sm" aria-label={t('split.open')} disabled={!canSplit} onClick={startSplit}>
+        {t('split.short')}
       </Button>
-    ) : null;
+    ) : (
+      <FieldAction aria-label={t('split.open')} disabled={!canSplit} onClick={startSplit}>
+        {t('split.short')}
+      </FieldAction>
+    );
   const unchanged = original !== undefined && minor === original.amountMinor && (state.taxes ?? []).join() === original.taxes.map((x) => x.taxId).join();
   const taxesView = taxesOn ? (
-    <div data-part="taxes">
+    <div className="cap-part" data-part="taxes">
       <TaxChips
         reveal={!editing}
         kind={state.kind}
@@ -566,9 +585,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         taxIds={state.taxes ?? []}
         onChange={setTaxes}
         voucher={voucher}
-        {...(unchanged ? { saved: original.taxes } : {})}
-        {...(proposed('taxes') ? { help: t('fill.usual') } : {})}
         aside={keypad ? undefined : mark('taxes')}
+        {...(unchanged ? { saved: original.taxes } : {})}
       />
     </div>
   ) : null;
@@ -593,279 +611,414 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     paperTaxId === null || (whoId !== null && chosenContact === undefined)
       ? null
       : t(chosenContact !== undefined && whoId !== null && chosenContact.taxId !== null && chosenContact.taxId.value !== paperTaxId.value ? 'invoice.otherTaxId' : 'invoice.taxId', { id: formatTaxId(paperTaxId) });
-  const fieldsView = (
-    <FieldsPanel
-      fields={fields}
-      values={state.values}
-      onChange={setValue}
-      today={today}
-      kind={state.kind}
-      missing={missing}
-      usual={usualFields}
-      notes={(id) => ({
-        ...(paper === null || keypad ? {} : { aside: mark(`field:${id}`) }),
-        ...(id === contactId && taxIdNote !== null ? { help: taxIdNote } : {}),
-      })}
-      {...(category !== undefined && (keypad || lines !== null) ? { exclude: new Set([category.id]) } : {})}
-    />
-  );
-  const notes = <NotesField value={state.notes} onChange={(text) => patch({ notes: text })} />;
   const nameOfPart = (part: PaperPart) => (part === 'taxes' ? t('invoice.vat') : describePart(part).name);
   const onPaper = (part: PaperPart) => (paper === null ? '' : part === 'amount' ? money(paper.amountMinor) : part === 'date' || part === `field:${invoiceDateField(fields)?.id ?? ''}` ? formatDate(paper.draft.date ?? '') : part === `field:${referenceId ?? ''}` ? paper.draft.voucher : (paper.contact?.name ?? ''));
+  const knownAt = repeated && !lent ? knownPath(ws, invoice.reading!.known!) : null;
   const photoView = editing ? null : (
     <PhotoBeside
       invoice={invoice}
       doc={doc}
       marks={marks}
-      wide={!keypad}
+      keypad={keypad}
+      nudge={nudge}
       nameOf={nameOfPart}
       paper={marks.other.map(onPaper).join(' · ')}
       onUsePaper={() => putPaper(paper, { force: true, anyway: true })}
       onPart={goToPart}
+      onReplace={(next) => setFiles(files.map((f) => (f === shown ? next : f)))}
       onRemove={() => {
         setFiles(files.filter((f) => f !== shown));
         // El botón se va con la foto: el foco vuelve al monto.
         setFocusSignal((n) => n + 1);
       }}
-    />
-  );
-  // Lo que hay que saber antes de llenar nada. Uno cada vez: la repetida manda, porque de ella no entra nada.
-  const knownAt = repeated && !lent ? knownPath(ws, invoice.reading!.known!) : null;
-  const notice = repeated ? (
-    <div data-part="repeated">
-      <Banner
-        tone="warn"
-        action={
-          <div className="cap-notice__actions">
-            {knownAt === null ? null : (
-              <Button variant="primary" onClick={() => go(knownAt)}>
-                {t('invoice.see')}
-              </Button>
-            )}
-            <Button
-              variant="secondary"
-              onClick={() => {
+      repeated={
+        repeated
+          ? {
+              onSee: knownAt === null ? null : () => go(knownAt),
+              onAgain: () => {
                 setAgain(invoice.reading);
                 putPaper(invoice.reading, { anyway: true });
-              }}
-            >
-              {t('invoice.again')}
-            </Button>
-          </div>
-        }
-      >
-        {t('invoice.known')}
-      </Banner>
-    </div>
-  ) : paper !== null && paperClosed(paper, closedThrough) ? (
-    // Los cierres no tienen ficha cada uno: se ven en su lista.
-    <Banner tone="warn" {...(lent ? {} : { action: <Button variant="secondary" onClick={() => go(`/e/${ws}/cierres`)}>{tGlobal('ledger.lock.open.closing')}</Button> })}>
-      {t('invoice.closed', { date: formatDate(paper.draft.date!) })} {state.date === today ? t('invoice.closedToday') : null}
-    </Banner>
-  ) : null;
+              },
+            }
+          : null
+      }
+      closed={
+        paper !== null && paperClosed(paper, closedThrough)
+          ? // Los cierres no tienen ficha cada uno: se ven en su lista.
+            { date: paper.draft.date!, keptToday: state.date === today, onSee: lent ? null : () => go(`/e/${ws}/cierres`) }
+          : null
+      }
+    />
+  );
+  const panelProps = { fields, values: state.values, onChange: setValue, today, kind: state.kind, missing };
+  const pickCategory = (optionId: Id) => {
+    if (category !== undefined) setValue(category.id, { type: 'list', optionId });
+  };
+  /** Escritorio: el buscador ocupa el sitio de las piezas, ya enfocado. */
+  const find = (): HTMLInputElement | null => {
+    flushSync(() => setFinding(true));
+    const input = root.current?.querySelector<HTMLInputElement>(`[data-part="${CSS.escape(`field:${category?.id}`)}"] input`) ?? null;
+    input?.focus();
+    return input;
+  };
+  const categoryShelf =
+    category === undefined ? null : (
+      <CategoryShelf
+        field={category}
+        kind={state.kind}
+        value={selectedCat}
+        onChange={(id) => {
+          pickCategory(id);
+          if (keypad) setFocusSignal((n) => n + 1);
+        }}
+        onClear={() => setValue(category.id, undefined)}
+        onMore={() => (keypad ? setPanel('category') : find()?.click())}
+        error={keypad && missing.has(category.id) ? t('fields.missing') : undefined}
+      />
+    );
+  const restView = (
+    <FieldsPanel
+      {...panelProps}
+      exclude={category === undefined ? undefined : new Set([category.id])}
+      notes={(id) => ({
+        ...(keypad ? {} : { aside: mark(`field:${id}`) }),
+        ...(id === contactId && taxIdNote !== null ? { help: taxIdNote } : {}),
+      })}
+    />
+  );
+  const notes = <NotesField value={state.notes} onChange={(text) => patch({ notes: text })} />;
+  const list = proposal.parts.map((p) => (p === 'account' ? accountName(state.accountId) : p === 'taxes' ? tGlobal('common.tax.label') : valueText(p.slice('field:'.length)).value)).filter((x) => x !== '');
+  const usualLine =
+    list.length === 0 ? null : (
+      <p className="cap-usual" role="status">
+        <span>{t('fill.line', { list: list.join(', ') })}</span>
+        <button type="button" onClick={() => decline(proposal.parts)}>
+          {t('fill.remove')}
+        </button>
+      </p>
+    );
 
   if (!keypad) {
+    const wide = moves === null ? 'wide' : false;
+    /** Escribir sobre las piezas ya es buscar: la letra cae en el buscador, que se abre en su sitio. */
+    const typeToFind = (e: KeyboardEvent<HTMLElement>) => {
+      if (finding || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.stopPropagation(); // aquí las letras buscan: no son atajos de la app
+      find();
+    };
+    const doneFinding = () => {
+      setFinding(false);
+      requestAnimationFrame(() => focusPart(root.current, `field:${category?.id}`));
+    };
     return (
       <div className="cap-entry cap-entry--form" ref={root}>
-        {notice}
-        <div className="cap-beside" data-photo={(!editing && invoice.photo !== null) || undefined}>
-          {photoView}
-          <div className="cap-beside__form">
-            {quickView}
-            {segmented}
-            <AmountEntry
-              keypad={false}
-              kind={state.kind}
-              expr={state.expr}
-              onExprChange={(expr, m) => {
-                patch({ expr });
-                setMinor(m);
-              }}
-              onSubmit={(m) => void save(m, false)}
-              {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
-              submitLabel={submitLabel}
-              busy={busy}
-              error={saveErr}
-              autoFocus={!takesText || quick?.open !== true}
-              focusSignal={focusSignal}
-              aside={mark('amount')}
-            >
-              {tape.length === 0 ? null : <MiniTape lines={tape} />}
-              {description}
-              <div className="cap-group" data-part="account">
-                <Field label={t('account.label')} {...(moves !== null ? { help: moves } : proposed('account') ? { help: t('fill.usual') } : {})}>
-                  <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
+        {kinds}
+        <div className="cap-cols" data-photo={(!editing && invoice.photo !== null) || undefined}>
+        {photoView}
+        <div className="cap-cols__form">
+        {quickView}
+        {tape.length === 0 ? null : <MiniTape lines={tape} />}
+        <AmountEntry
+          keypad={false}
+          kind={state.kind}
+          expr={state.expr}
+          onExprChange={(expr, m) => {
+            patch({ expr });
+            setMinor(m);
+          }}
+          onSubmit={(m) => submit(m, false)}
+          {...(editing ? {} : { onAnother: (m: Minor) => submit(m, true) })}
+          submitLabel={submitLabel}
+          busy={busy}
+          error={saveError}
+          autoFocus={!takesText || quick?.open !== true}
+          focusSignal={focusSignal}
+          beside={
+            mark('amount') ??
+            (quickView === null || reading !== null ? undefined : (
+              <FieldAction aria-expanded={quickOpen} onClick={() => setQuickOpen((o) => !o)}>
+                <ClipboardPaste aria-hidden="true" />
+                {t('text.open')}
+              </FieldAction>
+            ))
+          }
+          fields={
+            <>
+              <DescriptionInput value={state.description} onChange={(text) => patch({ description: text })} onPick={(picked) => patch({ description: picked.description })} kind={state.kind} aside={mark('description')} />
+              {category === undefined || lines !== null ? null : (
+                <Field
+                  label={category.label}
+                  part={`field:${category.id}`}
+                  {...(divide === null ? {} : { aside: divide })}
+                  {...(missing.has(category.id) ? { error: t('fields.missing') } : {})}
+                >
+                  {finding ? (
+                    <span
+                      onBlur={(e) => {
+                        // Solo si se va a otro campo: la lista y la ventana de crear viven fuera de aquí.
+                        if (e.relatedTarget !== null && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget.closest('form') !== null) setFinding(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') doneFinding();
+                      }}
+                    >
+                      <OptionPicker
+                        field={category}
+                        kinds={[state.kind]}
+                        value={selectedCat}
+                        onChange={(id) => {
+                          pickCategory(id);
+                          doneFinding();
+                        }}
+                      />
+                    </span>
+                  ) : (
+                    <div onKeyDown={typeToFind}>{categoryShelf}</div>
+                  )}
                 </Field>
-              </div>
-              <div data-part="date">
-                <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} aside={mark('date')} error={errors.includes('date') && state.date === '' ? t('date.required') : null} />
-              </div>
-              {splitView}
-              {fieldsView}
-              {splitButton}
-              {taxesView}
-              {receiptView}
-              {notes}
-              {warningsView}
-            </AmountEntry>
-          </div>
+              )}
+              <Field
+                label={t('account.label')}
+                part="account"
+                half={wide}
+                error={errors.includes('account') ? t('account.required') : undefined}
+                {...(moves === null ? {} : { help: moves })}
+              >
+                <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
+              </Field>
+              <DateGroup
+                label={t('date.label')}
+                part="date"
+                half={wide}
+                value={state.date}
+                onChange={(date) => date !== '' && patch({ date })}
+                today={today}
+                aside={mark('date')}
+                error={errors.includes('date') && state.date === '' ? t('date.required') : null}
+              />
+            </>
+          }
+        >
+          {usualLine}
+          {splitView}
+          <FieldGroup>
+            {restView}
+            {notes}
+          </FieldGroup>
+          {taxesView}
+          {receiptView}
+          {warningsView}
+        </AmountEntry>
+        </div>
         </div>
       </div>
     );
   }
 
   // ── Móvil: teclado propio ───────────────────────────────────────────────────────────
-  const dateLabel = state.date === '' ? t('date.missing') : state.date === today ? tGlobal('ui.date.today') : state.date === addDays(today, -1) ? tGlobal('ui.date.yesterday') : formatDate(state.date);
+  // Escribir una frase es un paso aparte, con la hoja entera para ella.
+  if (quickOpen && quickView !== null) {
+    return (
+      <div className="cap-entry cap-entry--keypad" ref={root}>
+        {kinds}
+        {quickView}
+      </div>
+    );
+  }
   const filled = fields.filter((f) => f.id !== category?.id && state.values[f.id] !== undefined).length + (state.notes.trim() === '' ? 0 : 1) + ((state.taxes ?? []).length > 0 ? 1 : 0);
-  const toggle = (p: Exclude<Panel, null>) => {
-    setQuickOpen(false);
-    setPanel((cur) => (cur === p ? null : p));
+  /** Tocar otra vez lo que está abierto vuelve a las categorías. */
+  const turnTo = (s: ShelfOf) => {
+    setPanel(null);
+    setShelf((now) => (now === s ? 'category' : s));
   };
-  const top = category === undefined ? [] : topOptions(category.options, counts, 9);
-  const chosen = category?.options.find((o) => o.id === selectedCat);
-  const cats = chosen === undefined || top.includes(chosen) ? top : [chosen, ...top.slice(0, 8)];
-  const done = (
-    <Button variant="secondary" onClick={back}>
-      {t('done')}
-    </Button>
-  );
-  const list = proposal.parts.map((p) => (p === 'account' ? accountName(state.accountId) : p === 'taxes' ? tGlobal('common.tax.label') : valueText(p.slice('field:'.length)).value)).filter((x) => x !== '');
+  const often = frequent(usual, state, 2);
+  const blank = state.expr === '' && reading === null && files.length === 0;
+  const start =
+    editing || !blank ? null : (
+      <StartShelf
+        often={often}
+        fields={fields}
+        onPick={(s) => {
+          patch({ description: s.description, expr: exprFromMinor(s.usualMinor, currency.minorDigits) });
+          setMinor(s.usualMinor);
+        }}
+      />
+    );
+  const before = shelf === 'concept' ? visibleSuggestions(similar, state.description, 6) : [];
+  const AccountIcon = account === undefined ? CircleDashed : ACCOUNT_ICON[account.type];
+
+  const onTheShelf =
+    shelf === 'account' ? (
+      <div data-part="account">
+        <AccountShelf
+          label={t('account.label')}
+          accounts={accounts}
+          value={state.accountId}
+          onChange={(id) => {
+            setAccount(id);
+            setErrors((e) => e.filter((x) => x !== 'account'));
+            back();
+          }}
+          onMore={() => setPanel('account')}
+        />
+      </div>
+    ) : shelf === 'date' ? (
+      <div data-part="date">
+        <DayShelf
+          posting
+          label={t('date.label')}
+          value={state.date}
+          today={today}
+          onChange={(date) => {
+            patch({ date });
+            back();
+          }}
+        />
+      </div>
+    ) : before.length > 0 ? (
+      <ConceptShelf
+        suggestions={before}
+        fields={fields}
+        onPick={(s) => {
+          patch({ description: s.description });
+          back();
+        }}
+      />
+    ) : category === undefined ? null : lines !== null ? (
+      <Divided lines={lines} totalMinor={minor ?? 0} category={category} onOpen={() => setPanel('split')} />
+    ) : (
+      <div data-part={`field:${category.id}`}>{categoryShelf}</div>
+    );
+
+  const inPanel =
+    panel === 'account' ? (
+      <AccountPicker
+        accounts={accounts}
+        value={state.accountId}
+        layout="inline"
+        label={t('account.label')}
+        onChange={(id) => {
+          setAccount(id);
+          setErrors((e) => e.filter((x) => x !== 'account'));
+          back();
+        }}
+      />
+    ) : panel === 'category' && category !== undefined ? (
+      <>
+        <OptionPicker
+          field={category}
+          kinds={[state.kind]}
+          value={selectedCat}
+          layout="inline"
+          label={category.label}
+          onChange={(id) => {
+            pickCategory(id);
+            back();
+          }}
+        />
+      </>
+    ) : panel === 'split' ? (
+      splitView
+    ) : (
+      <>
+        <FieldGroup>
+          {restView}
+          {notes}
+        </FieldGroup>
+        {taxesView}
+        {receiptView}
+      </>
+    );
+  const panelTitle = panel === 'account' ? t('account.label') : panel === 'category' ? (category?.label ?? '') : panel === 'split' ? t('split.open') : t('moreFields.label');
 
   return (
-    <div className="cap-entry cap-entry--keypad" data-kind={state.kind} ref={root}>
-      {notice}
-      {photoView}
-      {segmented}
-      {tape.length === 0 ? null : <MiniTape lines={tape} />}
+    <div className="cap-entry cap-entry--keypad" data-kind={state.kind} data-panel={panel ?? undefined} ref={root}>
+      {kinds}
       <AmountEntry
         keypad
         kind={state.kind}
         expr={state.expr}
         onExprChange={(expr, m) => {
+          if (state.expr === '') clearToasts();
           patch({ expr });
           setMinor(m);
         }}
-        onSubmit={(m) => void save(m, false)}
-        {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
+        onSubmit={(m) => submit(m, false)}
+        {...(editing ? {} : { onAnother: (m: Minor) => submit(m, true) })}
         submitLabel={submitLabel}
         busy={busy}
-        aside={mark('amount')}
-        hideKeys={panel !== null || quickOpen}
-        dimKeys={descFocused}
-        error={saveErr}
+        hideKeys={panel !== null}
+        aside={
+          panel === null ? undefined : (
+            <Button variant="secondary" className="ui-btn--key" icon={Keyboard} onClick={back}>
+              {t('keys.back')}
+            </Button>
+          )
+        }
+        beside={<Beside onText={blank && quickView !== null ? () => setQuickOpen(true) : undefined} tape={tape.map((l) => (l.kind === 'income' ? l.minor : -l.minor))} mark={mark('amount')} />}
+        error={saveError ?? (errors.includes('account') ? t('account.required') : errors.includes('date') && state.date === '' ? t('date.required') : null)}
         focusSignal={focusSignal}
       >
-        {quickView}
-        {description}
-        {category === undefined || panel === 'category' || panel === 'split' ? null : lines !== null ? (
-          <div className="cap-chips">
-            <Chip selected icon={Split} aria-expanded={false} aria-label={t('split.change', { n: lines.length })} onClick={() => toggle('split')}>
-              {t('split.count', { n: lines.length })}
-            </Chip>
-          </div>
+        {panel !== null ? (
+          <PanelIn key={panel} title={panelTitle} aside={panel === 'category' ? divide : panel === 'split' ? joinButton : null}>
+            {/* La foto sigue a mano mientras se copian sus datos. */}
+            {panel === 'fields' ? photoView : null}
+            {inPanel}
+          </PanelIn>
         ) : (
-          <div className="cap-chips cap-chips--scroll cap-cats" role="group" aria-label={category.label}>
-            {cats.map((o) => (
-              <Chip key={o.id} selected={selectedCat === o.id} onClick={() => setValue(category.id, selectedCat === o.id ? undefined : { type: 'list', optionId: o.id })}>
-                {o.label}
-              </Chip>
-            ))}
-            <Chip icon={Search} aria-expanded={false} onClick={() => toggle('category')}>
-              {t('category.other')}
-            </Chip>
-          </div>
+          <>
+            {photoView}
+            {quickView}
+            {warningsView}
+            {start}
+            <FieldGroup className="cap-paper">
+              <Field label={t('description.label')} part="description">
+                <Input
+                  value={state.description}
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  onChange={(e) => patch({ description: e.currentTarget.value })}
+                  onFocus={() => setShelf('concept')}
+                  onBlur={() => setShelf((now) => (now === 'concept' ? 'category' : now))}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    back();
+                  }}
+                />
+              </Field>
+              <Slots label={t('context.label')}>
+                <Slot icon={AccountIcon} name={t('account.change', { name: account?.name ?? '' })} open={shelf === 'account'} warn={account === undefined} onPress={() => turnTo('account')}>
+                  {account?.name ?? t('account.choose')}
+                </Slot>
+                <Slot
+                  icon={marks.read.has('date') ? QrCode : CalendarDays}
+                  name={`${t('date.change', { date: state.date === '' ? t('date.missing') : formatDate(state.date) })}${marks.read.has('date') ? `. ${t('invoice.fromQr')}` : ''}`}
+                  open={shelf === 'date'}
+                  warn={state.date === '' || state.date > today}
+                  onPress={() => turnTo('date')}
+                >
+                  {state.date === '' ? t('date.missing') : formatSlotDay(state.date, today)}
+                </Slot>
+                {editing ? null : (
+                  <TakePhoto onFiles={addFiles}>
+                    {(open) => (
+                      <Slot small icon={Camera} filled={files.length > 0} name={files.length === 0 ? tGlobal('common.receipt.photo') : tGlobal('common.receipt.photoMore', { n: files.length })} onPress={open}>
+                        {files.length === 0 ? t('photo.short') : t('photo.count', { n: files.length })}
+                      </Slot>
+                    )}
+                  </TakePhoto>
+                )}
+                <Slot small icon={SlidersHorizontal} filled={filled > 0} name={filled > 0 ? t('moreFields.count', { n: filled }) : t('moreFields.label')} open={false} onPress={() => setPanel('fields')}>
+                  {t('moreFields.short')}
+                </Slot>
+              </Slots>
+              {moves === null ? null : <p className="cap-paper__line">{moves}</p>}
+              {usualLine}
+            </FieldGroup>
+            {onTheShelf === null ? null : <div className="cap-shelf">{onTheShelf}</div>}
+          </>
         )}
-        {list.length === 0 ? null : (
-          <p className="cap-usual" role="status">
-            <span>{t('fill.line', { list: list.join(', ') })}</span>
-            <button type="button" onClick={() => decline(proposal.parts)}>
-              {t('fill.remove')}
-            </button>
-          </p>
-        )}
-        <div className="cap-chips cap-chips--scroll cap-context" role="group" aria-label={t('context.label')}>
-          <AccountChip
-            name={account?.name ?? t('account.choose')}
-            accountType={account?.type ?? 'cash'}
-            currency={currency}
-            aria-expanded={panel === 'account'}
-            aria-label={t('account.change', { name: account?.name ?? '' })}
-            onClick={() => toggle('account')}
-          />
-          <Chip
-            icon={marks.read.has('date') ? QrCode : CalendarDays}
-            aria-expanded={panel === 'date'}
-            aria-label={`${t('date.change', { date: state.date === '' ? dateLabel : formatDate(state.date) })}${marks.read.has('date') ? `. ${t('invoice.fromQr')}` : ''}`}
-            onClick={() => toggle('date')}
-            className={cx((state.date === '' || state.date > today) && 'cap-chip--warn')}
-          >
-            {dateLabel}
-          </Chip>
-          {editing ? null : <PhotoChip count={files.length} onFiles={addFiles} />}
-          {/* En una pantalla baja con foto, las categorías se pliegan aquí (capture.css). */}
-          {category === undefined || lines !== null ? null : (
-            <Chip icon={Tag} selected={chosen !== undefined} aria-expanded={panel === 'category'} className="cap-context__cat" onClick={() => toggle('category')}>
-              {chosen?.label ?? category.label}
-            </Chip>
-          )}
-          <Chip icon={SlidersHorizontal} aria-expanded={panel === 'fields'} onClick={() => toggle('fields')}>
-            {filled > 0 ? t('moreFields.count', { n: filled }) : t('moreFields.label')}
-          </Chip>
-        </div>
-        {moves === null ? null : <p className="cap-meta">{moves}</p>}
-        {panel === 'account' ? (
-          <div className="cap-panel" data-part="account">
-            <AccountPicker
-              accounts={accounts}
-              value={state.accountId}
-              layout="inline"
-              label={t('account.label')}
-              onChange={(accountId) => {
-                setAccount(accountId);
-                setErrors((e) => e.filter((x) => x !== 'account'));
-                back();
-              }}
-            />
-          </div>
-        ) : null}
-        {panel === 'category' && category !== undefined ? (
-          <div className="cap-panel" data-part={`field:${category.id}`}>
-            <OptionPicker
-              field={category}
-              kinds={[state.kind]}
-              value={selectedCat}
-              layout="inline"
-              label={category.label}
-              onChange={(optionId) => {
-                setValue(category.id, { type: 'list', optionId });
-                back();
-              }}
-            />
-          </div>
-        ) : null}
-        {panel === 'date' ? (
-          <div className="cap-panel" data-part="date">
-            <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
-            {done}
-          </div>
-        ) : null}
-        {panel === 'split' && splitView !== null ? (
-          <div className="cap-panel">
-            {splitView}
-            {done}
-          </div>
-        ) : null}
-        {panel === 'fields' ? (
-          <div className="cap-panel">
-            {splitButton}
-            {fieldsView}
-            {taxesView}
-            {receiptView}
-            {notes}
-            {done}
-          </div>
-        ) : null}
-        {warningsView}
       </AmountEntry>
     </div>
   );

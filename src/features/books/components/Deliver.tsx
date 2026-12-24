@@ -13,6 +13,9 @@ import { Fixes } from './Fixes';
 import { Failed, Frame, Nothing } from './Frame';
 import { BookPapers } from './Paper';
 
+/** Lo que lleva el paquete, en su orden. */
+const PACK = (['income', 'balance', 'cash', 'trial', 'journal', 'ledger'] as const).map((b) => `books.name.${b}`);
+
 /** El paquete para el contador: todos los libros del periodo, en Excel o en papel, con un código que los respalda. */
 export function Deliver({ range }: { range: Range }) {
   const t = useT();
@@ -25,7 +28,7 @@ export function Deliver({ range }: { range: Range }) {
   const trial = useBook(booksDefs.trial(ws, range)).data;
   if (check.isError) return <Frame book="deliver"><Failed retry={() => void check.refetch()} /></Frame>;
   if (check.data === undefined || trial === undefined) return <Frame book="deliver"><Skeleton rows={4} /></Frame>;
-  if (trial.rows.length === 0) return <Nothing book="deliver" />;
+  if (trial.rows.length === 0) return <Nothing book="deliver" titles={PACK} />;
 
   // El paquete cuenta hasta hoy: se nombra por lo que trae.
   const period = rangeText(range.from, cashEnd(range, today)!);

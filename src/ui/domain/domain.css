@@ -245,12 +245,15 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 
 /* ---------- Teclado de montos ---------- */
 .ui-keypad { display: flex; flex-direction: column; gap: var(--s-3); container-type: inline-size; }
-.ui-keypad__display { display: grid; gap: var(--s-1); min-block-size: 9rem; align-content: end; padding-block: var(--s-2); }
+.ui-keypad__display { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); min-block-size: 9rem; padding-block: var(--s-2); }
+.ui-keypad__out { flex: 1 1 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); min-inline-size: 0; container-type: inline-size; }
+.ui-keypad__beside { flex: none; max-inline-size: 45%; }
 .ui-keypad__expr { justify-self: end; color: var(--c-on-surface-variant); font: var(--type-body-md); min-block-size: 1.25rem; }
-.ui-keypad__row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); min-inline-size: 0; container-type: inline-size; }
-.ui-keypad__side { display: grid; justify-items: start; flex-shrink: 0; padding-block-end: 0.5rem; font: var(--type-label-md); }
-.ui-keypad__kind { font: var(--type-headline-sm-em); color: var(--kind-tone); }
-.ui-keypad__value { min-inline-size: 0; flex: 1 1 auto; display: flex; justify-content: flex-end; container-type: inline-size; }
+.ui-keypad__value { min-inline-size: 0; display: flex; justify-content: flex-end; container-type: inline-size; }
+/* El tipo lo dicen el signo y su color; las cifras, en tinta. */
+.ui-keypad__value .ui-amount { color: var(--c-on-surface); }
+.ui-keypad__value :is(.ui-amount__sign, .ui-amount__glyph) { color: var(--kind-tone); }
+.ui-keypad__display[data-empty] .ui-amount :is(.ui-amount__symbol, .ui-amount__int, .ui-amount__frac) { color: var(--c-outline); }
 .ui-keypad__value.is-shaking { animation: ui-shake 240ms ease-in-out; }
 @keyframes ui-shake { 0%, 100% { translate: 0; } 16%, 50%, 83% { translate: -4px; } 33%, 66% { translate: 4px; } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-shake {} }
@@ -279,7 +282,7 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 .ui-key svg { inline-size: 1.5rem; block-size: 1.5rem; }
 .ui-key:active { border-radius: var(--shape-lg); }
 .ui-key--op, .ui-key--del { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
-.ui-keypad__actions { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, 3fr); gap: var(--s-1); }
+.ui-keypad__actions { display: grid; grid-template-columns: minmax(min-content, 2fr) minmax(min-content, 3fr); gap: var(--s-1); }
 .ui-keypad__actions.is-single { grid-template-columns: minmax(0, 1fr); }
 .ui-keypad__actions .ui-btn { inline-size: 100%; }
 /* Letra al 200 %: el aire de los lados es para las palabras. */
@@ -316,6 +319,21 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 @keyframes ui-seal-in { from { scale: 2.4; rotate: -12deg; } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-seal-in {} }
 
+/* ---------- Icono de una categoría: cuadrado blando (las personas van en círculo) ---------- */
+.ui-cat {
+  --size: 2.5rem;
+  display: inline-grid; place-items: center; flex: none; inline-size: var(--size); block-size: var(--size); border-radius: 30%;
+  background: var(--tint-soft); color: color-mix(in srgb, var(--tint) 78%, var(--c-on-surface));
+  transition: background-color var(--motion-effects-fast), color var(--motion-effects-fast);
+}
+.ui-cat svg { inline-size: 52%; block-size: 52%; stroke-width: 2; }
+.ui-cat--sm { --size: 1.625rem; }
+.ui-cat--sm svg { inline-size: 62%; block-size: 62%; }
+.ui-cat--lg { --size: 3rem; }
+.ui-cat__letter { font: 700 calc(var(--size) * .42)/1 var(--font); }
+.ui-cat.is-solid { background: var(--tint); color: var(--c-on-primary); }
+@media (forced-colors: active) { .ui-cat { border: 1px solid CanvasText; } }
+
 /* ---------- Distintivo de espacio ---------- */
 .ui-person {
   display: grid; place-items: center; flex: none; inline-size: var(--mark-size, 2.5rem); block-size: var(--mark-size, 2.5rem); border-radius: 50%;
@@ -334,3 +352,132 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 }
 [data-selected] .ui-space { background: var(--card); }
 @media (forced-colors: active) { .ui-space { border: var(--bw) solid CanvasText; } }
+
+/* ---------- Lo que viene, por su día (`Agenda`) ---------- */
+.ui-agenda { display: grid; margin: 0; padding: 0; list-style: none; }
+.ui-agenda a { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); min-block-size: 3.5rem; padding: var(--s-1) var(--s-2); border-radius: var(--shape-lg); color: inherit; text-decoration: none; }
+.ui-agenda li + li { border-block-start: 1px solid var(--c-outline-variant); }
+.ui-agenda time { display: grid; justify-items: center; font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.ui-agenda time strong { font: var(--type-title-lg-em); line-height: 1.1; color: var(--c-on-surface); font-variant-numeric: var(--num); }
+.ui-agenda time[data-late], .ui-agenda time[data-late] strong { color: var(--c-warn); }
+.ui-agenda__who { display: grid; font: var(--type-title-sm); overflow-wrap: break-word; }
+.ui-agenda__who small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+
+/* ---------- Una cifra y de qué está hecha (`SumBand`) ---------- */
+.ui-sums { container: sums / inline-size; min-inline-size: 0; }
+.ui-sums__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); }
+.ui-sums__grid[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+/* La urgencia: del ámbar de lo vencido al hueco de lo que no tiene fecha. */
+:is(.ui-sum__part, .ui-sum__key)[data-tone="late"] { --part: var(--band-late); }
+:is(.ui-sum__part, .ui-sum__key)[data-tone="now"] { --part: var(--band-now); }
+:is(.ui-sum__part, .ui-sum__key)[data-tone="next"] { --part: var(--band-next); }
+:is(.ui-sum__part, .ui-sum__key)[data-tone="plan"] { --part: repeating-linear-gradient(90deg, var(--band-next) 0 6px, var(--c-surface-container-high) 6px 8px); }
+:is(.ui-sum__part, .ui-sum__key)[data-tone="open"] { --part: repeating-linear-gradient(135deg, var(--band-open) 0 5px, var(--c-surface-container-high) 5px 10px); }
+.ui-sum { display: contents; }
+.ui-sum__head { grid-row: 1; display: grid; align-content: start; justify-items: start; container-type: inline-size; min-inline-size: 0; }
+.ui-sum__band { grid-row: 2; }
+.ui-sum__parts { grid-row: 3; }
+.ui-sum__figure { display: grid; justify-items: start; gap: var(--s-1); max-inline-size: 100%; margin: calc(var(--s-2) * -1); padding: var(--s-2); border-radius: var(--shape-lg); text-align: start; color: inherit; background-color: transparent; }
+.ui-sum__figure[aria-pressed="true"] { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.ui-sum__figure > .ui-amount { min-block-size: calc(var(--fig-lg) * 1.15); }
+.ui-sum__label { display: inline-flex; align-items: center; gap: var(--s-1); font: var(--type-title-sm); }
+.ui-sum__label svg { inline-size: 1.125rem; block-size: 1.125rem; stroke-width: 2.25; }
+.ui-sum__label [data-way="in"] { color: var(--c-in); }
+.ui-sum__label [data-way="out"] { color: var(--c-out); }
+.ui-sum__note { margin-block-start: var(--s-2); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.ui-sum__note > a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: inherit; text-decoration: none; }
+.ui-sum__note > a:hover { text-decoration: underline; }
+.ui-sum__band { display: flex; gap: var(--s-1); block-size: 2.5rem; }
+.ui-sum__part { flex: 1 1 0; min-inline-size: 0.5rem; display: flex; gap: var(--seg-gap); border-radius: var(--shape-md); overflow: clip; transition: opacity var(--motion-effects-fast), border-radius var(--motion-spatial-fast); }
+[data-press] > .ui-sum__part { cursor: pointer; }
+[data-press] > .ui-sum__part:active { border-radius: var(--shape-xl); }
+.ui-sum__part[data-off] { opacity: 0.35; }
+.ui-sum__piece { flex: 1 1 0; min-inline-size: 0.25rem; container-type: inline-size; display: grid; align-items: center; background: var(--part); }
+.ui-sum__piece > span { display: none; justify-self: start; margin-inline-start: 0.3125rem; --mark-size: 1.875rem; --size: var(--mark-size); }
+.ui-sum__piece .ui-person { box-shadow: 0 0 0 2px var(--c-surface-container-lowest); }
+@container (width >= 2.375rem) { .ui-sum__piece > span { display: grid; } }
+.ui-sum__parts { display: none; flex-wrap: wrap; align-content: start; gap: var(--s-1); }
+.ui-sum[data-on] > .ui-sum__parts, [data-count="1"] > .ui-sum > .ui-sum__parts { display: flex; }
+[data-count="2"] > .ui-sum > .ui-sum__parts { grid-column: 1 / -1; }
+.ui-sum__part-row { flex: 1 1 6.25rem; max-inline-size: 12rem; display: grid; grid-template-columns: auto 1fr; column-gap: var(--s-2); align-content: center; align-items: center; min-block-size: var(--touch); padding: var(--s-1) var(--s-2); border-radius: var(--shape-md); text-align: start; color: inherit; background-color: transparent; }
+.ui-sum__part-row[aria-pressed="true"] { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.ui-sum__key { inline-size: 0.75rem; block-size: 0.75rem; border-radius: var(--shape-xs); background: var(--part); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-on-surface) 22%, transparent); }
+.ui-sum__name { font: var(--type-label-md); color: var(--c-on-surface-variant); }
+[aria-pressed="true"] > .ui-sum__name { color: inherit; }
+.ui-sum__part-row > .ui-amount { grid-column: 2; justify-self: start; align-items: flex-start; font: var(--type-label-lg-em); font-stretch: var(--wd-table); font-variant-numeric: var(--num); }
+/* Un dibujo propio, a todo lo ancho entre las cifras y sus partes. */
+.ui-sums__drawing { grid-row: 2; grid-column: 1 / -1; min-inline-size: 0; }
+[data-drawn] > .ui-sum > .ui-sum__parts { display: flex; }
+[data-drawn] > .ui-sum:nth-child(1) { grid-column: 1; }
+[data-drawn] > .ui-sum:nth-child(2) { grid-column: 2; }
+/* Con sitio, cada cifra entera en su mitad y sus partes siempre a la vista. */
+@container sums (width >= 38rem) {
+  .ui-sums__grid { column-gap: var(--s-10); }
+  [data-count="2"] > .ui-sum { display: grid; grid-row: 1 / span 3; grid-template-rows: subgrid; }
+  [data-count="2"] > .ui-sum > .ui-sum__parts { display: flex; grid-column: auto; }
+  .ui-sum__band { block-size: 3rem; }
+  .ui-sum__piece > span { --mark-size: min(2.25rem, 100cqi - 0.625rem); --size: var(--mark-size); margin-inline-start: 0.375rem; }
+  .ui-sum__parts { margin-inline: calc(var(--s-2) * -1); }
+}
+/* Letra al doble: una debajo de la otra. */
+@container sums (width < 14rem) {
+  .ui-sums__grid { grid-template-columns: minmax(0, 1fr); }
+  .ui-sum { display: grid; gap: var(--s-2); }
+  .ui-sum + .ui-sum { margin-block-start: var(--s-4); }
+  .ui-sum > * { grid-area: auto; }
+}
+@media (forced-colors: active) { .ui-sum__piece, .ui-sum__key { border: 1px solid CanvasText; } :is(.ui-sum__figure, .ui-sum__part-row)[aria-pressed="true"] { outline: 2px solid Highlight; } }
+
+/* ---------- Los días en fila (`DayStrip`) ---------- */
+.ui-days { container: days / inline-size; min-inline-size: 0; }
+/* Siete días y un trozo del que sigue: se ve que hay más. Con sitio, los que quepan. */
+.ui-days__scroll {
+  --day-w: max(2.75rem, (100cqi - var(--s-8)) / 7.4); --day-gap: var(--s-1);
+  display: flex; gap: var(--day-gap); overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none;
+  margin-inline: calc(var(--gutter) * -1); padding: 0 var(--gutter) var(--s-1); scroll-padding-inline: var(--gutter); scroll-snap-type: x proximity;
+}
+.ui-days__scroll:is([data-before], [data-after]) { --from: 0rem; --to: 0rem; mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
+.ui-days__scroll[data-before] { --from: var(--gutter); }
+.ui-days__scroll[data-after] { --to: var(--gutter); }
+.ui-days__month { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: var(--day-w); grid-template-rows: auto 1fr; gap: var(--s-1) var(--day-gap); }
+.ui-days__name { grid-area: 1 / 1 / auto / span 3; position: sticky; inset-inline-start: 0; justify-self: start; font: var(--type-title-sm); }
+.ui-days__name::first-letter { text-transform: uppercase; }
+.ui-day {
+  grid-row: 2; scroll-snap-align: start; position: relative; display: grid; grid-template-rows: auto auto 1fr; justify-items: center; align-content: start;
+  min-block-size: 8.75rem; padding: var(--s-2) 0; border-radius: var(--shape-xl); color: var(--c-on-surface-variant); background: transparent;
+}
+.ui-day__name { font: var(--type-label-sm); }
+.ui-day__num { display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; border-radius: 50%; font: var(--type-title-md); font-variant-numeric: var(--num); }
+.ui-day--on { color: var(--c-on-surface); background-color: var(--card); overflow: clip; isolation: isolate; cursor: pointer; transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast); }
+.ui-day--on .ui-day__num { font: var(--type-title-lg-em); }
+.ui-day[data-today] .ui-day__num { background: var(--c-primary); color: var(--c-on-primary); font: var(--type-title-md-em); }
+.ui-day[data-tone="late"]:not([aria-selected="true"]) .ui-day__num { color: var(--c-warn); }
+/* Lo que sale llena el día desde abajo: lo mínimo abraza una cara; el que más, entero. */
+.ui-day[data-weighs]::before {
+  content: ""; position: absolute; z-index: -1; inset: auto 0 0; block-size: calc(var(--day-w) + (100% - var(--day-w)) * var(--weight)); border-radius: inherit; background: var(--part, var(--band-next));
+  transition: block-size var(--motion-spatial-slow);
+}
+.ui-day[data-tone="late"] { --part: var(--band-late); }
+.ui-day[data-tone="now"] { --part: var(--band-now); }
+.ui-day[data-tone="next"] { --part: var(--band-next); }
+.ui-day[data-payday] { background-color: var(--c-in-container); color: var(--c-on-in-container); }
+.ui-day[data-done] { background-color: transparent; color: var(--c-on-surface-variant); }
+.ui-day__what { align-self: end; display: grid; justify-items: center; gap: var(--s-1); padding-block-end: calc((var(--day-w) - 1.875rem) / 2); }
+.ui-day__mark { display: grid; }
+.ui-day__mark > * { --size: 1.875rem; --mark-size: 1.875rem; }
+.ui-day__more { font: var(--type-label-sm-em); }
+.ui-day__sign { inline-size: 1.125rem; block-size: 1.125rem; stroke-width: 2.5; }
+.ui-day[aria-selected="true"] { --part: color-mix(in srgb, var(--c-on-primary) 18%, var(--c-primary)); background-color: var(--c-primary); color: var(--c-on-primary); border-radius: var(--shape-lg); }
+.ui-day[aria-selected="true"][data-today] .ui-day__num { background: var(--c-on-primary); color: var(--c-primary); }
+.ui-day--on:active { border-radius: var(--shape-md); }
+.ui-day--on:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+@media (hover: hover) { .ui-day--on:hover { background-image: linear-gradient(color-mix(in srgb, currentColor var(--state-hover), transparent) 0 0); } }
+.ui-days__turn { display: none; }
+@container days (width >= 38rem) {
+  .ui-days__scroll { --day-w: 3.125rem; }
+  .ui-days__turn { display: flex; inline-size: fit-content; margin-inline-start: auto; }
+  .ui-days__turn button { display: grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; border-radius: 50%; color: var(--c-on-surface-variant); background-color: transparent; }
+  .ui-days__turn svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+}
+@media (hover: none) { .ui-days__turn { display: none; } }
+@media (forced-colors: active) { .ui-day--on { border: 1px solid CanvasText; } .ui-day[aria-selected="true"] { outline: 2px solid Highlight; } }

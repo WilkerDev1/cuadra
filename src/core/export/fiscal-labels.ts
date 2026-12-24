@@ -65,6 +65,7 @@ export const FISCAL_LABELS: Readonly<Record<string, string>> = {
   'fiscal.bridge.not_deductible': 'Compras con factura de consumo',
   'fiscal.bridge.proportional': 'ITBIS que la proporcionalidad no deja adelantar',
   'fiscal.bridge.withheld_no_voucher': 'Retenido en compras sin comprobante',
+  'fiscal.bridge.card_withheld': 'Lo que retuvo la tarjeta',
   'fiscal.bridge.rounding': 'Centavos de redondeo',
   'fiscal.bridge.other': 'Otras diferencias',
   'fiscal.issue.missing': 'Falta el comprobante',

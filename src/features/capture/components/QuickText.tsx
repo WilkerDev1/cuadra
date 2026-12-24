@@ -1,27 +1,29 @@
-// Entrada de texto de «Anotar» (PLAN-0.2 §4): se escribe o se pega, y el formulario se rellena. Debajo queda el mismo
-// texto con cada trozo entendido convertido en botón: tocarlo lleva al control para corregirlo. Nunca guarda. Varias
-// filas van a la revisión; una transferencia, a su formulario.
-import { ClipboardPaste, Keyboard, Pencil, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+// Entrada de texto de «Anotar» (PLAN-0.2 §4): se escribe o se pega, y el formulario se rellena. Queda el mismo texto con
+// cada trozo entendido convertido en botón: tocarlo lleva al control para corregirlo. Nunca guarda. Varias filas van a la
+// revisión; una transferencia, a su formulario. En el teléfono escribir es un paso aparte, con la hoja entera.
+import { CircleAlert, ClipboardCheck, Keyboard } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
 import type { Minor, QuickDraft } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Chip, Field, IconButton, Textarea, cx } from '../../../ui';
+import { Button, Chip, Field, FieldAction, FieldGroup, Textarea, cx } from '../../../ui';
 import { useCurrency, useQuickReader, useSignedAmount } from '../hooks';
 import { deliver } from '../logic/inbox';
 import { destination, echo, unseen, type QuickPart, type Reading } from '../logic/quick';
 import { AiPrompt } from './AiPrompt';
+import { ReadFrom } from './ReadFrom';
 
 const ROUTE = { entry: 'nuevo', transfer: 'transferencia', review: 'captura' } as const;
 
 export interface QuickTextProps {
   form: 'entry' | 'transfer';
-  /** Móvil: plegado en un chip hasta que se pide, porque el sitio es de las teclas. */
   keypad: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Lo escrito sin leer, que no se pierde al volver a las teclas. */
+  pending: RefObject<string>;
   /** Texto que ya llega puesto (compartido desde otra app): se lee al abrir. */
   incoming?: string | null;
   onIncomingRead?: () => void;
@@ -33,21 +35,21 @@ export interface QuickTextProps {
   /** Nombre y valor actual de cada dato, tal como están en el formulario. */
   describe: (part: QuickPart) => { name: string; value: string };
   onPart: (part: QuickPart) => void;
+  /** Teclado: los datos que ya se ven en su sitio. De lo leído solo se dice aparte lo que no se ve. */
+  seen?: ((part: QuickPart) => boolean) | undefined;
   /** Monto actual del formulario: si ya hay, no se pregunta cuál es. */
   amountMinor: Minor | null;
   onAmount: (minor: Minor) => void;
-  /** Junto al chip, mientras está plegado: lo de siempre. */
-  beside?: ReactNode;
 }
 
-export function QuickText({ form, keypad, open, onOpenChange, incoming = null, onIncomingRead, autoFocus = false, reading, onReading, describe, onPart, amountMinor, onAmount, beside }: QuickTextProps) {
+export function QuickText({ form, keypad, open, onOpenChange, pending, incoming = null, onIncomingRead, autoFocus = false, reading, onReading, describe, onPart, seen, amountMinor, onAmount }: QuickTextProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const go = useGo();
   const { setDirty } = useSheet();
   const readText = useQuickReader();
-  const [text, setText] = useState(() => incoming ?? reading?.result.text ?? '');
-  const [editing, setEditing] = useState(reading === null);
+  const [text, setText] = useState(() => incoming ?? (pending.current === '' ? (reading?.result.text ?? '') : pending.current));
+  const [editing, setEditing] = useState(reading === null || open);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const pasted = useRef(false);
@@ -68,6 +70,7 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
         const to = destination(r.result, form);
         if (to === null) setProblem(r.result.ignored.some((i) => i.reason === 'declined') ? 'text.declined' : 'text.none');
         else if (to === 'stay') {
+          pending.current = '';
           focusResult.current = true;
           setEditing(false);
           onReading(r);
@@ -83,7 +86,7 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
         if (mine === turn.current) setBusy(false);
       }
     },
-    [form, go, onOpenChange, onReading, readText, setDirty, ws],
+    [form, go, onOpenChange, onReading, pending, readText, setDirty, ws],
   );
 
   // Lo compartido se lee solo, una vez. El texto queda en el campo aunque no se entienda.
@@ -95,10 +98,10 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
   }, [incoming]);
   useEffect(() => () => void (turn.current += 1), []);
 
-  const writing = editing && (open || !keypad);
+  const writing = editing && open;
   useEffect(() => {
-    if (writing && open && incoming === null && (keypad || autoFocus)) input.current?.focus();
-  }, [writing, open, keypad, autoFocus, incoming]);
+    if (writing && incoming === null) input.current?.focus();
+  }, [writing, incoming]);
   // Tras leer, el foco va a lo entendido y no a un campo: un Enter de más no debe guardar nada.
   useEffect(() => {
     if (editing || !focusResult.current) return;
@@ -106,12 +109,18 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
     result.current?.focus();
   }, [editing, reading]);
 
+  // En el teléfono lo entendido sale en otro paso: el foco del campo se fue con él.
+  useEffect(() => {
+    if (keypad && !editing && document.activeElement === document.body) result.current?.focus({ preventScroll: true });
+  }, []);
+
   const edit = () => {
     setEditing(true);
     onOpenChange(true);
     requestAnimationFrame(() => input.current?.focus());
   };
   const remove = () => {
+    pending.current = '';
     setText('');
     setEditing(true);
     setProblem(null);
@@ -121,9 +130,37 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
 
   if (!editing && reading !== null && reading.result.drafts[0] !== undefined) {
     const draft = reading.result.drafts[0];
+    const understood = (
+      <p className="visually-hidden" role="status">
+        {t('text.understood', { list: partsOf(draft).map((p) => t('text.value', describe(p))).join(', ') })}
+      </p>
+    );
+    // En el teléfono cada dato ya está en su hueco: repetir la frase solo quitaría sitio. Queda cómo volver a ella y qué mirar.
+    if (keypad) {
+      const doubtful = [...new Set(echo(reading.result.text, draft).flatMap((p) => (p.confidence === 'low' ? p.parts : [])))];
+      return (
+        <div className="cap-quick" role="group" aria-label={t('text.result')} ref={result} tabIndex={-1}>
+          <ReadFrom face={<ClipboardCheck aria-hidden="true" />} keypad changeLabel={t('text.edit')} onChange={edit} removeLabel={t('text.remove')} onRemove={remove}>
+            {t('text.done')}
+          </ReadFrom>
+          {doubtful.length === 0 ? null : (
+            <div className="cap-chips">
+              {doubtful.map((p) => (
+                <Chip key={p} icon={CircleAlert} className="cap-chip--warn" aria-label={t('text.markCheck', { text: describe(p).value, names: describe(p).name })} onClick={() => onPart(p)}>
+                  {t('text.value', describe(p))}
+                </Chip>
+              ))}
+            </div>
+          )}
+          <Usual draft={draft} describe={describe} onPart={onPart} seen={seen} />
+          <Doubts draft={draft} form={form} amountMinor={amountMinor} onAmount={onAmount} />
+          {understood}
+        </div>
+      );
+    }
     return (
       <div className="cap-quick" role="group" aria-label={t('text.result')} ref={result} tabIndex={-1}>
-        <div className="cap-quick__row">
+        <ReadFrom keypad={false} changeLabel={t('text.edit')} onChange={edit} removeLabel={t('text.remove')} onRemove={remove}>
           <p className="cap-quick__echo">
             {echo(reading.result.text, draft).map((p, i) => {
               const [first] = p.parts;
@@ -143,28 +180,19 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
               );
             })}
           </p>
-          <IconButton label={t('text.edit')} icon={Pencil} onClick={edit} />
-          <IconButton label={t('text.remove')} icon={X} onClick={remove} />
-        </div>
+        </ReadFrom>
         <Usual draft={draft} describe={describe} onPart={onPart} />
         <Doubts draft={draft} form={form} amountMinor={amountMinor} onAmount={onAmount} />
-        <p className="visually-hidden" role="status">
-          {t('text.understood', { list: partsOf(draft).map((p) => t('text.value', describe(p))).join(', ') })}
-        </p>
+        {understood}
       </div>
     );
   }
 
-  if (!writing) {
-    return (
-      <div className="cap-chips cap-chips--scroll">
-        {beside}
-        <Chip icon={ClipboardPaste} aria-expanded={false} onClick={() => onOpenChange(true)}>
-          {t('text.open')}
-        </Chip>
-      </div>
-    );
-  }
+  if (!writing) return null;
+  const cancel = () => {
+    setEditing(reading === null);
+    onOpenChange(false);
+  };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== 'Enter' || e.shiftKey) return;
@@ -172,39 +200,52 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
     e.preventDefault();
     if (!e.repeat) void read(text);
   };
+  const field = (
+    <Field
+      label={t('text.label')}
+      help={t('text.help')}
+      {...(problem === null ? {} : { error: t(problem) })}
+      {...(keypad ? {} : { aside: <><AiPrompt compact /><FieldAction onClick={() => void read(text)} disabled={busy || text.trim() === ''}>{t('text.read')}</FieldAction></> })}
+    >
+      <Textarea
+        ref={input}
+        rows={keypad ? 5 : 2}
+        value={text}
+        placeholder={t('text.placeholder')}
+        autoComplete="off"
+        enterKeyHint="go"
+        {...(autoFocus ? { 'data-autofocus': '' } : {})}
+        onKeyDown={onKey}
+        onPaste={() => {
+          pasted.current = true;
+        }}
+        onChange={(e) => {
+          const value = e.currentTarget.value;
+          // Lo que se estuviera leyendo era el texto anterior.
+          turn.current += 1;
+          pending.current = value;
+          setBusy(false);
+          setText(value);
+          setProblem(null);
+          // Pegar ya es pedir que se lea; escribir espera a Enter o al botón.
+          if (pasted.current) void read(value);
+          pasted.current = false;
+        }}
+      />
+    </Field>
+  );
+  if (!keypad) return <FieldGroup className="cap-quick">{field}</FieldGroup>;
   return (
-    <div className="cap-quick">
-      <Field label={t('text.label')} {...(problem === null ? {} : { error: t(problem) })}>
-        <Textarea
-          ref={input}
-          rows={keypad ? 3 : 1}
-          value={text}
-          placeholder={t('text.placeholder')}
-          autoComplete="off"
-          enterKeyHint="go"
-          onKeyDown={onKey}
-          onPaste={() => {
-            pasted.current = true;
-          }}
-          onChange={(e) => {
-            const value = e.currentTarget.value;
-            // Lo que se estuviera leyendo era el texto anterior.
-            turn.current += 1;
-            setBusy(false);
-            setText(value);
-            setProblem(null);
-            // Pegar ya es pedir que se lea; escribir espera a Enter o al botón.
-            if (pasted.current) void read(value);
-            pasted.current = false;
-          }}
-        />
-      </Field>
-      <div className="cap-quick__actions">
-        <Button variant="secondary" onClick={() => void read(text)} loading={busy}>
+    <div className="cap-text">
+      <FieldGroup>{field}</FieldGroup>
+      <AiPrompt />
+      <div className="cap-text__actions ui-keypad__actions">
+        <Button variant="secondary" className="ui-btn--key" icon={Keyboard} onClick={cancel}>
+          {t('keys.back')}
+        </Button>
+        <Button variant="primary" className="ui-btn--key" onClick={() => void read(text)} loading={busy}>
           {t('text.read')}
         </Button>
-        <AiPrompt />
-        {keypad ? <IconButton label={t('text.cancel')} icon={Keyboard} onClick={() => { setEditing(reading === null); onOpenChange(false); }} /> : null}
       </div>
     </div>
   );
@@ -224,11 +265,11 @@ function partsOf(d: QuickDraft): QuickPart[] {
 }
 
 /** Lo que salió de la costumbre: sin un trozo del texto que tocar, va como chip. */
-function Usual({ draft, describe, onPart }: { draft: QuickDraft } & Pick<QuickTextProps, 'describe' | 'onPart'>) {
+function Usual({ draft, describe, onPart, seen }: { draft: QuickDraft } & Pick<QuickTextProps, 'describe' | 'onPart' | 'seen'>) {
   const t = useT('capture');
   const shown = unseen(draft)
     .map((u) => ({ ...u, ...describe(u.part) }))
-    .filter((u) => u.value !== '');
+    .filter((u) => u.value !== '' && seen?.(u.part) !== true);
   if (shown.length === 0) return null;
   return (
     <div className="cap-chips">

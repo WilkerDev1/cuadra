@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, go, test, wsFromUrl } from './fixtures';
-import { sheet as entrySheet } from './helpers';
+import { concept, sheet as entrySheet } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 /** La misma tarea es hoja en el teléfono y panel de detalle en escritorio. */
@@ -50,7 +50,7 @@ test('datos fiscales: con una pieza y dos respuestas ya se sabe qué toca', asyn
   await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
   // Y al anotar ya se puede marcar el ITBIS: sin eso el mes saldría siempre en cero.
   await page.keyboard.press('s');
-  if (mobile) await page.getByRole('button', { name: 'Más campos' }).click();
+  if (mobile) await page.getByRole('button', { name: 'Más datos' }).click();
   await expect(page.getByRole('button', { name: 'ITBIS 18 %' })).toBeVisible();
 });
 
@@ -174,7 +174,7 @@ test('una compra pagada en dos movimientos: se dice que es la misma factura, se 
   await rows.nth(1).getByText(second!).click();
   await sheet(page).getByRole('button', { name: 'Editar', exact: true }).click();
   const ncf = page.getByRole('textbox', { name: /NCF/ });
-  const more = page.getByRole('button', { name: 'Más campos' });
+  const more = page.getByRole('button', { name: 'Más datos' });
   await expect(ncf.or(more)).toBeVisible();
   if (!(await ncf.isVisible())) await more.click();
   await ncf.fill(first!);
@@ -251,11 +251,11 @@ test('607 con solo facturas de consumo: no va en cero, se escriben los totales y
   // Se declara desde este mes: la venta de hoy ya entra.
   await go(page, `/e/${colmado}/nuevo?tipo=entrada&monto=1180`);
   const form = entrySheet(page, mobile, 'Nuevo movimiento');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta del día');
-  if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
+  await concept(form).fill('Venta del día');
+  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   await form.getByRole('button', { name: 'ITBIS 18 %' }).click();
   await form.getByRole('textbox', { name: /^Comprobante/ }).fill('B0200000001');
-  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Anotar entrada', exact: true }).click();
   await expect(form).toBeHidden();
 
   await go(page, `/e/${colmado}/impuestos/607`);

@@ -330,6 +330,17 @@ export function guessSigns(lines: readonly ParsedLine[], explicit: boolean): Sig
   return lines.some((l) => signFromWords(l.description) < 0) ? 'by_words' : 'as_is';
 }
 
+/** Lo que falte del mapeo se deduce; una columna con oficio no hace además otro. */
+function layoutOf(rows: Rows, given: Partial<StatementLayout> | undefined, today: IsoDate): StatementLayout {
+  const guess = guessLayout(rows, today);
+  if (given === undefined) return guess;
+  const out = { ...guess, ...given };
+  const { date, amount } = out;
+  const used = new Set([date?.column, ...(amount === null ? [] : amount.mode === 'split' ? [amount.inColumn, amount.outColumn] : [amount.column, amount.mode === 'with_type' ? amount.typeColumn : undefined])]);
+  const free = (column: number | null) => (column !== null && (used.has(column) || given.description?.includes(column) === true) ? null : column);
+  return { ...out, description: out.description.filter((c) => !used.has(c)), reference: given.reference ?? free(out.reference), balance: given.balance ?? free(out.balance) };
+}
+
 /** Sin saldo en cada línea, los dos saldos también lo dicen: si solo cuadran restando, los signos van al revés. */
 function runsBackwards(lines: readonly ParsedLine[], opening: Minor | null, closing: Minor | null): boolean {
   if (opening === null || closing === null || lines.some((l) => l.balanceMinor !== null)) return false;
@@ -337,9 +348,9 @@ function runsBackwards(lines: readonly ParsedLine[], opening: Minor | null, clos
   return sum !== 0 && opening - sum === closing;
 }
 
-export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: StatementLayout | undefined; delimiter?: string; pages?: readonly number[] | undefined }): RawStatement {
+export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: Partial<StatementLayout> | undefined; delimiter?: string; pages?: readonly number[] | undefined }): RawStatement {
   if (rows.length > MAX_STATEMENT_ROWS) throw fileInvalid('too_many_lines', { max: MAX_STATEMENT_ROWS });
-  const layout = opts.layout ?? guessLayout(rows, ctx.today);
+  const layout = layoutOf(rows, opts.layout, ctx.today);
   const read = readRows(rows, layout, ctx, opts.pages);
   let signs = opts.layout?.signs ?? guessSigns(read.lines, layout.amount !== null && layout.amount.mode !== 'signed');
   const start = layout.headerRow === null ? 0 : layout.headerRow + 1;
@@ -356,7 +367,7 @@ export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 
     if (isOpeningLabel(text)) openingMinor ??= figure();
     else if (isClosingLabel(text)) closingMinor ??= figure();
   }
-  if (opts.layout === undefined && signs === 'as_is' && runsBackwards(read.lines, openingMinor, closingMinor)) signs = 'inverted';
+  if (opts.layout?.signs === undefined && signs === 'as_is' && runsBackwards(read.lines, openingMinor, closingMinor)) signs = 'inverted';
   const guessedSigns = applySigns(read.lines, signs, openingMinor);
   const missing: Array<'date' | 'amount'> = [...(layout.date === null ? (['date'] as const) : []), ...(layout.amount === null ? (['amount'] as const) : [])];
   const notes: StatementNote[] = missing.length === 0 ? [] : [{ code: 'columns_unknown', missing }];

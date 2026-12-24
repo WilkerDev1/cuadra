@@ -199,6 +199,7 @@ export function finishStatement(raw: RawStatement): ParsedStatement {
     account: { number: raw.account?.number ?? null, name: raw.account?.name ?? null, currency: raw.account?.currency ?? null },
     fromDate: min(declared.from, first?.date),
     throughDate: max(declared.through, last?.date),
+    throughDeclared: declared.through !== null,
     openingMinor,
     closingMinor,
     lines,

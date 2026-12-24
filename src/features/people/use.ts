@@ -9,12 +9,11 @@ import { useReversible } from '../../app/data/useReversible';
 import { hrefOf, resolveTo } from '../../app/registry/links';
 import { useGo } from '../../app/registry/navigation';
 import { useSheet } from '../../app/registry/sheet';
-import { Money, type Currency, type DebtSide, type Id, type Minor } from '../../core';
+import type { DebtSide, Id, Minor } from '../../core';
 import { t as tGlobal, useT } from '../../i18n';
-import { formatDate, getLocale } from '../../i18n/format';
 import { useUiStore } from '../../app/state/uiStore';
 import { whatsAppUrl } from './logic/people';
-import type { PaperWords } from './paper/sheet';
+import { paperWords, type PaperWords } from './paper/sheet';
 
 /** Con menos sitio, la tabla no cabe entera y van filas. */
 export const TABLE_REM = 52;
@@ -31,11 +30,6 @@ export function usePlace(): { go: (path: string, replace?: boolean) => void; hre
   }, [ws, goTo]);
 }
 
-/** Las palabras del papel. En lo que se entrega los montos van siempre a la vista, también con «Esconder montos». */
-export function paperWords(t: PaperWords['t'], currency: Currency): PaperWords {
-  const plain = (minor: Minor) => Money.format(minor, { locale: getLocale(), currency, display: 'none' });
-  return { t, plain, money: (minor) => Money.format(minor, { locale: getLocale(), currency }), date: (iso) => formatDate(iso) };
-}
 export function usePaperWords(): PaperWords {
   const t = useT();
   const currency = useCurrency();

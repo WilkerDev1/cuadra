@@ -1,7 +1,7 @@
 // Libros: la cifra abre su mayor y el mayor su movimiento; un asiento que no cuadra no se guarda; la categoría cambia de cuenta.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
-import { chooseItem, sheet } from './helpers';
+import { chooseItem, searchAndChoose, sheet } from './helpers';
 
 const books = (page: Page) => page.getByRole('main');
 
@@ -74,10 +74,9 @@ test('una categoría cambia de cuenta y se deshace; los libros siguen cuadrando'
   const main = books(page);
   const rent = main.getByRole('combobox', { name: /Alquiler/ }).first();
   const before = await rent.inputValue();
-  await rent.click();
-  await rent.fill('Otros gastos');
-  await page.getByRole('option', { name: /Otros gastos/ }).first().click();
-  await expect(rent).toHaveValue(/Otros gastos/);
+  await searchAndChoose(rent, 'Otros gastos');
+  // Con su número: es lo elegido, no lo escrito.
+  await expect(rent).toHaveValue(/^[\d.]+ Otros gastos/);
   await page.getByRole('button', { name: 'Deshacer' }).click();
   await expect(rent).toHaveValue(before);
   await go(page, `/e/${colmado}/libros?libro=balanza`);

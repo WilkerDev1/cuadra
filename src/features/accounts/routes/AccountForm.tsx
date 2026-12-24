@@ -1,6 +1,6 @@
 // Crear o editar una cuenta: nombre, tipo y el saldo con el que empezó.
 import { useState, type FormEvent } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { accountTypeFromName } from '../../../app/data/accountType';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useCurrency, useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
@@ -49,8 +49,10 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
   const currency = useCurrency();
   // Con los separadores del formato elegido: es el mismo con el que se vuelve a leer al guardar.
   const was = opening === undefined ? '' : Money.format(opening.amountMinor, { locale: getLocale(), currency, display: 'none' });
-  const [name, setName] = useState(account?.name ?? '');
-  const [picked, setType] = useState<AccountType | null>(account?.type ?? null);
+  // Desde una pieza de Cuentas llega con la clase (y a veces el nombre) ya puestos.
+  const [asked] = useSearchParams();
+  const [name, setName] = useState(account?.name ?? asked.get('nombre') ?? '');
+  const [picked, setType] = useState<AccountType | null>(account?.type ?? TYPE_ORDER.find((x) => x === asked.get('tipo')) ?? null);
   const type = picked ?? accountTypeFromName(name);
   const [amount, setAmount] = useState(was);
   const [side, setDirection] = useState<Direction | null>(opening?.direction ?? null);

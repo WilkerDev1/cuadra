@@ -3,6 +3,7 @@
 import { Ban, Copy, Lock, Pencil, RotateCcw, Split, type LucideIcon } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import type { Field, Transaction } from '../../../core';
+import { useCategoryIn } from '../../../app/data/categories';
 import { fieldValueText } from '../../../app/data/changes';
 import { EditableField } from '../../../app/data/EditableField';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -12,6 +13,7 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useReopenStatement } from '../../../app/data/useReopenStatement';
 import { ChangeHistory, useChangeContext } from '../../../app/record/ChangeHistory';
 import { Receipts, useAttach, useFileDrop } from '../../../app/record/Receipts';
 import { useRelations } from '../../../app/record/relations';
@@ -24,7 +26,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { Related } from '../../../app/registry/related';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Detail, DetailData, DetailHistory, KindBadge, Skeleton, Stamp, type DetailRow } from '../../../ui';
+import { AmountText, Banner, CategoryMark, Detail, DetailData, DetailHistory, KindBadge, Skeleton, Stamp, type DetailRow } from '../../../ui';
 import { Asked, Similar } from '../components/Follow';
 import { localDay, longDate } from '../components/format';
 import { accountName } from '../components/rowParts';
@@ -61,6 +63,7 @@ function Movement({ tx }: { tx: Transaction }) {
   const ws = useWorkspaceId();
   const go = useGo();
   const currency = useCurrency();
+  const category = useCategoryIn()(tx.values);
   const { related, items, locks, ready } = useRelations({ type: 'movement', id: tx.id });
   const { askVoid, voidDialog } = useVoid();
   const restore = useCuadraMutation((c, id: string) => c.transactions.restore(id), { successToast: 'ledger.toast.restored', undo: (c, x) => c.transactions.void(x.id) });
@@ -71,6 +74,7 @@ function Movement({ tx }: { tx: Transaction }) {
   const { over, drop } = useFileDrop(add, !voided);
   const noticeText = useNoticeText();
   const taxesOn = useModule('taxes');
+  const reopening = useReopenStatement(ws, tx.statement?.done === true ? tx.statement.id : null, [tx.accountId, tx.counterpart?.accountId]);
 
   const run: Record<DetailVerb, () => void> = {
     edit: () => go(`/e/${ws}/nuevo?editar=${tx.id}`),
@@ -88,7 +92,7 @@ function Movement({ tx }: { tx: Transaction }) {
   return (
     <div className="lg-drop" {...drop}>
       <Detail
-        badge={<KindBadge kind={tx.kind} iconOnly />}
+        badge={category === null ? <KindBadge kind={tx.kind} iconOnly /> : <CategoryMark category={category} size="sm" />}
         kind={kindLabel}
         code={t('ledger.seq', { seq: padSeq(tx.seq) })}
         title={tx.description === '' ? kindLabel : tx.description}
@@ -122,6 +126,14 @@ function Movement({ tx }: { tx: Transaction }) {
                     </Link>
                   </>
                 )}
+                {n.code === 'movement_reconciled' && reopening.block === null ? (
+                  <>
+                    {' · '}
+                    <button type="button" className="lg-lock__do" onClick={() => void reopening.reopen()}>
+                      {t('reconciliation.reopen')}
+                    </button>
+                  </>
+                ) : null}
               </span>
             </p>
           );

@@ -1,17 +1,17 @@
 // Galería del sistema de diseño (#/_ui): cada pieza con sus estados, en claro y en oscuro a la vez.
 // Los datos son de ejemplo. Si cambias una pieza de src/ui, compruébala aquí.
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Layers, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Landmark, Layers, LayoutGrid, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
-  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
-  PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
+  Agenda, ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
+  CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
+  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -21,7 +21,9 @@ import { AHEAD, BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
 const noop = () => {};
+const THOUSANDS = Array.from({ length: 2000 }, (_, i) => i);
 const DOP = DEFAULT_CURRENCY;
+const LOWEST = AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a));
 const MENU = [
   { id: 'v', label: 'Ver', icon: Eye, onSelect: noop },
   { id: 'e', label: 'Editar', icon: Pencil, onSelect: noop },
@@ -172,10 +174,6 @@ function Choices() {
         Respuestas a pantalla completa
       </h3>
       <ChoiceTiles multiple labelledBy={`${name}-tiles`} columns={3} value={tiles} onChange={setTiles} options={[{ value: 'casa', label: 'Alquiler', icon: House }, { value: 'agua', label: 'Agua', icon: Droplets }, { value: 'tel', label: 'Teléfono', icon: Smartphone }]} />
-      <h3 id={`${name}-starts`} className="t-title-sm">
-        Por dónde empezar
-      </h3>
-      <StartTiles labelledBy={`${name}-starts`} items={[{ id: 'casa', label: 'Alquiler', icon: House, tint: 7, href: '#/galeria', onOpen: noop }, { id: 'agua', label: 'Agua', icon: Droplets, tint: 3, href: '#/galeria', onOpen: noop }, { id: 'tel', label: 'Teléfono', icon: Smartphone, tint: 2, href: '#/galeria', onOpen: noop }, { id: 'letra', label: 'Con una letra', children: 'C', tint: 5, href: '#/galeria', onOpen: noop }]} />
       <Row label="Grupo conectado: una entre pocas">
         <ButtonGroup label="Periodo" value={period} onChange={setPeriod} options={[{ value: 'mes', label: 'Mes' }, { value: 'tri', label: 'Trimestre' }, { value: 'ano', label: 'Año' }]} />
       </Row>
@@ -219,6 +217,8 @@ const PAY = [
   { value: 'cash', label: 'Contado' },
   { value: 'credit', label: 'Fiado' },
 ] as const;
+/** Siete y «Todas»: dos filas justas de cuatro. */
+const SHELF = ['Supermercado', 'Transporte', 'Luz', 'Alquiler', 'Salud', 'Restaurantes', 'Nómina'].map((label, i) => ({ label, color: `tint-${i + 1}` }));
 const MANY = ['Comida', 'Transporte', 'Materiales', 'Nómina', 'Alquiler', 'Luz y agua', 'Teléfono', 'Reparaciones', 'Impuestos', 'Otros'].map((label, i) => ({ value: `c${i}`, label }));
 const FEW = [
   { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, hint: 'Efectivo' },
@@ -238,6 +238,9 @@ function Fields() {
   const [pay, setPay] = useState<'cash' | 'credit'>('credit');
   const [note, setNote] = useState('Entregar en la obra antes del mediodía.\nPreguntar por el encargado.');
   const [on, setOn] = useState(true);
+  const [picking, setPicking] = useState(false);
+  const [usual, setUsual] = useState<string | null>('Supermercado');
+  const [shelfDay, setShelfDay] = useState(TODAY);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
@@ -296,6 +299,45 @@ function Fields() {
               <Input format="taxId" value={taxId} onChange={(e) => setTaxId(e.currentTarget.value)} />
             </Field>
           </FieldGroup>
+          <FieldGroup title="En fila: lo de un lote" row>
+            <Field label="Lote">
+              <Input placeholder="Semana 48" />
+            </Field>
+            <Field label="Cuenta">
+              <Select value={account} onChange={setAccount} options={FEW} />
+            </Field>
+            <Field label="Forma de pago">
+              <ButtonGroup label="Forma de pago del lote" options={PAY} value={pay} onChange={setPay} />
+            </Field>
+          </FieldGroup>
+          <FieldGroup title="Con una acción, y con la lista aparte">
+            <Field label="Categoría" aside={<FieldAction aria-label="Dividir entre categorías">Dividir</FieldAction>}>
+              <Select value={category} placeholder="Sin categoría" onChange={setCategory} options={MANY} />
+            </Field>
+            <Field label="Desde" aside={picking ? 'Lista abierta' : undefined}>
+              <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
+            </Field>
+          </FieldGroup>
+          <p className="t-meta">El estante: lo de siempre a un toque, por su dibujo</p>
+          <Shelf
+            label="Categorías de siempre"
+            items={SHELF.map((c) => ({ value: c.label, label: c.label, mark: <CategoryMark category={c} />, tint: categoryLook(c).tint }))}
+            value={usual}
+            onChange={setUsual}
+            onClear={() => setUsual(null)}
+            more={{ label: 'Todas', icon: LayoutGrid, onPress: noop }}
+          />
+          <Shelf
+            shape="row"
+            label="Cuentas"
+            items={[
+              { value: 'efectivo', label: 'Efectivo', mark: <Wallet aria-hidden="true" />, detail: <AmountText minor={1_245_000} size="row" currency={DOP} /> },
+              { value: 'banco', label: 'Banco Popular', mark: <Landmark aria-hidden="true" />, detail: <AmountText minor={8_730_050} size="row" currency={DOP} /> },
+            ]}
+            value="efectivo"
+            onChange={noop}
+          />
+          <DayShelf label="Fecha" value={shelfDay} today={TODAY} onChange={setShelfDay} />
           <FieldGroup title="Con icono, todos o ninguno">
             <Field label="Concepto" icon={Tag}>
               <Input placeholder="Qué fue" />
@@ -349,6 +391,8 @@ function Fields() {
   );
 }
 
+/** Por su nombre, por la clave de su plantilla, con color propio y sin reconocer. */
+const CATEGORIES = [{ label: 'Colmado' }, { label: 'Luz' }, { label: 'Gasolina' }, { label: 'Lo de la distribuidora', key: 'mercancia' }, { label: 'Hielo', color: '#8a3ffc' }, { label: 'Zurrapa' }];
 const ACCOUNTS = [
   { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, uses: 90, detail: <AmountText currency={DOP} minor={2_845_000} size="row" /> },
   { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText currency={DOP} minor={18_420_050} size="row" /> },
@@ -472,6 +516,26 @@ function Sheets() {
   );
 }
 
+/** Con cara: la de una persona o un negocio. */
+function FaceSheet() {
+  return (
+    <div className="gal-detail">
+      <Detail
+        face={<PersonMark id="c" name="Doña Carmen" size="lg" />}
+        kind="Te debe"
+        title="Doña Carmen"
+        amount={<AmountText currency={DOP} minor={287_000} neutral size="l" />}
+        meta="Vence el 29 dic"
+        actions={[{ id: 'c', label: 'Cobrar', icon: Check, onSelect: noop }, { id: 'f', label: 'Fiar', icon: Plus, onSelect: noop }, { id: 'm', label: 'Mandar cuenta', icon: Copy, onSelect: noop }]}
+        more={MENU}
+      >
+        <MonthBars title="Lo que te ha comprado" currency={DOP} tint={2} months={MONTHS} />
+      </Detail>
+    </div>
+  );
+}
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((label, i) => ({ id: label, label, minor: [0, 90, 70, 40, 0, 210, 60, 180, 260, 110, 190, 150][i]! * 1_000 }));
+
 const TASK = ['archivo', 'columnas', 'revisar', 'listo'] as const;
 function Tasks() {
   const task = useTask(TASK);
@@ -486,6 +550,12 @@ function Tasks() {
       </TaskFrame>
   );
 }
+
+const WIDE = [
+  { id: 'a', name: 'Julio, el del taller', when: 'Venció hace 4 días', more: 'Se lo recordaste ayer', minor: 340_000, late: true },
+  { id: 'b', name: 'Distribuidora de Alimentos y Provisiones del Este (ejemplo)', when: 'Vence el 30 dic', more: 'Última vez, 18 dic', minor: 98_765_432_100, late: false },
+  { id: 'c', name: 'Doña Carmen', when: 'Vence mañana', more: '', minor: 287_000, late: false },
+];
 
 function Lists() {
   const [open, setOpen] = useState<string | null>('t2');
@@ -508,6 +578,24 @@ function Lists() {
           />
         ))}
       </ListGroup>
+      <Row label="Fila ancha: en el teléfono, dos líneas; con sitio, en columnas" column>
+        <List label="Quién debe">
+          {WIDE.map((w) => (
+            <WideRow
+              key={w.id}
+              lead={<PersonMark id={w.id} name={w.name} />}
+              title={w.name}
+              cells={[{ id: 'when', value: w.when, ...(w.late ? { tone: 'warn' as const } : {}) }, { id: 'more', value: w.more, wide: true }]}
+              minor={w.minor}
+              currency={DOP}
+              trailingMeta="Te debe"
+              action={<Button size="sm">Cobrar</Button>}
+              selected={open === w.id}
+              onOpen={() => setOpen(w.id)}
+            />
+          ))}
+        </List>
+      </Row>
       <Row label="Lista de ajustes" column>
         <List label="Ajustes">
           <ListItem icon={Tag} title="Campos y listas" meta="8 activos" chevron onOpen={noop} />
@@ -521,8 +609,53 @@ function Lists() {
           {more ? <ListItem title="Luz" meta="Se creó el fijo" /> : null}
         </List>
       </Row>
+      <Row label="Lista muy larga: solo se pinta lo que se ve" column>
+        <Disclosure label="2,000 líneas del banco">
+          <LongList label="Líneas del banco" items={THOUSANDS} keyOf={(i) => String(i)}>
+            {(i, place) => <ListItem title={`Pago con tarjeta ${i + 1}`} meta={`${(i % 28) + 1} nov`} trailing={<AmountText currency={DOP} minor={(i + 1) * 1_500} kind="income" />} onOpen={noop} {...(place === undefined ? {} : { place })} />}
+          </LongList>
+        </Disclosure>
+      </Row>
     </>
   );
+}
+
+const face = (name: string) => <PersonMark id={name} name={name} />;
+const OWED: readonly SumPart[] = [
+  { id: 'overdue', label: 'Vencido', minor: 340_000, tone: 'late', pieces: [{ id: 'j', minor: 340_000, mark: face('Julio') }] },
+  { id: 'soon', label: 'Esta semana', minor: 437_000, tone: 'now', pieces: [{ id: 'c', minor: 287_000, mark: face('Carmen') }, { id: 'r', minor: 150_000, mark: face('Rafelito') }] },
+  { id: 'later', label: 'Después', minor: 158_000, tone: 'next', pieces: [{ id: 'y', minor: 158_000, mark: face('Yuleisy') }] },
+];
+const OWE: readonly SumPart[] = [
+  { id: 'later', label: 'Después', minor: 3_850_000, tone: 'next', pieces: [{ id: 'd', minor: 3_850_000, mark: face('Distribuidora') }] },
+  { id: 'undated', label: 'Sin fecha', minor: 29_200_000, tone: 'open', pieces: [{ id: 'n', minor: 29_200_000, mark: <TintMark tint={7} icon={House} soft /> }] },
+];
+function Sums() {
+  const [on, setOn] = useState<string | null>('owed:overdue');
+  const press = (side: string) => (part: string) => setOn((v) => (v === `${side}:${part}` ? null : `${side}:${part}`));
+  const pressed = (side: string) => (on?.startsWith(`${side}:`) === true ? on.slice(side.length + 1) : null);
+  return (
+    <SumBands>
+      <SumBand label="Te deben" way="in" minor={935_000} currency={DOP} parts={OWED} note={<a href="#/_ui">RD$3,400.00 de Julio</a>} pressed={pressed('owed')} onPress={press('owed')} />
+      <SumBand label="Debes" way="out" minor={33_050_000} currency={DOP} parts={OWE} pressed={pressed('owe')} onPress={press('owe')} />
+    </SumBands>
+  );
+}
+
+const WAITING = [
+  { id: '1', day: '16 dic', late: true, title: 'Boutique Brisa Marina', meta: 'Factura n.º 4', amount: <AmountText minor={4_849_800} currency={DOP} neutral />, href: '#/_ui', onOpen: noop },
+  { id: '2', day: '4 ene', title: 'Clínica Vida Plena', meta: 'Factura n.º 6', amount: <AmountText minor={4_200_000} currency={DOP} neutral />, href: '#/_ui', onOpen: noop },
+];
+/** Lo que sale y lo que entra en la quincena, de la muestra. */
+const DAYS: readonly StripDay[] = AHEAD.slice(0, 21).map((p, i): StripDay => {
+  const of = ({ 0: [['Luz'], 0.12, 'late'], 3: [['Alquiler', 'Agua'], 0.6, 'now'], 6: [['Sueldo'], 0, 'next'], 9: [['Colegio', 'Internet', 'Teléfono'], 1, 'next'] } as const)[i];
+  const marks = of?.[0].map((label) => <CategoryMark key={label} category={{ label }} />) ?? [];
+  return { date: p.date, label: `${p.date}: ${of?.[0].join(', ') ?? ''}`, marks, weight: of?.[1] ?? 0, tone: of?.[2] ?? 'next', payday: i === 6 };
+});
+
+function Week() {
+  const [day, setDay] = useState<string | null>(null);
+  return <DayStrip label="Días con algo" days={DAYS} today={DAYS[1]!.date} first={DAYS[0]!.date} selected={day} onSelect={setDay} />;
 }
 
 function Amounts() {
@@ -532,6 +665,13 @@ function Amounts() {
       <HeroAmount currency={DOP} label="Saldo total" minor={n} meta="en 3 cuentas" action={<InfoTip>Suma de las cuentas activas.</InfoTip>}>
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
+      <Sums />
+      <SumBands drawing={<Sparkline values={SPARK} width={600} height={56} label="Lo que se espera" />}>
+        <SumBand label="Por cobrar" way="in" minor={9_049_800} currency={DOP} parts={[{ id: 'late', label: 'Vencidas', minor: 4_849_800, tone: 'late', pieces: [] }, { id: 'plan', label: 'Cuotas siguientes', minor: 4_200_000, tone: 'plan', pieces: [] }]} />
+        <SumBand label="Cobradas en 12 meses" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
+      </SumBands>
+      <Agenda label="Lo que viene" items={WAITING} />
+      <Week />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>
@@ -574,6 +714,16 @@ function Marks() {
         <Button size="sm" onClick={() => setK(k + 1)}>
           Repetir
         </Button>
+      </Row>
+      <Row>
+        {CATEGORIES.map((c) => (
+          <span key={c.label} className="gal-cat">
+            <CategoryMark category={c} size="lg" />
+            <CategoryMark category={c} solid />
+            <CategoryMark category={c} size="sm" />
+            <span className="t-meta">{c.label}</span>
+          </span>
+        ))}
       </Row>
       <Row>
         {(['income', 'expense', 'transfer', 'opening'] as TxKind[]).map((kind) => (
@@ -654,6 +804,13 @@ function Overlays() {
   );
 }
 
+const STARTS: StartTile[] = [
+  { id: 'casa', label: 'Alquiler', icon: House, tint: 7, href: '#/galeria', onOpen: noop },
+  { id: 'agua', label: 'Agua', icon: Droplets, tint: 3, href: '#/galeria', onOpen: noop },
+  { id: 'tel', label: 'Teléfono', icon: Smartphone, tint: 2, href: '#/galeria', onOpen: noop },
+  { id: 'letra', label: 'Con una letra', children: 'C', tint: 5, href: '#/galeria', onOpen: noop },
+];
+
 function States() {
   return (
     <>
@@ -662,8 +819,14 @@ function States() {
       <Banner tone="error" title="No se pudo leer el archivo">
         La hoja «Ventas» no tiene fecha.
       </Banner>
-      <EmptyState message="Anota tu primer movimiento." action={<Button variant="primary">Anotar</Button>} />
-      <EmptyState variant="no-results" message="Nada coincide con estos filtros." action={<Button variant="ghost">Quitar filtros</Button>} rows={2} />
+      <EmptyState kind="start" ask="¿Qué pagas todos los meses?" items={STARTS} lead={<StartLead label="Alquiler" icon={House} tint={7} href="#/galeria" onOpen={noop}><Skeleton delay={0} rows={2} /></StartLead>} />
+      <EmptyState kind="start" more ask="¿Qué más pagas?" items={STARTS} />
+      <EmptyState message="Nada coincide con estos filtros." action={<Button variant="ghost">Quitar filtros</Button>} />
+      <EmptyState kind="clear" message="Todo al día" />
+      <Pieces label="Lo poco que hay">
+        <Piece tint={7} mark={<TintMark tint={7} icon={House} />} name="Alquiler" href="#/galeria" onOpen={noop} amount={<AmountText minor={1850000} currency={DEFAULT_CURRENCY} size="m" neutral />} of="Cada día 5" facts={[{ id: 'from', label: 'Sale de', value: 'Efectivo' }]} actions={<Button size="sm" variant="secondary">Pagar</Button>} />
+        <Piece tint={1} mark={<TintMark tint={1} icon={House} />} name="Efectivo" href="#/galeria" onOpen={noop} amount={<Hole symbol="RD$" label="Poner cuánto hay en Efectivo" onOpen={noop} />} />
+      </Pieces>
       <Skeleton delay={0} />
       <Row>
         <LoadingIndicator label="Cargando" />
@@ -690,28 +853,32 @@ function Keypad() {
         onChange={setKind}
         options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
       />
-      <AmountKeypad currency={DOP} kind={kind} showKindWord={false} onSubmit={noop} onAnother={noop} />
+      <AmountKeypad currency={DOP} kind={kind} onSubmit={noop} onAnother={noop} />
     </div>
   );
 }
 
 function LedgerTable() {
   const [selected, setSelected] = useState<string | null>('t2');
+  const [sort, setSort] = useState<TableSort | null>(null);
+  const columns: TableColumn<(typeof ROWS)[number]>[] = [
+    { key: 'date', header: 'Fecha', sortBy: (r) => r.date, render: (r) => `${r.date.slice(8)} nov`, footer: 'Total' },
+    { key: 'title', header: 'Concepto', grow: true, sortBy: (r) => r.title, render: (r) => r.title },
+    { key: 'in', header: 'Entra', align: 'end', numeric: true, sortBy: (r) => (r.kind === 'income' ? r.minor : null), render: (r) => (r.kind === 'income' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="income" symbol={false} /> : null), footer: <AmountText currency={DOP} minor={5340050} size="table" symbol={false} /> },
+    { key: 'out', header: 'Sale', align: 'end', numeric: true, sortBy: (r) => (r.kind === 'expense' ? r.minor : null), render: (r) => (r.kind === 'expense' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="expense" symbol={false} voided={r.voided === true} /> : null), footer: <AmountText currency={DOP} minor={185000} size="table" symbol={false} /> },
+  ];
   return (
     <Table
       caption="Movimientos de noviembre"
-      rows={ROWS}
+      rows={sortRows(ROWS, columns, sort)}
+      sort={sort}
+      onSort={setSort}
+      columns={columns}
       rowKey={(r) => r.id}
       selectedKey={selected}
       onRowClick={(r) => setSelected(r.id)}
       isVoided={(r) => r.voided === true}
       footer
-      columns={[
-        { key: 'date', header: 'Fecha', render: (r) => `${r.date.slice(8)} nov`, footer: 'Total' },
-        { key: 'title', header: 'Concepto', grow: true, render: (r) => r.title },
-        { key: 'in', header: 'Entra', align: 'end', numeric: true, render: (r) => (r.kind === 'income' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="income" symbol={false} /> : null), footer: <AmountText currency={DOP} minor={5340050} size="table" symbol={false} /> },
-        { key: 'out', header: 'Sale', align: 'end', numeric: true, render: (r) => (r.kind === 'expense' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="expense" symbol={false} voided={r.voided === true} /> : null), footer: <AmountText currency={DOP} minor={185000} size="table" symbol={false} /> },
-      ]}
     />
   );
 }
@@ -722,7 +889,7 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Elegir', () => <Choices />],
   ['Listas', () => <Lists />],
   ['Marcar', () => <Marking />],
-  ['Ficha', () => <Sheets />],
+  ['Ficha', () => <><Sheets /><FaceSheet /></>],
   ['Tarea con pasos', () => <Tasks />],
   ['Teclado de montos', () => <Keypad />],
   ['Campos', () => <Fields />],
@@ -744,8 +911,14 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
         <Line currency={DOP} title="Saldo por mes" points={LINE} step />
       </Card>
       <Card>
-        <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />
+        <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={LOWEST} floorMinor={300_000} />
       </Card>
+      <HeroAmount currency={DOP} label="Lo más bajo" minor={LOWEST.balanceMinor}>
+        <Projection
+          currency={DOP} title="Saldo hasta el 24 dic, en la losa" tone="forest" points={AHEAD} lowest={LOWEST}
+          marks={[{ date: AHEAD[6]!.date, weight: 2, mark: <CategoryMark category={{ label: 'Sueldo' }} /> }, { date: AHEAD[14]!.date, weight: 1, mark: <CategoryMark category={{ label: 'Alquiler' }} /> }]}
+        />
+      </HeroAmount>
     </>
   )],
   ['Color', () => <Colors />],

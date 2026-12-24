@@ -20,7 +20,8 @@ export type ReadFailure = 'unsupported' | 'xls' | 'password' | 'empty' | 'tooBig
 
 /** Un estado de cuenta en PDF, ya abierto: no hay que volver a pedir su contraseña, que no se guarda en ningún sitio. */
 export interface Paper {
-  tables: readonly PdfTable[];
+  /** Las tablas que se sacaron de sus páginas: con ellas se vuelve a leer para otra cuenta. */
+  sheetsRead: readonly PdfTable[];
   /** En qué página estaba cada fila de la tabla. */
   pages: ReadonlyArray<number | null>;
   /** Una por cuenta que trae: si sus saldos cuadran con sus líneas. */
@@ -214,7 +215,7 @@ async function readBank(ctx: ReadContext, file: File, from: Uint8Array | readonl
   const sheets = own.length === 1 ? [{ sheet: file.name, data: own[0]!.rows }] : [];
   // Una tabla en la que no se reconocen las columnas se enseña para señalarlas.
   if (own.length === 1 && rows.length === 0 && tables.some((p) => p.notes.some((n) => n.code === 'columns_unknown'))) return pickSheet(ctx, sheets, file, file.name);
-  const paper = papers === null ? {} : { paper: { tables: papers, pages, checks, card: papers.some((x) => x.card === true) }, ...(sheets.length === 0 ? {} : { sheets, sheet: file.name }) };
+  const paper = papers === null ? {} : { paper: { sheetsRead: papers, pages, checks, card: papers.some((x) => x.card === true) }, ...(sheets.length === 0 ? {} : { sheets, sheet: file.name }) };
   // Sin nada nuevo no hay qué conciliar.
   return tableOf(ctx, { headers: many ? [...headers, 'Cuenta'] : headers, rows }, { name: file.name, file, statement: !many && tables.some((p, i) => foreign[i] === null && p.lines.length > 0), leftOut, unlisted, reconciled, ...paper });
 }
@@ -244,7 +245,7 @@ export function bring(cuadra: Cuadra, workspaceId: Id, reading: Reading, opts: P
 
 /** La misma fuente, leída para la cuenta de `ctx`: lo del banco se lee otra vez, y un PDF ya está abierto. */
 export const reread = (ctx: ReadContext, source: Source): Promise<ReadResult> =>
-  source.kind !== 'table' || source.reconciled === null ? Promise.resolve({ ok: true, source }) : source.paper !== null ? readBank(ctx, source.file!, source.paper.tables) : readFile(ctx, source.file!);
+  source.kind !== 'table' || source.reconciled === null ? Promise.resolve({ ok: true, source }) : source.paper !== null ? readBank(ctx, source.file!, source.paper.sheetsRead) : readFile(ctx, source.file!);
 
 async function readPaper(ctx: ReadContext, file: File, password: string | undefined): Promise<ReadResult> {
   const tables = pdfTables(await readPdf(new Uint8Array(await file.arrayBuffer()), password), ctx.today);

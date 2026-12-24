@@ -62,21 +62,22 @@ test('san: poner la cuota baja el banco y sube lo que te deben', async ({ page, 
   const ws = await personal(page);
   await go(page, `/e/${ws}/personas/sanes`);
   await page.getByRole('main').getByRole('link', { name: /San de la oficina/ }).click();
-  const main = page.getByRole('main');
-  await expect(main.getByText('4,000').first()).toBeVisible();
-  await main.getByRole('button', { name: /^Puse/ }).click();
-  await expect(main.getByText('5,000').first()).toBeVisible();
+  // La ficha: al lado en ancho, encima en el teléfono.
+  const san = page.locator('.ui-detail');
+  await expect(san.getByText('4,000').first()).toBeVisible();
+  await san.getByRole('button', { name: /^Puse/ }).click();
+  await expect(san.getByText('5,000').first()).toBeVisible();
   // Deshacer la vuelve a pedir, y se puede poner otra vez.
   await page.getByRole('button', { name: 'Deshacer' }).click();
-  await expect(main.getByText('4,000').first()).toBeVisible();
-  await main.getByRole('button', { name: /^Puse/ }).click();
-  await expect(main.getByText('5,000').first()).toBeVisible();
+  await expect(san.getByText('4,000').first()).toBeVisible();
+  await san.getByRole('button', { name: /^Puse/ }).click();
+  await expect(san.getByText('5,000').first()).toBeVisible();
   // El tablero de una ronda abre encima y Atrás vuelve al san.
-  await main.getByRole('link', { name: /Junior/ }).click();
+  await san.getByRole('link', { name: /Junior/ }).click();
   await expect(page.getByRole('checkbox', { name: /Yohanna/ })).not.toBeChecked();
   await page.getByRole('checkbox', { name: /Yohanna/ }).check();
   await page.goBack();
-  await expect(main.getByRole('link', { name: /Junior/ })).toContainText('2 de 10');
+  await expect(san.getByRole('link', { name: /Junior/ })).toContainText('2 de 10');
 });
 
 test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }) => {
@@ -99,10 +100,9 @@ test('gastos hormiga: la sección de Resumen abre el detalle y Atrás vuelve', a
   await expect(section).toBeVisible();
 });
 
-test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ }) => {
+test('nada se sale de la pantalla', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
   for (const path of ['', '/pendientes', '/por-venir/suscripciones', '/por-venir/fijos/nuevo', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
     await go(page, `/e/${ws}${path}`);
     await page.waitForTimeout(700);

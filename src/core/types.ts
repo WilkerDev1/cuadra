@@ -501,6 +501,10 @@ export interface AgendaItem {
   toAccountId: Id | null;
   scheduleId: Id | null;
   debtId: Id | null;
+  /** De quién es, si su deuda es de un contacto. */
+  contactId?: Id;
+  /** Es de un san: lo que se pone o la mano que se cobra. */
+  san?: true;
   /** source 'invoice': lo que falta de esa factura. */
   invoice?: { id: Id; number: number };
   transactionId: Id | null;
@@ -576,6 +580,14 @@ export interface Forecast {
   items: AgendaItem[];
   /** Entra o sale algún monto estimado: la cifra es aproximada. */
   approximate: boolean;
+  /** Después de hoy, el día en que se junta más de lo que sale. `null` si ninguno pesa. */
+  crowded: CrowdedDay | null;
+}
+export interface CrowdedDay {
+  date: IsoDate;
+  outMinor: Minor;
+  /** Cuántas cosas salen. */
+  count: number;
 }
 
 // ── Control (0.2): cadena, cierres, arqueo y señales ─────────────────────────────────

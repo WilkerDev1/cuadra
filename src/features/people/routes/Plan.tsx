@@ -21,7 +21,7 @@ export function Component() {
   const q = useCuadraQuery(queryDefs.debt(useWorkspaceId(), debtId));
   if (q.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
   if (q.data === undefined) return <Skeleton rows={4} />;
-  if (q.data.settledAt !== null || q.data.balanceMinor <= 0) return <EmptyState rows={2} message={t('debts.zero')} />;
+  if (q.data.settledAt !== null || q.data.balanceMinor <= 0) return <EmptyState message={t('debts.zero')} />;
   return <Form d={q.data} />;
 }
 
@@ -48,7 +48,7 @@ function Form({ d }: { d: DebtDetail }) {
     (c) => c.schedules.create({ workspaceId: ws, kind: debtMovementKind(d.side, 'payment'), accountId: accountId!, amountMinor: eachMinor, description: d.name, debtId: d.id, mode: 'confirm', rule: planRule(every, from, n) }),
     { successToast: { key: 'debts.toast.planned', params: { n, amount: money(eachMinor) } }, undo: (c, s) => c.schedules.end(s.id) },
   );
-  if (accounts.length === 0) return <EmptyState rows={2} message={t('contacts.noAccount')} />;
+  if (accounts.length === 0) return <EmptyState message={t('contacts.noAccount')} />;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ok) {

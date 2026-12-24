@@ -101,7 +101,6 @@ export function Before({ since, onGo }: { since: string; onGo: () => void }) {
   const month = monthText(since);
   return (
     <EmptyState
-      variant="no-results"
       message={t('taxes.before', { month })}
       action={
         <>

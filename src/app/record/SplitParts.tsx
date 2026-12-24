@@ -69,7 +69,6 @@ export function SplitParts({ totalMinor, lines, onChange, category, kind, tried 
                 placeholder={category.label}
                 value={l.optionId}
                 onChange={(optionId) => onChange(lines.map((x) => (x.key === l.key ? { ...x, optionId } : x)))}
-                onClear={() => onChange(lines.map((x) => (x.key === l.key ? { ...x, optionId: null } : x)))}
               />
             )}
             {i === 0 ? (

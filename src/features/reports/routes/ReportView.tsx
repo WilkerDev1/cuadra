@@ -7,8 +7,10 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useAccounts, useFields, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { fileStem } from '../../../app/data/download';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { exportTranslate } from '../../../app/data/sheets';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
 import { isDomainError, reportToSheets } from '../../../core';
 import type { ReportRecipe } from '../../../core';
@@ -28,7 +30,7 @@ import {
   sameConfig,
   type ReportConfig,
 } from '../model';
-import { ReportPaper, documentTitle, paperZoom } from '../ReportPaper';
+import { ReportPaper, documentTitle, paperZoom, isEmptyReport } from '../ReportPaper';
 import { useReportDoc } from '../useReport';
 import '../reports.css';
 
@@ -79,6 +81,10 @@ export function Component() {
   const report = useReportDoc(wsId, recipe);
   // El documento puede ser enorme (12 meses de detalle): la configuración responde primero y la hoja se pinta después.
   const doc = useDeferredValue(report.data);
+  // «Ver todas las fechas» solo se ofrece si hay algo en otra fecha.
+  const any = useCuadraQuery(queryDefs.transactions(wsId, { period: { preset: 'all' } }, { limit: 1 }));
+  const elsewhere =
+    doc !== undefined && isEmptyReport(doc) && config !== null && !('preset' in config.period && config.period.preset === 'all') && (any.data?.items.length ?? 0) > 0;
   const dirty = view !== undefined && config !== null && baseConfig !== null && !sameConfig(config, baseConfig);
 
   const change = (next: ReportConfig) => {
@@ -193,7 +199,14 @@ export function Component() {
           ) : doc === undefined ? (
             <Skeleton label={t('loading')} rows={6} />
           ) : (
-            <ReportPaper doc={doc} title={heading} kindLine={view === undefined ? undefined : title} zoom={zoom} />
+            <>
+              <ReportPaper doc={doc} title={heading} kindLine={view === undefined ? undefined : title} zoom={zoom} />
+              {elsewhere ? (
+                <Button className="rep-all" onClick={() => change({ ...config, period: { preset: 'all' } })}>
+                  {t('doc.empty.all')}
+                </Button>
+              ) : null}
+            </>
           )}
         </div>
       </div>

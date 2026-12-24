@@ -1,7 +1,7 @@
 // Crear y editar un fijo. El mismo para una suscripción: solo añade si está a prueba.
 import { useState, type FormEvent } from 'react';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
-import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFormSchema, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
@@ -10,7 +10,7 @@ import { useToday } from '../../../app/state/day';
 import { COMMON_SERVICES, isOpenAccount, nextOccurrence, type AccountWithBalance, type FieldValue, type Id, type Minor, type ScheduleKind, type ScheduleRule, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, Chip, DateField, Disclosure, Field, FieldInput, Input, Select, SheetSave, Skeleton, Switch, Textarea } from '../../../ui';
-import { COMMON, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
+import { commonFor, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
 import { ruleErrors, ruleOf, type RuleDraft } from '../logic/rule';
 import { RuleEditor } from './RuleEditor';
 import { useAmountField, useWords } from './words';
@@ -41,6 +41,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const sheet = useSheet();
   const words = useWords();
   const amount = useAmountField();
+  const { templateId } = useSpaceProfile();
   const canSubscribe = useModule('subscriptions') && original === undefined;
   const [d, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
@@ -66,7 +67,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const fields = draft.kind === 'transfer' ? [] : (schema.data?.fields ?? []).filter((f) => f.active);
   const category = fields.find((f) => f.role === 'category' && f.type === 'list');
   const others = fields.filter((f) => f !== category);
-  const names = draft.name !== '' || original !== undefined ? [] : draft.subscription ? COMMON_SERVICES.slice(0, 8).map((s) => s.name) : COMMON.filter((c) => c.kind === draft.kind).map((c) => t(`upcoming.start.${c.key}`));
+  const names = draft.name !== '' || original !== undefined ? [] : draft.subscription ? COMMON_SERVICES.slice(0, 8).map((s) => s.name) : commonFor(templateId).filter((c) => c.kind === draft.kind).map((c) => t(`upcoming.start.${c.key}`));
 
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

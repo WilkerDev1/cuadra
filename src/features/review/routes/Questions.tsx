@@ -54,7 +54,7 @@ export function Component() {
   return (
     <div className="rev rev--narrow">
       <PageHeader title={t('review.questions.title')} actions={compact ? undefined : shareButton} />
-      {query.data.length === 0 ? <EmptyState message={t('review.questions.empty')} /> : null}
+      {query.data.length === 0 ? <EmptyState message={t('review.questions.none')} /> : open.length === 0 ? <EmptyState kind="clear" message={t('review.questions.empty')} /> : null}
       {open.map((q) => (
         <QuestionCard key={q.id} question={q} book={book} currency={currency} onDone={() => setEditing(null)} />
       ))}

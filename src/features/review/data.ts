@@ -1,7 +1,7 @@
 // Lecturas de esta feature. Las cuentas y campos se piden por espacio: al abrir un archivo aún no hay ninguno en la ruta.
 import { useMemo } from 'react';
 import type { Account, Currency, Field, Id } from '../../core';
-import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
+import { def, queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useT } from '../../i18n';
 import { maskedAmount, useAmountsHidden } from '../../ui/domain/hidden';
@@ -39,6 +39,16 @@ export function useDraft(ws: Id) {
   return useCuadraQuery(queryDefs.reviewDraft(ws));
 }
 
+/** Lo que Preguntas lee por su cuenta. */
+export const reviewDefs = {
+  questions: (ws: Id) => def(['questions.list', ws], ['questions', 'question_items', ...TX_TABLES], (c) => c.questions.list(ws)),
+  /** Cuánto se ha usado cada opción en el último año: las más usadas van delante. */
+  usedOptions: (ws: Id, fieldId: Id | undefined, kind: 'income' | 'expense') =>
+    def(['review.usedOptions', ws, fieldId ?? '', kind], TX_TABLES, (c) =>
+      c.queries.summarize(ws, { filter: { period: { preset: 'last_12_months' }, kinds: [kind] }, groupBy: { by: 'field', fieldId: fieldId! } }),
+    ),
+};
+
 export function useQuestions(ws: Id) {
-  return useCuadraQuery({ key: ['questions.list', ws], tables: ['questions', 'question_items', ...TX_TABLES], fn: (c) => c.questions.list(ws) });
+  return useCuadraQuery(reviewDefs.questions(ws));
 }

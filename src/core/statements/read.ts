@@ -16,7 +16,7 @@ export type StatementSource = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'te
 
 export interface ReadStatementOptions extends ReadContext {
   /** Solo tablas: cómo leer las columnas. Sin él se deduce. */
-  layout?: StatementLayout | undefined;
+  layout?: Partial<StatementLayout> | undefined;
 }
 
 const MAX_COLUMNS = 200;

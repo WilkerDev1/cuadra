@@ -415,7 +415,9 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paidSince, type InvoiceOutlook, type WaitingInvoice } from './invoice-outlook';
 export { paperOf, type PaperInput } from './invoice-paper';
+export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';
 export {
   afterCharge,
   matchesContact,
@@ -578,7 +580,7 @@ export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';
 export type { VoucherTarget } from './services/voucher-store';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
-export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
+export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema, OptionUse } from './services/fields';
 export { OPTION_USE_TABLES } from './services/option-links';
@@ -636,7 +638,10 @@ export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, Sta
 export { fileInvalid, MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
 export { hasText, pdfTables, type PdfTable, type PdfText } from './statements/pdf';
+export { pairGap, type PairGap, type PairProblem } from './statements/pair';
+export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
+export { reviewedLayout } from './statements/reviewed';
 export type { BalanceCheck, ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
@@ -774,6 +779,6 @@ export type { PaydayView } from './services/payday';
 export { afterSharing } from './payday';
 export type { AllocationInput, AllocationView, Arrival } from './services/allocation';
 export type { TryingChange } from './services/forecast';
-export type { NotedDate } from './services/schedules';
+export type { NotedDate, SettledItem } from './services/schedules';
 export type { GoalsOverview } from './services/goals';
 export { evenShares, sharesOf } from './share-bill';

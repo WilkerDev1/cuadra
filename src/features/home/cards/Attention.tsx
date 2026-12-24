@@ -44,8 +44,8 @@ function Now({ ws, data: { lines: now, later, waiting } }: { ws: string; data: P
           )}
         </h2>
         {now.length === 0 ? null : (
-          <Link to={`/e/${ws}/pendientes`} className="home-link" aria-label={t('attention.seeLong', { n: now.length })} viewTransition>
-            {t('attention.see', { n: now.length })}
+          <Link to={`/e/${ws}/pendientes`} className="home-link" aria-label={t('attention.seeLong')} viewTransition>
+            {t('attention.see')}
           </Link>
         )}
       </div>

@@ -1,13 +1,15 @@
-// La foto junto al formulario. Con sitio, al lado, para copiar mirando; estrecho, una miniatura que se amplía al tocarla. Con
-// una factura electrónica dice además qué puso el QR y qué no trae. Un PDF sale como tal, con su nombre.
-import { useState } from 'react';
-import { CircleAlert, CircleDashed, FileText, QrCode, X } from 'lucide-react';
+// La foto de lo que se anota, en la misma pieza que lo leído de un texto. Con sitio, grande al lado del formulario, para
+// copiar mirando; estrecho, una miniatura que se amplía al tocarla. Con una factura electrónica dice además qué puso el
+// QR, qué no trae, si ya estaba anotada y si cae en un mes cerrado. Un PDF sale como tal, con su nombre.
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { CircleAlert, CircleDashed, FileText, QrCode } from 'lucide-react';
 import { PendingViewer, usePhotoUrl } from '../../../app/record/Receipts';
 import type { EcfWarning } from '../../../core';
-import { useT } from '../../../i18n';
-import { formatMoney } from '../../../i18n/format';
-import { Chip, IconButton, LoadingIndicator, cx } from '../../../ui';
+import { t as tGlobal, useT } from '../../../i18n';
+import { formatDate, formatMoney } from '../../../i18n/format';
+import { Button, Chip, LoadingIndicator } from '../../../ui';
 import { NO_MARKS, type InvoiceMarks, type PaperPart } from '../logic/invoice';
+import { ReadFrom } from './ReadFrom';
 import type { PhotoInvoice } from './usePhotoInvoice';
 
 /** De lo que avisa el núcleo, lo que cambia si conviene anotarla. El resto se ve en Impuestos. */
@@ -21,90 +23,173 @@ export interface PhotoBesideProps {
   /** Si no hay foto, el PDF que va con esto. */
   doc: File | null;
   marks: InvoiceMarks;
-  /** Al lado del formulario, o como miniatura encima. */
-  wide: boolean;
+  keypad: boolean;
   /** El nombre de cada parte, como lo dice el formulario. */
   nameOf: (part: PaperPart) => string;
   /** Lo del papel que no coincide con lo escrito. */
   paper: string;
   onUsePaper: () => void;
   onPart: (part: PaperPart) => void;
+  onReplace: (file: File) => void;
   onRemove: () => void;
+  /** La factura ya está anotada: de ella no entra nada hasta que se diga. */
+  repeated: { onSee: (() => void) | null; onAgain: () => void } | null;
+  /** Sube cada vez que se quiere anotar la repetida: la pieza lo acusa, como el monto cuando falta. */
+  nudge: number;
+  /** El día del papel, si cae en un mes cerrado. */
+  closed: { date: string; keptToday: boolean; onSee: (() => void) | null } | null;
 }
 
-export function PhotoBeside({ invoice, doc, marks, wide, nameOf, paper, onUsePaper, onPart, onRemove }: PhotoBesideProps) {
+export function PhotoBeside({ invoice, doc, marks, keypad, nameOf, paper, onUsePaper, onPart, onReplace, onRemove, repeated, nudge, closed }: PhotoBesideProps) {
   const t = useT('capture');
   const tc = useT('common');
   const [open, setOpen] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const titleId = useId();
   const { photo, reading, searching, problem } = invoice;
   const url = usePhotoUrl(photo);
-  if (photo === null) {
-    return doc === null ? null : (
-      <section className="cap-photo" aria-label={tc('receipt.title')}>
-        <span className="cap-photo__face">
-          <FileText aria-hidden="true" />
-        </span>
-        <IconButton icon={X} className="cap-photo__remove" label={tc('receipt.removeOne', { name: doc.name })} onClick={onRemove} />
-        <div className="cap-photo__text">
-          <p className="cap-photo__title">{doc.name}</p>
-        </div>
-      </section>
-    );
-  }
-  // De una ya anotada no entra nada (`NO_MARKS`): de ella habla el aviso de arriba.
+  const file = photo ?? doc;
+  if (file === null) return null;
+
+  // De una ya anotada no entra nada (`NO_MARKS`): de ella se dice solo que ya está.
   const warning = reading === null || marks === NO_MARKS ? undefined : WORTH_SAYING.find((w) => reading.draft.warnings.includes(w));
   const list = (parts: Iterable<PaperPart>) => [...parts].map((p) => inline(nameOf(p))).join(', ');
-  const title = reading !== null ? t('invoice.title', { number: reading.draft.voucher }) : searching ? t('invoice.searching') : t('invoice.photo');
-  // Estrecho, el contacto queda dentro de «Más campos»: su nombre es lo que mejor dice que se leyó la que era.
-  const who = wide ? undefined : reading?.contact?.name;
+  const title = photo === null ? file.name : repeated !== null ? t('invoice.known') : reading !== null ? t('invoice.read') : searching ? t('invoice.searching') : t('invoice.photo');
+  const detail = reading === null ? '' : [reading.draft.voucher, reading.contact?.name].filter(Boolean).join(' · ');
+  // En el teléfono, la fecha que falta ya se ve en su hueco del papel.
+  const lacks = keypad && marks.other.length === 0 ? marks.missing.filter((part) => part !== 'date') : [];
+  const enlarge = () => setOpen(true);
+  const picture = url === null ? <LoadingIndicator label={tc('receipt.preparing')} /> : <img src={url} alt="" decoding="async" draggable={false} />;
 
   return (
-    <section className="cap-photo" data-wide={wide || undefined} aria-label={t('invoice.photo')}>
-      <button type="button" className="cap-photo__face" aria-label={t('invoice.enlarge')} onClick={() => setOpen(true)}>
-        {url === null ? <LoadingIndicator label={tc('receipt.preparing')} /> : <img src={url} alt="" decoding="async" draggable={false} />}
-      </button>
-      <IconButton icon={X} className="cap-photo__remove" label={t('invoice.remove')} onClick={onRemove} />
-      <div className="cap-photo__text">
-        <div role="status">
-          {who === undefined ? null : <p className="cap-photo__head cap-photo__title">{who}</p>}
-          <p className={cx('cap-photo__head num', who === undefined && 'cap-photo__title', reading === null && !searching && 'cap-photo__plain')}>{title}</p>
-          {/* Sin miniatura estrecha no hay fila de lo que falta: se dice aquí, una sola vez. */}
-          {marks === NO_MARKS ? null : (
-            <p className="visually-hidden">{marks.read.size === 0 ? '' : t('invoice.summary', { read: list(marks.read) })} {!wide || marks.missing.length === 0 ? '' : t('invoice.lacks', { list: list(marks.missing) })}</p>
+    <section className="cap-quick cap-photo" data-wide={(!keypad && photo !== null) || undefined} aria-label={photo === null ? tc('receipt.title') : t('invoice.photo')}>
+      <ReadFrom
+        key={nudge}
+        shake={repeated !== null && nudge > 0}
+        keypad={keypad}
+        warn={repeated !== null}
+        changeLabel={t(photo === null ? 'invoice.changeFile' : 'invoice.change')}
+        onChange={() => picker.current?.click()}
+        removeLabel={photo === null ? tc('receipt.removeOne', { name: file.name }) : t('invoice.remove')}
+        onRemove={onRemove}
+        face={
+          photo === null ? (
+            <FileText aria-hidden="true" />
+          ) : (
+            <button type="button" className="cap-photo__face" aria-label={t('invoice.enlarge')} onClick={enlarge}>
+              {picture}
+            </button>
+          )
+        }
+      >
+        <p className="cap-read__title" id={titleId} role="status">
+          {title}
+        </p>
+        {detail === '' ? null : <p className="cap-read__detail num">{detail}</p>}
+      </ReadFrom>
+
+      {marks === NO_MARKS ? null : (
+        <p className="visually-hidden" role="status">
+          {marks.read.size === 0 ? '' : t('invoice.summary', { read: list(marks.read) })} {marks.missing.length === 0 ? '' : t('invoice.lacks', { list: list(marks.missing) })}
+        </p>
+      )}
+      {repeated === null ? null : (
+        <div className="cap-photo__again" data-part="repeated">
+          {repeated.onSee === null ? null : (
+            <Button variant="primary" size="sm" aria-describedby={titleId} onClick={repeated.onSee}>
+              {t('invoice.see')}
+            </Button>
           )}
-          {warning === undefined ? null : <p className="cap-photo__warn"><CircleAlert aria-hidden="true" /><span>{t(`fiscal.ecf.${warning}`)}</span></p>}
-          {marks.pesos === null ? null : <p className="cap-photo__note">{t('invoice.differs', { paper: formatMoney(marks.pesos, { currency: 'DOP' }) })}</p>}
-          {problem === null ? null : <p className="cap-photo__note">{problem}</p>}
+          <Button variant="secondary" size="sm" onClick={repeated.onAgain}>
+            {t('invoice.again')}
+          </Button>
         </div>
-        {marks.other.length === 0 ? null : (
-          <p className="cap-photo__warn">
-            <CircleAlert aria-hidden="true" />
-            <span>
-              {t('invoice.differs', { paper })}{' '}
-              <button type="button" className="cap-photo__link" onClick={onUsePaper}>{t('invoice.use')}</button>
-            </span>
-          </p>
-        )}
-      </div>
+      )}
+      {closed === null ? null : (
+        <Note>
+          {t('invoice.closed', { date: formatDate(closed.date) })} {closed.keptToday ? t('invoice.closedToday') : ''}{' '}
+          {closed.onSee === null ? null : (
+            <button type="button" className="cap-photo__link" onClick={closed.onSee}>
+              {tGlobal('ledger.lock.open.closing')}
+            </button>
+          )}
+        </Note>
+      )}
+      {warning === undefined ? null : <Note>{t(`fiscal.ecf.${warning}`)}</Note>}
+      {marks.pesos === null ? null : <Note>{t('invoice.differs', { paper: formatMoney(marks.pesos, { currency: 'DOP' }) })}</Note>}
+      {problem === null ? null : <Note>{problem}</Note>}
+      {marks.other.length === 0 ? null : (
+        <Note>
+          {t('invoice.differs', { paper })}{' '}
+          <button type="button" className="cap-photo__link" onClick={onUsePaper}>
+            {t('invoice.use')}
+          </button>
+        </Note>
+      )}
       {/* De una en una: primero en qué no coincide, y resuelto eso, lo que falta. */}
-      {wide || marks.other.length > 0 || marks.missing.length === 0 ? null : (
-        <div className="cap-chips cap-chips--scroll cap-photo__lacks" role="group" aria-label={t('invoice.lacking')}>
-          {marks.missing.map((part) => (
+      {lacks.length === 0 ? null : (
+        <div className="cap-chips cap-photo__lacks" role="group" aria-label={t('invoice.lacking')}>
+          <span className="cap-photo__lead" aria-hidden="true">
+            {t('invoice.missing')}
+          </span>
+          {lacks.map((part) => (
             <Chip key={part} icon={CircleDashed} onClick={() => onPart(part)}>
               {nameOf(part)}
             </Chip>
           ))}
         </div>
       )}
+      {keypad || photo === null ? null : (
+        <button type="button" className="cap-photo__large" aria-label={t('invoice.enlarge')} onClick={enlarge}>
+          {picture}
+        </button>
+      )}
+      <input
+        ref={picker}
+        type="file"
+        accept={photo === null ? 'image/*,application/pdf' : 'image/*'}
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        data-replace
+        onChange={(e) => {
+          const next = e.currentTarget.files?.[0];
+          // El mismo archivo dos veces seguidas no avisa si no se vacía.
+          e.currentTarget.value = '';
+          if (next !== undefined) onReplace(next);
+        }}
+      />
       <PendingViewer file={open ? photo : null} onClose={() => setOpen(false)} />
     </section>
+  );
+}
+
+/** Algo del papel que hay que mirar antes de anotar. */
+function Note({ children }: { children: ReactNode }) {
+  return (
+    <p className="cap-photo__note" role="status">
+      <CircleAlert aria-hidden="true" />
+      <span>{children}</span>
+    </p>
   );
 }
 
 /** Lo que va a la derecha del rótulo de un campo: lo puso el QR, o el QR no lo trae y sigue vacío. */
 export function PaperMark({ part, marks }: { part: PaperPart; marks: InvoiceMarks }) {
   const t = useT('capture');
-  if (marks.read.has(part)) return <span className="cap-mark"><QrCode aria-hidden="true" />{t('invoice.fromQr')}</span>;
-  if (marks.missing.includes(part)) return <span className="cap-mark" data-lacks><CircleDashed aria-hidden="true" />{t('invoice.lacking')}</span>;
+  if (marks.read.has(part))
+    return (
+      <span className="cap-mark">
+        <QrCode aria-hidden="true" />
+        {t('invoice.fromQr')}
+      </span>
+    );
+  if (marks.missing.includes(part))
+    return (
+      <span className="cap-mark" data-lacks>
+        <CircleDashed aria-hidden="true" />
+        {t('invoice.lacking')}
+      </span>
+    );
   return null;
 }

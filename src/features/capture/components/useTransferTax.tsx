@@ -44,6 +44,8 @@ export function useTransferTax(i: { enabled: boolean; state: EntryState; minor: 
     /** Se anota con su impuesto. */
     on: shown && mode === 'on',
     busy: pay.isPending,
+    /** Todavía no se sabe si la persona lo quiere puesto. */
+    loading: mode === undefined,
     pay: pay.mutateAsync,
     view: shown ? <Switch label={label} description={money(tax.amountMinor)} checked={mode === 'on'} onChange={choose} /> : null,
   };

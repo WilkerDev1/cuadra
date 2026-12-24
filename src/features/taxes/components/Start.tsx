@@ -2,10 +2,9 @@
 import { useId } from 'react';
 import { Building2, CircleHelp, Store, UserRound } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf } from '../../../app/registry/links';
-import { useGo } from '../../../app/registry/navigation';
+import { Start as EmptyStart } from '../../../app/registry/start';
 import { useT } from '../../../i18n';
-import { StartTiles, type StartTile } from '../../../ui';
+import type { StartTile } from '../../../ui';
 import { taxDefs, taxHref, useTax } from '../data';
 import { dueGroups, startOf, type Who } from '../model';
 import { useTaxWords } from '../words';
@@ -20,21 +19,10 @@ export const WHO_LOOK: Record<Who, Pick<StartTile, 'icon' | 'tint'>> = {
 
 export function Start({ month, now }: { month: string; /** El mes que corre: sus fechas están por venir. */ now: string }) {
   const t = useT();
-  const go = useGo();
   const ws = useWorkspaceId();
-  const id = useId();
   return (
     <>
-      <section className="tx-part tx-start" aria-labelledby={id}>
-        <h2 id={id} className="t-title-lg">{t('taxes.start.ask')}</h2>
-        <StartTiles
-          labelledBy={id}
-          items={(Object.keys(WHO_LOOK) as Who[]).map((who) => {
-            const to = taxHref(ws, 'datos', month, { como: who });
-            return { id: who, label: t(`taxes.start.${who}`), ...WHO_LOOK[who], href: hrefOf(to), onOpen: () => go(to) };
-          })}
-        />
-      </section>
+      <EmptyStart ask={t('taxes.start.ask')} said={t('taxes.settings.empty')} items={(Object.keys(WHO_LOOK) as Who[]).map((who) => ({ id: who, label: t(`taxes.start.${who}`), ...WHO_LOOK[who], to: taxHref(ws, 'datos', month, { como: who }) }))} />
       <Calendar month={now} />
     </>
   );

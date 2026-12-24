@@ -187,3 +187,31 @@ describe('estructura: fijos y campos', () => {
     expect((await h.cuadra.schedules.post(id, '2026-07-01')).value.transaction.values).toEqual({ [f.id]: { type: 'list', optionId: elec } });
   });
 });
+
+describe('lo que hace cada línea', () => {
+  it('el saldo de cada día es el de antes más lo que dicen sus líneas; mover entre cuentas no cuenta y poner en un san sí', async () => {
+    await fixed({ description: 'Alquiler', amountMinor: 9_000, rule: { freq: 'month', startDate: '2026-06-20' } });
+    await fixed({ description: 'Venta', kind: 'income', amountMinor: 5_000, rule: { freq: 'month', startDate: '2026-06-20' } });
+    await fixed({ description: 'Ahorro', kind: 'transfer', toAccountId: bank, amountMinor: 3_000, rule: { freq: 'month', startDate: '2026-06-20' } });
+    await h.cuadra.sans.create({ workspaceId: ws, name: 'San', accountId: cash, quotaMinor: 1_000, numbers: 10, mine: [7], freq: 'month', startDate: '2026-06-21' });
+    const f = await F().get(ws, { days: 30 });
+    expect(Object.fromEntries(f.items.map((i) => [i.description, i.netMinor]))).toMatchObject({ Alquiler: -9_000, Venta: 5_000, Ahorro: 0, San: -1_000 });
+    for (const [i, p] of f.points.entries()) {
+      const net = f.items.filter((x) => (x.date < f.from ? f.from : x.date) === p.date).reduce((n, x) => n + x.netMinor, 0);
+      expect(p.balanceMinor).toBe((i === 0 ? f.startMinor : f.points[i - 1]!.balanceMinor) + net);
+    }
+  });
+});
+
+describe('el día más cargado', () => {
+  it('suma lo que sale ese día y no cuenta lo de hoy, que ya no se mueve', async () => {
+    await fixed({ description: 'Alquiler', amountMinor: 9_000, rule: { freq: 'month', startDate: '2026-07-01' } });
+    await fixed({ description: 'Nómina', amountMinor: 8_000, rule: { freq: 'month', startDate: '2026-07-10' } });
+    await fixed({ description: 'Préstamo', amountMinor: 7_000, rule: { freq: 'month', startDate: '2026-07-10' } });
+    await fixed({ description: 'Venta', kind: 'income', amountMinor: 50_000, rule: { freq: 'month', startDate: '2026-07-10' } });
+    expect((await F().get(ws, { days: 30 })).crowded).toEqual({ date: '2026-07-10', outMinor: 15_000, count: 2 });
+    await fixed({ description: 'Hoy uno', amountMinor: 20_000, rule: { freq: 'month', startDate: '2026-06-15' } });
+    await fixed({ description: 'Hoy dos', amountMinor: 20_000, rule: { freq: 'month', startDate: '2026-06-15' } });
+    expect((await F().get(ws, { days: 30 })).crowded).toBeNull(); // ahora pesa menos de la cuarta parte
+  });
+});

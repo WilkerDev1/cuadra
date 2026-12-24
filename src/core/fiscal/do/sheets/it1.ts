@@ -58,6 +58,8 @@ export interface It1Purchase extends PurchaseRow {
   costReason: CostReason;
   /** Casilla de la sección A que da `withholdingFor`: 39, 40, 42, 43, 44 o 47. null si no se retuvo. */
   withholdingBox: number | null;
+  /** El ITBIS sobre el que se retuvo este mes, pago a pago: de él sale la base de la sección A. */
+  vatHeldOn: readonly Minor[];
   /** Gravada al 16 %. */
   reduced: boolean;
 }
@@ -101,6 +103,7 @@ export type It1Check =
   | { code: 'charged_differs'; boxMinor: Minor; chargedMinor: Minor } // lo facturado de ITBIS no es tasa por base
   | { code: 'withheld_differs'; boxMinor: Minor; withheldMinor: Minor; blocks: boolean } // casilla 60 contra el 606
   | { code: 'withheld_rounded'; box: string; addedMinor: Minor } // centavos sumados a una base para que la 60 cuadre
+  | { code: 'withheld_reduced'; box: string; id: string } // se retuvo sobre ITBIS del 16 % y la casilla supone el 18 %
   | { code: 'withholding_box_missing'; id: string }
   | { code: 'withheld_by_missing'; id: string }
   | { code: 'note_date_missing'; id: string }
@@ -316,12 +319,11 @@ const TAX_OF: Readonly<Record<'41' | '42' | '43' | '44' | '45' | '47' | '48', (b
  * La 60 sale del total de cada base y lo retenido, factura a factura: por medio centavo de cada una puede quedar corta, y
  * así no se puede enviar. Se suman a una base los centavos justos, y se dice cuántos.
  */
-function roundUp(s: SheetBuilder, withheld: Minor, checks: It1Check[]): void {
+function roundUp(s: SheetBuilder, withheld: Minor, most: number, checks: It1Check[]): void {
   const tax = () => TAX_OF['41'](s.get('39') + s.get('40')) + (['42', '43', '44', '45', '47', '48'] as const).reduce((n, b) => n + TAX_OF[b](s.get(b)), 0);
   const short = withheld - tax();
   const rows = ['39', '40', '42', '43', '44', '45', '47', '48'].filter((b) => s.get(b) > 0);
-  // Más que un centavo por casilla usada y por factura no es redondeo: se avisa y no se toca.
-  const most = s.boxes().filter((b) => rows.includes(b.box)).reduce((n, b) => n + b.ids.length, 0);
+  // Más que un centavo por retención no es redondeo: se avisa y no se toca.
   if (short <= 0 || short > most || rows.length === 0) return;
   const box = rows.reduce((a, b) => (s.get(b) > s.get(a) ? b : a));
   let added = 0;
@@ -332,10 +334,25 @@ function roundUp(s: SheetBuilder, withheld: Minor, checks: It1Check[]): void {
   checks.push({ code: 'withheld_rounded', box, addedMinor: added });
 }
 
+/** Las casillas del 16 %. Las demás calculan con el 18 %, sea cual sea el ITBIS de la compra. */
+const REDUCED: ReadonlySet<string> = new Set(['45', '48']);
+
+/**
+ * La base que da el ITBIS sobre el que se retuvo a la tasa que supone la casilla: la mitad si se pagó la mitad, y solo los
+ * servicios si solo se retuvo por ellos. Si es la compra entera se pone su monto, que no pierde centavos.
+ */
+function heldBase(p: It1Purchase, box: string): Minor {
+  const rate = REDUCED.has(box) ? 1600 : 1800;
+  const vat = p.vatHeldOn.reduce((n, v) => n + v, 0);
+  const net = p.servicesMinor + p.goodsMinor;
+  return Math.abs(applyRate(net, rate) - vat) <= 1 ? net : mulDiv(vat, 10_000, rate);
+}
+
 /** Sección A: lo que se le retuvo a otros. */
 function withheldFromOthers(input: It1Input, s: SheetBuilder, checks: It1Check[]): void {
   for (const n of [39, 40, 42, 43, 44, 45, 47, 48]) s.entry(String(n), 0);
   let withheld = 0;
+  let times = 0;
   for (const p of input.purchases) {
     if (p.vatWithheldMinor === 0 || p.paidOn?.startsWith(input.period) !== true) continue;
     const sign = isCredit(p.voucher) ? -1 : 1;
@@ -345,11 +362,13 @@ function withheldFromOthers(input: It1Input, s: SheetBuilder, checks: It1Check[]
       continue;
     }
     // RST y comprobante de compras tienen una casilla por tasa.
-    const box = p.reduced && (p.withholdingBox === 44 || p.withholdingBox === 47) ? p.withholdingBox + 1 : p.withholdingBox;
-    s.entry(String(box), sign * (p.servicesMinor + p.goodsMinor), p.id);
+    const box = String(p.reduced && (p.withholdingBox === 44 || p.withholdingBox === 47) ? p.withholdingBox + 1 : p.withholdingBox);
+    s.entry(box, sign * heldBase(p, box), p.id);
+    times += p.vatHeldOn.length;
+    if (p.reduced && !REDUCED.has(box)) checks.push({ code: 'withheld_reduced', box, id: p.id });
   }
   const unplaced = checks.some((c) => c.code === 'withholding_box_missing');
-  if (!unplaced) roundUp(s, withheld, checks);
+  if (!unplaced) roundUp(s, withheld, times, checks);
   s.sum('41', ['39', '40']);
   s.sum('46', ['44', '45']);
   s.sum('49', ['47', '48']);

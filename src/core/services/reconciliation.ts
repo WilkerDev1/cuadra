@@ -7,19 +7,22 @@
 //   de una deuda y, por último, un movimiento nuevo. Nada se crea ni se enlaza sin que se acepte.
 // - Que un movimiento conciliado no cambie lo guardan movement-guard.ts y el trigger `reconciled_movement` (005).
 import { autofill, type FillContext } from '../autofill';
-import { addDays } from '../dates';
+import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
 import { statementBalanced } from '../facts';
+import { closedThrough } from '../integrity/period';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from '../integrity/statement';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type StatementLineRowRecord, type StatementRecord, type WorkspaceRecord } from '../sql/rows';
 import { balanceOf, type LineState, type StatementBalance } from '../statements/balance';
 import { fileInvalid } from '../statements/limits';
+import { pairGap } from '../statements/pair';
 import { matchStatement, type MatchLine, type MatchMovement, type MatchReason, type NearMatch } from '../statements/match';
 import { proposeForLines, readable, type DebtCandidate, type LineProposal, type MovementFill, type PendingCandidate, type TransferCandidate } from '../statements/propose';
 import { readStatement, type StatementSource } from '../statements/read';
 import type { BalanceCheck, ParsedLine, ParsedStatement, StatementLayout, StatementNote, StatementTable } from '../statements/types';
 import type { TaxInput } from '../tax-math';
+import { escapeLike, searchTerms } from '../text';
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -27,8 +30,10 @@ import { signedSql } from './balances';
 import { addEntry, debtMovementKind } from './debts';
 import { loadFillContext } from './habits';
 import { loadUpcoming, planPost, scheduleItems, writePosts, type PostPlan, type UpcomingState } from './schedules';
+import { occurrenceLine, writeOccurrences } from './schedule-store';
 import type { StatementMemory } from './settings';
 import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
+import { voidMovements } from './undo';
 import { assertDate, assertMaxLength, MAX_DESCRIPTION_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 // ── Contrato ─────────────────────────────────────────────────────────────────────────
@@ -38,11 +43,11 @@ export interface StatementInput {
   /** El archivo, el texto pegado o las filas de una hoja. Sin esto es a mano: el saldo final y su fecha. */
   source?: StatementSource;
   fileName?: string;
-  /** Cómo leer las columnas, cuando lo deducido no vale. */
-  layout?: StatementLayout;
+  /** Cómo leer las columnas, cuando lo deducido no vale. Lo que no se diga se deduce. */
+  layout?: Partial<StatementLayout>;
   /** Si el archivo trae varias cuentas, cuál: 0 es la primera. */
   index?: number;
-  /** Lo que se corrija a mano manda sobre lo que diga el archivo. */
+  /** Lo que se corrija a mano manda sobre lo que diga el archivo. Con el signo del libro: lo que se debe, en negativo. */
   openingMinor?: Minor;
   closingMinor?: Minor;
   throughDate?: IsoDate;
@@ -59,6 +64,8 @@ export interface StatementPreview {
   fromDate: IsoDate | null;
   /** null: el archivo no lo dice y hay que pedirlo. Igual con `closingMinor`. */
   throughDate: IsoDate | null;
+  /** `throughDate` la dice el archivo; si no, es la de su última línea y puede quedarse corta. */
+  throughDeclared: boolean;
   openingMinor: Minor | null;
   closingMinor: Minor | null;
   /** Lo que se va a traer, ya sin lo repetido. */
@@ -135,8 +142,11 @@ export interface StatementView extends StatementSummary {
   marked: StatementMovement[];
   /** Están en el libro y no en el banco, del más nuevo al más viejo. Como mucho 2 000. */
   missing: StatementMovement[];
-  /** Los que no caben en `missing`, por viejos. Se marcan de una vez con `markBefore`. */
-  earlier: { count: number; amountMinor: Minor; throughDate: IsoDate } | null;
+  /**
+   * Los que no caben en `missing`, por viejos. Se marcan de una vez con `markBefore`. `beforeSeq`: el corte cae a mitad de
+   * `throughDate`, y de ese día solo son los de antes de ese número; los demás están en `missing`.
+   */
+  earlier: { count: number; amountMinor: Minor; throughDate: IsoDate; beforeSeq: number | null } | null;
 }
 
 export interface StatementRecordItem {
@@ -145,7 +155,9 @@ export interface StatementRecordItem {
    * Sin `as`, lo que se propone para esa línea. `movement` y `transfer` crean uno nuevo; `schedule` registra una fecha
    * de un fijo; `debt` anota un abono.
    */
-  as?: 'movement' | 'transfer' | 'schedule' | 'debt';
+  as?: 'movement' | 'transfer' | 'schedule' | 'debt' | 'match';
+  /** Con `match`: la pareja que se vio. Si ya no es esa, se dice y no se anota otra cosa. */
+  transactionIds?: Id[];
   description?: string;
   notes?: string;
   values?: FieldValues;
@@ -189,6 +201,11 @@ export interface ReconciliationService {
   get(id: Id): Promise<StatementView>;
   /** La que está abierta en esa cuenta. */
   current(accountId: Id): Promise<StatementView | null>;
+  /**
+   * Con qué se puede emparejar a mano una línea: lo de la cuenta que no está en ninguna conciliación, por viejo que sea,
+   * de lo más parecido a lo menos. Con `text`, lo que lo lleva en el nombre, en las notas o en el monto.
+   */
+  candidates(id: Id, lineId: Id, opts: { text?: string; limit: number }): Promise<{ list: StatementMovement[]; total: number }>;
   /** Empareja. Una línea con varios movimientos o un movimiento con varias líneas; tienen que sumar lo mismo. */
   match(id: Id, pairs: ReadonlyArray<{ lineIds: Id[]; transactionIds: Id[] }>): Promise<Mutation<StatementSummary>>;
   /** Deshace la pareja de esas líneas. Los movimientos se quedan en el libro. */
@@ -196,13 +213,22 @@ export interface ReconciliationService {
   /** Marca movimientos sin línea del banco: así se concilia a mano. */
   mark(id: Id, transactionIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
   unmark(id: Id, transactionIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
-  /** Da por conciliado todo lo anotado hasta una fecha. Por defecto, el día antes de que empiece el estado de cuenta. */
-  markBefore(id: Id, throughDate?: IsoDate): Promise<Mutation<StatementSummary>>;
+  /**
+   * Da por conciliado todo lo anotado hasta una fecha. Por defecto, el día antes de que empiece el estado de cuenta. Con
+   * `beforeSeq`, del último día solo lo de antes de ese número: así se marca justo lo que resume `earlier`.
+   */
+  markBefore(id: Id, throughDate?: IsoDate, beforeSeq?: number | null): Promise<Mutation<StatementSummary>>;
   /** Deja fuera unas líneas, con el porqué. */
   ignore(id: Id, lineIds: readonly Id[], reason: string): Promise<Mutation<StatementSummary>>;
   unignore(id: Id, lineIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
   /** Acepta lo propuesto o anota lo que falta, en bloque y en una sola acción. Lo que no se pueda, vuelve en `failed`. */
   record(id: Id, items: readonly StatementRecordItem[]): Promise<Mutation<StatementRecordResult>>;
+  /**
+   * Deshace lo que hizo `record`, con lo que devolvió en `done`: anula lo que creó (y con ello el abono), vuelve a pedir
+   * el fijo y suelta las parejas. Lo que ya estaba anotado se queda en el libro, y también lo que desde entonces se
+   * emparejó con otra cosa.
+   */
+  takeBack(id: Id, done: StatementRecordResult['done']): Promise<Mutation<StatementSummary>>;
   /** Corrige lo que dice el banco. `openingMinor: null` lo quita. */
   update(id: Id, patch: { openingMinor?: Minor | null; closingMinor?: Minor; throughDate?: IsoDate }): Promise<Mutation<StatementSummary>>;
   /** Solo con diferencia cero y sin líneas pendientes: si no, `statement_unbalanced`. */
@@ -277,6 +303,7 @@ interface Core {
 const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const sumOf = (list: ReadonlyArray<{ amountMinor: Minor }>): Minor => list.reduce((t, x) => t + x.amountMinor, 0);
 const active = (list: readonly StatementMovement[]) => list.filter((m) => !m.voided);
+const sameIds = (a: readonly Id[], b: readonly Id[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
 async function requireStatement(tx: Pick<SqlExecutor, 'get'>, id: Id): Promise<StatementRecord> {
   const row = await tx.get<StatementRecord>(`SELECT ${selectColumns('statements')} FROM statements WHERE id = ?`, [id]);
@@ -394,6 +421,36 @@ async function loadFree(tx: SqlExecutor, accountId: Id, from: IsoDate | null, to
   );
 }
 
+/**
+ * Lo libre de la cuenta para una línea: primero lo que es justo ese monto, luego lo que va en el mismo sentido y, dentro,
+ * lo más cercano en fecha.
+ */
+async function loadAlike(tx: SqlExecutor, core: Core, line: Pick<LineCore, 'amountMinor' | 'date'>, text: string, limit: number): Promise<{ list: StatementMovement[]; total: number }> {
+  const where: string[] = [];
+  const asked: SqlValue[] = [];
+  const terms = searchTerms(text);
+  if (terms.length > 0) {
+    const named = terms.map(() => "t.search_text LIKE ? ESCAPE '\\'").join(' AND ');
+    asked.push(...terms.map((q) => `%${escapeLike(q)}%`));
+    const digits = text.replace(/[^\d.]/g, '');
+    if (digits.length > 1) {
+      const ws = await tx.get<WorkspaceRecord>(`SELECT ${selectColumns('workspaces')} FROM workspaces WHERE id = ?`, [core.row.workspace_id]);
+      const places = toCurrency(ws!).minorDigits;
+      const unit = 10 ** places;
+      const amount = places === 0 ? 't.amount_minor' : `(t.amount_minor / ${unit}) || '.' || substr('${'0'.repeat(places)}' || (t.amount_minor % ${unit}), -${places})`;
+      where.push(`((${named}) OR instr(${amount}, ?) > 0)`);
+      asked.push(digits);
+    } else where.push(`(${named})`);
+  }
+  const rows = await tx.all<MovementRow & { total: number }>(
+    `SELECT ${MOVEMENT}, COUNT(*) OVER () AS total FROM transactions t
+     WHERE ${[FREE, ...where].join(' AND ')}
+     ORDER BY CASE WHEN ${SIGNED} = ? THEN 0 WHEN (${SIGNED} < 0) = (? < 0) THEN 1 ELSE 2 END, ABS(julianday(t.date) - julianday(?)), t.seq DESC LIMIT ?`,
+    [core.account.id, ...asked, line.amountMinor, line.amountMinor, line.date, limit],
+  );
+  return { list: rows.map(toMovement), total: Number(rows[0]?.total ?? 0) };
+}
+
 interface Candidates {
   list: MatchMovement[];
   /** De lo emparejado a los movimientos de verdad. */
@@ -451,11 +508,11 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
   let parsed: ParsedStatement | null = null;
   let remembered = false;
   const preview: StatementPreview = {
-    accounts: [], index: 0, fromDate: null, throughDate: null, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
+    accounts: [], index: 0, fromDate: null, throughDate: null, throughDeclared: false, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
     skipped: [], notes: [], check: null, table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
   };
   if (input.source !== undefined) {
-    const read = (layout?: StatementLayout) => readStatement(input.source!, { currency, today, layout });
+    const read = (layout?: Partial<StatementLayout>) => readStatement(input.source!, { currency, today, layout });
     let all = read(input.layout);
     const table = all[0]?.table ?? null;
     if (input.layout === undefined && table !== null && known?.layout != null && known.signature === signatureOf(table)) {
@@ -476,10 +533,14 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
 
   if (parsed !== null) {
     let { lines, openingMinor, closingMinor } = parsed;
-    if (account.type === 'card' && (await looksFlipped(tx, account.id, parsed))) {
+    // En una tabla, los signos que se dijeron ya los aplicó su lector. OFX y los demás no tienen columnas que leer: lo que
+    // se dijo es sobre lo que esta misma vista previa enseñó, así que «al revés» es al revés de lo que aquí se decide.
+    const said = input.layout?.signs;
+    const guess = account.type === 'card' && (said === undefined || parsed.table === null) && (await looksFlipped(tx, account.id, parsed));
+    if (guess !== (parsed.table === null && said === 'inverted')) {
       lines = lines.map((l) => ({ ...l, amountMinor: -l.amountMinor, balanceMinor: l.balanceMinor === null ? null : -l.balanceMinor || 0 }));
       [openingMinor, closingMinor] = [openingMinor, closingMinor].map((v) => (v === null ? null : -v || 0)) as [Minor | null, Minor | null];
-      preview.flipped = true;
+      preview.flipped = guess;
     }
     // Un archivo que se solapa con lo ya conciliado: esas líneas no entran otra vez y el saldo inicial se corre.
     const seen = await tx.all<{ statement_id: string; key: string; n: number }>(
@@ -502,6 +563,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
     preview.lines = fresh;
     preview.fromDate = preview.alreadyReconciled > 0 ? (fresh[0]?.date ?? null) : parsed.fromDate;
     preview.throughDate = parsed.throughDate !== null && parsed.throughDate > addDays(today, 1) ? [today, fresh.at(-1)?.date ?? today].reduce((a, b) => (a > b ? a : b)) : parsed.throughDate;
+    preview.throughDeclared = parsed.throughDeclared;
     // Sin saldos en el archivo, se sigue desde el último que dijo el banco.
     preview.openingMinor = openingMinor ?? (last === undefined ? null : Number(last.closing_minor));
     preview.closingMinor = closingMinor ?? (preview.openingMinor === null ? null : preview.openingMinor + sumOf(fresh));
@@ -512,11 +574,9 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
     preview.remembered = remembered;
   } else {
     preview.openingMinor = last === undefined ? null : Number(last.closing_minor);
-    // A mano en una tarjeta se escribe lo que se debe, en positivo; en el libro es un saldo negativo.
-    if (account.type === 'card' && (input.closingMinor ?? 0) > 0 && (await bookBalance(tx, account.id)) < 0) preview.flipped = true;
   }
   if (input.openingMinor !== undefined) preview.openingMinor = input.openingMinor;
-  if (input.closingMinor !== undefined) preview.closingMinor = parsed === null && preview.flipped ? -input.closingMinor : input.closingMinor;
+  if (input.closingMinor !== undefined) preview.closingMinor = input.closingMinor;
   if (input.throughDate !== undefined) preview.throughDate = input.throughDate;
   return {
     preview,
@@ -595,6 +655,37 @@ async function requireMarkable(tx: SqlExecutor, core: Core, ids: readonly Id[]):
   const lost = wanted.find((id) => !out.has(id));
   if (lost !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: lost });
   return out;
+}
+
+/**
+ * De lo que se anotó desde esta conciliación, lo que no está emparejado ni marcado. Pedir otra cosa es un error: así
+ * deshacer no puede anular un movimiento que no salió de aquí.
+ */
+async function stillLoose(tx: SqlExecutor, core: Core, ids: readonly Id[]): Promise<Id[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx.all<{ id: string; taken: number }>(
+    `SELECT c.entity_id AS id, EXISTS (SELECT 1 FROM statement_items i WHERE i.transaction_id = c.entity_id) AS taken
+     FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.entity_type = 'statement' AND a.entity_id = ? AND a.message = 'audit.statement.record' AND c.path = '*' AND c.entity_id IN (SELECT value FROM json_each(?))`,
+    [core.row.id, JSON.stringify(ids)],
+  );
+  const made = new Map(rows.map((r) => [r.id, Number(r.taken) === 1]));
+  const strange = ids.find((t) => !made.has(t));
+  if (strange !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: strange });
+  return ids.filter((t) => made.get(t) === false);
+}
+
+/** De esas transferencias, las que el banco de la otra cuenta ya confirmó: existen, así que solo se sueltan de aquí. */
+async function confirmedAcross(tx: SqlExecutor, ids: readonly Id[]): Promise<Id[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx.all<{ id: string }>(
+    `SELECT t.id FROM transactions t
+     JOIN transactions o ON o.transfer_group_id = t.transfer_group_id AND o.id <> t.id
+     JOIN statement_items i ON i.transaction_id = o.id
+     WHERE t.id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(ids)],
+  );
+  return rows.map((r) => r.id);
 }
 
 interface Link {
@@ -723,15 +814,46 @@ const fillLine = (ctx: FillContext, accountId: Id) => (line: MatchLine): Movemen
   return { concept: f.concept, values: Object.fromEntries(filled.map(([id, v]) => [id, v.value])), taxIds: f.taxIds?.value ?? [], why: f.values[category]?.why ?? filled[0]?.[1].why ?? (f.concept === null ? null : 'alike'), last: f.last };
 };
 
+/**
+ * Lo de un día ya cerrado se anota el primer día abierto, y puede quedar demasiado lejos de su línea para emparejarlo
+ * por fecha. Para no anotarlo dos veces se ofrece el del mismo monto que está en ese día, o que lleva su referencia más
+ * tarde. Solo se ofrece: no se marca solo.
+ */
+async function loadLate(tx: SqlExecutor, core: Core, closed: IsoDate, lines: readonly MatchLine[], taken: ReadonlySet<Id>): Promise<Array<{ line: MatchLine; movement: FreeRow }>> {
+  const first = addDays(closed, 1);
+  const rows = (await loadFree(tx, core.account.id, first, '9999-12-31', MAX_CANDIDATES)).filter((r) => !taken.has(r.id));
+  const found: Array<{ line: MatchLine; movement: FreeRow }> = [];
+  const used = new Set<Id>();
+  for (const line of lines) {
+    const same = rows.filter((r) => !used.has(r.id) && Number(r.signed) === line.amountMinor);
+    const movement = same.find((r) => line.reference !== '' && r.notes.includes(line.reference)) ?? same.find((r) => r.date === first);
+    if (movement === undefined) continue;
+    used.add(movement.id);
+    found.push({ line, movement });
+  }
+  return found;
+}
+
 /** Para cada línea pendiente, qué hacer. En orden: lo ya anotado, y lo que falta por anotar. */
-async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Promise<{ proposals: Map<Id, StatementProposal>; near: Map<Id, NearMatch> }> {
+async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Promise<{ proposals: Map<Id, StatementProposal>; near: Map<Id, NearMatch>; late: StatementMovement[] }> {
   const pending = core.lines.filter((l) => l.state === 'pending').map(toMatchLine);
   const proposals = new Map<Id, StatementProposal>();
-  if (pending.length === 0) return { proposals, near: new Map() };
+  if (pending.length === 0) return { proposals, near: new Map(), late: [] };
   const { list, expand } = await loadCandidates(tx, core);
   const result = matchStatement(pending, list);
   for (const m of result.matches) {
     for (const lineId of m.lineIds) proposals.set(lineId, { as: 'match', lineIds: m.lineIds, transactionIds: expand(m.movementIds), sure: m.level === 'sure', reasons: m.reasons });
+  }
+  const near = new Map(result.near.map((n) => [n.lineId, n]));
+  const late: StatementMovement[] = [];
+  const closed = st.closed;
+  const old = closed === null ? [] : pending.filter((l) => l.date <= closed && !proposals.has(l.id));
+  if (closed !== null && old.length > 0) {
+    for (const { line, movement } of await loadLate(tx, core, closed, old, new Set(expand(result.matches.flatMap((m) => m.movementIds))))) {
+      proposals.set(line.id, { as: 'match', lineIds: [line.id], transactionIds: [movement.id], sure: false, reasons: [{ code: 'same_amount' }, { code: 'days_earlier', days: diffDays(line.date, movement.date) }] });
+      near.delete(line.id);
+      late.push(toMovement(movement));
+    }
   }
   const rest = pending.filter((l) => !proposals.has(l.id));
   if (rest.length > 0) {
@@ -742,7 +864,7 @@ async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Pro
     }, fillLine(await loadFillContext(tx, core.row.workspace_id), core.account.id));
     for (const [lineId, p] of found) proposals.set(lineId, p);
   }
-  return { proposals, near: new Map(result.near.map((n) => [n.lineId, n])) };
+  return { proposals, near, late };
 }
 
 async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<StatementView> {
@@ -760,10 +882,13 @@ async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<Statem
         `SELECT COUNT(*) AS n, COALESCE(SUM(${SIGNED}), 0) AS minor FROM transactions t WHERE ${FREE} AND (t.date < ? OR (t.date = ? AND t.seq < ?))`,
         [core.account.id, limit, limit, start?.seq ?? 0],
       );
-      if (Number(before?.n ?? 0) > 0) earlier = { count: Number(before!.n), amountMinor: Number(before!.minor), throughDate: start === null ? addDays(limit, -1) : limit };
+      if (Number(before?.n ?? 0) > 0) earlier = { count: Number(before!.n), amountMinor: Number(before!.minor), throughDate: start === null ? addDays(limit, -1) : limit, beforeSeq: start === null ? null : Number(start.seq) };
     }
   }
-  const { proposals, near } = open ? await proposalsFor(tx, core, await loadUpcoming(tx, core.row.workspace_id, today)) : { proposals: new Map<Id, StatementProposal>(), near: new Map<Id, NearMatch>() };
+  const { proposals, near, late } = open ? await proposalsFor(tx, core, await loadUpcoming(tx, core.row.workspace_id, today)) : { proposals: new Map<Id, StatementProposal>(), near: new Map<Id, NearMatch>(), late: [] };
+  // Lo que se ofrece desde después del cierre se lista con lo demás: su fila lo nombra y se puede elegir a mano.
+  const listed = new Set(missing.map((m) => m.id));
+  missing = [...late.filter((m) => !listed.has(m.id)), ...missing];
   return {
     ...summaryOf(core, missing),
     accountName: core.account.name,
@@ -917,17 +1042,21 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         return open === undefined ? null : loadView(tx, open.id, deps.clock.today());
       }),
 
+    candidates: (id, lineId, opts) =>
+      readTx(deps, async (tx) => {
+        const core = await loadCore(tx, id);
+        return loadAlike(tx, core, linesOf(core, [lineId])[0]!, opts.text ?? '', opts.limit);
+      }),
+
     match: (id, pairs) =>
       change(id, 'reconciliation.match', async (ctx, core) => {
         const found = await requireMarkable(ctx.tx, core, pairs.flatMap((p) => p.transactionIds));
         const links = pairs.map((p): Link => {
           const lines = linesOf(core, p.lineIds);
           const transactionIds = [...new Set(p.transactionIds)];
-          if (lines.length === 0 || transactionIds.length === 0) throw new DomainError('not_found', { entity: lines.length === 0 ? 'statement_line' : 'transaction' });
-          const differenceMinor = sumOf(lines) - sumOf(transactionIds.map((t) => found.get(t)!));
-          if (differenceMinor !== 0 || (lines.length > 1 && transactionIds.length > 1)) {
-            throw new DomainError('statement_unbalanced', { reason: differenceMinor === 0 ? 'many_to_many' : 'pair', differenceMinor, lineIds: p.lineIds });
-          }
+          const { differenceMinor, problem } = pairGap(lines, transactionIds.map((t) => found.get(t)!));
+          if (problem === 'empty') throw new DomainError('not_found', { entity: lines.length === 0 ? 'statement_line' : 'transaction' });
+          if (problem !== null) throw new DomainError('statement_unbalanced', { reason: problem, differenceMinor, lineIds: p.lineIds });
           return { lineIds: lines.map((l) => l.id), transactionIds };
         });
         const used = links.flatMap((l) => [...l.lineIds, ...l.transactionIds]);
@@ -967,12 +1096,12 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         return answer(ctx, core);
       }),
 
-    markBefore: (id, throughDate) =>
+    markBefore: (id, throughDate, beforeSeq) =>
       change(id, 'reconciliation.mark', async (ctx, core) => {
         const limit = throughDate ?? (core.row.from_date === null ? core.row.through_date : addDays(core.row.from_date, -1));
         assertDate(limit, { field: 'throughDate' });
         if (limit > core.row.through_date) throw new DomainError('invalid_date', { field: 'throughDate', max: core.row.through_date });
-        await ctx.tx.run(`INSERT INTO statement_items (transaction_id, statement_id, line_id, created_at) SELECT t.id, ?, NULL, ? FROM transactions t WHERE ${FREE} AND t.date <= ?`, [id, nowOf(ctx), core.account.id, limit]);
+        await ctx.tx.run(`INSERT INTO statement_items (transaction_id, statement_id, line_id, created_at) SELECT t.id, ?, NULL, ? FROM transactions t WHERE ${FREE} AND (t.date < ? OR (t.date = ? AND t.seq < ?))`, [id, nowOf(ctx), core.account.id, limit, limit, beforeSeq ?? Number.MAX_SAFE_INTEGER]);
         ctx.touch('statement_items');
         return answer(ctx, core);
       }),
@@ -1002,6 +1131,41 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         return { ...result, summary: await answer(ctx, core) };
       }),
 
+    takeBack: (id, done) =>
+      change(id, 'reconciliation.takeBack', async (ctx, core) => {
+        const made: Id[] = [];
+        const lines: LineCore[] = [];
+        /** Lo creado para líneas que ya no lo tienen: se soltaron o se emparejaron con otra cosa. */
+        const gone: Id[] = [];
+        for (const d of done) {
+          const [line] = linesOf(core, [d.lineId]) as [LineCore];
+          const own = new Set(line.movements.map((m) => m.id));
+          if (own.size > 0 && d.transactionIds.every((t) => own.has(t))) {
+            lines.push(line);
+            if (d.as !== 'match') made.push(...d.transactionIds);
+          } else if (d.as !== 'match') gone.push(...d.transactionIds);
+        }
+        made.push(...(await stillLoose(ctx.tx, core, gone)));
+        const kept = await confirmedAcross(ctx.tx, made);
+        for (const t of kept) made.splice(made.indexOf(t), 1);
+        const changes: AuditRecordInput['changes'] = [];
+        if (made.length > 0) {
+          changes.push(...(await voidMovements(ctx, await closedThrough(ctx.tx, core.row.workspace_id), made)));
+          // El movimiento del fijo puede ser el otro lado de una transferencia.
+          const due = await ctx.tx.all<{ schedule_id: string; due_date: string; transaction_id: string }>(
+            `SELECT o.schedule_id, o.due_date, o.transaction_id FROM schedule_occurrences o JOIN transactions t ON t.id = o.transaction_id
+             WHERE o.status = 'posted' AND (t.id IN (SELECT value FROM json_each(:ids))
+               OR t.transfer_group_id IN (SELECT x.transfer_group_id FROM transactions x WHERE x.transfer_group_id IS NOT NULL AND x.id IN (SELECT value FROM json_each(:ids))))`,
+            { ids: JSON.stringify(made) },
+          );
+          await writeOccurrences(ctx, due.map((o) => ({ scheduleId: o.schedule_id, dueDate: o.due_date, status: 'pending' })));
+          changes.unshift(...due.map((o) => occurrenceLine({ scheduleId: o.schedule_id, dueDate: o.due_date }, o.transaction_id, 'pending')));
+        }
+        await release(ctx, lines);
+        if (changes.length > 0) await ctx.audit.record(ctx.tx, auditOf(core, { action: 'void', message: 'audit.statement.takeBack', params: { count: made.length }, changes }));
+        return answer(ctx, core);
+      }),
+
     update: (id, patch) =>
       change(id, 'reconciliation.update', async (ctx, core) => {
         const next = {
@@ -1015,6 +1179,11 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (patch.throughDate !== undefined) await assertThrough(ctx.tx, core.account.id, next.through, core.lines.at(-1)?.date ?? core.row.from_date, ctx.clock.today());
         await ctx.tx.run('UPDATE statements SET opening_minor = ?, closing_minor = ?, through_date = ?, updated_at = ? WHERE id = ?', [next.opening, next.closing, next.through, nowOf(ctx), id]);
         ctx.touch('statements');
+        // Acortar la fecha suelta lo marcado sin línea que queda después: a esa fecha el banco aún no lo había pasado.
+        if (next.through < core.row.through_date) {
+          await ctx.tx.run('DELETE FROM statement_items WHERE statement_id = ? AND line_id IS NULL AND transaction_id IN (SELECT t.id FROM transactions t WHERE t.account_id = ? AND t.date > ?)', [id, core.account.id, next.through]);
+          ctx.touch('statement_items');
+        }
         return answer(ctx, core);
       }),
 
@@ -1135,7 +1304,7 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
     failed.push({ lineId, code: error.code, details: { ...error.details } });
   };
   const st = await loadUpcoming(tx, core.row.workspace_id, ctx.clock.today());
-  const { proposals } = items.some((i) => i.as === undefined) ? await proposalsFor(tx, core, st) : { proposals: new Map<Id, StatementProposal>() };
+  const { proposals } = items.some((i) => i.as === undefined || i.as === 'match') ? await proposalsFor(tx, core, st) : { proposals: new Map<Id, StatementProposal>() };
   const links: Link[] = [];
   let drafts: Array<{ lineId: Id; as: 'movement' | 'transfer'; draft: TxDraft | TransferDraft }> = [];
   const plans: Array<{ lineId: Id; plan: PostPlan }> = [];
@@ -1149,6 +1318,7 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
       if (used.has(line.id)) continue; // ya entró con otra línea de su grupo, o vino repetida
       if (line.state !== 'pending') throw new DomainError('statement_unbalanced', { reason: 'line_resolved', lineId: line.id });
       const p = proposals.get(line.id);
+      if (item.as === 'match' && !(p?.as === 'match' && (item.transactionIds === undefined || sameIds(p.transactionIds, item.transactionIds)))) throw new DomainError('statement_unbalanced', { reason: 'changed', lineId: line.id });
       const as = item.as ?? p?.as ?? 'movement';
       const size = Math.abs(line.amountMinor);
       const into = line.amountMinor > 0;

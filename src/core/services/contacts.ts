@@ -10,7 +10,9 @@ import { closedThrough } from '../integrity/period';
 import { buildStatement, matchesContact, possibleDuplicates, type DuplicateReason, type ContactStatementData, type StatementLedger } from '../contacts';
 import { checkTaxId, guessTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
 import { Money } from '../money';
+import { HABIT_MONTHS, habitsOf, outlookOf, type ContactHabits, type HabitEvent, type NextInstallment, type OpenCharge, type PaidCharge, type PeopleOutlook } from '../people';
 import type { SqlExecutor } from '../ports';
+import { nextOccurrence } from '../schedule-rule';
 import { insertSql, recordValues, toCurrency, type ContactRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
 import type { Contact, ContactKind, Currency, DebtSide, Id, IsoDate, Minor, Mutation, Schedule, TransactionRow, TxFilter } from '../types';
@@ -126,6 +128,10 @@ export interface ContactsService {
    * con `from: null`, desde el principio. Sin `side`, el lado que tenga cuenta.
    */
   statement(id: Id, opts?: { side?: DebtSide; from?: IsoDate | null; to?: IsoDate }): Promise<ContactStatement>;
+  /** Qué falta, cuándo y de quién, de los dos lados. Suma lo mismo que `list().totals`. */
+  outlook(workspaceId: Id): Promise<PeopleOutlook>;
+  /** Su costumbre: cada cuánto paga, lo que suele llevar y lo que ha comprado este año. */
+  habits(id: Id): Promise<ContactHabits>;
   /** Pares que pueden ser el mismo. */
   duplicates(workspaceId: Id): Promise<DuplicatePair[]>;
   /**
@@ -416,6 +422,54 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
           issuer: await loadIssuer(tx, workspace, today()),
           currency: toCurrency(workspace),
         };
+      });
+    },
+
+    async outlook(workspaceId) {
+      return readTx(deps, async (tx) => {
+        const day = today();
+        const ledgers = [...(await loadLedgers(tx, { workspaceId }, { open: true })).values()];
+        if (ledgers.length === 0) await requireWorkspace(tx, workspaceId);
+        const charges = ledgers.flatMap((l) => l.charges.map((c): OpenCharge => ({ side: l.side, contactId: l.contactId, debtId: l.debtId, name: l.name, dueDate: c.dueDate, amountMinor: l.settlement.pending.get(c.id) ?? 0 })));
+        // Las cuotas solo hacen falta si algo de lo que falta no tiene fecha.
+        const dateless = charges.some((c) => c.dueDate === null && c.amountMinor > 0);
+        const installments = (dateless ? await loadSchedules(tx, workspaceId, { includeEnded: false }) : []).flatMap((s): NextInstallment[] => {
+          const next = s.debtId === null || s.pausedAt !== null ? null : nextOccurrence(s.rule, day);
+          return next === null ? [] : [{ debtId: s.debtId!, scheduleId: s.id, date: next.date, amountMinor: s.amountMinor }];
+        });
+        const names = new Map((await tx.all<{ id: Id; label: string }>("SELECT o.id, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? AND f.role = 'contact'", [workspaceId])).map((o) => [o.id, o.label]));
+        return outlookOf(charges.map((c) => ({ ...c, name: (c.contactId === null ? undefined : names.get(c.contactId)) ?? c.name })), installments, day);
+      });
+    },
+
+    async habits(id) {
+      return readTx(deps, async (tx) => {
+        const contact = await requireContact(tx, id);
+        const day = today();
+        const since = `${Number(day.slice(0, 4)) - HABIT_MONTHS / 12}${day.slice(4, 8)}01`;
+        const ids = (await tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')}`, { contact: contact.id })).map((d) => d.id);
+        const ledgers = ids.length === 0 ? [] : [...(await loadLedgers(tx, { debtIds: ids })).values()];
+        const rows = await tx.all<{ id: Id; date: IsoDate; kind: 'income' | 'expense'; amount_minor: number; description: string }>(
+          `SELECT DISTINCT t.id, t.date, t.kind, t.amount_minor, t.description FROM transaction_field_values v CROSS JOIN transactions t ON t.id = v.transaction_id
+           WHERE v.value_option_id IN ${sameContactSql('contact')} AND t.status = 'active' AND t.kind IN ('income', 'expense') AND t.date BETWEEN :since AND :today`,
+          { contact: contact.id, since, today: day },
+        );
+        // Lo que está en una libreta se cuenta desde ella: el cobro de un fiado no es otra venta.
+        const booked = new Set(ledgers.flatMap((l) => [...l.charges, ...l.payments].flatMap((e) => ('transactionId' in e && e.transactionId !== null ? [e.transactionId] : []))));
+        const events: HabitEvent[] = rows.filter((r) => !booked.has(r.id)).map((r) => ({ date: r.date, way: r.kind === 'income' ? 'in' : 'out', what: 'trade', money: true, amountMinor: Number(r.amount_minor), text: r.description }));
+        const paid: PaidCharge[] = [];
+        for (const l of ledgers) {
+          const way = l.side === 'owed' ? 'in' : 'out';
+          const paidOn = new Map(l.payments.map((p) => [p.id, p.date]));
+          for (const c of l.charges) {
+            const lent = c.transactionId !== null;
+            events.push({ date: c.date, way: lent ? (way === 'in' ? 'out' : 'in') : way, what: lent ? 'loan' : 'trade', money: lent, amountMinor: c.amountMinor, text: c.note });
+            const last = l.settlement.applications.flatMap((a) => (a.chargeId === c.id ? [paidOn.get(a.paymentId)!] : [])).sort().at(-1);
+            if (c.dueDate !== null && last !== undefined && (l.settlement.pending.get(c.id) ?? 0) === 0) paid.push({ side: l.side, dueDate: c.dueDate, paidDate: last });
+          }
+          for (const p of l.payments) events.push({ date: p.date, way, what: 'settle', money: p.transactionId !== null, amountMinor: p.amountMinor, text: '' });
+        }
+        return habitsOf(events, paid, { name: contact.name, today: day });
       });
     },
 
