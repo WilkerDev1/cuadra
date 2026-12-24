@@ -53,7 +53,7 @@ test('con algo que se repite y ningún fijo, también se crea uno que no está e
 
   await go(page, `/e/${ws}/por-venir/fijos`);
   await expect(main.getByRole('button', { name: /^Sí, .+ se repite/ })).toBeVisible();
-  await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otro', exact: true }).click();
+  await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otra cosa', exact: true }).click();
   await expect(sheet(page, mobile, 'Nuevo fijo').getByRole('textbox', { name: 'Nombre' })).toHaveValue('');
 });
 

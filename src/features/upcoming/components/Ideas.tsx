@@ -122,7 +122,7 @@ export function StartFixed({ extra = [] }: { /** Lo que además se espera ver en
   const subscriptions = useSubscriptionsTile();
   const other: StartItem = { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws) };
   if (ideas.isPending) return <Skeleton rows={4} />;
-  // Lo visto en el libro no es todo lo que se paga: debajo, lo que falta y «Otro», que es la única forma de crear aquí.
+  // Lo visto en el libro no es todo lo que se paga: debajo, lo que falta y «Otra cosa», que es la única forma de crear aquí.
   if ((ideas.data ?? []).length > 0)
     return (
       <>
