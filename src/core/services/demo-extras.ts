@@ -166,12 +166,22 @@ export async function seedCount({ deps, clock, keys, step }: ExtrasContext, c: D
 /** Facturas en el orden en que pasaron las cosas, para que los números y los comprobantes salgan seguidos. */
 export async function seedInvoices(ctx: ExtrasContext, taxes: readonly Tax[]): Promise<number> {
   const { deps, clock, plan, keys, workspaceId, step } = ctx;
+  if (plan.invoices.length === 0) return 0;
   const invoices = createInvoicesService(deps);
+  const contactNames = new Map(
+    (
+      await deps.driver.all<{ id: Id; label: string }>(
+        "SELECT o.id, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? AND f.role = 'contact'",
+        [workspaceId],
+      )
+    ).map((r) => [r.id, r.label]),
+  );
   const ids = new Map<string, Id>();
   const events: Array<{ date: IsoDate; order: number; run: () => Promise<void> }> = [];
   let movements = 0;
   const idOf = (i: DemoInvoice) => lookup(Object.fromEntries(ids), i.key, 'invoice');
   plan.invoices.forEach((i, order) => {
+    const contactId = lookup(keys.options, `${i.client.field}.${i.client.key}`, 'option');
     events.push({
       date: i.date,
       order,
@@ -181,7 +191,7 @@ export async function seedInvoices(ctx: ExtrasContext, taxes: readonly Tax[]): P
             ? await invoices.create({
                 workspaceId,
                 kind: i.kind,
-                contactId: lookup(keys.options, `${i.client.field}.${i.client.key}`, 'option'),
+                contactId,
                 issueDate: i.date,
                 categoryOptionId: lookup(keys.options, `categoria.${i.category}`, 'option'),
                 lines: i.lines.map((l) => ({
@@ -203,7 +213,7 @@ export async function seedInvoices(ctx: ExtrasContext, taxes: readonly Tax[]): P
         date: c.date,
         order,
         run: async () => {
-          const who = (await invoices.get(idOf(i))).contact?.name ?? '';
+          const who = contactNames.get(contactId) ?? '';
           await invoices.collect(idOf(i), {
             accountId: lookup(keys.accounts, c.account, 'account'),
             date: c.date,

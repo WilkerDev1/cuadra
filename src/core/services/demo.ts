@@ -43,7 +43,7 @@ import { createFieldsService, insertOptionsTx } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
 import { createReconciliationService } from './reconciliation';
 import { createSansService } from './sans';
-import { createSchedulesService } from './schedules';
+import { insertSchedule } from './schedules';
 import { createSubscriptionsService } from './subscriptions';
 import { createCardsService } from './cards';
 import { createSettingsService } from './settings';
@@ -339,7 +339,6 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const views = createViewsService(scripted);
     const settings = createSettingsService(scripted);
     const debts = createDebtsService(scripted);
-    const schedules = createSchedulesService(scripted);
     const subscriptions = createSubscriptionsService(scripted);
     const sans = createSansService(scripted);
     const cards = createCardsService(scripted);
@@ -983,25 +982,103 @@ export function createDemoService(deps: CoreDeps): DemoService {
         done += moved + 1;
       }
       recordAt(undefined);
-      for (const s of p.schedules) {
-        const made = await schedules.create({
-          workspaceId,
-          kind: s.kind,
-          accountId: lookup(keys.accounts, s.account, 'account'),
-          ...(s.toAccount === undefined ? {} : { toAccountId: lookup(keys.accounts, s.toAccount, 'account') }),
-          amountMinor: s.amountMinor,
-          amountIsEstimate: s.estimate === true,
-          description: s.description,
-          values: toValues(keys, s.values),
-          ...(s.debt === undefined ? {} : { debtId: lookup(debtIds, s.debt, 'debt') }),
-          mode: s.mode,
-          rule: s.rule,
-        });
-        if (s.subscription !== undefined) {
-          await subscriptions.mark(made.value.id);
-          if (s.subscription.trialEndsOn !== undefined) await subscriptions.setTrial(made.value.id, s.subscription.trialEndsOn);
+      if (p.schedules.length > 0) {
+        type QueuedSchedule = { input: Parameters<typeof insertSchedule>[2]; subscription?: (typeof p.schedules)[number]['subscription'] };
+        const batchInsertSchedules = async (items: readonly QueuedSchedule[]): Promise<Array<{ id: Id; subscription: QueuedSchedule['subscription'] }>> => {
+          const created: Array<{ id: Id; subscription: QueuedSchedule['subscription'] }> = [];
+          await deps.driver.transaction(async (tx) => {
+            const wsCtx = await loadWorkspaceContext(tx, workspaceId);
+            let head = await chainHead(tx, workspaceId);
+            const now = clock.now().toISOString();
+            const auditLogRows: SqlValue[][] = [];
+            const auditChangeRows: SqlValue[][] = [];
+            const auditChainRows: SqlValue[][] = [];
+            const uowLike = {
+              tx,
+              clock,
+              ids: deps.ids,
+              audit: scripted.audit,
+              setWorkspaceId: () => undefined,
+              touch: (...t: TableName[]) => bus.emit({ tables: t }),
+              warn: () => undefined,
+              fact: () => undefined,
+            };
+            for (const item of items) {
+              const { schedule, changes } = await insertSchedule(uowLike, wsCtx, item.input);
+              created.push({ id: schedule.id, subscription: item.subscription });
+              const actionId = deps.ids.next();
+              const auditRecord: AuditLogRecord = {
+                id: actionId,
+                workspace_id: workspaceId,
+                at: now,
+                action: 'create',
+                entity_type: 'schedule',
+                entity_id: schedule.id,
+                account_id: schedule.accountId,
+                batch_id: null,
+                message: 'audit.schedule.create',
+                params: toJson({ description: schedule.description, kind: schedule.kind, amountMinor: schedule.amountMinor }),
+                meta: null,
+              };
+              const changeRecords: AuditChangeRecord[] = changes.map((c, ord) => ({
+                action_id: actionId,
+                ord,
+                entity_id: c.entityId ?? null,
+                path: c.path,
+                old_value: toJson(c.old),
+                new_value: toJson(c.new),
+              }));
+              auditLogRows.push(recordValues('audit_log', auditRecord));
+              for (const cr of changeRecords) auditChangeRows.push(recordValues('audit_log_changes', cr));
+              const pos = (head?.pos ?? 0) + 1;
+              const prevHash = head?.hash ?? '';
+              const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, changeRecords, []);
+              auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
+              head = { pos, hash };
+            }
+            await runSeries(tx, [
+              ...multiInsertSteps('audit_log', auditLogRows, 200),
+              ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
+              ...multiInsertSteps('audit_chain', auditChainRows, 200),
+            ]);
+          });
+          bus.emit({ tables: ['schedules', 'schedule_field_values', 'audit_log'] });
+          return created;
+        };
+
+        let chunk: QueuedSchedule[] = [];
+        const flushSchedules = async () => {
+          if (chunk.length === 0) return;
+          const made = await batchInsertSchedules(chunk);
+          chunk = [];
+          for (const m of made) {
+            if (m.subscription !== undefined) {
+              await subscriptions.mark(m.id);
+              if (m.subscription.trialEndsOn !== undefined) await subscriptions.setTrial(m.id, m.subscription.trialEndsOn);
+            }
+          }
+        };
+        for (const s of p.schedules) {
+          chunk.push({
+            input: {
+              workspaceId,
+              kind: s.kind,
+              accountId: lookup(keys.accounts, s.account, 'account'),
+              ...(s.toAccount === undefined ? {} : { toAccountId: lookup(keys.accounts, s.toAccount, 'account') }),
+              amountMinor: s.amountMinor,
+              amountIsEstimate: s.estimate === true,
+              description: s.description,
+              values: toValues(keys, s.values),
+              ...(s.debt === undefined ? {} : { debtId: lookup(debtIds, s.debt, 'debt') }),
+              mode: s.mode,
+              rule: s.rule,
+            },
+            subscription: s.subscription,
+          });
+          done += 1;
+          if (s.subscription !== undefined) await flushSchedules();
         }
-        done += 1;
+        await flushSchedules();
       }
       for (const c of p.cards) {
         await cards.setTerms(lookup(keys.accounts, c.account, 'account'), { closingDay: c.closingDay, dueDay: c.dueDay });

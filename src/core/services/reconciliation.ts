@@ -287,12 +287,14 @@ const MOVEMENT = `t.id, t.seq, t.date, t.kind, t.description, t.status, ${SIGNED
 
 type LineNote = { ignored: string } | { with: Id };
 type LineCore = Omit<StatementLineView, 'proposal' | 'near'> & { ignoredAt: Timestamp | null; main: boolean };
-type CoreRow = StatementRecord & { account_name: string; account_archived: string | null; workspace_archived: string | null; before_minor: number };
+type CoreRow = StatementRecord & { account_name: string; account_archived: string | null; workspace_archived: string | null; before_minor: number; marked_minor: number };
 interface Core {
   row: StatementRecord;
   account: Pick<AccountRecord, 'id' | 'name' | 'archived_at'>;
   workspaceArchived: boolean;
   beforeMinor: Minor;
+  /** Cuando `marked` solo trae pistas (o ninguna), aquí va la suma real de los marcados activos sin línea. */
+  markedMinor?: Minor;
   lines: LineCore[];
   byId: ReadonlyMap<Id, LineCore>;
   marked: StatementMovement[];
@@ -321,15 +323,18 @@ async function loadCore(tx: SqlExecutor, id: Id, withItemDetails = true): Promis
     `SELECT ${selectColumns('statements', 'x')}, a.name AS account_name, a.archived_at AS account_archived, w.archived_at AS workspace_archived,
        (SELECT COALESCE(SUM(${SIGNED}), 0) FROM statements s JOIN statement_items i ON i.statement_id = s.id JOIN transactions t ON t.id = i.transaction_id
          WHERE s.account_id = x.account_id AND s.status = 'done' AND t.status = 'active' AND s.id <> x.id
-           AND (s.through_date < x.through_date OR (s.through_date = x.through_date AND s.created_at < x.created_at))) AS before_minor
+           AND (s.through_date < x.through_date OR (s.through_date = x.through_date AND s.created_at < x.created_at))) AS before_minor,
+       (SELECT COALESCE(SUM(${SIGNED}), 0) FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
+         WHERE i.statement_id = x.id AND i.line_id IS NULL AND t.status = 'active') AS marked_minor
      FROM statements x JOIN accounts a ON a.id = x.account_id JOIN workspaces w ON w.id = x.workspace_id WHERE x.id = ?`,
     [id],
   );
   if (head === undefined) throw new DomainError('not_found', { entity: 'statement', id });
-  const { account_name, account_archived, workspace_archived, before_minor, ...row } = head;
+  const { account_name, account_archived, workspace_archived, before_minor, marked_minor, ...row } = head;
   const lineRows = await tx.all<StatementLineRowRecord>(`SELECT ${selectColumns('statement_lines')} FROM statement_lines WHERE statement_id = ? ORDER BY ord`, [id]);
   const own = new Map<Id, Array<StatementMovement & { markedAt: string }>>();
   const marked: StatementMovement[] = [];
+  let markedMinor: Minor | undefined;
   if (withItemDetails) {
     const items = await tx.all<MovementRow & { line_id: string | null; marked_at: string }>(
       `SELECT ${MOVEMENT}, i.line_id, i.created_at AS marked_at FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
@@ -342,24 +347,26 @@ async function loadCore(tx: SqlExecutor, id: Id, withItemDetails = true): Promis
       else own.set(i.line_id, [...(own.get(i.line_id) ?? []), { ...m, markedAt: i.marked_at }]);
     }
   } else {
-    // Resumen y mutaciones solo usan id, estado, monto con signo y pareja (no ordenan ni decodifican descripciones).
-    const items = await tx.all<{ id: string; status: string; signed: number; line_id: string | null; marked_at: string }>(
-      `SELECT t.id, t.status, ${SIGNED} AS signed, i.line_id, i.created_at AS marked_at
-       FROM statement_items i JOIN transactions t ON t.id = i.transaction_id WHERE i.statement_id = ?`,
-      [id],
-    );
-    for (const i of items) {
-      const m: StatementMovement = {
-        id: i.id,
-        seq: 0,
-        date: '',
-        kind: 'expense',
-        description: '',
-        amountMinor: Number(i.signed),
-        voided: i.status === 'voided',
-      };
-      if (i.line_id === null) marked.push(m);
-      else own.set(i.line_id, [...(own.get(i.line_id) ?? []), { ...m, markedAt: i.marked_at }]);
+    markedMinor = Number(marked_minor);
+    if (lineRows.length > 0) {
+      const items = await tx.all<{ id: string; status: string; signed: number; line_id: string; marked_at: string }>(
+        `SELECT t.id, t.status, ${SIGNED} AS signed, i.line_id, i.created_at AS marked_at
+         FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
+         WHERE i.statement_id = ? AND i.line_id IS NOT NULL`,
+        [id],
+      );
+      for (const i of items) {
+        const m: StatementMovement = {
+          id: i.id,
+          seq: 0,
+          date: '',
+          kind: 'expense',
+          description: '',
+          amountMinor: Number(i.signed),
+          voided: i.status === 'voided',
+        };
+        own.set(i.line_id, [...(own.get(i.line_id) ?? []), { ...m, markedAt: i.marked_at }]);
+      }
     }
   }
   const notes = new Map<Id, LineNote>();
@@ -409,8 +416,44 @@ async function loadCore(tx: SqlExecutor, id: Id, withItemDetails = true): Promis
       main: with_ === null,
     };
   });
+  if (markedMinor !== undefined) {
+    // Si hay diferencia, las pistas `unmark`/`opposite` buscan marcados por monto exacto: como mucho 4 por valor.
+    const matched = lines.reduce((t, l) => t + (l.main ? sumOf(active(l.movements)) : 0), 0);
+    const diff = Number(row.closing_minor) - (Number(before_minor) + matched + markedMinor);
+    if (diff !== 0) {
+      const wantUnmark = -diff;
+      const wantOpposite = diff % 2 === 0 ? -diff / 2 : null;
+      const hintRows =
+        wantOpposite === null
+          ? await tx.all<{ id: string; signed: number }>(
+              `SELECT t.id, ${SIGNED} AS signed FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
+               WHERE i.statement_id = ? AND i.line_id IS NULL AND t.status = 'active' AND (${SIGNED}) = ? LIMIT 4`,
+              [id, wantUnmark],
+            )
+          : await tx.all<{ id: string; signed: number }>(
+              `SELECT id, signed FROM (
+                 SELECT t.id, ${SIGNED} AS signed FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
+                 WHERE i.statement_id = ? AND i.line_id IS NULL AND t.status = 'active' AND (${SIGNED}) = ? LIMIT 4
+               ) UNION ALL SELECT id, signed FROM (
+                 SELECT t.id, ${SIGNED} AS signed FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
+                 WHERE i.statement_id = ? AND i.line_id IS NULL AND t.status = 'active' AND (${SIGNED}) = ? LIMIT 4
+               )`,
+              [id, wantUnmark, id, wantOpposite],
+            );
+      for (const h of hintRows) {
+        marked.push({ id: h.id, seq: 0, date: '', kind: 'expense', description: '', amountMinor: Number(h.signed), voided: false });
+      }
+    }
+  }
   return {
-    row, account: { id: row.account_id, name: account_name, archived_at: account_archived }, workspaceArchived: workspace_archived !== null, beforeMinor: Number(before_minor), lines, byId: new Map(lines.map((l) => [l.id, l])), marked,
+    row,
+    account: { id: row.account_id, name: account_name, archived_at: account_archived },
+    workspaceArchived: workspace_archived !== null,
+    beforeMinor: Number(before_minor),
+    ...(markedMinor === undefined ? {} : { markedMinor }),
+    lines,
+    byId: new Map(lines.map((l) => [l.id, l])),
+    marked,
   };
 }
 
@@ -420,6 +463,7 @@ function summaryOf(core: Core, free: readonly StatementMovement[] = []): Stateme
     closingMinor: core.row.closing_minor,
     beforeMinor: core.beforeMinor,
     marked: active(core.marked),
+    ...(core.markedMinor === undefined ? {} : { markedMinor: core.markedMinor }),
     lines: core.lines.map((l) => ({ id: l.id, amountMinor: l.amountMinor, state: l.state, matchedMinor: l.main ? sumOf(active(l.movements)) : 0 })),
     free,
   });
@@ -1103,7 +1147,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
     mark: (id, transactionIds) =>
       change(id, 'reconciliation.mark', async (ctx, core) => {
         const found = await requireMarkable(ctx.tx, core, transactionIds);
-        const here = new Set([...core.marked, ...core.lines.flatMap((l) => l.movements)].map((m) => m.id));
+        const existing = await ctx.tx.all<{ transaction_id: Id }>('SELECT transaction_id FROM statement_items WHERE statement_id = ?', [id]);
+        const here = new Set(existing.map((r) => r.transaction_id));
         await markItems(ctx, core, [...found.keys()].filter((t) => !here.has(t)));
         return answer(ctx, core);
       }),
@@ -1209,10 +1254,12 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
           ctx.touch('statement_items');
           return answer(ctx, core);
         }
-        return answer(ctx, core, {
-          ...core,
-          row: { ...core.row, opening_minor: next.opening, closing_minor: next.closing, through_date: next.through, updated_at: now },
-        });
+        // Si cambia la diferencia y antes no teníamos la lista completa de marcados, recargamos solo las posibles pistas.
+        const nextRow = { ...core.row, opening_minor: next.opening, closing_minor: next.closing, through_date: next.through, updated_at: now };
+        const nextMatched = core.lines.reduce((t, l) => t + (l.main ? sumOf(active(l.movements)) : 0), 0);
+        const nextDiff = Number(nextRow.closing_minor) - (core.beforeMinor + nextMatched + (core.markedMinor ?? sumOf(active(core.marked))));
+        if (core.markedMinor !== undefined && nextDiff !== 0) return answer(ctx, core);
+        return answer(ctx, core, { ...core, row: nextRow });
       }),
 
     finish: (id) =>
