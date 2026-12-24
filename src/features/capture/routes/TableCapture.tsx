@@ -305,6 +305,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft, beforeSave
         {left > 0 && filled > 0 ? (
           <p className="cap-meta" role="status">
             {t('refused.kept', { n: left })}
+            {serverErrors.size === 0 ? null : ` ${[...new Set(serverErrors.values())].join(' ')}`}
           </p>
         ) : null}
         {errorRows > 0 && showAll ? <p className="cap-meta">{t('grid.errorRows', { n: errorRows })}</p> : null}

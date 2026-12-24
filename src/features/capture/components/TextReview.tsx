@@ -287,6 +287,8 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
         {refused.size === 0 ? null : (
           <p className="cap-meta" role="status">
             {t('refused.kept', { n: refused.size })}
+            {/* En la lista del teléfono cada fila ya dice su motivo; en la tabla iría solo en la marca de la fila. */}
+            {compact ? null : ` ${[...new Set(refused.values())].join(' ')}`}
           </p>
         )}
         {saveError !== null ? (
