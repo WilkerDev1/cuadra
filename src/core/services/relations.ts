@@ -213,7 +213,8 @@ const kinOf = (r: Row): Kin => ({
 
 /** Quién lo impide, según lo que dice el error de la guarda. */
 function blockerOf(e: DomainError, closing: Row | undefined): EntityRef | null {
-  const { statementId, debtId } = (e.details ?? {}) as { statementId?: Id; debtId?: Id };
+  const { statementId, debtId, transactionId } = (e.details ?? {}) as { statementId?: Id; debtId?: Id; transactionId?: Id };
+  if (e.code === 'movement_moved') return { type: 'movement', id: transactionId! };
   if (e.code === 'period_closed') return closing === undefined ? null : { type: 'closing', id: closing.id };
   if (statementId !== undefined) return { type: 'statement', id: statementId };
   return debtId === undefined ? null : { type: 'debt', id: debtId };

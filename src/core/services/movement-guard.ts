@@ -60,6 +60,16 @@ export interface MovementLinks {
   taxes: LinkedTax[];
   /** Los comprobantes unidos que respalda, con el día con que cada uno entra en lo cerrado. */
   papers: Array<{ id: Id; date: IsoDate }>;
+  /** Solo en un anulado que pasó a otra cuenta, o que vino de una. */
+  moved: MovedLinks | null;
+}
+
+/** Devolver uno que pasó a otra cuenta: lo que hay en su lugar. */
+export interface MovedLinks {
+  /** El que cuenta hoy por él. Con él vivo, este no vuelve: serían dos veces lo mismo. */
+  live: { transactionId: Id; seq: number; account: string; workspaceId: Id } | null;
+  /** Anulados todos: el que se quedó con lo que pagaba de la deuda y con la fecha del fijo, que vuelven con este. */
+  held: { from: Id; debt: MovementLinks['debt']; schedule: MovementLinks['schedule'] } | null;
 }
 
 export type LinkEffect =
@@ -68,10 +78,12 @@ export type LinkEffect =
   | { reopenDebt: Id }
   /** Cambió lo que sigue vivo de un papel unido: sus importes son los de eso. */
   | { settlePaper: Id }
+  /** La deuda y la fecha del fijo vuelven del que lo sustituyó, anulado, al que se devuelve. */
+  | { takeBack: { to: Id; from: Id; debt: MovementLinks['debt']; schedule: MovementLinks['schedule'] } }
   /** Su saldo cambió: se dice, y si estaba pagada y vuelve a faltar, se reabre. */
   | { debtChanged: Id; paidMinor: Minor; chargedMinor: Minor };
 
-export const NO_LINKS: MovementLinks = { debt: null, schedule: null, statement: null, invoices: [], split: null, cashCountId: null, taxes: [], papers: [] };
+export const NO_LINKS: MovementLinks = { debt: null, schedule: null, statement: null, invoices: [], split: null, cashCountId: null, taxes: [], papers: [], moved: null };
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
@@ -94,6 +106,7 @@ type LinkRow = {
   taxes: string;
   parts: string;
   papers: string;
+  moved: number;
 };
 
 /**
@@ -106,12 +119,99 @@ const JOINED = `FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id AND 
     JOIN voucher_links b ON b.voucher_id = v.id AND b.transaction_id IS a.transaction_id AND b.debt_entry_id IS a.debt_entry_id AND b.invoice_id IS a.invoice_id
     WHERE c.workspace_id = v.workspace_id AND c.number = v.number AND c.side = v.side AND c.voided_at IS NOT NULL AND c.void_code IS NULL AND c.void_reason IS NULL)`;
 
+// Pasar a otra cuenta anula un movimiento y anota otro, y entre los dos solo queda el historial: el pase de uno, el de un
+// lote o su vuelta atrás (que anota un tercero). Una devolución del contador lo dice con `moved_to` y `moved_from`.
+
+/** Las líneas (`x`, de la acción `y`) que dicen quién se fue y quién llegó. */
+const MOVE_LINE = `(x.path IN ('moved_to', 'moved_from') OR (x.path IN ('status', '*') AND (y.message IN ('audit.tx.move', 'audit.bulk.account')
+  OR (y.message = 'audit.bulk.revert' AND y.params ->> '$.op' = 'account'))))`;
+
+/** `m` está anulado y el historial dice que pasó de una cuenta a otra. */
+const MOVED = `EXISTS (SELECT 1 FROM transactions z WHERE z.id = m.id AND z.status = 'voided'
+  AND EXISTS (SELECT 1 FROM audit_log_changes x JOIN audit_log y ON y.id = x.action_id WHERE x.entity_id = z.id AND ${MOVE_LINE}))`;
+
+/** De cada uno, los demás que fueron él en otra cuenta, en los dos sentidos y a través de todos los pases. */
+async function familiesOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, Id[]>> {
+  const next = new Map<Id, Set<Id>>();
+  const near = (id: Id): Set<Id> => next.get(id) ?? next.set(id, new Set()).get(id)!;
+  const join = (a: Id, b: Id) => {
+    near(a).add(b);
+    near(b).add(a);
+  };
+  const reach = (id: Id): Set<Id> => {
+    const family = new Set([id]);
+    for (const member of family) for (const other of next.get(member) ?? []) family.add(other);
+    return family;
+  };
+  const read = new Set<Id>();
+  const known = new Set(ids);
+  for (let front: Id[] = [...ids]; front.length > 0; ) {
+    const lines = await tx.all<{ action_id: Id; message: string; entity_id: Id; path: string; other: Id | null }>(
+      `SELECT x.action_id, y.message, x.entity_id, x.path, CASE WHEN x.path IN ('moved_to', 'moved_from') THEN x.new_value ->> '$' END AS other
+       FROM (SELECT DISTINCT x.action_id FROM json_each(?) j CROSS JOIN audit_log_changes x ON x.entity_id = j.value
+             JOIN audit_log y ON y.id = x.action_id WHERE ${MOVE_LINE}) a
+       CROSS JOIN audit_log_changes x ON x.action_id = a.action_id JOIN audit_log y ON y.id = x.action_id
+       WHERE ${MOVE_LINE} ORDER BY x.action_id, x.ord`,
+      [JSON.stringify(front)],
+    );
+    const actions = new Map<Id, typeof lines>();
+    for (const l of lines) {
+      if (read.has(l.action_id)) continue;
+      (actions.get(l.action_id) ?? actions.set(l.action_id, []).get(l.action_id)!).push(l);
+    }
+    for (const [actionId, own] of actions) {
+      read.add(actionId);
+      for (const l of own) if (l.other !== null) join(l.entity_id, l.other);
+      const left = own.filter((l) => l.path === 'status').map((l) => l.entity_id);
+      const arrived = own.filter((l) => l.path === '*').map((l) => l.entity_id);
+      // En bloque van en pareja, por su orden; de uno en uno, lo que se fue y lo que llegó son lo mismo.
+      if (own[0]!.message === 'audit.tx.move') for (const a of left) for (const b of arrived) join(a, b);
+      else left.forEach((a, i) => arrived[i] !== undefined && join(a, arrived[i]));
+    }
+    // Solo se sigue la familia de los pedidos: un pase en bloque nombra a muchos que no lo son.
+    front = [...new Set(ids.flatMap((id) => [...reach(id)]))].filter((id) => !known.has(id));
+    for (const id of front) known.add(id);
+  }
+  return new Map(ids.map((id) => [id, [...reach(id)].filter((other) => other !== id)]));
+}
+
+/** Para los anulados con historia en otra cuenta: cuál cuenta hoy o, si ninguno, cuál tiene lo que vuelve con él. */
+async function movedOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, MovedLinks>> {
+  const families = await familiesOf(tx, ids);
+  const all = [...new Set([...ids, ...[...families.values()].flat()])];
+  const rows = await tx.all<{ id: Id; seq: number; status: string; direction: string; workspace_id: Id; account: string }>(
+    'SELECT t.id, t.seq, t.status, t.direction, t.workspace_id, a.name AS account FROM json_each(?) j JOIN transactions t ON t.id = j.value JOIN accounts a ON a.id = t.account_id',
+    [JSON.stringify(all)],
+  );
+  const info = new Map(rows.map((r) => [r.id, r]));
+  const { links } = await readLinks(tx, [...new Set([...families.values()].flat())]);
+  return new Map(
+    ids.map((id): [Id, MovedLinks] => {
+      const direction = info.get(id)!.direction;
+      // El de su mismo lado primero: en una transferencia, cada lado lleva al suyo.
+      const kin = (families.get(id) ?? []).flatMap((k) => info.get(k) ?? []).sort((a, b) => Number(b.direction === direction) - Number(a.direction === direction));
+      const live = kin.find((k) => k.status === 'active');
+      if (live !== undefined) return [id, { live: { transactionId: live.id, seq: Number(live.seq), account: live.account, workspaceId: live.workspace_id }, held: null }];
+      const holder = kin.filter((k) => k.direction === direction).map((k) => ({ from: k.id, debt: links.get(k.id)?.debt ?? null, schedule: links.get(k.id)?.schedule ?? null })).find((h) => h.debt !== null || h.schedule !== null);
+      return [id, { live: null, held: holder ?? null }];
+    }),
+  );
+}
+
 /**
  * Vínculos de los movimientos pedidos, del otro lado si son transferencias y de las demás partes si son de una compra
- * dividida. Un viaje, sean cuantos sean. Quien no está en el mapa no tiene ninguno (`NO_LINKS`).
+ * dividida. Un viaje, sean cuantos sean; los anulados que pasaron de cuenta, alguno más. Quien no está en el mapa no tiene
+ * ninguno (`NO_LINKS`).
  */
 export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, MovementLinks>> {
   if (ids.length === 0) return new Map();
+  const { links, moved } = await readLinks(tx, ids);
+  if (moved.length > 0) for (const [id, found] of await movedOf(tx, moved)) links.set(id, { ...links.get(id)!, moved: found });
+  return links;
+}
+
+async function readLinks(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<{ links: Map<Id, MovementLinks>; moved: Id[] }> {
+  if (ids.length === 0) return { links: new Map(), moved: [] };
   const rows = await tx.all<LinkRow>(
     `WITH asked AS (SELECT value AS id FROM json_each(?)),
      m AS (
@@ -120,7 +220,7 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
        UNION SELECT o.transaction_id FROM asked JOIN transaction_groups g ON g.transaction_id = asked.id
          JOIN transaction_groups o ON o.group_id = g.group_id
      )
-     SELECT m.id, e.id AS entry_id, e.debt_id, e.kind AS entry_kind, e.amount_minor AS principal, d.side, d.settled_as, d.settled_at,
+     SELECT m.id, ${MOVED} AS moved, e.id AS entry_id, e.debt_id, e.kind AS entry_kind, e.amount_minor AS principal, d.side, d.settled_as, d.settled_at,
        o.schedule_id, o.due_date, s.id AS statement_id, s.status AS statement_status, g.group_id, c.id AS cash_count_id,
        (SELECT json_group_array(json_object('id', i.id, 'number', i.number)) FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
          WHERE p.debt_entry_id = e.id AND i.status = 'issued') AS invoices,
@@ -139,11 +239,12 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
      LEFT JOIN transaction_groups g ON g.transaction_id = m.id
      LEFT JOIN cash_counts c ON c.adjustment_transaction_id = m.id
      WHERE COALESCE(e.id, o.schedule_id, s.id, g.group_id, c.id) IS NOT NULL
+       OR ${MOVED}
        OR EXISTS (SELECT 1 FROM transaction_taxes x WHERE x.transaction_id = m.id)
        OR EXISTS (SELECT 1 ${JOINED})`,
     [JSON.stringify(ids)],
   );
-  return new Map(
+  const links = new Map<Id, MovementLinks>(
     rows.map((r) => [
       r.id,
       {
@@ -166,9 +267,11 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
         cashCountId: r.cash_count_id,
         taxes: JSON.parse(r.taxes) as LinkedTax[],
         papers: JSON.parse(r.papers) as MovementLinks['papers'],
+        moved: null,
       },
     ]),
   );
+  return { links, moved: rows.filter((r) => Number(r.moved) === 1).map((r) => r.id) };
 }
 
 // ── Reglas ───────────────────────────────────────────────────────────────────────────
@@ -184,12 +287,17 @@ function countsForDebt({ debt, taxes }: { debt: NonNullable<MovementLinks['debt'
 /** Lanza lo que impide el cambio de un movimiento y devuelve lo que hay que escribir en la misma acción. */
 export function applyRules(links: MovementLinks, before: MovementState, after: MovementState, closed: IsoDate | null): LinkEffect[] {
   const id = before.id;
+  const returned = before.status === 'voided' && after.status === 'active' ? links.moved : null;
+  // Antes que lo cerrado: con el otro vivo no vuelve ni reabriendo.
+  if (returned?.live != null) throw new DomainError('movement_moved', { id, ...returned.live });
   // Ni cambiar lo cerrado ni moverlo dentro o fuera: cuentan la fecha de antes y la de después.
   assertOpenDates(closed, [before.date, after.date], { id });
   const turned = before.direction !== after.direction;
   const resized = before.amountMinor !== after.amountMinor;
   const voided = before.status === 'active' && after.status === 'voided';
-  const { debt, statement } = links;
+  const { statement } = links;
+  const held = returned?.held ?? null;
+  const debt = links.debt ?? held?.debt ?? null;
   if (statement?.done === true && (turned || resized || before.date !== after.date || before.status !== after.status)) {
     throw new DomainError('movement_reconciled', { id, statementId: statement.statementId });
   }
@@ -213,6 +321,7 @@ export function applyRules(links: MovementLinks, before: MovementState, after: M
       if (is < was) for (const i of links.invoices) effects.push({ warn: { code: 'invoice_unpaid', invoiceId: i.id, number: i.number } });
     }
   }
+  if (held !== null) effects.push({ takeBack: { to: id, from: held.from, debt: links.debt === null ? held.debt : null, schedule: links.schedule === null ? held.schedule : null } });
   // La fecha del fijo se queda cumplida: si volviera a pedirse, un automático la registraría otra vez, y otra.
   if (voided && links.schedule !== null) effects.push({ warn: { code: 'schedule_date_kept', ...links.schedule } });
   return effects;
@@ -248,9 +357,14 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
   const reopen = new Set<Id>();
   const moved = new Map<Id, { paidMinor: Minor; chargedMinor: Minor }>();
   const papers = new Set<Id>();
+  const back: Array<{ from: Id; to: Id; links: Pick<MovementLinks, 'debt' | 'schedule'> }> = [];
   for (const e of effects) {
     if ('warn' in e) ctx.warn(e.warn);
     else if ('settlePaper' in e) papers.add(e.settlePaper);
+    else if ('takeBack' in e) {
+      const { from, to, debt, schedule } = e.takeBack;
+      back.push({ from, to, links: { debt, schedule } });
+    }
     else if ('reopenDebt' in e) {
       debts.add(e.reopenDebt);
       reopen.add(e.reopenDebt);
@@ -259,6 +373,13 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
       const sum = moved.get(e.debtChanged) ?? { paidMinor: 0, chargedMinor: 0 };
       moved.set(e.debtChanged, { paidMinor: sum.paidMinor + e.paidMinor, chargedMinor: sum.chargedMinor + e.chargedMinor });
     }
+  }
+  // Antes de leer los saldos: la línea de la deuda tiene que estar ya en el que vuelve.
+  if (back.length > 0) {
+    const steps: SqlStep[] = [];
+    const now = ctx.clock.now().toISOString();
+    for (const pair of back) handOver(ctx, pair, now, steps, changes);
+    if (steps.length > 0) await runSeries(ctx.tx, steps);
   }
   if (debts.size > 0) {
     for (const debt of await loadDebts(ctx.tx, { ids: [...debts] })) {
@@ -280,6 +401,38 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
 }
 
 // ── Herencia ─────────────────────────────────────────────────────────────────────────
+
+/** La fecha del fijo y la línea de la deuda, con lo que pagaba de cada factura, pasan de un movimiento a otro. */
+function handOver(ctx: UowCtx, { from, to, links }: { from: Id; to: Id; links: Pick<MovementLinks, 'debt' | 'schedule'> }, now: string, steps: SqlStep[], changes: AuditRecordInput['changes']): void {
+  if (links.schedule !== null) {
+    const { scheduleId, dueDate } = links.schedule;
+    steps.push({ sql: 'UPDATE schedule_occurrences SET transaction_id = ? WHERE schedule_id = ? AND due_date = ?', params: [to, scheduleId, dueDate] });
+    changes.push({ entityId: scheduleId, path: `occurrence:${dueDate}`, old: from, new: to });
+    ctx.touch('schedule_occurrences');
+  }
+  if (links.debt !== null) {
+    const { debtId, entryId, kind, principalMinor } = links.debt;
+    const newId = ctx.ids.next();
+    steps.push(
+      { sql: 'UPDATE debt_entries SET voided_at = ? WHERE id = ?', params: [now, entryId] },
+      {
+        sql: `INSERT INTO debt_entries (id, debt_id, kind, amount_minor, date, note, transaction_id, voided_at, created_at, category_option_id)
+          SELECT ?, e.debt_id, e.kind, e.amount_minor, t.date, e.note, t.id, NULL, ?, e.category_option_id
+          FROM debt_entries e JOIN transactions t ON t.id = ? WHERE e.id = ?`,
+        params: [newId, now, to, entryId],
+      },
+      {
+        sql: 'INSERT INTO invoice_payments (invoice_id, debt_entry_id, amount_minor, created_at) SELECT invoice_id, ?, amount_minor, ? FROM invoice_payments WHERE debt_entry_id = ?',
+        params: [newId, now, entryId],
+      },
+    );
+    changes.push(
+      { entityId: debtId, path: `entry:${entryId}`, old: 'active', new: 'voided' },
+      { entityId: debtId, path: `entry:${newId}`, new: { kind, amountMinor: principalMinor, transactionId: to } },
+    );
+    ctx.touch('debt_entries', 'invoice_payments');
+  }
+}
 
 /**
  * Pasa los vínculos de un movimiento ya anulado al que lo sustituye (moveToAccount): impuestos, fecha del fijo, línea de
@@ -305,34 +458,7 @@ export async function inheritLinks(ctx: UowCtx, pairs: ReadonlyArray<{ from: Id;
       changes.push(...links.taxes.map((x) => ({ entityId: to, path: `tax:${x.taxId}`, new: { baseMinor: x.baseMinor, amountMinor: x.amountMinor } })));
       ctx.touch('transaction_taxes');
     }
-    if (links.schedule !== null) {
-      const { scheduleId, dueDate } = links.schedule;
-      steps.push({ sql: 'UPDATE schedule_occurrences SET transaction_id = ? WHERE schedule_id = ? AND due_date = ?', params: [to, scheduleId, dueDate] });
-      changes.push({ entityId: scheduleId, path: `occurrence:${dueDate}`, old: from, new: to });
-      ctx.touch('schedule_occurrences');
-    }
-    if (links.debt !== null) {
-      const { debtId, entryId, kind, principalMinor } = links.debt;
-      const newId = ctx.ids.next();
-      steps.push(
-        { sql: 'UPDATE debt_entries SET voided_at = ? WHERE id = ?', params: [now, entryId] },
-        {
-          sql: `INSERT INTO debt_entries (id, debt_id, kind, amount_minor, date, note, transaction_id, voided_at, created_at, category_option_id)
-            SELECT ?, e.debt_id, e.kind, e.amount_minor, t.date, e.note, t.id, NULL, ?, e.category_option_id
-            FROM debt_entries e JOIN transactions t ON t.id = ? WHERE e.id = ?`,
-          params: [newId, now, to, entryId],
-        },
-        {
-          sql: 'INSERT INTO invoice_payments (invoice_id, debt_entry_id, amount_minor, created_at) SELECT invoice_id, ?, amount_minor, ? FROM invoice_payments WHERE debt_entry_id = ?',
-          params: [newId, now, entryId],
-        },
-      );
-      changes.push(
-        { entityId: debtId, path: `entry:${entryId}`, old: 'active', new: 'voided' },
-        { entityId: debtId, path: `entry:${newId}`, new: { kind, amountMinor: principalMinor, transactionId: to } },
-      );
-      ctx.touch('debt_entries', 'invoice_payments');
-    }
+    handOver(ctx, { from, to, links }, now, steps, changes);
   }
   const photoIds = extras.filter((x) => x.what === 'attachment').map((x) => x.id);
   const photos = new Map(

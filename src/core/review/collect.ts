@@ -7,6 +7,7 @@ import type { AppliesTo, Contact, FieldValue, Id, TaxAmount, TaxIdKind } from '.
 import { loadBooks } from '../books/context';
 import { readJournal } from '../books/facts';
 import { CONTACT_COLUMNS, CONTACT_TABLES, toContact, type ContactRow } from '../services/contact-store';
+import { linksOf } from '../services/movement-guard';
 import { fieldValueEquals, type WorkspaceContext } from '../services/validation';
 import {
   BLANK_SHEET, movementRef, SHEET_KEYS, sheetPath, sheetValue,
@@ -189,7 +190,8 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
     if (was('status', t.status) !== t.status) {
       // Anulado: lo demás que se le cambiara ya no importa.
       if (t.status === 'voided') {
-        propose({ op: 'void', ...target, reason: t.void_reason }, t, [
+        const movedTo = (await linksOf(tx, [t.id])).get(t.id)?.moved?.live?.transactionId;
+        propose({ op: 'void', ...target, reason: t.void_reason, ...(movedTo === undefined ? {} : { movedTo }) }, t, [
           { path: 'status', old: 'active', new: 'voided' },
           ...(t.void_reason === null ? [] : [{ path: 'void_reason', old: null, new: t.void_reason }]),
         ]);

@@ -458,6 +458,9 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
         });
         changes.push({ entityId: row.id, path: 'status', old: 'active', new: 'voided' });
         if (c.source.reason !== null) changes.push({ entityId: row.id, path: 'void_reason', old: null, new: c.source.reason });
+        // El pase de cuenta se hizo en la copia: aquí solo queda dicho así, y la guarda lo lee (movement-guard.ts).
+        const { movedTo } = c.source;
+        if (movedTo !== undefined) changes.push({ entityId: row.id, path: 'moved_to', new: movedTo }, { entityId: movedTo, path: 'moved_from', new: row.id });
       }
     }
   }

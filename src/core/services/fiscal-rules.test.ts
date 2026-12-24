@@ -727,3 +727,15 @@ describe('con el mes cerrado, un comprobante no se anula ni con motivo', () => {
     expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
   });
 });
+
+describe('una compra que pasó a otra cuenta', () => {
+  it('no vuelve con la nueva viva: en el 606 y en el IT-1 sigue una sola vez', async () => {
+    const k = await fiscalKit({ today: '2026-07-06' });
+    const old = await k.buy(500_000, { who: await k.contact('Almacén Ficticio', '999000012'), voucher: ncf('B01', 1) });
+    await k.cuadra.transactions.moveToAccount(old, k.acc['caja']!);
+    const before = await boxes(k, '2026-06', '2', '25');
+    await expect(k.cuadra.transactions.restore(old)).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'movement_moved');
+    expect((await file(k, '2026-06')).lines).toHaveLength(1);
+    expect(await boxes(k, '2026-06', '2', '25')).toEqual(before);
+  });
+});

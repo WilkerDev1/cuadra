@@ -251,7 +251,7 @@ const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> =
   'audit.subscription.resume': { action: 'end', message: 'audit.schedule.undo_reopen' },
 };
 const UNDOABLE = ['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`);
-/** Cambiar de cuenta sustituye el movimiento por otro: la fecha sigue cumplida por lo mismo. */
+/** Cambiar de cuenta sustituye el movimiento por otro, y devolver el primero se lo trae: la fecha sigue cumplida por lo mismo. */
 const ACCOUNT_MOVES = ['audit.tx.move', 'audit.bulk.account', 'audit.bulk.revert'];
 const MAX_DISMISSED = 200;
 /** Más atrás no se busca si algo atrasado ya se anotó. */
@@ -1261,7 +1261,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           let undone = false;
           for (const x of since.get(`${ref.scheduleId}/${ref.dueDate}`) ?? []) {
             if (x.reverts === actionId) undone = true;
-            else if (!linked && x.old === current && ACCOUNT_MOVES.includes(x.message)) current = x.new;
+            else if (!linked && x.old === current && (ACCOUNT_MOVES.includes(x.message) || x.message.endsWith('.restore'))) current = x.new;
             else changed = true;
           }
           if (undone) continue;

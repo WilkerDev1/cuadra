@@ -69,6 +69,26 @@ describe('el cliente abre la devolución', () => {
     expect(await balance(client())).toEqual(await balance(office()));
   });
 
+  it('lo que el contador pasó a otra cuenta llega enlazado: el primero no vuelve con el nuevo vivo', async () => {
+    const now = (await office().transactions.moveToAccount(b.tx.raro, b.cash)).value.id;
+    const seen = await b.giveBack();
+    await client().reviews.apply(seen.file);
+    expect(await codeOf(client().transactions.restore(b.tx.raro))).toBe('movement_moved');
+    await client().transactions.void(now, 'No era');
+    await client().transactions.restore(b.tx.raro);
+    expect(await codeOf(client().transactions.restore(now))).toBe('movement_moved');
+    await both();
+  });
+
+  it('si del pase solo acepta la anulación, el primero vuelve', async () => {
+    await office().transactions.moveToAccount(b.tx.raro, b.cash);
+    const seen = await b.giveBack();
+    await client().reviews.apply(seen.file, { reject: [seen.proposals.find((p) => p.op === 'add')!.index] });
+    await client().transactions.restore(b.tx.raro);
+    expect((await client().transactions.get(b.tx.raro)).status).toBe('active');
+    await both();
+  });
+
   it('una a una: lo rechazado no entra y queda contado', async () => {
     await classify(b.tx.luz, 'Luz');
     await classify(b.tx.agua, 'Agua');
