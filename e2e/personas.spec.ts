@@ -187,7 +187,7 @@ test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla co
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
 
   await expect(card(page).getByText('Factura n.º 1', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('img', { name: /^Factura n\.º 1 para Doña Carmen/ })).toBeVisible();
+  await expect(card(page).getByRole('img', { name: /^Factura n\.º 1 para Doña Carmen/ })).toBeVisible();
   // El papel, entero, a un toque.
   await card(page).getByRole('link', { name: 'Ver en grande' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
@@ -227,7 +227,8 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await page.getByRole('dialog').getByRole('button', { name: 'Emitir n.º 1' }).click();
   await expect(card(page).getByText('Factura n.º 1', { exact: true }).first()).toBeVisible();
 
-  await go(page, page.url().split('#')[1]! + '/anular');
+  await card(page).getByRole('button', { name: 'Más acciones', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Anular' }).click();
   const annul = sheet(page, mobile, 'Anular');
   await annul.getByRole('button', { name: 'Anular', exact: true }).click();
   await expect(annul.getByText('Escribe por qué se anula')).toBeVisible();
