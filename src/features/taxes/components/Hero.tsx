@@ -23,7 +23,8 @@ export function Hero({ m, running }: { m: FiscalMonth; /** El mes no ha terminad
   const it1 = m.obligations.find((o) => o.key === 'it1');
   const done = it1?.state === 'filed';
   // La cifra grande es la de hoy: si lo declarado fue otro, se dice debajo.
-  const differs = done ? (it1.changes.find((c) => c.figure === (account.kind === 'credit' ? 'newCreditMinor' : 'totalMinor')) ?? it1.changes[0]) : undefined;
+  const said = done ? it1.changes.filter((c) => c.figure === 'totalMinor' || c.figure === 'newCreditMinor') : [];
+  const differs = said.find((c) => c.figure === (account.kind === 'credit' ? 'newCreditMinor' : 'totalMinor')) ?? said[0];
   // Antes del IT-1 suele vencer otra cosa: también cabe.
   const before = toFile(m).find((o) => it1 === undefined || (o.dueDate < it1.dueDate && o.dueDate >= words.today));
   const label = account.kind === 'credit' ? 'taxes.hero.credit' : done ? 'taxes.hero.filed' : running ? 'taxes.hero.running' : 'taxes.hero.pay';
