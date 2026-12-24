@@ -359,6 +359,7 @@ export {
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
 export type { DomainFact } from './facts';
+export { PAPER_MODES, paperAccounts, paperGap, paperHint, paperSum, type PaperHint, type PaperHintRow, type PaperItem, type PaperMode, type PaperRule, type PaperSense, type PaperSum } from './paper-sum';
 export {
   cashEnd,
   describeFilter,
