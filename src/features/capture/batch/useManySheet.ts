@@ -2,7 +2,7 @@
 // pintan esto. Lo que se escribe queda en el borrador; deshacer vuelve a la hoja de antes del último cambio.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccounts, useFields, useWorkspaceId } from '../../../app/data/hooks';
-import { isOpenAccount, type AccountWithBalance, type CaptureDrafts, type CaptureSheetDraft, type Id, type Minor, type QuickKind } from '../../../core';
+import { isOpenAccount, type AccountWithBalance, type CaptureDrafts, type CaptureSheetDraft, type Id, type Minor, type PaperItem, type PaperMode, type QuickKind } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatMoney, getLocale } from '../../../i18n/format';
 import { useCurrency, useFillContext, useRequiredFields, useToday } from '../hooks';
@@ -10,9 +10,11 @@ import { parseAmountText } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { categoryField } from '../logic/entry';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from '../logic/grid';
-import { countSheet, gapOf, partsOf } from '../logic/count';
+import { countSheet, gapOf, partsOf, type Gap } from '../logic/count';
 import type { Reading } from '../logic/quick';
+import { batchInput, readyRows, withCheck, type RowCheck } from '../logic/send';
 import { COL_KIND, cellOf, aboutAll, commonOf, isBlank, readLine, readRow, rowsOf, spread, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetResult, type SheetRow } from '../logic/sheet';
+import { useBatchCheck, useCompleting } from './useBatch';
 
 export interface SheetPaper {
   id: string;
@@ -23,13 +25,15 @@ export interface SheetPaper {
 export type SheetData = Omit<CaptureSheetDraft, 'rows' | 'papers'> & { rows: SheetRow[]; papers: SheetPaper[] };
 
 const UNDO_STEPS = 50;
+const NOTHING_SAVED: readonly PaperItem[] = [];
 
 /** Lo que hubiera a medias en las dos pantallas de antes, puesto en la hoja. */
 export function sheetFromDrafts(drafts: CaptureDrafts, start: { accountId: Id; date: string }, make: { id: () => string; money: (m: Minor) => string; fields: readonly ListField[] }): SheetData | null {
   const { sheet, grid, keypad } = drafts;
   if (sheet !== undefined) return { ...sheet, rows: sheet.rows.map((r) => ({ ...r, id: make.id() })) };
-  const base = { label: '', mode: 'all' as const, values: {}, papers: [] };
-  if (grid !== undefined && grid.rows.length > 0) return { ...base, accountId: grid.accountId, date: grid.date, kind: grid.kind, label: grid.label, paper: grid.control, rows: grid.rows.map((cells) => ({ id: make.id(), cells: { ...cells, [COL_KIND]: grid.kind } })) };
+  const base = { label: '', mode: 'net' as const, values: {}, papers: [] };
+  const half = (d: { batchId?: Id } | undefined) => (d?.batchId === undefined ? {} : { batchId: d.batchId });
+  if (grid !== undefined && grid.rows.length > 0) return { ...base, ...half(grid), accountId: grid.accountId, date: grid.date, kind: grid.kind, label: grid.label, paper: grid.control, rows: grid.rows.map((cells) => ({ id: make.id(), cells: { ...cells, [COL_KIND]: grid.kind } })) };
   if (keypad !== undefined && keypad.lines.length > 0) {
     const rows = keypad.lines.map((l): SheetRow => ({
       id: make.id(),
@@ -38,7 +42,7 @@ export function sheetFromDrafts(drafts: CaptureDrafts, start: { accountId: Id; d
         ...Object.fromEntries(make.fields.flatMap((f) => (l.values[f.id] === undefined ? [] : [[f.id, cellOf(f, l.values[f.id]!, 'sí', 'no')]]))),
       },
     }));
-    return { ...base, accountId: keypad.accountId, date: start.date, kind: keypad.kind, paper: keypad.control, rows };
+    return { ...base, ...half(keypad), accountId: keypad.accountId, date: start.date, kind: keypad.kind, paper: keypad.control, rows };
   }
   return null;
 }
@@ -60,7 +64,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
   const money = useCallback((minor: Minor) => formatMoney(minor, { decimals: currency.minorDigits, hideSymbol: true }), [currency.minorDigits]);
 
   const [start] = useState(() => {
-    const fresh: SheetData = { accountId: firstAccount, date: today, kind: firstKind, label: '', paper: '', mode: 'all', values: {}, rows: [], papers: [] };
+    const fresh: SheetData = { accountId: firstAccount, date: today, kind: firstKind, label: '', paper: '', mode: 'net', values: {}, rows: [], papers: [] };
     const found = sheetFromDrafts(drafts, { accountId: firstAccount, date: today }, { id: makeId, money, fields });
     // La cuenta del borrador, si todavía se puede anotar en ella.
     return { data: found === null ? fresh : { ...found, accountId: accounts.some((a) => a.id === found.accountId) ? found.accountId : firstAccount }, resumed: found !== null && found.rows.length > 0 };
@@ -97,7 +101,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     const { rows, papers, ...rest } = data;
     const written = rows.filter((r) => !isBlank(r));
     const nothing = written.length === 0 && papers.length === 0 && data.paper.trim() === '';
-    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line, paper }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }) })) });
+    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line, paper, taxes }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }), ...(taxes === undefined ? {} : { taxes }) })) });
   }, [data, onDraft]);
 
   const yes = tGlobal('ui.yes');
@@ -127,13 +131,57 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
         return result;
       });
   }, [ctx]);
-  const results = useMemo(() => readRows(data.rows), [data.rows, readRows]);
+  const read = useMemo(() => readRows(data.rows), [data.rows, readRows]);
   const category = categoryField(fields);
-  const count = useMemo(() => countSheet(results, data.accountId, data.mode), [results, data.accountId, data.mode]);
-  const paper = parseAmountText(data.paper, locale, currency.minorDigits);
-  const paperMinor = paper.status === 'ok' ? paper.minor : null;
-  const gap = gapOf(count, paperMinor);
-  const parts = useMemo(() => partsOf(results, data.accountId, category?.id), [results, data.accountId, category?.id]);
+
+  // ── El papel y el libro ──
+  // Con el lote guardado a medias, lo que queda se le añade: su cuenta, su total y su modo mandan, y lo suyo ya suma.
+  const completing = useCompleting(ws, data.batchId);
+  const batch = completing.batch;
+  const accountId = batch?.accountId ?? data.accountId;
+  const mode: PaperMode = batch === undefined ? data.mode : batch.paper.rule === 'unsigned' ? 'net' : batch.paper.rule;
+  const saved = batch !== undefined && batch.activeCount > 0 ? batch.paper.items : NOTHING_SAVED;
+  const fixed = batch?.paper.controlMinor ?? null;
+  const typed = parseAmountText(data.paper, locale, currency.minorDigits);
+  const paper = fixed !== null ? { status: 'ok' as const, minor: fixed, text: money(fixed), locked: true } : { ...typed, minor: typed.status === 'ok' ? typed.minor : null, text: data.paper, locked: false };
+  const paperMinor = paper.minor;
+  useEffect(() => {
+    if (completing.lost) change(({ batchId: _, ...d }) => d, { quiet: true });
+  }, [completing.lost, change]);
+
+  const must = useMemo(() => [...(ctx.required ?? [])], [ctx.required]);
+  const taxLabel = tGlobal('capture.transferTax.line', { rate: '{rate}' });
+  const sendable = useMemo(() => readyRows(data.rows, read), [data.rows, read]);
+  const written = useMemo(() => data.rows.filter((r) => !isBlank(r)).length, [data.rows]);
+  const asked = useMemo(
+    () =>
+      sendable.length === 0 || completing.pending
+        ? null
+        : batchInput({ workspaceId: ws, batchId: data.batchId, accountId: data.accountId, date: data.date, label: '', paperMinor, mode, ready: sendable, leftOut: written - sendable.length, required: must, taxLabel }),
+    [sendable, completing.pending, ws, data.batchId, data.accountId, data.date, paperMinor, mode, written, must, taxLabel],
+  );
+  const book = useBatchCheck(ws, asked, sendable);
+  // Lo que volvió al guardar. Una fila que se cambia es otra: su motivo se va solo.
+  const [refused, setRefused] = useState<ReadonlyMap<SheetRow, string>>(new Map());
+  const marked = useCallback(
+    (rows: readonly SheetRow[], list: readonly SheetResult[]) =>
+      list.map((result, i) => {
+        const row = rows[i]!;
+        const why = refused.get(row);
+        return withCheck(result, why === undefined ? book.checks.get(row) : { ...book.checks.get(row), refused: why } satisfies RowCheck);
+      }),
+    [refused, book.checks],
+  );
+  const results = useMemo(() => marked(data.rows, read), [data.rows, read, marked]);
+  const count = useMemo(() => countSheet(results, accountId, mode, saved), [results, accountId, mode, saved]);
+  // «Cuadra» solo cuando ya contestó el libro: hasta entonces sigue diciendo lo de antes.
+  const shown = useRef<Gap>({ state: 'none', minor: 0 });
+  const settled = book.settled && !completing.pending;
+  const computed = gapOf(count, paperMinor);
+  const gap = computed.state === 'square' && !settled && shown.current.state !== 'square' ? shown.current : computed;
+  shown.current = gap;
+  const parts = useMemo(() => partsOf(results, accountId, category?.id), [results, accountId, category?.id]);
+  const hint = gap.state === 'over' || gap.state === 'short' ? book.hint : null;
 
   // La fila que se escribe en la tabla, leída ya como quedará al salir de ella. La cifra grande espera a que se termine;
   // el botón y el guardado no: anotar con ella a medio repartir la dejaría fuera.
@@ -144,18 +192,27 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
   }, [writing, data.rows, line]);
   const live = useMemo(() => {
     if (ghost === null) return { results, count, gap };
-    const soon = readRows(data.rows.map((r) => (r.id === ghost.id ? ghost : r)));
-    const sum = countSheet(soon, data.accountId, data.mode);
+    const rows = data.rows.map((r) => (r.id === ghost.id ? ghost : r));
+    const soon = marked(rows, readRows(rows));
+    const sum = countSheet(soon, accountId, mode, saved);
     return { results: soon, count: sum, gap: gapOf(sum, paperMinor) };
-  }, [ghost, results, count, gap.state, gap.minor, readRows, data.rows, data.accountId, data.mode, paperMinor]);
+  }, [ghost, results, count, gap.state, gap.minor, marked, readRows, data.rows, accountId, mode, saved, paperMinor]);
 
   const common = useMemo(() => commonOf(data.rows, fields), [data.rows, fields]);
 
   const edit = useCallback((id: string, next: (r: SheetRow) => SheetRow, opts?: { quiet?: boolean }) => change((d) => ({ ...d, rows: d.rows.map((r) => (r.id === id ? next(r) : r)) }), opts), [change]);
 
   return {
-    ws, ready: !pending && fieldData !== undefined && all !== undefined,
-    data, results, count, gap, live, ghost, setWriting, parts, common, paper: { ...paper, minor: paperMinor }, resumed, setResumed,
+    ws, ready: !pending && fieldData !== undefined && all !== undefined && !completing.pending,
+    data, results, count, gap, live, ghost, setWriting, parts, common, paper, resumed, setResumed,
+    /** La cuenta y el modo con los que se lee el papel; los del lote, si se está completando uno. */
+    accountId, mode, completing: batch !== undefined, hint, settled,
+    /** El total y el modo que se le dicen al guardar. */
+    required: must, taxLabel,
+    /** Lo que el libro no admitió: se enseña en su fila hasta que se cambie. */
+    refuse: setRefused,
+    /** La hoja como está ahora. */
+    now: () => latest.current,
     accounts: accounts as readonly AccountWithBalance[], fields, category, currency, locale, money, today, ctx, line, makeId,
     change, edit, mark, undo,
     /** La fila como está ahora, aunque la pantalla no se haya vuelto a pintar. */
@@ -200,7 +257,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     add: (rows: readonly SheetRow[]) => change((d) => ({ ...d, rows: [...d.rows.filter((r) => !isBlank(r)), ...rows] })),
     clear: () => {
       setResumed(false);
-      change((d) => ({ ...d, label: '', paper: '', mode: 'all', values: {}, rows: [], papers: [] }));
+      change(({ batchId: _, ...d }) => ({ ...d, label: '', paper: '', mode: 'net', values: {}, rows: [], papers: [] }));
     },
     dateCell: (iso: string) => ({ key: COL_DATE, value: isoToDmy(iso) }),
   };

@@ -58,6 +58,10 @@
 .bt-gap__facts dd { margin: 0; font: var(--type-title-sm); display: flex; align-items: center; min-block-size: 2rem; }
 .bt-gap__why { position: relative; min-block-size: 2rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--c-on-forest-variant); text-underline-offset: 0.25em; cursor: pointer; }
 .bt-gap__why::after { content: ''; position: absolute; inset: -0.5rem; }
+/* La única explicación de que no cuadre, dentro de la misma tarjeta, con su arreglo al lado. */
+.bt-hint { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-inline-size: 0; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-forest-high); }
+.bt-hint p { margin: 0; min-inline-size: 0; font: var(--type-body-md); overflow-wrap: anywhere; }
+.bt-hint .ui-btn { flex: none; background-color: var(--c-on-forest); color: var(--c-forest); }
 .bt-paper { display: grid; justify-items: end; position: relative; }
 .bt-paper .ui-input { --in-h: 2rem; background: none; gap: var(--s-1); padding: 0; color: var(--c-on-forest); }
 .bt-paper .ui-input::before, .bt-paper .ui-input::after { content: none; }
@@ -101,6 +105,8 @@ button.bt-line__open { cursor: pointer; }
 .bt-line__amount.is-ask .ui-amount { color: var(--c-on-surface-variant); text-decoration: underline dotted 2px; text-underline-offset: 0.3em; }
 .bt-line.is-now { background: color-mix(in srgb, var(--c-secondary-container) 45%, transparent); }
 .bt-line.is-marked { background: var(--c-secondary-container); }
+.bt-line.is-hint, .bt-table tr.is-hint { background: var(--c-warn-container); }
+.bt-line.is-hint :is(b, small, .ui-amount, .bt-line__n), .bt-table tr.is-hint :is(textarea, .num, .ui-amount) { color: var(--c-on-warn-container); }
 .bt-line__mark { flex: none; display: grid; place-items: center; inline-size: 1.5rem; color: var(--c-primary); }
 .bt-lines__common button { display: inline-flex; align-items: center; gap: var(--s-2); min-block-size: 3rem; padding-inline: var(--s-4); border: 0; border-radius: var(--shape-full); background: none; color: var(--c-on-surface-variant); font: var(--type-label-md); cursor: pointer; }
 .bt-lines__common svg { inline-size: 1rem; block-size: 1rem; }

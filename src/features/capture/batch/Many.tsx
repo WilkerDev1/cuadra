@@ -3,7 +3,9 @@
 import { Camera, ClipboardPaste, Columns3, Copy, EllipsisVertical, FileSpreadsheet, FileUp, Layers, ListChecks, Pencil, PieChart, Receipt, RotateCcw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { useCuadra } from '../../../app/data/CuadraProvider';
 import { usePushToast, useWorkspaceSetting } from '../../../app/data/hooks';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { readPdf } from '../../../app/data/pdf';
 import { usePhotoUrl, useWindowFiles } from '../../../app/record/Receipts';
 import { useSheet } from '../../../app/registry/sheet';
@@ -14,11 +16,14 @@ import { useSelection } from '../../../app/state/useSelection';
 import type { CaptureDrafts, CaptureSheetDraft, Id, Minor, QuickKind } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { Button, FIELD_TYPE_ICON, Input, Menu, SelectionBar, Sheet, Switch, cx, haptic, type MenuItem } from '../../../ui';
+import { captureDefs } from '../data';
 import { useQuickReader, useWhenReady } from '../hooks';
+import { changeOf, lineOf } from '../logic/count';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from '../logic/grid';
 import type { Reading } from '../logic/quick';
 import { pdfLines } from '../logic/receipt';
+import { repeatName, repeatedRows } from '../logic/repeat';
 import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, type SheetRow } from '../logic/sheet';
 import { isTable, pasteTable } from '../logic/table';
 import { DropZones } from './DropZones';
@@ -61,9 +66,11 @@ export interface ManyProps {
   incoming: Reading | null;
   onRead: (r: Reading) => void;
   onDraft: (d: CaptureSheetDraft | undefined) => void;
+  /** Escribe ya el borrador. */
+  flush: () => Promise<void>;
 }
 
-export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: ManyProps) {
+export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush }: ManyProps) {
   const t = useT('capture');
   const frame = useSheet();
   const width = useBreakpoint();
@@ -71,7 +78,9 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   const sheet = useManySheet({ drafts, accountId, kind, onDraft });
   const papers = usePapers(sheet);
   const receipts = useReceipts(sheet, papers);
-  const save = useSaveSheet(sheet, papers, receipts);
+  const save = useSaveSheet(sheet, papers, receipts, flush);
+  const cuadra = useCuadra();
+  const repeats = useCuadraQuery(captureDefs.batchRecurring(sheet.ws)).data?.slice(0, 2) ?? [];
   const pushToast = usePushToast();
   const { data, results, accounts } = sheet;
   const root = useRef<HTMLDivElement>(null);
@@ -158,6 +167,21 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
     writeRef.current?.focus();
   };
 
+  /** Las filas de la otra vez, con sus montos por confirmar. Empieza una hoja nueva: el total de entonces no vale. */
+  const repeat = (batchId: Id) =>
+    void cuadra.batches.repeat(batchId, { date: data.date }).then(
+      (again) => {
+        const accountId = again.accountId ?? data.accountId;
+        const rows = repeatedRows(again.rows, { accounts, fields: sheet.fields, accountId, money: sheet.money, yes: tGlobal('ui.yes'), no: tGlobal('ui.no'), makeId: sheet.makeId });
+        sheet.change(({ batchId: _, ...d }) => ({ ...d, accountId, label: repeatName(again.label), mode: again.mode, paper: '', rows: [...d.rows.filter((r) => !isBlank(r)), ...rows] }));
+        setFresh(new Set(rows.map((r) => r.id)));
+        const lost = [...again.issues, ...again.rows.flatMap((r) => r.issues)].some((i) => i.what !== 'value' || i.reason !== 'merged');
+        if (lost) pushToast({ message: 'capture.many.repeat.dropped', tone: 'warn' });
+      },
+      (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tGlobal) }, tone: 'warn' }),
+    );
+  const ways = { onPaste: () => setSheetOpen('paste'), onPhotos: () => rowsInput.current?.click(), onFile: () => toImport(), repeats, today: sheet.today, onRepeat: repeat };
+
   // ── Archivos ──
   const photoInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -206,7 +230,8 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   };
   const doSave = useWhenReady(sheet.ready, () => {
     setEditing(null);
-    void save.save().then((done) => done && papers.prune(data.rows.flatMap((r) => (r.photo === undefined ? [] : [r.photo]))));
+    // Las fotos de esta hoja se quedan: «Deshacer» las devuelve. Se sueltan al guardar la siguiente.
+    void save.save().then((done) => done && papers.prune([...data.rows.flatMap((r) => (r.photo === undefined ? [] : [r.photo])), ...data.papers.flatMap((p) => (p.text === undefined ? [p.id] : []))]));
   });
   const confirmAll = () => sheet.confirm(data.rows.map((r) => r.id));
   const toPaper = () => paperTotal.current?.focus();
@@ -304,7 +329,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
   const bar = selection.active ? (
     <SelectionBar
       count={selection.count}
-      netMinor={results.reduce((n, r) => (!selection.has(r.id) || r.minor === null ? n : r.kind === 'income' ? n + r.minor : r.kind === 'expense' ? n - r.minor : n), 0)}
+      netMinor={changeOf(results.filter((r) => selection.has(r.id)), sheet.accountId, lineOf)}
       currency={sheet.currency}
       onClose={selection.clear}
       actions={[
@@ -403,7 +428,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
             {showPaper ? <Splitter side={side} onSide={setSide} /> : null}
             <GapCard sheet={sheet} paperRef={paperTotal} slim={showPaper} {...(showPaper ? { onParts: () => setSheetOpen('parts') } : {})} />
             <div className="bt-side__mid">
-              {pane ?? (written.length === 0 ? <Ways title={false} onPaste={() => setSheetOpen('paste')} onPhotos={() => rowsInput.current?.click()} onFile={toImport} /> : <Parts sheet={sheet} onMark={markRows} summed={false} />)}
+              {pane ?? (written.length === 0 ? <Ways title={false} {...ways} /> : <Parts sheet={sheet} onMark={markRows} summed={false} />)}
             </div>
             {written.length === 0 && !showPaper ? <Shortcuts /> : null}
             <SaveButton {...buttons} busy={save.busy || doSave.waiting} error={save.error} />
@@ -416,7 +441,7 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft }: Man
           <div className="bt-list">
             <SharedSlots sheet={sheet} />
             {phoneEmpty ? (
-              <Ways title onPaste={() => setSheetOpen('paste')} onPhotos={() => rowsInput.current?.click()} onFile={toImport} />
+              <Ways title {...ways} />
             ) : (
               <Lines
                 sheet={sheet}

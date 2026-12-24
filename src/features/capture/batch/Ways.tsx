@@ -1,27 +1,43 @@
 // Formas de empezar con algo hecho. Solo con la hoja vacía.
-import { Camera, ChevronRight, ClipboardPaste, FileSpreadsheet, type LucideIcon } from 'lucide-react';
+import { Camera, ChevronRight, ClipboardPaste, FileSpreadsheet, Repeat, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import type { Id, RecurringBatch } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
 import { Button, Sheet } from '../../../ui';
+import { repeatName } from '../logic/repeat';
 
-export function Ways({ onPaste, onPhotos, onFile, title }: { onPaste: () => void; onPhotos: () => void; onFile: () => void; title: boolean }) {
+export interface WaysProps {
+  onPaste: () => void;
+  onPhotos: () => void;
+  onFile: () => void;
+  title: boolean;
+  /** Los lotes del libro que se repiten por su nombre. */
+  repeats: readonly RecurringBatch[];
+  today: string;
+  onRepeat: (batchId: Id) => void;
+}
+
+export function Ways({ onPaste, onPhotos, onFile, title, repeats, today, onRepeat }: WaysProps) {
   const t = useT('capture');
-  const way = (id: string, Icon: LucideIcon, run: () => void) => (
+  const item = (id: string, Icon: LucideIcon, name: string, hint: string, run: () => void) => (
     <li key={id}>
       <button type="button" className="bt-way ui-state" onClick={run}>
         <span className="bt-way__icon"><Icon aria-hidden="true" /></span>
         <span className="bt-way__text">
-          <b>{t(`many.way.${id}`)}</b>
-          <small>{t(`many.way.${id}Hint`)}</small>
+          <b>{name}</b>
+          <small>{hint}</small>
         </span>
         <ChevronRight aria-hidden="true" />
       </button>
     </li>
   );
+  const way = (id: string, Icon: LucideIcon, run: () => void) => item(id, Icon, t(`many.way.${id}`), t(`many.way.${id}Hint`), run);
   return (
     <section className="bt-ways" aria-label={t('many.ways')}>
       {title ? <h2>{t('many.ways')}</h2> : null}
       <ul>
+        {repeats.map((b) => item(b.lastBatchId, Repeat, t('many.way.repeat', { name: repeatName(b.name) }), t('many.way.repeatHint', { date: formatShortDate(b.lastDate, today), n: b.rows }), () => onRepeat(b.lastBatchId)))}
         {way('paste', ClipboardPaste, onPaste)}
         {way('photos', Camera, onPhotos)}
         {way('file', FileSpreadsheet, onFile)}

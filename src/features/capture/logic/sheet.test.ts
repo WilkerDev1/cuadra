@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseQuickText, type FillContext } from '../../../core';
-import { countSheet, gapOf, paperOfBatch, partsOf } from './count';
+import { countSheet, gapOf, partsOf } from './count';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from './grid';
+import { repeatName, repeatedRows } from './repeat';
+import { batchInput, readyRows, withCheck } from './send';
 import { COL_ACCOUNT, COL_KIND, aboutAll, commonOf, readLine, readRow, rowsOf, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
 
 const TODAY = '2026-12-24';
@@ -132,10 +134,22 @@ describe('el cierre de caja contra su papel', () => {
     const rows = [...closing('6400'), row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Funda' })];
     expect(gapOf(countSheet(read(rows), 'caja'), 220_000).state).toBe('pending');
   });
+  it('las que tienen algo escrito y no monto se cuentan aparte', () => {
+    const rows = [row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Funda' }), row({ [COL_KIND]: 'expense', [COL_AMOUNT]: '10', [COL_DATE]: 'mañana no' })];
+    expect(countSheet(read(rows), 'caja')).toMatchObject({ noAmount: 1, lacks: 0, bad: 1, ready: 0 });
+  });
+  it('completando un lote, lo ya guardado también suma y se compara con su total', () => {
+    const rows = read(written('hielo 350'));
+    const saved = [{ kind: 'expense' as const, accountId: 'caja', amountMinor: 15_000 }];
+    const count = countSheet(rows, 'caja', 'net', saved);
+    expect(count).toMatchObject({ sumMinor: 50_000, outMinor: 35_000, ready: 1, counted: 2 });
+    expect(gapOf(count, 50_000).state).toBe('square');
+  });
   it('solo entradas o solo salidas van sin signo; un papel sin filas no dice nada', () => {
     expect(countSheet(read([...written('pan 100, leche 200')]), 'caja')).toMatchObject({ sumMinor: 30_000, oneSide: true });
     expect(countSheet(read(closing('6400')), 'caja', 'in').sumMinor).toBe(2_095_000);
-    expect(countSheet(read(closing('6400')), 'caja', 'out').sumMinor).toBe(675_000);
+    // Lo que salió de la cuenta, también lo que se pasó a otra: es la regla del papel del núcleo.
+    expect(countSheet(read(closing('6400')), 'caja', 'out').sumMinor).toBe(1_875_000);
     expect(gapOf(countSheet([], 'caja'), 0).state).toBe('none');
   });
   it('de qué es lo que va: el depósito aparte, con las filas de cada parte', () => {
@@ -158,14 +172,38 @@ describe('lo que se repite', () => {
   });
 });
 
-describe('lo que el núcleo sabe del papel', () => {
-  const count = { sumMinor: 220000, inMinor: 2095000, outMinor: 675000, movedMinor: -1200000, hasMoves: true, oneSide: false, ready: 6, lacks: 0, bad: 0, asks: 0 };
-  it('con filas mezcladas no se le da a comparar una suma que él haría de otra manera', () => {
-    expect(paperOfBatch(count, 220000, 'all')).toEqual({ meta: { paper: { totalMinor: 220000, sumMinor: 220000, mode: 'all' } } });
-    const plain = { ...count, inMinor: 0, movedMinor: 0, hasMoves: false, oneSide: true, sumMinor: 675000 };
-    expect(paperOfBatch(plain, 675000, 'all')).toEqual({ controlTotalMinor: 675000, controlMismatchAccepted: false });
-    expect(paperOfBatch(plain, 700000, 'all')).toEqual({ controlTotalMinor: 700000, controlMismatchAccepted: true });
-    expect(paperOfBatch(plain, null, 'all')).toEqual({});
+describe('lo que se le manda al núcleo', () => {
+  const rows = [...written('hielo 350'), ...written('depósito 12000 a banco'), row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Funda' })];
+  const results = rows.map((r) => readRow(r, ctx));
+  const ready = readyRows(rows, results);
+  it('solo las filas terminadas, con lo dicho en cada una, y cuántas se quedan', () => {
+    const input = batchInput({ workspaceId: 'w', batchId: undefined, accountId: 'caja', date: '2026-12-23', label: 'Cierre', paperMinor: 1_235_000, mode: 'net', ready, leftOut: 1, required: [], taxLabel: '{rate} %' });
+    expect(input).toMatchObject({
+      accountId: 'caja', controlTotalMinor: 1_235_000, leftOut: 1,
+      rows: [
+        { kind: 'expense', amount: 35_000, accountId: 'caja', description: 'Hielo', values: { cat: { optionId: 'suministros' } } },
+        { kind: 'transfer', amount: 1_200_000, accountId: 'caja', toAccountId: 'banco' },
+      ],
+    });
+    expect(input).not.toHaveProperty('batchId');
+  });
+  it('lo que el libro no admite deja de estar listo; la misma respuesta no cambia el objeto', () => {
+    const refused = withCheck(results[0]!, { refused: 'period_closed' });
+    expect(refused).toMatchObject({ state: 'bad', draft: null, refused: 'period_closed' });
+    expect(withCheck(results[0]!, { refused: 'period_closed' })).toBe(refused);
+    expect(withCheck(results[0]!, {})).toBe(results[0]);
+    expect(withCheck(results[0]!, undefined)).toBe(results[0]);
+  });
+  it('repetir: el monto es una propuesta y el nombre va sin la fecha de aquella vez', () => {
+    const again = repeatedRows(
+      [
+        { kind: 'expense', amount: 35_000, proposed: true, description: 'Hielo', values: { cat: { type: 'list', optionId: 'suministros' } }, issues: [] },
+        { kind: 'transfer', amount: 100, proposed: true, description: 'Depósito', toAccountId: 'banco', issues: [] },
+      ],
+      { accounts, fields, accountId: 'caja', money, yes: 'sí', no: 'no', makeId: () => `p${(seq += 1)}` },
+    );
+    expect(again.map((r) => readRow(r, ctx))).toMatchObject([{ state: 'ask', minor: 35_000, values: { cat: { optionId: 'suministros' } } }, { state: 'ask', toId: 'banco' }]);
+    expect(['Ventas del 01/10', 'Nómina 15 nov', 'Cierre de caja', 'Compras de diciembre', '2026'].map(repeatName)).toEqual(['Ventas', 'Nómina', 'Cierre de caja', 'Compras', '2026']);
   });
 });
 

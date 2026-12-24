@@ -1,6 +1,7 @@
 // El botón de guardar dice qué va a pasar: cuántas entran, si cuadran o no, o qué falta antes. Lima solo cuando cuadra.
 import { useT } from '../../../i18n';
 import { Button } from '../../../ui';
+import { unfinished } from '../logic/count';
 import type { ManySheet } from './useManySheet';
 
 export interface SaveButtonProps {
@@ -20,7 +21,7 @@ export function useSaveAction({ sheet, onSave, onConfirm, onFix, onPaper, onAdd 
   const t = useT('capture');
   const { paper, ghost } = sheet;
   const { count, gap } = sheet.live;
-  const left = count.lacks + count.bad;
+  const left = unfinished(count);
   const total = count.ready + left + count.asks;
   if (onAdd !== undefined) return { label: t('many.addThis'), variant: 'secondary', run: onAdd };
   if (total === 0) return null;

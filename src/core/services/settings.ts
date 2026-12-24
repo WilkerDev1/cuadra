@@ -5,7 +5,9 @@ import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates
 import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import { Money } from '../money';
+import { PAPER_MODES, type PaperMode } from '../paper-sum';
 import type { StatementLayout } from '../statements/types';
+import type { TaxInput } from '../tax-math';
 import { parseProfile, PAY_CADENCES, type PayCadence, type Profile } from '../profile';
 import { CALENDAR, isIsoDate, LAST_MONTH_START } from '../dates';
 import type { FieldValues, Id, InvoiceKind, IsoDate, Minor, Timestamp } from '../types';
@@ -117,10 +119,10 @@ export interface CaptureSheetDraft {
   /** Lo que suma el papel, como se escribió. */
   paper: string;
   /** Qué se compara con el papel: todo, solo lo que entró o solo lo que salió. */
-  mode: 'all' | 'in' | 'out';
+  mode: PaperMode;
   /** Lo que se repite en todas, por campo. */
   values: Record<Id, string>;
-  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string }>;
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[] }>;
   /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
   papers: Array<{ id: string; name: string; text?: string }>;
   /** El lote que ya se guardó a medias: lo que queda se le añade. */
@@ -230,7 +232,7 @@ const isOneOf = (v: unknown, ...options: string[]): boolean => typeof v === 'str
 const isSheetDraft = (v: unknown): boolean =>
   v === undefined ||
   (isRecord(v) && ['accountId', 'date', 'label', 'paper'].every((k) => typeof v[k] === 'string') && (v['batchId'] === undefined || typeof v['batchId'] === 'string') &&
-    isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], 'all', 'in', 'out') && isTexts(v['values']) &&
+    isOneOf(v['kind'], 'income', 'expense', 'transfer') && isOneOf(v['mode'], ...PAPER_MODES) && isTexts(v['values']) &&
     Array.isArray(v['rows']) && v['rows'].length <= MAX_DRAFT &&
     v['rows'].every((r) => isRecord(r) && isTexts(r['cells']) && (r['usual'] === undefined || isStringArray(r['usual'])) && (r['ask'] === undefined || r['ask'] === true) && (r['photo'] === undefined || typeof r['photo'] === 'string') && (r['line'] === undefined || Number.isInteger(r['line'])) && (r['paper'] === undefined || typeof r['paper'] === 'string')) &&
     Array.isArray(v['papers']) && v['papers'].length <= 50 &&

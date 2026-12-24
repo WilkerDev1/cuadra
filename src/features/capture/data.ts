@@ -1,6 +1,6 @@
 // Lo que Anotar lee por su cuenta. Cada consulta dice de qué tablas sale (src/test/queryTables.test.ts lo comprueba).
 import { def, FIELD_TABLES, GOAL_TABLES, TAX_TABLES, tablesOf, TX_ONE_TABLES, TX_TABLES } from '../../app/data/queryDefs';
-import type { BatchInput, CreateManyDraft, Id, IsoDate, TableName, TransferDraft, TxDraft } from '../../core';
+import type { Batch, BatchInput, CreateManyDraft, Id, IsoDate, TableName, TransferDraft, TxDraft } from '../../core';
 
 /** Lo que se mira antes de guardar: repetidos, saldo que quedaría y avisos ya contestados. */
 const CHECK_TABLES: TableName[] = tablesOf('transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'fields', GOAL_TABLES, 'signal_reviews');
@@ -33,6 +33,8 @@ export const captureDefs = {
     ),
   /** El pie de un lote de cualquier clase mientras se escribe: la suma del papel, cada fila y si cuadra. */
   batchPreview: (ws: Id, input: BatchInput) => def(['capture.batchPreview', ws, input], BATCH_PREVIEW_TABLES, (c) => c.batches.preview(input)),
+  /** El lote que se completa: su total, su modo y lo que ya tiene. */
+  batch: (ws: Id, id: Id) => def<Batch>(['capture.batch', ws, id], tablesOf(TX_TABLES, 'audit_log'), (c) => c.batches.get(id)),
   batchRepeat: (ws: Id, batchId: Id, date: IsoDate) =>
     def(['capture.batchRepeat', ws, batchId, date], tablesOf('batches', 'transactions', 'transaction_field_values', 'transaction_taxes', 'accounts', FIELD_TABLES, 'taxes', 'period_closings', 'workspaces'), (c) => c.batches.repeat(batchId, { date })),
   batchRecurring: (ws: Id) => def(['capture.batchRecurring', ws], ['batches', 'transactions'], (c) => c.batches.recurring(ws)),

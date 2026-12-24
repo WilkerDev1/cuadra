@@ -82,6 +82,8 @@ describe('funciones', () => {
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
     audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
+    // La forma corta de `save` (una clase, una cuenta): la hoja manda filas de cualquier clase.
+    batches: ['capture', 'previewCapture'],
     fields: ['retireOption'],
     settings: ['all'],
     transactions: ['createMany'], // los datos de muestra (core/demo)

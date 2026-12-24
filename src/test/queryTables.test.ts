@@ -367,6 +367,7 @@ function casesFor(): Cases {
           return def(['capture.batchPreview', w.id, batchId ?? null], d.tables, (c) => d.fn(c).catch(() => null));
         }),
       ),
+      batch: each((w) => w.batches.map((id) => captureDefs.batch(w.id, id))),
       batchRepeat: each((w) => w.batches.map((id) => def(['capture.batchRepeat', w.id, id], captureDefs.batchRepeat(w.id, id, TODAY).tables, (c) => captureDefs.batchRepeat(w.id, id, TODAY).fn(c).catch(() => null)))),
       batchRecurring: each((w) => captureDefs.batchRecurring(w.id)),
     },

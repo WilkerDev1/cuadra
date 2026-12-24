@@ -3,7 +3,7 @@
 // guardan texto, como se escribió; aquí se interpreta. Puro.
 import {
   parseQuickText, type AccountWithBalance, type CreateManyDraft, type Currency, type Field, type FieldOption, type FieldValue, type FieldValues, type FillContext, type Id, type IsoDate, type Minor,
-  type QuickDoubt, type QuickDraft, type QuickKind, type QuickTextContext,
+  type QuickDoubt, type QuickDraft, type QuickKind, type QuickTextContext, type TaxInput,
 } from '../../../core';
 import { normalizeSearch } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
@@ -32,6 +32,8 @@ export interface SheetRow extends GridRow {
   amounts?: readonly Minor[];
   /** El recibo de esta fila. */
   photo?: string;
+  /** Los impuestos de la fila del lote que se repite. */
+  taxes?: readonly TaxInput[];
 }
 
 /** Lo que se dice una vez para todas. */
@@ -85,6 +87,10 @@ export interface SheetResult {
   own: { date: boolean; account: boolean };
   /** Lista para guardar. */
   draft: CreateManyDraft | null;
+  /** Por qué el libro no la admite (código del núcleo): lo dice la vista previa o lo que volvió al guardar. */
+  refused?: string;
+  /** El impuesto por transferencia que se anotará con ella, aparte del papel. */
+  tax?: { amountMinor: Minor; rateBp: number };
 }
 
 const KINDS: ReadonlySet<string> = new Set(['income', 'expense', 'transfer']);
@@ -157,7 +163,7 @@ export function readRow(row: SheetRow, ctx: SheetContext): SheetResult {
       ? null
       : kind === 'transfer'
         ? { kind, fromAccountId: accountId, toAccountId: toId!, ...common }
-        : { kind, accountId, ...common, ...(Object.keys(values).length === 0 ? {} : { values }) };
+        : { kind, accountId, ...common, ...(Object.keys(values).length === 0 ? {} : { values }), ...(row.taxes === undefined ? {} : { taxes: row.taxes }) };
   return {
     id: row.id, state, issues: blank ? [] : issues, kind, minor, accountId, toId, date, description, values, draft,
     own: { date: date !== shared.date, account: accountId !== shared.accountId },
@@ -356,7 +362,8 @@ export function writeKind(row: SheetRow, kind: QuickKind, fields: readonly ListF
     if ((cells[f.id] ?? '') === '') continue;
     if (kind === 'transfer' || !fitsKind(f, kind) || fieldValue(narrow(f, kind), cells[f.id]!, ctx) === 'bad') delete cells[f.id];
   }
-  const { check: _, ...said } = row;
+  // Los impuestos eran de la otra clase.
+  const { check: _, taxes: __, ...said } = row;
   const check = row.check?.filter((k) => k !== COL_KIND) ?? [];
   return { ...said, cells, ...(check.length === 0 ? {} : { check }) };
 }

@@ -6,6 +6,7 @@ import { formatShortDate } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { AmountText, CategoryMark, IconButton, KindBadge, cx } from '../../../ui';
 import { COL_AMOUNT, COL_DESCRIPTION, resolveOption } from '../logic/grid';
+import { rowErrorText } from '../components/rowError';
 import { COL_KIND, cellOf, isBlank, readRow, type SheetResult, type SheetRow } from '../logic/sheet';
 import { ReceiptMark } from './ReceiptMark';
 import type { ManySheet } from './useManySheet';
@@ -14,6 +15,8 @@ import type { ManySheet } from './useManySheet';
 export function useRowNote(sheet: ManySheet, repeated: ReadonlyMap<string, string>): (row: SheetRow, result: SheetResult) => { text: string; bad: boolean } | null {
   const t = useT('capture');
   return (row, result) => {
+    // Lo que el libro no admite: es lo que hay que arreglar para que entre.
+    if (result.refused !== undefined) return { text: rowErrorText(result.refused), bad: true };
     const same = repeated.get(row.id);
     // La factura de la foto ya está en el libro: por eso la fila sigue vacía, y es lo primero que hay que saber.
     if (same !== undefined && row.photo !== undefined) return { text: same, bad: false };
@@ -25,7 +28,9 @@ export function useRowNote(sheet: ManySheet, repeated: ReadonlyMap<string, strin
     }
     if (same !== undefined) return { text: same, bad: false };
     if (row.check?.includes(COL_KIND) === true) return { text: t('many.checkKind'), bad: false };
-    return row.doubts?.includes('several_dates') === true ? { text: t('text.severalDates'), bad: false } : null;
+    if (row.doubts?.includes('several_dates') === true) return { text: t('text.severalDates'), bad: false };
+    const { tax } = result;
+    return tax === undefined ? null : { text: `${t('transferTax.line', { rate: (tax.rateBp / 100).toFixed(2) })}: ${sheet.money(tax.amountMinor)}`, bad: false };
   };
 }
 
@@ -154,7 +159,7 @@ export function Lines({ sheet, selection, repeated, photos, editing, editor, onO
         if (row.id === editing) return <li key={row.id} className="bt-line is-open">{editor(row, result, i + 1)}</li>;
         const marked = selection.has(row.id);
         return (
-          <li key={row.id} data-row={row.id} className={cx('bt-line', marked && 'is-marked', fresh.has(row.id) && 'is-fresh')} data-state={result.state}>
+          <li key={row.id} data-row={row.id} className={cx('bt-line', marked && 'is-marked', fresh.has(row.id) && 'is-fresh', sheet.hint?.rowId === row.id && 'is-hint')} data-state={result.state}>
             {ink ? (
               <div className="bt-line__open"><LineBody about={about} row={row} result={result} n={i + 1} photo={photoOf(row)} /></div>
             ) : (

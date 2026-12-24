@@ -1,15 +1,16 @@
 // De qué es lo que va: lo que entró, lo que se gastó y, aparte, lo que solo cambió de cuenta. Tocar una parte marca sus filas.
 import { useT } from '../../../i18n';
 import { AmountText, ButtonGroup, CategoryMark, KindBadge } from '../../../ui';
-import type { CountMode, Part } from '../logic/count';
+import type { PaperMode } from '../../../core';
+import type { Part } from '../logic/count';
 import type { ManySheet } from './useManySheet';
 
 export function Parts({ sheet, onMark, summed = true }: { sheet: ManySheet; onMark: (rowIds: readonly string[]) => void; /** Con el total de cada lado encima. */ summed?: boolean }) {
   const t = useT('capture');
-  const { parts, count, currency, category, accounts, data } = sheet;
+  const { parts, count, currency, category, accounts, mode } = sheet;
   const sides = (['in', 'out', 'moved'] as const).map((side) => ({ side, parts: parts.filter((p) => p.side === side) })).filter((s) => s.parts.length > 0);
   const total = { in: count.inMinor, out: -count.outMinor, moved: count.movedMinor };
-  const away = (side: 'in' | 'out' | 'moved') => data.mode !== 'all' && data.mode !== side;
+  const away = (side: 'in' | 'out' | 'moved') => mode !== 'net' && mode !== side;
   const nameOf = (p: Part) =>
     p.side === 'moved' ? t(p.minor > 0 ? 'many.movedFrom' : 'many.movedTo', { name: accounts.find((a) => a.id === p.toId)?.name ?? '' }) : (category?.options.find((o) => o.id === p.optionId)?.label ?? t('many.noCategory'));
   return (
@@ -38,15 +39,16 @@ export function Parts({ sheet, onMark, summed = true }: { sheet: ManySheet; onMa
           </ul>
         </section>
       ))}
-      {parts.length === 0 || (sheet.paper.minor === null && data.mode === 'all') ? null : (
+      {/* Con el lote guardado a medias, qué se compara ya está dicho. */}
+      {parts.length === 0 || sheet.completing || (sheet.paper.minor === null && mode === 'net') ? null : (
         <div className="bt-parts__mode">
           <span>{t('many.compare')}</span>
-          <ButtonGroup<CountMode>
+          <ButtonGroup<PaperMode>
             label={t('many.compare')}
-            value={data.mode}
+            value={mode}
             fullWidth
-            onChange={(mode) => sheet.set('mode', mode)}
-            options={[{ value: 'all', label: t('many.mode.all') }, { value: 'in', label: t('many.mode.in') }, { value: 'out', label: t('many.mode.out') }]}
+            onChange={(next) => sheet.set('mode', next)}
+            options={[{ value: 'net', label: t('many.mode.all') }, { value: 'in', label: t('many.mode.in') }, { value: 'out', label: t('many.mode.out') }]}
           />
         </div>
       )}

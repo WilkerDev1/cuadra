@@ -260,6 +260,7 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
                   picking={mark.picking}
                   repeated={repeated.get(row.id)}
                   fresh={fresh.has(row.id)}
+                  hinted={sheet.hint?.rowId === row.id}
                   photo={row.photo === undefined ? undefined : (photos.get(row.photo) ?? null)}
                 />
               );
@@ -320,15 +321,17 @@ interface LedgerRowProps {
   picking: boolean;
   repeated: string | undefined;
   fresh: boolean;
+  /** La pista señala esta fila. */
+  hinted: boolean;
   /** `undefined`: la fila no lleva foto. */
   photo: File | null | undefined;
 }
 
 const sameRow = (a: LedgerRowProps, b: LedgerRowProps): boolean =>
-  a.row === b.row && a.result === b.result && a.at === b.at && a.last === b.last && a.on === b.on && a.ghost === b.ghost && a.checked === b.checked && a.picking === b.picking && a.repeated === b.repeated && a.fresh === b.fresh && a.photo === b.photo &&
+  a.row === b.row && a.result === b.result && a.at === b.at && a.last === b.last && a.on === b.on && a.ghost === b.ghost && a.checked === b.checked && a.picking === b.picking && a.repeated === b.repeated && a.fresh === b.fresh && a.hinted === b.hinted && a.photo === b.photo &&
   a.shared.accountId === b.shared.accountId && a.shared.date === b.shared.date && a.shared.values === b.shared.values && a.columns.length === b.columns.length && a.columns.every((c, i) => c.key === b.columns[i]!.key && c.field === b.columns[i]!.field);
 
-const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, on, ghost, columns, shared: data, checked, picking, repeated, fresh, photo }: LedgerRowProps) {
+const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, on, ghost, columns, shared: data, checked, picking, repeated, fresh, hinted, photo }: LedgerRowProps) {
   // Lo que pasa al tocar o escribir se pide a `api` en ese momento: la fila puede llevar rato sin pintarse.
   const { sheet, t, noteOf, place, valueOf, rowMenu } = api;
   const { accounts, locale, currency, money } = sheet;
@@ -339,7 +342,7 @@ const LedgerRow = memo(function LedgerRow({ api, row, result, at, last: isLast, 
   const note = blank || (on && (photo === undefined || repeated === undefined)) ? null : noteOf(row, result);
   const named = result.description || t('grid.row', { n: at + 1 });
   return (
-    <tr data-row={row.id} data-state={result.state} className={cx(on && 'is-on', last && 'is-next', checked && 'is-marked', fresh && 'is-fresh')}>
+    <tr data-row={row.id} data-state={result.state} className={cx(on && 'is-on', last && 'is-next', checked && 'is-marked', fresh && 'is-fresh', hinted && 'is-hint')}>
       <th scope="row" className="bt-td-n">
         <span className="num">{at + 1}</span>
         {blank ? null : <RowMark checked={checked} picking={picking} onToggle={(range) => api.toggle(row.id, range)} name={named} />}

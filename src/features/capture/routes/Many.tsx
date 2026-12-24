@@ -40,5 +40,5 @@ export function Component() {
   if (fields.isError) return <LoadError error={fields.error} onRetry={() => void fields.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, defaults.data?.accountIds[0]]);
   if (accountId === null) return <NoAccounts />;
-  return <Many key={ws} drafts={drafts.found} accountId={accountId} kind={params.kind ?? 'expense'} incoming={incoming} onRead={clearInbox} onDraft={onDraft} />;
+  return <Many key={ws} drafts={drafts.found} accountId={accountId} kind={params.kind ?? 'expense'} incoming={incoming} onRead={clearInbox} onDraft={onDraft} flush={drafts.flush} />;
 }
