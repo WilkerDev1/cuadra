@@ -199,6 +199,8 @@ cuadra/
     │   ├── record/              # PÚBLICO: piezas de la ficha de un registro que usan varias features: Receipts (fotos
     │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras),
     │   │                        # ChangeLines (antes y después), relations
+    │   ├── proposals/           # PÚBLICO: lo que propone o hace otra IA (3.22): ProposalCard, Waiting, Ink, EditingStrip,
+    │   │                        # useProposed (rellenar un formulario con una propuesta)
     │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
@@ -269,9 +271,9 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
 | `ui/**` | `core/types`, `core/money`, `core/dates` (puros), `i18n/**`, `lucide-react`, `motion` | `core/services/**`, `core/index` (fachada), `app/**`, `features/**`, `data/**` |
-| `app/registry`, `app/data`, `app/state`, `app/moments`, `app/paper` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
+| `app/registry`, `app/data`, `app/state`, `app/moments`, `app/paper`, `app/proposals` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
 | `app/shell`, `app/router`, `app/App`, `app/boot` | todo lo de arriba + `data/index` | `features/<x>/**` salvo `features/*/index.ts` vía `collect.ts` |
-| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state`, `app/moments`, `app/paper` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
+| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state`, `app/moments`, `app/paper`, `app/proposals` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
 
 Reglas adicionales:
 
@@ -2583,6 +2585,7 @@ terminal ─────────────▶ cuadra ver ┴─ enlace loc
 - **Una clave por conexión.** Se enseña al conectar y después solo queda su huella (SHA-256). Quitarla la deja apuntada con su fecha: el programa recibe «se quitó» y no reintenta. La conexión recuerda si Cuadra la dejó puesta (`written`): solo entonces pide reabrir el programa y, al quitarla, toca su archivo. Si las líneas eran para pegar, cerrar sin copiarlas se pregunta y, mientras no haya llamado, «Dar líneas nuevas» cambia la clave. Va en `settings` con `scope_id = ''` y claves `sys.connections*`: es del aparato, no viaja en un respaldo ni la toca una restauración.
 - **«Qué salió»** guarda la herramienta, el espacio, cuántas filas o fichas, si no se pudo dar y cuándo, nunca lo que decía: las últimas 300 por conexión y el total de siempre. Los nombres que enseña son los títulos del catálogo.
 - **El permiso** es `read`, `propose` (de fábrica) o `record`, y puede ser distinto en cada espacio. Editar no se guarda: es una sesión con caducidad, y no sube un espacio que se dejó en leer ni uno que se dejó más bajo que los demás (si ninguno sube, `startEditing` se niega). La puerta solo ofrece las herramientas de escribir si el permiso no es de leer en algún espacio (3.22). Una llamada que escribe y pierde el permiso mientras contesta no se vuelve a correr.
+- **En la pantalla** el permiso se elige por lo que pasa (`features/connections/components/Can.tsx`): «Solo lee», «Propone y tú aceptas», «Anota lo nuevo» y «Cambia lo que hay». Este último es la sesión de editar: pide cuánto rato y la contraseña si la hay; desde «Solo lee» sube antes a proponer, que es a lo que vuelve. El tope («Te pregunta si pasa de») solo sale donde algo entra solo; sin poner, enseña el de `usualLimit`. Mientras dura, `EditingStrip` lo dice en todas las pantallas del aparato.
 - **Sin temporizadores ni pintado** en el camino de la respuesta: con la ventana minimizada el sistema los frena. Los tiempos los lleva la cáscara: 10 s para que la página diga que lo tiene (si no, está dormida) y 45 s para contestar.
 - **La app no escucha hasta que hace falta:** solo si alguna vez hubo una conexión, o al hacer la primera.
 
@@ -2628,6 +2631,9 @@ herramienta ─▶ plan (llamadas a servicios) ─▶ ensayo (compose) ─▶ de
 - **Montos que no se adivinan.** Otra moneda, más decimales que la del libro («1.000» no es uno), cero o negativo no entran ni se redondean.
 - **Editar** (`startEditing`): 30 minutos de entrada, solo en memoria, pide la contraseña si la hay y se acaba al bloquear, al prestar el aparato o al cerrar.
 - **Historial.** Una conexión no ve en `ver_historial` los permisos ni lo que hizo otra conexión (`seenByConnection`). La persona puede filtrar «Un asistente» por dónde llegó: dentro, programa conectado, terminal o teléfono.
+- **La tarjeta** (`app/proposals/ProposalCard.tsx`) solo recibe la propuesta: es la misma en Pendientes, en la hoja de cada conexión y donde venga después. Al enseñarse la vuelve a ensayar (`review`) y acepta con esa huella. «Cambió desde que se propuso» sale si cambió la cosa (`sameDeed`), no si solo se movió el saldo de la cuenta. `restore` devuelve a la espera una descartada: es el «Deshacer» de Descartar.
+- **Cambiar antes de aceptar** abre el formulario de siempre con `?propuesta=<id>` (`useProposed`): se guarda por el camino normal, a nombre de la persona, y la propuesta se descarta. En Anotar varios cada fila recuerda la suya (`proposal`, también en el borrador del aparato).
+- **Lo que hizo** (`entered`) sale de los apuntes de `agent_proposals` que entraron, con si ya se deshizo. Hasta dónde se miró, por conexión, es el ajuste `agent.seenAt` del espacio: lo posterior sale en Pendientes.
 - **Pendientes.** Lo que espera sale en `attention.list` como `proposal_waiting`, una línea por quien lo propuso; a cada conexión solo se le cuentan las suyas.
 
 ## 4. Invariantes y pruebas (tests-first)

@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { useAccounts, useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useProposed } from '../../../app/proposals/useProposed';
 import type { CaptureSheetDraft } from '../../../core';
 import { Many } from '../batch/Many';
 import { LoadError, Loading, NoAccounts } from '../components/States';
@@ -22,6 +23,7 @@ export function Component() {
   const drafts = useDrafts(ws);
   const keep = drafts?.keep;
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
+  const { pending, proposed } = useProposed();
   const [first] = useState(() => ({ old: true }));
   const onDraft = useCallback(
     (d: CaptureSheetDraft | undefined) => {
@@ -35,10 +37,10 @@ export function Component() {
     },
     [keep, first],
   );
-  if (accounts.isPending || fields.isPending || defaults.isPending || drafts === null) return <Loading />;
+  if (accounts.isPending || fields.isPending || defaults.isPending || drafts === null || pending) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   if (fields.isError) return <LoadError error={fields.error} onRetry={() => void fields.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, defaults.data?.accountIds[0]]);
   if (accountId === null) return <NoAccounts />;
-  return <Many key={ws} drafts={drafts.found} accountId={accountId} kind={params.kind ?? 'expense'} incoming={incoming} onRead={clearInbox} onDraft={onDraft} flush={drafts.flush} />;
+  return <Many key={ws} drafts={drafts.found} accountId={accountId} kind={params.kind ?? 'expense'} incoming={incoming} asked={proposed} onRead={clearInbox} onDraft={onDraft} flush={drafts.flush} />;
 }

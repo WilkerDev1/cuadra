@@ -79,6 +79,8 @@ export interface WorkspaceSettingsMap {
   'signals.minMinor': Minor;
   /** Pendientes pospuestos: clave del asunto (AttentionItem.key) y el día en que vuelve. */
   'attention.snoozed': Record<string, IsoDate>;
+  /** Hasta cuándo se miró lo que hizo cada conexión (`app`: el asistente de dentro). Lo que entró solo después sigue en Pendientes. */
+  'agent.seenAt': Record<string, Timestamp>;
   /** Este espacio no avisa ni suma en el icono de la app. */
   'attention.muted': boolean;
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
@@ -124,8 +126,11 @@ export interface CaptureSheetDraft {
   mode: PaperMode;
   /** Lo que se repite en todas, por campo. */
   values: Record<Id, string>;
-  /** `declined`: campos cuya propuesta se quitó en esa fila y no vuelve. */
-  rows: Array<{ cells: Record<string, string>; usual?: string[]; declined?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[] }>;
+  /**
+   * `declined`: campos cuya propuesta se quitó en esa fila y no vuelve. `proposal`: la propuesta de una IA de la que salió;
+   * al guardar la fila se quita.
+   */
+  rows: Array<{ cells: Record<string, string>; usual?: string[]; declined?: string[]; ask?: true; photo?: string; line?: number; paper?: string; taxes?: readonly TaxInput[]; proposal?: Id }>;
   /** El contenido de una foto vive en el aparato, fuera del libro; un texto pegado va aquí. */
   papers: Array<{ id: string; name: string; text?: string }>;
   /** El lote que ya se guardó a medias: lo que queda se le añade. */
@@ -209,6 +214,8 @@ const isAmounts = (v: unknown): v is Record<Id, Minor> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 200 && Object.values(v).every((n) => Money.isValidAmount(n));
 const isSnoozed = (v: unknown): v is Record<string, IsoDate> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= MAX_SNOOZED && Object.values(v).every(isIsoDate);
+const isSeen = (v: unknown): v is Record<string, Timestamp> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 200 && Object.values(v).every((at) => isTimestamp(at) && at !== null);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isDate = (v: unknown): v is Timestamp => isTimestamp(v) && v !== null;
 
@@ -308,6 +315,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   },
   'signals.minMinor': { fallback: 0, valid: (v): v is Minor => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 },
   'attention.snoozed': { fallback: {}, valid: isSnoozed },
+  'agent.seenAt': { fallback: {}, valid: isSeen },
   'attention.muted': { fallback: false, valid: isBool },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },

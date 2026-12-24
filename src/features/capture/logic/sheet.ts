@@ -36,6 +36,8 @@ export interface SheetRow extends GridRow {
   photo?: string;
   /** Los impuestos que dijo la persona, o los de la fila que se repite. Sin ellos, se proponen los de siempre. */
   taxes?: readonly TaxInput[];
+  /** La propuesta de una IA de la que salió. */
+  proposal?: Id;
 }
 
 /** Lo que se dice una vez para todas. */

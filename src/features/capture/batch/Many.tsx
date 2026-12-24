@@ -8,6 +8,7 @@ import { usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { readPdf } from '../../../app/data/pdf';
 import { usePhotoUrl, useWindowFiles } from '../../../app/record/Receipts';
+import type { Proposed } from '../../../app/proposals/useProposed';
 import { useSheet } from '../../../app/registry/sheet';
 import { SheetBar } from '../../../app/registry/SheetBar';
 import { useSpaceSetting } from '../../../app/settings';
@@ -25,6 +26,7 @@ import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from '../logic/grid';
 import type { Reading } from '../logic/quick';
 import { pdfLines } from '../logic/receipt';
 import { repeatName, repeatedRows } from '../logic/repeat';
+import { proposedRows } from '../logic/proposed';
 import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, usualFor, type SheetRow } from '../logic/sheet';
 import { isTable, pasteTable } from '../logic/table';
 import { DropZones } from './DropZones';
@@ -68,12 +70,14 @@ export interface ManyProps {
   kind: QuickKind;
   incoming: Reading | null;
   onRead: (r: Reading) => void;
+  /** Lo que propone una IA, para cambiarlo antes de anotarlo. */
+  asked?: Pick<Proposed, 'proposal' | 'things'> | null;
   onDraft: (d: CaptureSheetDraft | undefined) => void;
   /** Escribe ya el borrador. */
   flush: () => Promise<void>;
 }
 
-export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush }: ManyProps) {
+export function Many({ drafts, accountId, kind, incoming, onRead, asked = null, onDraft, flush }: ManyProps) {
   const t = useT('capture');
   const frame = useSheet();
   const width = useBreakpoint();
@@ -131,6 +135,14 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
     takeText(incoming);
     onRead(incoming);
   }, [incoming, sheet.ready, takeText, onRead]);
+  // Volver a abrir la misma no la repite: sus filas ya están.
+  useEffect(() => {
+    if (asked === null || !sheet.ready) return;
+    if (sheet.now().rows.some((r) => r.proposal === asked.proposal.id)) return;
+    const rows = proposedRows(asked, sheet.line, sheet.makeId);
+    sheet.add(rows);
+    setFresh(new Set(rows.map((r) => r.id)));
+  }, [asked, sheet.ready]);
   /** Una tabla entra en sus columnas; lo demás se lee renglón a renglón. `at`: la celda donde se pega. */
   const readPasted = (pasted: string, at: { row: string; columns: string[] } | null = null) => {
     const before = new Set(data.rows.map((r) => r.id));

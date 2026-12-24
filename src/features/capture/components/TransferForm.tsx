@@ -42,11 +42,13 @@ export interface TransferFormProps {
   original?: Transaction;
   /** Leído en «Nuevo» y resultó ser una transferencia. */
   reading?: Reading | null;
+  /** Ya quedó guardada, antes de cerrar. */
+  onSaved?: () => void;
 }
 
 type SegValue = 'income' | 'expense' | 'transfer';
 
-export function TransferForm({ initial, original, reading: delivered = null }: TransferFormProps) {
+export function TransferForm({ initial, original, reading: delivered = null, onSaved }: TransferFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const go = useGo();
@@ -184,6 +186,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
           ...(notes.trim() === '' ? {} : { notes: notes.trim() }),
         });
       }
+      onSaved?.();
       if (another) {
         // Se quedan las cuentas y la fecha; lo demás, en blanco para la siguiente.
         setBase({ ...initial, expr: '', description: '', notes: '', date });

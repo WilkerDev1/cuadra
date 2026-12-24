@@ -22,12 +22,11 @@ export default {
   'auditlog.filter.thing': 'A qué',
   'auditlog.filter.account': 'Cuenta',
   'auditlog.filter.who': 'Quién lo hizo',
-  'auditlog.who.assistant': 'Un asistente',
-  'auditlog.filter.via': 'Por dónde llegó',
-  'auditlog.via.assistant': 'Dentro de Cuadra',
-  'auditlog.via.mcp': 'Programa conectado',
-  'auditlog.via.cli': 'Terminal',
-  'auditlog.via.android': 'Teléfono',
+  'auditlog.who.assistant': 'Cualquier IA',
+  'auditlog.via.assistant': 'Asistente de Cuadra',
+  'auditlog.via.mcp': 'Desde su programa',
+  'auditlog.via.cli': 'Desde la terminal',
+  'auditlog.via.android': 'Desde el teléfono',
   'auditlog.filter.archived': '{name} (archivada)',
 
   // Qué se hizo (filtro)

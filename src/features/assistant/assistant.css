@@ -1,0 +1,12 @@
+/* Lo que propone y lo que hizo cada IA. Las tarjetas son de src/ui (Pencil); aquí, solo cómo se colocan. */
+.as-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-content: start; }
+/* En la hoja la tarjeta va sobre su fondo, un tono más clara */
+.as-head { display: flex; align-items: center; gap: var(--s-4); margin-block-end: var(--s-2); }
+.as-head__sum { flex: 1; min-inline-size: 0; container-type: inline-size; }
+.as-head p { margin: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.as-closed { display: block; inline-size: 100%; padding: 0; border: 0; border-radius: var(--shape-xl); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.as-closed > .ui-pencil { gap: 0; padding-block: var(--s-3); }
+.as-closed .ui-pencil__row { padding-block: var(--s-2); }
+.as-closed .ui-pencil__row:last-child::after { content: none; }
+.as-day { margin: var(--s-3) 0 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.as-tools { display: flex; justify-content: flex-end; }

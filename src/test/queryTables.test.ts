@@ -450,7 +450,7 @@ function casesFor(): Cases {
       issued: each((w) => [reportsDefs.issued(w.id)]),
     },
     auditDefs: { history: each((w) => auditDefs.history(w.id, {}, 50)) },
-    connectionDefs: { list: [connectionDefs.list()], outgoing: [connectionDefs.outgoing(connected)] },
+    connectionDefs: { outgoing: [connectionDefs.outgoing(connected)] },
   };
 }
 
