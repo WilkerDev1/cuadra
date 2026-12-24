@@ -1,0 +1,167 @@
+/* Buscar. El panel nace del botón: `CommandPalette` pone dónde (`--x`, `--y`, `--w`, `--h`) y de qué hueco (`--from`), y aquí
+   solo crece el recorte. La lupa del panel cae sobre la del botón: `.search__bar` y `searchPlace.ts` llevan los mismos números. */
+.search {
+  position: fixed; inset: var(--y) auto auto var(--x);
+  inline-size: var(--w); block-size: var(--h); max-inline-size: none; max-block-size: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; overscroll-behavior: contain;
+  border-radius: var(--shape-xl); background: var(--c-surface-container-low); color: var(--c-on-surface); box-shadow: var(--elev-4);
+  --out: var(--s-16);                       /* la sombra cae fuera: el recorte abierto llega más allá del borde */
+  clip-path: var(--from, inset(calc(-1 * var(--out)) round calc(var(--shape-xl) + var(--out))));
+  opacity: 0;
+  transition: clip-path var(--motion-spatial), opacity var(--motion-effects-fast), display var(--dur-spatial) allow-discrete, overlay var(--dur-spatial) allow-discrete;
+}
+.search[open] {
+  clip-path: inset(calc(-1 * var(--out)) round calc(var(--shape-xl) + var(--out))); opacity: 1;
+  @starting-style { clip-path: var(--from, inset(calc(-1 * var(--out)) round calc(var(--shape-xl) + var(--out)))); opacity: 0; }
+}
+/* En el teléfono la hoja es toda la pantalla y lo de dentro, lo que el teclado deja a la vista: mientras sube no asoma nada */
+.search[data-full] { inset: 0; inline-size: 100%; block-size: 100%; border-radius: 0; box-shadow: none; --out: 0px; }
+.search[data-full] .search__in { block-size: var(--h); margin-block-start: var(--y); }
+.search[data-full][open] { clip-path: inset(0 round 0px); }
+.search[data-gone] { transition: none; }
+.search::backdrop { background: var(--c-scrim); opacity: 0; overflow: hidden; overscroll-behavior: contain; transition: opacity var(--motion-effects), display var(--dur-spatial) allow-discrete, overlay var(--dur-spatial) allow-discrete; }
+.search[open]::backdrop { opacity: 1; @starting-style { opacity: 0; } }
+.search[data-gone]::backdrop { transition: none; }
+.search[data-full]::backdrop { background: none; }
+/* Sin mover nada: aparece puesto */
+@media (prefers-reduced-motion: reduce) { .search, .search[open] { clip-path: none; @starting-style { clip-path: none; } } }
+
+.search__in { container: search / inline-size; display: flex; flex-direction: column; block-size: 100%; }
+
+/* ───────────── El campo ───────────── */
+.search__bar { flex: none; display: flex; align-items: center; min-block-size: 4rem; padding-inline: var(--s-4) var(--s-2); }
+.search[data-full] .search__bar { padding-block-start: env(safe-area-inset-top); }
+.search__bar:has(> .ui-iconbtn:first-child) { padding-inline-start: var(--s-1); }
+.search__lens { flex: none; inline-size: var(--icon-nav); block-size: var(--icon-nav); color: var(--c-on-surface-variant); }
+.search__input {
+  flex: 1; min-inline-size: 0; min-block-size: var(--touch); padding-inline: var(--s-3);
+  border: 0; background: transparent; color: var(--c-on-surface); caret-color: var(--c-primary);
+  font: var(--type-title-lg); font-weight: var(--w-medium); text-overflow: ellipsis;
+}
+.search__bar > .ui-iconbtn:first-child + .search__input { padding-inline-start: var(--s-1); }
+.search__input:focus-visible { outline: none; }
+.search__input::placeholder { color: var(--c-on-surface-variant); font-weight: var(--w-regular); opacity: 1; }
+.search__esc { flex: none; min-inline-size: var(--touch); min-block-size: 2.5rem; margin-inline-start: var(--s-1); padding-inline: var(--s-2); border-radius: var(--shape-md); color: var(--c-on-surface-variant); }
+.search kbd { font: var(--type-label-md); color: var(--c-on-surface-variant); }
+
+/* ───────────── Lo que se entendió y qué clases hay ───────────── */
+/* Al pie: aparecer o irse no mueve la lista, y en el teléfono queda junto al pulgar, encima del teclado */
+.search__kinds { flex: none; display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; padding: var(--s-2) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); scroll-padding-inline: var(--s-4); }
+.search__kinds::-webkit-scrollbar { display: none; }
+.search__kinds .ui-chip--choice { background-color: var(--c-surface-container-highest); }
+
+/* ───────────── La lista ───────────── */
+.search__body { flex: 1; min-block-size: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.search__list { min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom)); scroll-padding-block: var(--s-10); --above: 0rem; --below: 0rem; mask-image: linear-gradient(to bottom, transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
+.search__list[data-above] { --above: var(--s-4); }
+.search__list[data-below] { --below: var(--s-10); }
+.search__block > h2, .search__related > h3 { margin: 0; padding: var(--s-4) var(--s-4) var(--s-2); font: var(--type-label-lg-em); color: var(--c-on-surface-variant); }
+.search [role="listbox"] > .search__block:first-child > h2 { padding-block-start: var(--s-1); }
+.search__block + .search__block:not(:has(> h2)) { margin-block-start: var(--s-4); }
+.search__icon { display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; color: var(--c-on-surface-variant); }
+.search__icon svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+
+.search__opt { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* Donde está Enter: un tono y las esquinas, no el verde de lo elegido. `--state` no se hereda: va en lo que se pinta */
+.search__opt :is(.ui-row, .search__more, .search__tile, .search__face) {
+  background-image: linear-gradient(color-mix(in srgb, currentColor var(--state, 0%), transparent) 0 0);
+  transition: --state var(--motion-effects-fast), border-radius var(--motion-spatial-fast);
+}
+.search__opt--row { transition: border-radius var(--motion-spatial-fast); }
+.search__opt--row[aria-selected="true"] { --seg-t: var(--seg-outer); --seg-b: var(--seg-outer); }
+@media (hover: hover) { .search__opt:hover :is(.ui-row, .search__more, .search__tile, .search__face) { --state: var(--state-hover); } }
+.search__opt:is([aria-selected="true"], :active) :is(.ui-row, .search__more, .search__tile, .search__face) { --state: var(--state-press); }
+.search__more { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-block-size: var(--touch); padding-inline: var(--s-4); border-radius: inherit; font: var(--type-title-sm); color: var(--c-primary); }
+.search__more svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+/* Lo que coincide, subrayado con el resaltador */
+.search mark { color: inherit; background: linear-gradient(var(--c-highlight) 0 0) 0 100% / 100% 0.2em no-repeat; padding-block-end: 0.04em; }
+.search__nothing { margin: 0; padding: var(--s-4) var(--s-4) var(--s-5); font: var(--type-title-lg); overflow-wrap: anywhere; }
+.search__list > .ui-banner { margin-block-end: var(--s-4); }
+
+/* ───────────── Sin escribir ───────────── */
+.search__tiles { display: grid; gap: var(--s-2); }
+@container search (16rem <= inline-size < 36rem) { .search__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container search (inline-size >= 36rem) { .search__body:not(.search__body--start) .search__tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } .search__body:not(.search__body--start) .search__opt--tile { grid-column: span 2; } }
+.search__opt--tile { display: grid; border-radius: var(--shape-xl); }
+.search__tile {
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; align-content: start; min-inline-size: 0; min-block-size: 8rem; padding: var(--s-4);
+  border-radius: inherit; background-color: var(--tint-soft); color: var(--c-on-surface);
+}
+.search__tile-name { margin-block-start: var(--s-2); font: var(--type-title-md); overflow-wrap: anywhere; }
+.search__tile-about { font: var(--type-body-sm); }
+.search__tile > .ui-amount { grid-row: -2; margin-block-start: var(--s-1); justify-self: end; font: var(--type-title-md-em); }
+/* Sobre su propia tinta, el distintivo va en el tono fuerte */
+:is(.search__tile, .search__best, .search__card) > .ui-person, :is(.search__tile, .search__best-open) > .ui-person { --mark-bg: var(--mark) !important; color: var(--c-on-primary); }
+.search__opt--tile[aria-selected="true"] > .search__tile, .search__opt--tile:active > .search__tile { border-radius: var(--shape-lg); }
+.search__opt--tile[aria-selected="true"] { outline: 3px solid var(--c-focus); outline-offset: 2px; border-radius: var(--shape-lg); }
+
+.search__faces { display: flex; gap: var(--s-1); overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--s-4)); padding-inline: var(--s-3); }
+.search__faces::-webkit-scrollbar { display: none; }
+.search__opt--face { flex: none; inline-size: 5rem; border-radius: var(--shape-lg); }
+.search__face { display: grid; justify-items: center; gap: var(--s-1); padding-block: var(--s-1); border-radius: inherit; text-align: center; font: var(--type-label-md); }
+.search__face-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-inline-size: 100%; overflow: hidden; overflow-wrap: break-word; }
+.search__face > .ui-tint { --size: 3.5rem !important; }
+
+/* ───────────── La pieza de una cosa ───────────── */
+.search__best { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); margin-block-end: var(--s-2); padding: var(--s-4); border-radius: var(--shape-xl); background-color: var(--tint-soft); }
+.search__best-open { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--s-3); }
+.search__best-open > .ui-amount { grid-column: 1 / -1; margin-block-start: var(--s-2); }
+.search__best { --state: 0%; background-image: linear-gradient(color-mix(in srgb, currentColor var(--state), transparent) 0 0); transition: --state var(--motion-effects-fast); }
+.search__best:has(> [aria-selected="true"]) { --state: var(--state-hover); }
+/* La segunda línea, en una: dos solo si con la letra grande no queda sitio */
+@container search (inline-size >= 20rem) { .search__opt--row .ui-row__meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+.search__card-text { display: grid; justify-items: start; min-inline-size: 0; }
+.search__card-name { font: var(--type-title-lg); overflow-wrap: anywhere; }
+.search__card-about { font: var(--type-body-md); }
+.search__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.search__best .search__do > .ui-btn { flex: 1 1 auto; }
+/* Sobre una tinta, el botón callado va de su mismo color, como en `Banner` */
+:is(.search__best, .search__card:not(.search__card--plain)) .ui-btn--secondary { background-color: color-mix(in srgb, currentColor 14%, transparent); color: inherit; }
+
+/* Letra muy grande en una pantalla estrecha: una cosa debajo de otra y sin cortar nada */
+@container search (inline-size < 16rem) {
+  .search__best { padding: var(--s-3); }
+  .search__best-open { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
+  .search__best .ui-amount { font: var(--type-title-lg-em); }
+  .search__best .search__do > .ui-btn { max-inline-size: 100%; padding-inline: var(--s-3); }
+  .search__opt--row .ui-row__two { display: block; overflow: visible; }
+  .search__block > h2 { padding-inline: var(--s-3); }
+}
+
+/* ───────────── En ancho: la lista y, al lado, lo marcado ───────────── */
+.search__body--two { grid-template-columns: minmax(0, 1fr) 24rem; }
+.search__side { min-block-size: 0; padding: 0 var(--s-4) var(--s-4) 0; }
+.search__card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-4); block-size: 100%; overflow: auto; overscroll-behavior: contain; padding: var(--s-6); border-radius: var(--shape-xl); background-color: var(--tint-soft); transition: background-color var(--motion-effects); }
+.search__card--plain { background-color: var(--card); }
+.search__card > * { flex: none; }
+.search__card-more { flex: 1 0 auto !important; inline-size: 100%; }
+.search__card-count { font: var(--type-display-sm); }
+.search__card > .search__icon { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg); background-color: var(--c-surface-container-highest); }
+.search__card > .ui-space { --size: 3.5rem; }
+.search__card > kbd { padding: var(--s-1) var(--s-3); border-radius: var(--shape-sm); background-color: var(--c-surface-container-highest); font: var(--type-title-md); }
+.search__card > * { animation: ui-fade-in var(--motion-effects) both; }
+.search__card .search__card-name { font: var(--type-headline-sm-em); text-wrap: balance; }
+.search__card > .ui-kind--mark { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg-inc); }
+.search__card > .ui-kind--mark svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+.search__related > h3 { padding-inline: 0; }
+.search__card--plain .ui-row { background-color: var(--c-surface-container-high); }
+@container search (inline-size >= 48rem) { .search__body:not(.search__body--start) .search__list:not(:has(> .search__nothing)) .search__tile { min-block-size: 10rem; } }
+.search__body--start [role="listbox"] { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: var(--s-4); align-items: start; }
+.search__body--start [data-block="next"] { grid-column: 1 / -1; }
+.search__body--start .search__block + .search__block { margin-block-start: 0; }
+.search__body--start .search__block > h2 { padding-block-start: var(--s-1); }
+.search__body--start .search__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* La última llena su fila: sin huecos a medias */
+@container search (inline-size < 36rem) { .search__opt--tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.search__body--start .search__opt--tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@container search (inline-size >= 36rem) {
+  .search__body:not(.search__body--start) .search__opt--tile:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+  .search__body:not(.search__body--start) .search__opt--tile:last-child:nth-child(3n + 2) { grid-column: span 4; }
+}
+
+@media (forced-colors: active) {
+  .search { border: 1px solid CanvasText; }
+  .search__opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .search__tile, .search__best, .search__card { border: 1px solid CanvasText; }
+  .search mark { background: Mark; color: MarkText; }
+}

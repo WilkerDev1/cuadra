@@ -1,4 +1,4 @@
-/* Shell: marco, navegación, cambio de espacio, búsqueda, inspector y pantallas de arranque. Solo tokens.
+/* Shell: marco, navegación, cambio de espacio, inspector y pantallas de arranque. Solo tokens.
    Cortes con container queries sobre `page` (body): compacta < 600, media 600–1023, expandida 1024–1279, amplia ≥ 1280. */
 
 /* ───────────────────────────── Marco ───────────────────────────── */
@@ -70,7 +70,7 @@
 .lock-layer::backdrop { background: var(--page); }
 .lock-layer__main { min-block-size: 100%; }
 
-:is(.navbar, .rail, .sections) ul, .palette ul { list-style: none; margin: 0; padding: 0; }
+:is(.navbar, .rail, .sections) ul { list-style: none; margin: 0; padding: 0; }
 
 /* ───────────────────────── Destino (riel y barra) ───────────────────────── */
 .navitem {
@@ -250,9 +250,11 @@
   .rail .ws-trigger > :not(.ui-space), .rail .navitem kbd { display: none; }
   .rail__nav { flex: 1 1 auto; min-block-size: 0; inline-size: 100%; overflow-y: auto; scrollbar-width: none; padding-block: var(--s-1); }
   .rail__nav ul { display: flex; flex-direction: column; min-block-size: 100%; }
-  /* Ajustes va al pie, junto a buscar y bloquear */
+  /* Ajustes va al pie, junto a bloquear */
   .rail__nav li[data-destination="settings"] { margin-block-start: auto; }
   .rail__foot { inline-size: 100%; }
+  /* Buscar parece lo que es: un campo. De aquí sale el panel (`search.css`) */
+  .rail__search .navitem__pill { background-color: var(--c-surface-container-highest); }
 }
 @container page (37.5rem <= width < 64rem) {
   /* Si caben, los botones van en la fila de las pestañas; si no, debajo y al mismo borde */
@@ -287,6 +289,8 @@
   [data-rail="open"] .navitem[aria-current] { color: var(--c-on-secondary-container); }
   [data-rail="open"] .navitem:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
   [data-rail="open"] .navitem:focus-visible .navitem__pill { outline: none; }
+  [data-rail="open"] .rail__search { background-color: var(--c-surface-container-highest); }
+  [data-rail="open"] .rail__search .navitem__pill { background-color: transparent; }
   [data-rail="open"] .rail .navitem kbd { display: inline; margin-inline-start: auto; font: var(--type-label-md); }
 
   /* Los botones de la pantalla, en la fila de las pestañas: son ellas las que se desplazan si no caben */
@@ -342,39 +346,6 @@
 .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both, sheet-step var(--motion-spatial) both; }
 @keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
 @media (prefers-reduced-motion: reduce) { @keyframes sheet-step { from { opacity: 0; } } }
-
-/* ───────────────────────── Búsqueda ───────────────────────── */
-.palette {
-  inline-size: min(40rem, calc(100vw - 2 * var(--gutter))); max-block-size: min(36rem, 80dvh);
-  margin: 10dvh auto auto; padding: 0; border: 0; overflow: hidden;
-  border-radius: var(--shape-xl); background: var(--c-surface-container-high); color: var(--c-on-surface); box-shadow: var(--elev-3);
-  opacity: 0;
-  transition-property: opacity, translate, display, overlay;
-  transition-duration: var(--dur-effects); transition-timing-function: var(--ease-effects);
-  transition-behavior: allow-discrete;
-}
-.palette[open] { display: flex; flex-direction: column; opacity: 1; @starting-style { opacity: 0; } }
-@media (prefers-reduced-motion: no-preference) {
-  .palette[open] { translate: 0 0; transition-duration: var(--dur-effects), var(--dur-spatial), var(--dur-spatial), var(--dur-spatial); transition-timing-function: var(--ease-effects), var(--ease-spatial), linear, linear; @starting-style { translate: 0 calc(var(--s-6) * -1); } }
-}
-.palette::backdrop { background: var(--c-scrim); }
-@media (width < 600px) { .palette { inline-size: 100%; max-inline-size: none; max-block-size: 100dvh; block-size: 100dvh; margin: 0; border-radius: 0; } }
-.palette__bar { flex: none; display: flex; align-items: center; gap: var(--s-3); padding-inline: var(--s-5) var(--s-3); min-block-size: 4.5rem; color: var(--c-on-surface-variant); }
-.palette__input { flex: 1; min-inline-size: 0; min-block-size: var(--touch); border: 0; background: transparent; color: var(--c-on-surface); font: var(--type-title-lg); font-weight: var(--w-regular); }
-.palette__input:focus-visible { outline: none; }
-.palette__input::placeholder { color: var(--c-on-surface-variant); opacity: 1; }
-.palette__results { flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); overscroll-behavior: contain; }
-.palette__heading { padding: var(--s-3) var(--s-4) var(--s-1); font: var(--type-label-lg-em); color: var(--c-on-surface-variant); }
-.palette__option { display: flex; align-items: center; gap: var(--s-4); min-block-size: var(--touch); padding-inline: var(--s-4); border-radius: var(--shape-lg); cursor: pointer; font: var(--type-body-lg); }
-.palette__option.is-active { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
-.palette__option.is-active .ui-space { background: var(--card); }
-.palette__icon { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
-.palette__icon--in { color: var(--c-in); }
-.palette__icon--out { color: var(--c-out); }
-.palette__icon--neutral { color: var(--c-transfer); }
-.palette__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette__hint { flex: none; font: var(--type-label-lg); font-variant-numeric: var(--num); color: var(--c-on-surface-variant); }
-.palette__empty { padding: var(--s-6) var(--s-4); font: var(--type-title-md); color: var(--c-on-surface-variant); }
 
 /* ───────────────────────── Atajos ───────────────────────── */
 .shortcut-list { display: grid; }

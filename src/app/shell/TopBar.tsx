@@ -14,7 +14,7 @@ export function TopBar({ wsId, actions }: { wsId?: string; actions?: (slot: HTML
       <WorkspaceSwitcher presentation="sheet" {...(wsId === undefined ? {} : { wsId })} />
       {actions === undefined ? null : <div ref={actions} className="topbar__actions" />}
       <PeekButton variant="bar" />
-      <IconButton label={t('common.nav.search')} icon={Search} onClick={() => open('palette')} />
+      <IconButton data-search="" label={t('common.nav.search')} icon={Search} onClick={() => open('palette')} />
     </header>
   );
 }
