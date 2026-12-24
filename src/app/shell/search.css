@@ -156,6 +156,7 @@
 .search__body--start .search__opt--tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 @container search (inline-size >= 36rem) {
   .search__body:not(.search__body--start) .search__opt--tile:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+  .search__body:not(.search__body--start) .search__tiles:has(> :last-child:nth-child(4)) > .search__opt--tile { grid-column: span 3; }
   .search__body:not(.search__body--start) .search__opt--tile:last-child:nth-child(3n + 2) { grid-column: span 4; }
 }
 

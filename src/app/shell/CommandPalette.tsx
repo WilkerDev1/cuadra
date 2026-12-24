@@ -298,7 +298,7 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
       key={entry.id}
       id={optionId(entry.id)}
       role="option"
-      aria-selected={entry === marked}
+      aria-selected={entry.id === marked?.id}
       className={cx('search__opt', className)}
       onClick={() => act(entry)}
       onPointerEnter={(e) => {
