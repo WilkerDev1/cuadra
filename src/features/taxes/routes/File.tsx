@@ -17,7 +17,14 @@ import { firstOf, isEmpty, markStart, skipsMonth } from '../model';
 import { useTaxWords } from '../words';
 import '../taxes.css';
 
+/** Otra obligación u otro periodo es otra hoja: lo escrito en la anterior no pasa a esta. */
 export function Component() {
+  const { key = '' } = useParams();
+  const [search] = useSearchParams();
+  return <Of key={`${key}?${search.toString()}`} />;
+}
+
+function Of() {
   const t = useT();
   const { key = '' } = useParams();
   const [search] = useSearchParams();

@@ -76,7 +76,7 @@ function Profile({ p, save, closedThrough }: { p: StoredFiscalProfile; save: Sav
   );
   // Cinco respuestas largas no caben en una fila del teléfono: van en su lista.
   const long = (k: ProfileQuestion, title: string, name: string, values: readonly string[]) => (
-    <ControlRow title={t(title)} className="tx-pick">
+    <ControlRow title={t(title)} className="tx-long">
       <Select aria-label={t(title)} options={options(name, values)} value={unsure(k) ? 'unknown' : p[k] == null ? '' : String(p[k])} onChange={(v) => void save({ [k]: v } as FiscalProfileInput)} />
     </ControlRow>
   );
@@ -129,7 +129,7 @@ function Profile({ p, save, closedThrough }: { p: StoredFiscalProfile; save: Sav
             onChange={(v) => void save({ since: v === '' ? null : v })}
           />
         </Field>
-        {rst ? null : <Credit p={p} save={save} lock={lock} />}
+        {rst ? null : <Credit p={p} save={save} locked={'lock' in lock} />}
       </FieldGroup>
       {'lock' in lock ? <Button variant="secondary" className="tx-closings" onClick={() => go(resolveTo('workspace', 'cierres', ws))}>{t('taxes.voucher.closings')}</Button> : null}
     </>
@@ -137,7 +137,7 @@ function Profile({ p, save, closedThrough }: { p: StoredFiscalProfile; save: Sav
 }
 
 /** El saldo a favor del ITBIS que ya traía. */
-function Credit({ p, save, lock }: { p: StoredFiscalProfile; save: Save; lock: { lock?: string } }) {
+function Credit({ p, save, locked }: { p: StoredFiscalProfile; save: Save; locked: boolean }) {
   const t = useT();
   const kept = p.openingCreditMinor ?? null;
   const [draft, setDraft] = useState<{ minor: Minor | null; ok: boolean }>({ minor: kept, ok: true });
@@ -146,9 +146,9 @@ function Credit({ p, save, lock }: { p: StoredFiscalProfile; save: Save; lock: {
     if (!writing.current) setDraft({ minor: kept, ok: true });
   }, [kept]);
   return (
-    <Field label={t('taxes.profile.credit')} half="wide" {...lock} {...(draft.ok ? {} : { error: t('taxes.file.bad.credit') })}>
+    <Field label={t('taxes.profile.credit')} half="wide" {...(locked ? { lock: t('taxes.settings.sinceClosed.credit') } : {})} {...(draft.ok ? {} : { error: t('taxes.file.bad.credit') })}>
       <MoneyInput
-        value={draft.minor}
+        value={draft.minor ?? (locked ? 0 : null)}
         onChange={(minor, ok) => { writing.current = true; setDraft({ minor, ok }); }}
         onBlur={() => {
           writing.current = false;
