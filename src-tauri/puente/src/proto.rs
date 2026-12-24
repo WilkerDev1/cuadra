@@ -10,8 +10,12 @@ pub const VERSION: u32 = 1;
 pub const MAX_REQUEST: u64 = 64 * 1024;
 pub const MAX_ANSWER: u64 = 4 * 1024 * 1024;
 
-// Con qué termina el comando. La tabla entera está en gateway.ts (`EXIT`); aquí, los que pone el puente.
+// Con qué termina el comando. La tabla entera está en gateway.ts (`EXIT`); aquí, los que pone o mira el puente.
 pub const DONE: u8 = 0;
+/// Quedó en propuesta: NO está anotado.
+pub const PROPOSED: u8 = 6;
+/// Cambió desde el ensayo: no se guardó nada.
+pub const CHANGED: u8 = 8;
 pub const FAILED: u8 = 1;
 pub const MISSPELT: u8 = 2;
 pub const CLOSED: u8 = 3;
@@ -25,6 +29,13 @@ pub enum Face {
     Cli,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Rehearse,
+    Do,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Ask {
@@ -33,6 +44,12 @@ pub enum Ask {
     Call {
         tool: String,
         input: Value,
+        /// Sin decirlo, la app hace lo que se pida por el protocolo y solo consulta por la terminal.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mode: Option<Mode>,
+        /// El `visto` de un ensayo: si ya no sale lo mismo, no se guarda.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seen: Option<String>,
     },
     Open {
         screen: String,

@@ -237,6 +237,31 @@ fn what_the_app_says_arrives_the_same_by_both_faces() {
 }
 
 #[test]
+fn writing_says_what_it_means_and_what_was_left_waiting() {
+    let mut app = App::closed("escribir");
+    let said = r#"{"estado":"Quedó en propuesta y NO está anotado.","porque":"esta conexión solo propone"}"#;
+    app.open(json!({ "code": 6, "text": said }));
+    let out = app.terminal(&["hacer", "algo", "--datos", r#"{"n":1}"#, "--visto", "v1"]);
+    assert_eq!(out.status.code(), Some(6));
+    assert!(text(&out.stdout).contains("NO está anotado"));
+    assert_eq!(
+        app.last()["ask"],
+        json!({ "do": "call", "tool": "algo", "input": { "n": 1 }, "mode": "do", "seen": "v1" })
+    );
+    app.terminal(&["ensayar", "algo"]);
+    assert_eq!(
+        app.last()["ask"],
+        json!({ "do": "call", "tool": "algo", "input": {}, "mode": "rehearse" })
+    );
+    // Por el protocolo, lo que quedó en propuesta no es un fallo: lo dice el texto.
+    let mut mcp = app.mcp();
+    mcp.hello();
+    let result = mcp.ask("tools/call", json!({ "name": "algo", "arguments": {} }));
+    assert!(!result["isError"].as_bool().unwrap_or(false));
+    assert_eq!(result["content"][0]["text"], said);
+}
+
+#[test]
 fn closed_it_still_says_what_it_can_do_and_how_to_open_it() {
     let app = App::closed("cerrada");
     let out = app.terminal(&["estado", "--json"]);
@@ -464,10 +489,14 @@ fn every_command_has_help_that_fits_and_says_how_to_go_on() {
         None,
         Some("estado"),
         Some("ver"),
+        Some("ensayar"),
+        Some("hacer"),
         Some("abrir"),
         Some("mcp"),
         Some("ayuda"),
         Some("buscar_movimientos"),
+        Some("anotar_movimientos"),
+        Some("deudas_y_cobros"),
     ] {
         let args: Vec<&str> = std::iter::once("ayuda").chain(about).collect();
         let out = app.terminal(&args);
