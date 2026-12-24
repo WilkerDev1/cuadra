@@ -85,7 +85,7 @@
 .ppl-road__name:focus-visible::after { outline: 3px solid var(--c-focus); }
 .ppl-road__sum { display: grid; justify-items: end; font: var(--type-title-md); }
 .ppl-road__sum small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
-.ppl-road__row > .ui-btn { position: relative; z-index: 1; grid-area: 3 / 3 / 5 / 4; }
+.ppl-road__row > .ui-btn { position: relative; z-index: 1; grid-area: 3 / 3 / 5 / 4; justify-self: end; min-inline-size: 6.5rem; }
 .ppl-road__track { position: relative; display: block; grid-column: 1 / -1; block-size: 2.25rem; margin-inline-end: 0.75rem; }
 /* Hoy cruza todas. */
 .ppl-road__track::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: var(--today); border-inline-start: 2px solid var(--c-on-surface); translate: -50% 0; }

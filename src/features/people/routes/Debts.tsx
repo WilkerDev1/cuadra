@@ -76,6 +76,8 @@ export function Component() {
   const sides = SIDES.filter((s) => sums[s].pendingMinor > 0);
   const anyPlan = sums.plans.length > 0;
   const open = real.filter((d) => debtStanding(d) === 'overdue' || debtStanding(d) === 'pending');
+  // Con pocas y sin cuotas, cada una en grande con su botón: «lo que toca» sería la misma pieza al lado.
+  const pieces = !anyPlan && loose.length > 0 && loose.length <= FEW;
   const row = (d: DebtStatus, place?: ListItemProps['place']) => <DebtRow key={d.id} d={d} selected={opened === d.id} {...(place === undefined ? {} : { place })} />;
   const partsOf = (s: DebtSide): SumPart[] => {
     const parts = [
@@ -132,13 +134,13 @@ export function Component() {
             <EmptyState kind="clear" message={t('debts.clear')} />
           )}
           {plans.length === 0 ? null : <Road plans={plans} preview={more.preview} opened={opened}>{(bar) => <PayMore state={more} among={plans} bar={bar} />}</Road>}
-          {!anyPlan && loose.length > 0 && loose.length <= FEW ? <Pieces label={t('debts.title')}>{loose.map((d) => <DebtPiece key={d.id} d={d} />)}</Pieces> : SIDES.map(looseOf)}
+          {pieces ? <Pieces label={t('debts.title')}>{loose.map((d) => <DebtPiece key={d.id} d={d} />)}</Pieces> : SIDES.map(looseOf)}
           {clear.length === 0 ? null : <Fold title={t('debts.zero')} count={clear.length}><LongList items={clear} keyOf={(d) => d.id} label={t('debts.zero')} estimate={76}>{row}</LongList></Fold>}
           {closed.length === 0 ? null : <Fold title={t('debts.group.closed')} count={closed.length}><LongList items={closed} keyOf={(d) => d.id} label={t('debts.group.closed')} estimate={76}>{row}</LongList></Fold>}
           {side !== null || view !== null ? null : !anyPlan ? <StartPlans /> : open.length <= FEW ? <StartDebts more /> : null}
         </div>
       )}
-      {table || live.length === 0 ? null : <DebtRest plans={plans} loose={loose} />}
+      {table || pieces || live.length === 0 ? null : <DebtRest plans={plans} loose={loose} />}
     </div>
   );
 }
