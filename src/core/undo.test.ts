@@ -66,6 +66,29 @@ describe('deshacer un grupo', () => {
     expect((await k.cuadra.audit.list(k.ws, { group: done.group })).items.every((e) => e.reverted === 'all')).toBe(true);
   });
 
+  /** Lo que ya había puesto y cobrado va en el trato, no en movimientos: al quitarlo no queda nada que dar por perdido. */
+  it.each<[string, number]>([['antes de mi mano', 2], ['con mi mano ya cobrada', 5]])('un san que ya iba andando, %s: se quita entero, y abrirlo lo devuelve como estaba', async (_name, priorRounds) => {
+    const before = await money(k);
+    const done = await save((c) => c.sans.create({ workspaceId: k.ws, name: 'San viejo', quotaMinor: 1_000, numbers: 8, mine: [3], freq: 'week', startDate: '2026-05-05', priorRounds, accountId: k.acc['caja']! }));
+    const id = done.value.value.id;
+    const was = noStamps(await k.cuadra.sans.get(id));
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await money(k)).toEqual(before);
+    expect(await k.cuadra.sans.list(k.ws)).toEqual([]);
+    await clean();
+    k.clock.advance(60_000);
+    const opened = await save((c) => c.sans.reopen(id));
+    expect(noStamps(await k.cuadra.sans.get(id))).toEqual(was);
+    await clean();
+    // Y deshacer el abrirlo lo vuelve a dejar quitado, sin inventar ningún gasto.
+    k.clock.advance(60_000);
+    expect((await undo(opened.group)).status).toBe('undone');
+    expect(await money(k)).toEqual(before);
+    expect(await k.cuadra.sans.list(k.ws)).toEqual([]);
+    await clean();
+  });
+
   /** Lo que ya estaba y se cambia. `state`: lo que tiene que volver. */
   const CHANGES: Record<string, { op: (c: ComposedCuadra, id: Id) => Promise<unknown>; state?: (id: Id) => Promise<unknown> }> = {
     'corregir un gasto con ITBIS': {

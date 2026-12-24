@@ -6,6 +6,7 @@
 // - Cada cuota y cada mano son fechas de un fijo: salen en la agenda, en los pendientes y en la proyección sin más.
 // - El trato (cuota, números, fechas) no cambia. Si cambia de verdad, se cierra este y se empieza otro.
 import { DomainError } from '../errors';
+import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { invalidSanField, sanBoard, sanOpening, sanPot, sanRule, sanShare, sanState, sanTurns, type SanBoard, type SanState, type SanTerms, type SanTurn } from '../san';
@@ -83,8 +84,12 @@ export interface SansService {
   receive(id: Id, opts?: { accountId?: Id; date?: IsoDate }): Promise<Mutation<SanView>>;
   /** Deshace un poner o un cobrar: anula la transferencia y su fecha vuelve a estar pendiente. Anular el movimiento a mano no la reabre. */
   undoMove(id: Id, transactionId: Id): Promise<Mutation<SanView>>;
-  /** Con dinero pendiente exige `writeOff`: se da por perdido (o por perdonado) y entonces sí es un gasto o un ingreso. */
-  close(id: Id, opts?: { writeOff?: boolean }): Promise<Mutation<SanView>>;
+  /**
+   * Con dinero pendiente exige `writeOff`: se da por perdido (o por perdonado) y entonces sí es un gasto o un ingreso.
+   * `undoCreate`: es la vuelta atrás de crearlo; si aquí no quedó nada puesto ni cobrado, lo de antes no se da por
+   * perdido, se anula su saldo de partida. Abrirlo lo devuelve.
+   */
+  close(id: Id, opts?: { writeOff?: boolean; undoCreate?: boolean }): Promise<Mutation<SanView>>;
   reopen(id: Id): Promise<Mutation<SanView>>;
 }
 
@@ -403,10 +408,16 @@ export function createSansService(deps: CoreDeps): SansService {
         const { state } = await viewOf(ctx.tx, id);
         const position = state === null ? 0 : state.owedMinor - state.owingMinor;
         const changes: AuditRecordInput['changes'] = [];
-        if (position !== 0) {
+        const untouched = opts.undoCreate === true && (await ctx.tx.get("SELECT id FROM transactions WHERE account_id = ? AND status = 'active' AND kind <> 'opening'", [san.account_id])) === undefined;
+        if (untouched) {
+          const opening = await ctx.tx.get<{ id: Id }>("SELECT id FROM transactions WHERE account_id = ? AND status = 'active' AND kind = 'opening'", [san.account_id]);
+          if (opening !== undefined) changes.push(...(await voidMovements(ctx, ws.closedThrough, [opening.id])));
+        }
+        const lost = position !== 0 && !untouched;
+        if (lost) {
           if (opts.writeOff !== true) throw new DomainError('san_open_position', { positionMinor: position });
-          const lost = await insertMovements(ctx, ws, [{ accountId: san.account_id!, kind: position > 0 ? 'expense' : 'income', amountMinor: Math.abs(position), date: ctx.clock.today(), description: san.name }]);
-          changes.push(...lost.changes);
+          const made = await insertMovements(ctx, ws, [{ accountId: san.account_id!, kind: position > 0 ? 'expense' : 'income', amountMinor: Math.abs(position), date: ctx.clock.today(), description: san.name }]);
+          changes.push(...made.changes);
         }
         const at = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE sans SET closed_at = ?, updated_at = ? WHERE id = ?', [at, at, id]);
@@ -420,7 +431,7 @@ export function createSansService(deps: CoreDeps): SansService {
           await ctx.tx.run('UPDATE accounts SET archived_at = ?, updated_at = ? WHERE id = ?', [at, at, san.account_id]);
           ctx.touch('schedules', 'accounts');
         }
-        await record(ctx, san, { action: 'end', message: position === 0 ? 'audit.san.close' : 'audit.san.write_off', params: { amountMinor: Math.abs(position) }, changes: [{ entityId: id, path: 'closed_at', old: null, new: at }, ...changes] });
+        await record(ctx, san, { action: 'end', message: lost ? 'audit.san.write_off' : 'audit.san.close', params: { amountMinor: lost ? Math.abs(position) : 0 }, changes: [{ entityId: id, path: 'closed_at', old: null, new: at }, ...changes] });
       }),
 
     reopen: (id) =>
@@ -441,7 +452,7 @@ export function createSansService(deps: CoreDeps): SansService {
             }
             await ctx.tx.run('UPDATE accounts SET archived_at = NULL, name = ?, updated_at = ? WHERE id = ?', [freeAccountName(ws, san.name, san.account_id), at, san.account_id]);
             ctx.touch('schedules', 'accounts');
-            changes.push(...(await undoWriteOff(ctx, san, at)));
+            changes.push(...(await undoWriteOff(ctx, san, at)), ...(await restoreOpening(ctx, ws, san, at)));
           }
           await record(ctx, san, { action: 'reopen', message: 'audit.san.reopen', changes });
         },
@@ -463,6 +474,16 @@ async function writeMember(ctx: UowCtx, san: Pick<SanRecord, 'id' | 'numbers'>, 
   );
   ctx.touch('san_members');
   return before;
+}
+
+/** Quitarlo recién creado le anuló su saldo de partida: al abrirlo vuelve con él. */
+async function restoreOpening(ctx: UowCtx, ws: WorkspaceContext, san: SanRecord, at: Timestamp): Promise<AuditRecordInput['changes']> {
+  const opening = await ctx.tx.get<{ id: string; date: string }>("SELECT id, date FROM transactions WHERE account_id = ? AND status = 'voided' AND kind = 'opening'", [san.account_id]);
+  if (opening === undefined) return [];
+  assertOpenDates(ws.closedThrough, [opening.date]);
+  await ctx.tx.run("UPDATE transactions SET status = 'active', void_reason = NULL, voided_at = NULL, updated_at = ? WHERE id = ?", [at, opening.id]);
+  ctx.touch('transactions');
+  return [{ entityId: opening.id, path: 'status', old: 'voided', new: 'active' }];
 }
 
 /** Lo que se dio por perdido al cerrar deja de estarlo: es el único gasto o ingreso que puede haber en la cuenta de un san. */

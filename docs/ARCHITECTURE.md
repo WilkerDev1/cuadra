@@ -2613,6 +2613,7 @@ herramienta ─▶ plan (llamadas a servicios) ─▶ ensayo (compose) ─▶ de
 | `corregir_movimientos` | Cambiar, anular o recuperar lo ya anotado |
 | `guardar_persona` | La ficha de un cliente o suplidor |
 | `deudas_y_cobros` | Fiado, préstamo, abono, perdonar, saldar, vencimiento y quitar una línea |
+| `sanes` | Crear, poner la cuota (la del san: otra cifra se dice), cobrar la mano (antes de su fecha, espera), anotar quién puso en el que uno organiza, cambiar, cerrar y reabrir. Dar algo por perdido espera siempre. Quitar una cuota ya anotada es de la pantalla |
 | `fijos_y_suscripciones` | Fijos y suscripciones: crear, cambiar, registrar o saltar una fecha, pausar, terminar y enlazar un pago ya anotado. Con dos fechas que podrían ser, pregunta |
 | `planificar` | Topes de presupuesto, metas y lo apartado en ellas, y los días de corte y pago de una tarjeta. No mueve dinero |
 | `organizar_libro` | Cuentas y su saldo inicial, categorías y otras opciones, campos propios y vistas guardadas. Un saldo inicial espera siempre; archivar, borrar, juntar, el catálogo contable y lo fiscal no están: son de la pantalla |

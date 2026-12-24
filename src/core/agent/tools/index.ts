@@ -19,6 +19,7 @@ import { persona } from './persona';
 import { personas } from './personas';
 import { planificar } from './planificar';
 import { resumir } from './resumir';
+import { sanes } from './sanes';
 
 const byName = {
   contexto_del_libro: contexto,
@@ -38,6 +39,7 @@ const writing = {
   corregir_movimientos: corregir,
   guardar_persona: persona,
   deudas_y_cobros: deudas,
+  sanes,
   fijos_y_suscripciones: fijos,
   planificar,
   organizar_libro: organizar,

@@ -1175,6 +1175,171 @@
       }
     },
     {
+      "name": "sanes",
+      "title": "Sanes",
+      "description": "Los sanes (ahorro en grupo): crearlos, poner la cuota, cobrar la mano, anotar quién puso en el que uno organiza, y cerrarlos. La cuota, los números y las fechas no se cambian. Cómo va cada uno lo dice consultar_personas con tema sanes.",
+      "risk": "write",
+      "modules": [
+        "san"
+      ],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear",
+                    "cambiar",
+                    "participantes",
+                    "marcar_pago",
+                    "poner",
+                    "cobrar",
+                    "cerrar",
+                    "reabrir"
+                  ],
+                  "description": "poner: pagué mi cuota. cobrar: me tocó la mano. marcar_pago: en el que yo organizo, quién puso. participantes: quién tiene cada número."
+                },
+                "san": {
+                  "type": "string",
+                  "description": "Cuál: nombre o referencia (san_…). En crear no va."
+                },
+                "nombre": {
+                  "type": "string",
+                  "description": "Nombre del san."
+                },
+                "cuota": {
+                  "type": "string",
+                  "description": "Lo que pone cada número en cada ronda, como texto: \"2000.00\"."
+                },
+                "numeros": {
+                  "type": "integer",
+                  "description": "Cuántos números hay, que son las rondas."
+                },
+                "mis_numeros": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "description": "Número mío."
+                  },
+                  "description": "Los míos, que dicen en qué ronda cobro."
+                },
+                "organizo": {
+                  "type": "boolean",
+                  "description": "true si la persona es quien lo lleva y cobra a los demás."
+                },
+                "cada": {
+                  "type": "string",
+                  "enum": [
+                    "dia",
+                    "semana",
+                    "mes"
+                  ],
+                  "description": "Cada cuánto hay ronda."
+                },
+                "cada_cuantos": {
+                  "type": "integer",
+                  "description": "Cada 2 semanas: 2. Sin decirlo, 1."
+                },
+                "dias": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "description": "Número de día."
+                  },
+                  "description": "Quincenal: mes con [15, 30]. De la semana: 1 lunes … 7 domingo."
+                },
+                "desde": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD de la primera ronda."
+                },
+                "rondas_pasadas": {
+                  "type": "integer",
+                  "description": "Rondas que ya pasaron y se pusieron antes de llevarlo aquí."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "De dónde sale la cuota o a dónde entra la mano: nombre o referencia."
+                },
+                "quien_lleva": {
+                  "type": "string",
+                  "description": "Quién lo lleva, si no es la persona: nombre o referencia (per_…)."
+                },
+                "participantes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "numero": {
+                        "type": "integer",
+                        "description": "Número del san."
+                      },
+                      "nombre": {
+                        "type": "string",
+                        "description": "Quién lo tiene. Vacío lo quita."
+                      }
+                    },
+                    "required": [
+                      "numero",
+                      "nombre"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Nombres por número."
+                },
+                "ronda": {
+                  "type": "integer",
+                  "description": "En marcar_pago: qué ronda."
+                },
+                "numero": {
+                  "type": "integer",
+                  "description": "En marcar_pago: qué número puso."
+                },
+                "pagado": {
+                  "type": "boolean",
+                  "description": "En marcar_pago: false quita la marca."
+                },
+                "monto": {
+                  "type": "string",
+                  "description": "En poner y cobrar, lo que dijo la persona: si no es lo del san, se avisa."
+                },
+                "dar_por_perdido": {
+                  "type": "boolean",
+                  "description": "En cerrar: true solo si la persona dice que lo que falta no se va a cobrar o no se va a pagar."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD en que se puso, se cobró o pagó. Sin ella, hoy."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota del san."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "fijos_y_suscripciones",
       "title": "Fijos y suscripciones",
       "description": "Lo que se repite (alquiler, luz, sueldo, cuotas, suscripciones): crear, cambiar, registrar que se pagó o cobró, saltar, pausar, terminar o enlazar con un movimiento ya anotado. Qué hay y qué vence lo dice mirar_adelante. Un pago que no es de un fijo va en anotar_movimientos.",

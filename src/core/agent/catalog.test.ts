@@ -11,7 +11,7 @@ describe('catalogo.json', () => {
   it('trae cada herramienta con su esquema, y sale igual cada vez', () => {
     const catalog = JSON.parse(renderCatalog()) as { espacio: object; tools: { name: string; inputSchema: { type: string } }[] };
     // Las de leer, las de escribir que ya están (en el orden de coverage.ts) y la de abrir una pantalla.
-    const pending: readonly string[] = ['sanes', 'facturar', 'traer_estado_de_cuenta', 'contar_caja', 'responder_al_contador'];
+    const pending: readonly string[] = ['facturar', 'traer_estado_de_cuenta', 'contar_caja', 'responder_al_contador'];
     expect(catalog.tools.map((t) => t.name)).toEqual([...READ_TOOLS, ...WRITE_TOOLS.filter((t) => !pending.includes(t)), 'abrir_en_pantalla']);
     expect(catalog.tools.every((t) => t.inputSchema.type === 'object')).toBe(true);
     expect(renderCatalog()).toBe(renderCatalog());

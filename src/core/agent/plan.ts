@@ -64,6 +64,14 @@ export const PLAN_CALLS = [
   'views.save',
   'views.update',
   'views.remove',
+  'sans.create',
+  'sans.update',
+  'sans.setMember',
+  'sans.setPaid',
+  'sans.put',
+  'sans.receive',
+  'sans.close',
+  'sans.reopen',
 ] as const;
 export type PlanCall = (typeof PLAN_CALLS)[number];
 export type Step = readonly [call: PlanCall, ...args: unknown[]];

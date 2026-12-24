@@ -252,6 +252,69 @@ const CASES: readonly Case[] = [
       return { operaciones: [{ que: 'quitar_vista', vista: 'Todo' }] };
     },
   },
+  {
+    name: 'un san nuevo', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('san'));
+      return { operaciones: [{ que: 'crear', nombre: 'San del mercado', cuota: '2000.00', numeros: 10, mis_numeros: [3], cada: 'mes', desde: '2026-07-15', cuenta: 'Banco', participantes: [{ numero: 1, nombre: 'Ana' }] }] };
+    },
+  },
+  {
+    name: 'un san que ya iba andando', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('san'));
+      return { operaciones: [{ que: 'crear', nombre: 'San viejo', cuota: '1000.00', numeros: 8, mis_numeros: [2], cada: 'semana', desde: '2026-06-09', rondas_pasadas: 3, cuenta: 'Caja' }] };
+    },
+  },
+  {
+    name: 'poner la cuota', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san());
+      return { operaciones: [{ que: 'poner', san: 'San del mercado', monto: '2000.00' }] };
+    },
+  },
+  {
+    name: 'cobrar la mano', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san({ mine: [1], startDate: '2026-06-15' }));
+      return { operaciones: [{ que: 'cobrar', san: 'San del mercado' }] };
+    },
+  },
+  {
+    name: 'anotar quién puso y quién tiene un número', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san({ organizer: true }));
+      return { operaciones: [{ que: 'marcar_pago', san: 'San del mercado', ronda: 1, numero: 2 }, { que: 'participantes', san: 'San del mercado', participantes: [{ numero: 2, nombre: 'Rosa' }] }] };
+    },
+  },
+  {
+    name: 'cambiarle el nombre y la cuenta a un san', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san());
+      return { operaciones: [{ que: 'cambiar', san: 'San del mercado', nombre: 'San de la esquina', cuenta: 'Caja' }] };
+    },
+  },
+  {
+    name: 'cerrar un san sin nada pendiente', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san());
+      return { operaciones: [{ que: 'cerrar', san: 'San del mercado' }] };
+    },
+  },
+  {
+    name: 'dar por perdido lo de un san', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.sans.put(await san()));
+      return { operaciones: [{ que: 'cerrar', san: 'San del mercado', dar_por_perdido: true }] };
+    },
+  },
+  {
+    name: 'reabrir un san', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.sans.close(await san()));
+      return { operaciones: [{ que: 'reabrir', san: 'San del mercado' }] };
+    },
+  },
 ];
 
 const goal = async (name: string, initialMinor: number) => {
@@ -261,6 +324,10 @@ const goal = async (name: string, initialMinor: number) => {
 const visa = async () => (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Visa', type: 'card' })).value.id;
 
 const field = async (label: string) => (await k.cuadra.fields.create({ workspaceId: k.ws, label, type: 'text' })).value.id;
+const san = async (more: { mine?: number[]; startDate?: string; organizer?: boolean } = {}) => {
+  await moduleOn('san');
+  return (await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San del mercado', quotaMinor: 200_000, numbers: 10, mine: more.mine ?? [3], freq: 'month', startDate: more.startDate ?? '2026-07-15', accountId: k.acc['banco']!, organizer: more.organizer ?? false })).value.id;
+};
 const savedView = () => k.cuadra.views.save({ workspaceId: k.ws, name: 'Todo', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
 
 /** Lo que se deja preparado va un rato antes que el ensayo, como lo demás que ya estaba en el libro. */

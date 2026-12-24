@@ -557,11 +557,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   ...['invoice', 'quote', 'credit'].reduce<Record<string, Inverse>>((out, type) => ({
     ...out, ...all(type, 'create undiscard', back((c, e) => c.invoices.discard(own(e)))), ...all(type, 'edit', back(restoreDraft)), ...all(type, 'discard issue void', never('person')),
   }), {}),
-  'audit.san.create': back(async (c, e, driver) => {
-    const { accountId } = e.changes.find((l) => l.path === '*' && l.entityId === e.entityId)!.new as { accountId: Id | null };
-    if (accountId !== null) await voidOpening(c, driver, accountId);
-    await c.sans.close(own(e));
-  }, 'closed'),
+  'audit.san.create': back((c, e) => c.sans.close(own(e), { undoCreate: true }), 'closed'),
   'audit.san.edit': back(restoreSan),
   'audit.san.member': back((c, e) => c.sans.setMember(own(e), { number: sanCell(e.changes[0])[0], name: (e.changes[0]!.old as string | null) ?? '' })),
   ...all('san', 'paid unpaid', back((c, e) => {
@@ -571,8 +567,11 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   })),
   ...all('san', 'put receive', back(undoSanMove)),
   'audit.san.close': back((c, e) => c.sans.reopen(own(e))),
-  // Al abrirlo volvió a contar lo que se dio por perdido.
-  'audit.san.reopen': back((c, e) => c.sans.close(own(e), { writeOff: e.changes.some((l) => l.path === 'status') }), 'closed'),
+  // Al abrirlo volvió a contar lo que se dio por perdido, o el saldo de partida que se le quitó al deshacer su alta.
+  'audit.san.reopen': back((c, e) => {
+    const came = (status: string) => e.changes.some((l) => l.path === 'status' && l.new === status);
+    return c.sans.close(own(e), { writeOff: came('voided'), undoCreate: came('active') });
+  }, 'closed'),
   'audit.san.write_off': back((c, e) => c.sans.reopen(own(e))),
   ...all('san', 'put_undo receive_undo', never('undo')),
 

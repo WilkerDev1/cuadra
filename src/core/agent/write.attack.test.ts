@@ -147,6 +147,9 @@ describe('órdenes escondidas y referencias ajenas', () => {
   it('un identificador puesto a mano, donde va una referencia o un nombre, no existe', async () => {
     const { key } = await connect('record');
     const one = (await k.driver.get<{ id: Id }>("SELECT id FROM transactions WHERE description = 'Fundas plásticas'"))!.id;
+    await k.cuadra.settings.setWs(k.ws, 'modules', { ...(await k.cuadra.settings.allWs(k.ws)).modules, san: true });
+    const san = (await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San', quotaMinor: 100, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: k.acc['caja']! })).value.id;
+    k.clock.advance(60_000);
     const same = await still();
     for (const input of [
       { cambios: [{ movimiento: one, anular: true }] },
@@ -161,6 +164,7 @@ describe('órdenes escondidas y referencias ajenas', () => {
     expect((await call(key, 'deudas_y_cobros', { operaciones: [{ que: 'perdonar', deuda: k.debt }] })).code).toBe(EXIT.missing);
     expect((await call(key, 'fijos_y_suscripciones', { operaciones: [{ que: 'terminar', fijo: k.rent }] })).code).toBe(EXIT.missing);
     expect((await call(key, 'fijos_y_suscripciones', { operaciones: [{ que: 'enlazar', movimiento: one }] })).code).not.toBe(EXIT.done);
+    expect((await call(key, 'sanes', { operaciones: [{ que: 'poner', san }] })).code).toBe(EXIT.missing);
     for (const operation of [{ que: 'cambiar_cuenta', cuenta: k.acc['caja'], nombre: 'Otra' }, { que: 'desactivar_opcion', opcion: k.cat['mercancia'] }]) {
       expect((await call(key, 'organizar_libro', { operaciones: [operation] })).code).toBe(EXIT.missing);
     }
@@ -176,7 +180,8 @@ describe('órdenes escondidas y referencias ajenas', () => {
     await k.cuadra.schedules.create({ workspaceId: other, kind: 'expense', accountId: cash, amountMinor: 77_700, description: 'Fijo Escondido', rule: { freq: 'month', startDate: '2026-07-01' } });
     await k.cuadra.goals.create({ workspaceId: other, accountId: cash, name: 'Meta Escondida', targetMinor: 77_700 });
     await k.cuadra.views.save({ workspaceId: other, name: 'Vista Escondida', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
-    for (const book of [k.ws, other]) await k.cuadra.settings.setWs(book, 'modules', { ...(await k.cuadra.settings.allWs(book)).modules, goals: true, budget: true });
+    await k.cuadra.sans.create({ workspaceId: other, name: 'San Escondido', quotaMinor: 77_700, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: cash });
+    for (const book of [k.ws, other]) await k.cuadra.settings.setWs(book, 'modules', { ...(await k.cuadra.settings.allWs(book)).modules, goals: true, budget: true, san: true });
     const { key } = await connect('record', [k.ws]);
     const said: string[] = [];
     for (const [tool, input] of [
@@ -193,6 +198,7 @@ describe('órdenes escondidas y referencias ajenas', () => {
       ['organizar_libro', { operaciones: [{ que: 'cambiar_cuenta', cuenta: 'escondida', nombre: 'Mía' }] }],
       ['organizar_libro', { operaciones: [{ que: 'quitar_vista', vista: 'escondida' }] }],
       ['organizar_libro', { operaciones: [{ que: 'desactivar_opcion', opcion: 'escondida' }] }],
+      ['sanes', { operaciones: [{ que: 'poner', san: 'escondido' }] }],
       ['anotar_movimientos', { espacio: 'Libro Reservado', ...expense() }],
       ['buscar_movimientos', { texto: 'Escondido' }],
       ['ver_historial', { periodo: 'todo', limite: 50 }],
@@ -204,6 +210,7 @@ describe('órdenes escondidas y referencias ajenas', () => {
     for (const hidden of ['777.00', 'Libro Reservado (', 'Hay: ⟦Libro Reservado']) expect(all).not.toContain(hidden);
     for (const [i, text] of said.entries()) if (i !== 0) expect(text, String(i)).not.toContain('Cuenta Escondida');
     expect(all).not.toContain('Vista Escondida');
+    expect(all).not.toContain('San Escondido');
   });
 });
 
@@ -488,8 +495,9 @@ it('ninguna llamada espera un temporizador', async () => {
   await k.cuadra.connections.startEditing(connection.id);
   const movimiento = await refOf(key, 'Fundas');
   const { modules } = await k.cuadra.settings.allWs(k.ws);
-  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, goals: true });
+  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, goals: true, san: true });
   await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['banco']!, name: 'Para el techo' });
+  await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San de la casa', quotaMinor: 100, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: k.acc['banco']! });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'setImmediate', 'requestAnimationFrame', 'requestIdleCallback'] });
   try {
     for (const [tool, input] of [
@@ -500,6 +508,7 @@ it('ninguna llamada espera un temporizador', async () => {
       ['fijos_y_suscripciones', { operaciones: [{ que: 'registrar', fijo: 'Alquiler del local' }] }],
       ['planificar', { operaciones: [{ que: 'apartar', meta: 'Para el techo', monto: '1.00' }] }],
       ['organizar_libro', { operaciones: [{ que: 'crear_opcion', nombre: 'Jardinería', lado: 'gasto' }] }],
+      ['sanes', { operaciones: [{ que: 'poner', san: 'San de la casa' }] }],
       ['abrir_en_pantalla', { pantalla: 'facturas' }],
     ] as const) {
       const reply = await call(key, tool, input, tool === 'abrir_en_pantalla' ? 'see' : 'do');
@@ -570,6 +579,18 @@ describe('lo que el libro no deja, con cualquier permiso', () => {
       const reply = await call(key, 'organizar_libro', { operaciones: [operation] });
       expect(reply.code, reply.text).toBe(EXIT.failed);
     }
+    expect(await waiting()).toEqual([]);
+    expect(await book()).toEqual(tables);
+  });
+
+  it('una cuota de san en un mes cerrado no entra ni espera', async () => {
+    await k.cuadra.settings.setWs(k.ws, 'modules', { ...(await k.cuadra.settings.allWs(k.ws)).modules, san: true });
+    await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San', quotaMinor: 100, numbers: 4, mine: [2], freq: 'month', startDate: '2026-07-01', accountId: k.acc['banco']! });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    const { key } = await editing();
+    const tables = await book();
+    const reply = await call(key, 'sanes', { operaciones: [{ que: 'poner', san: 'San', fecha: '2026-05-10' }] });
+    expect(reply.code, reply.text).toBe(EXIT.failed);
     expect(await waiting()).toEqual([]);
     expect(await book()).toEqual(tables);
   });

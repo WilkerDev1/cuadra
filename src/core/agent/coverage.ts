@@ -284,7 +284,7 @@ export const COVERAGE = {
     setPaid: escribe('sanes'),
     put: escribe('sanes'),
     receive: escribe('sanes'),
-    undoMove: escribe('sanes'),
+    undoMove: pantalla('Quitar una cuota o una mano ya anotada lo hace la persona en la pantalla del san.'),
     close: escribe('sanes'),
     reopen: escribe('sanes'),
   },
