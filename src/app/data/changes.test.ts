@@ -64,7 +64,7 @@ describe('el historial en palabras', () => {
   });
 
   it('lo que la frase ya dice se calla', () => {
-    for (const path of ['paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'entry:e1', 'voucher:v1', 'occurrence:2026-06-10', 'contact:tax_id_kind']) expect(say(path, null, 'x')).toBeNull();
+    for (const path of ['paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'entry:e1', 'voucher:v1', 'occurrence:2026-06-10', 'contact:tax_id_kind', 'moved_to', 'moved_from']) expect(say(path, null, 'x')).toBeNull();
   });
 
   it('un id nunca sale: sale su nombre o nada', () => {

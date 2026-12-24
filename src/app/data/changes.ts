@@ -117,7 +117,7 @@ export const labelKey = (path: string): string => LABELS[path] ?? `auditlog.path
  * Luz». Con dos puntos, todas las de ese apellido.
  */
 export const SILENT: ReadonlySet<string> = new Set([
-  '*', 'closed_at', 'deleted_at', 'voided_at', 'voided', 'paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'active', 'merged_into_id', 'debt_id', 'color', 'icon', 'sort', 'sort_order',
+  '*', 'closed_at', 'deleted_at', 'voided_at', 'voided', 'paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'active', 'merged_into_id', 'debt_id', 'moved_to', 'moved_from', 'color', 'icon', 'sort', 'sort_order',
   'recipe', 'line', 'lines', 'cursor', 'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax', 'entry:', 'voucher:', 'occurrence:', 'sequence:',
 ]);
 
