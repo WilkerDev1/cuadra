@@ -340,6 +340,18 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
   const [scroller, edges] = useEdges(`${view?.query ?? ''} ${only ?? ''}`);
   const owns = [...(card ? [optionId(hitId(best))] : []), ...blocks.map((b) => `${listId}:${b.id}`)];
 
+  // Lo que se entendió, al lado de donde se escribió; en el teléfono no cabe ahí y va al pie, junto al pulgar.
+  const pieces =
+    view === null || view.pieces.length === 0 ? null : (
+      <div className="search__pieces" role="group" aria-label={t('common.search.pieces')}>
+        {view.pieces.map((p) => (
+          <Chip key={`${p.type}:${p.raw}`} variant="filter" onRemove={() => { write(p.without); input.current?.focus(); }}>
+            {p.label}
+          </Chip>
+        ))}
+      </div>
+    );
+
   return (
     <div className="search__in">
       <div className="search__bar">
@@ -364,6 +376,7 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
           onChange={(e) => write(e.target.value)}
           onKeyDown={onKeyDown}
         />
+        {compact ? null : pieces}
         {slow ? <LoadingIndicator label={t('ui.loading')} size="1.5rem" /> : null}
         {query === '' ? null : (
           <IconButton
@@ -405,13 +418,11 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
         </div>
         {beside === undefined ? null : <Beside entry={beside} keys={keys} wsId={wsId} currency={space?.currency} listed={new Set(entries.map((e) => e.id))} open={open} onGo={goTo} />}
       </div>
-      {view === null || view.pieces.length + view.kinds.length === 0 ? null : (
+      {view === null || view.kinds.length === 0 ? (
+        compact ? pieces : null
+      ) : (
         <div className="search__kinds" role="group" aria-label={t('common.search.kinds')}>
-          {view.pieces.map((p) => (
-            <Chip key={`${p.type}:${p.raw}`} variant="filter" onRemove={() => { write(p.without); input.current?.focus(); }}>
-              {p.label}
-            </Chip>
-          ))}
+          {compact ? pieces : null}
           {view.only === null
             ? view.kinds.map((k) => (
                 <Chip key={k.kind} value={k.total} onClick={() => choose(k.kind)}>

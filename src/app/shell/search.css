@@ -48,6 +48,10 @@
 /* Al pie: aparecer o irse no mueve la lista, y en el teléfono queda junto al pulgar, encima del teclado */
 .search__kinds { flex: none; display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; padding: var(--s-2) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); scroll-padding-inline: var(--s-4); }
 .search__kinds::-webkit-scrollbar { display: none; }
+.search__pieces { flex: none; display: flex; gap: var(--s-2); margin-inline: var(--s-2); }
+/* Solas al pie, con el mismo hueco que con las clases al lado */
+.search__in > .search__pieces { margin: 0; padding: var(--s-2) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; }
+.search__kinds > .search__pieces { margin: 0; }
 .search__kinds .ui-chip--choice { background-color: var(--c-surface-container-highest); }
 
 /* ───────────── La lista ───────────── */
@@ -71,6 +75,7 @@
 .search__opt--row[aria-selected="true"] { --seg-t: var(--seg-outer); --seg-b: var(--seg-outer); }
 @media (hover: hover) { .search__opt:hover :is(.ui-row, .search__more, .search__tile, .search__face) { --state: var(--state-hover); } }
 .search__opt:is([aria-selected="true"], :active) :is(.ui-row, .search__more, .search__tile, .search__face) { --state: var(--state-press); }
+.search__opt--row .ui-row__two { hyphens: manual; }
 .search__more { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-block-size: var(--touch); padding-inline: var(--s-4); border-radius: inherit; font: var(--type-title-sm); color: var(--c-primary); }
 .search__more svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
 /* Lo que coincide, subrayado con el resaltador */
@@ -113,6 +118,7 @@
 .search__card-text { display: grid; justify-items: start; min-inline-size: 0; }
 .search__card-name { font: var(--type-title-lg); overflow-wrap: anywhere; }
 .search__card-about { font: var(--type-body-md); }
+.search__card-text > .ui-row__void { margin: var(--s-1) 0; }
 .search__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .search__best .search__do > .ui-btn { flex: 1 1 auto; }
 /* Sobre una tinta, el botón callado va de su mismo color, como en `Banner` */
@@ -124,7 +130,7 @@
   .search__best-open { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
   .search__best .ui-amount { font: var(--type-title-lg-em); }
   .search__best .search__do > .ui-btn { max-inline-size: 100%; padding-inline: var(--s-3); }
-  .search__opt--row .ui-row__two { display: block; overflow: visible; }
+  .search__opt--row .ui-row__two { display: block; overflow: visible; hyphens: auto; }
   .search__block > h2 { padding-inline: var(--s-3); }
 }
 
@@ -132,7 +138,8 @@
 .search__body--two { grid-template-columns: minmax(0, 1fr) 24rem; }
 .search__side { min-block-size: 0; padding: 0 var(--s-4) var(--s-4) 0; }
 .search__card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-4); block-size: 100%; overflow: auto; overscroll-behavior: contain; padding: var(--s-6); border-radius: var(--shape-xl); background-color: var(--tint-soft); transition: background-color var(--motion-effects); }
-.search__card--plain { background-color: var(--card); }
+/* Sin tinta propia, el tono de su fila marcada: se ve que son lo mismo */
+.search__card--plain { background-color: var(--c-surface-container-high); }
 .search__card > * { flex: none; }
 .search__card-more { flex: 1 0 auto !important; inline-size: 100%; }
 .search__card-count { font: var(--type-display-sm); }
@@ -144,7 +151,6 @@
 .search__card > .ui-kind--mark { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg-inc); }
 .search__card > .ui-kind--mark svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
 .search__related > h3 { padding-inline: 0; }
-.search__card--plain .ui-row { background-color: var(--c-surface-container-high); }
 @container search (inline-size >= 48rem) { .search__body:not(.search__body--start) .search__list:not(:has(> .search__nothing)) .search__tile { min-block-size: 10rem; } }
 .search__body--start [role="listbox"] { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: var(--s-4); align-items: start; }
 .search__body--start [data-block="next"] { grid-column: 1 / -1; }

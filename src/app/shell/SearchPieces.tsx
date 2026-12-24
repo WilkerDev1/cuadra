@@ -196,6 +196,8 @@ export function HitFacts({ hit }: { hit: FoundHit }) {
 const REF: Partial<Record<FoundKind, EntityRef['type']>> = { transaction: 'movement', contact: 'contact', debt: 'debt', invoice: 'invoice', schedule: 'schedule', goal: 'goal', reconciliation: 'statement' };
 const MARK: Partial<Record<EntityKind, string>> = { reconciliation: 'statement', count: 'cash_count' };
 const RELATED_MAX = 4;
+/** De dónde vino o qué lo cierra no ayuda a reconocerlo: eso está en su ficha. */
+const PAPERWORK: readonly EntityKind[] = ['batch', 'closing', 'reconciliation'];
 
 function RelatedMark({ item }: { item: RelatedItem }) {
   if (item.kind === 'contact') return <PersonMark id={item.id} name={item.label} />;
@@ -212,7 +214,7 @@ export function HitRelated({ hit, wsId, currency, listed, onGo }: { hit: FoundHi
 
 function RelatedList({ refTo, wsId, currency, listed, onGo }: { refTo: EntityRef; wsId: Id; currency: Currency; listed: ReadonlySet<string>; onGo: (to: string) => void }) {
   const t = useT();
-  const items = useRelations(refTo).items.filter((i) => !listed.has(`${i.kind}:${i.id}`) && entityPath(wsId, i.kind, i.id) !== null).slice(0, RELATED_MAX);
+  const items = useRelations(refTo).items.filter((i) => !PAPERWORK.includes(i.kind) && !listed.has(`${i.kind}:${i.id}`) && entityPath(wsId, i.kind, i.id) !== null).slice(0, RELATED_MAX);
   if (items.length === 0) return null;
   return (
     <section className="search__related">

@@ -185,6 +185,7 @@ export default {
   'common.search.example': '{name}, 2,150 o enero',
   'common.search.clear': 'Borrar lo escrito',
   'common.search.kinds': 'Qué buscar',
+  'common.search.pieces': 'Lo que se entendió',
   'common.search.recent': 'Lo último',
   'common.search.frequent': 'Lo que más mueves',
   'common.search.app': 'En la app',
