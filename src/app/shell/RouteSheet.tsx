@@ -40,6 +40,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   const leaving = useRef<string | null>(null);
 
   const [gone, setGone] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   const leave = useCallback(
     (whole: boolean) => {
@@ -74,8 +75,9 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
         patch({ dirty: value });
       },
       setTitle: (value) => patch({ title: value }),
+      slot,
     };
-  }, [mode, close, back, pathname, trail.below]);
+  }, [mode, close, back, pathname, trail.below, slot]);
 
   // Salir con cambios sin guardar por otro camino (barra lateral, cambio de espacio, Atrás del navegador) pregunta como
   // lo hace la ×. Cambiar solo la búsqueda (?tipo=…) no sale de la hoja.
@@ -160,7 +162,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       {children}
     </div>
   );
-  const frame = { title: shownTitle, onClose: close, ...(trail.below > 0 ? { onBack: back } : {}), step: entry, dirty };
+  const frame = { title: shownTitle, onClose: close, ...(trail.below > 0 ? { onBack: back } : {}), step: entry, dirty, slot: setSlot };
   return (
     <SheetContext.Provider value={api}>
       {handle?.presentation === 'task' ? (

@@ -592,6 +592,18 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-sheet__bar:has(> .ui-sheet__back) { padding-inline-start: var(--s-2); }
 .ui-sheet__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
 .ui-sheet__title:focus { outline: none; }
+/* Un control en el sitio del título: cabe a su lado la ×; si no, baja a su propio renglón y el título vuelve a verse. */
+.ui-sheet__slot { flex: 1; min-inline-size: 0; }
+:is(.ui-sheet__slot, .inspector__slot):empty { display: none; }
+/* Cada opción a la medida de su palabra: la larga no roza los bordes. */
+:is(.ui-sheet__slot, .inspector__slot) .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-3); }
+@container (width >= 20rem) {
+  :is(.ui-sheet__title, .inspector__title):has(+ :not(:empty):is(.ui-sheet__slot, .inspector__slot)) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container (width < 20rem) {
+  .ui-sheet__bar:has(> .ui-sheet__slot:not(:empty)) { flex-wrap: wrap; padding-block-end: var(--s-2); }
+  .ui-sheet__slot { order: 1; flex: 1 0 100%; padding-inline-end: var(--s-2); }
+}
 .ui-sheet__action, .ui-sheet__close { flex: none; }
 /* `isolation`: una barra fija (sticky) de dentro no tapa el pie ni la pregunta de descartar. */
 .ui-sheet__body { flex: 1 1 auto; isolation: isolate; overflow: auto; overscroll-behavior: contain; padding: var(--s-1) var(--gutter) var(--s-4); }

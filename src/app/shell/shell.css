@@ -330,6 +330,7 @@
 .inspector__bar { flex: none; display: flex; align-items: center; gap: var(--s-2); min-block-size: 4rem; padding-inline: var(--s-5) var(--s-2); }
 .inspector__bar:has(> .ui-iconbtn:first-child) { padding-inline-start: var(--s-2); }
 .inspector__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
+.inspector__slot { flex: 1; min-inline-size: 0; }
 .inspector__title:focus, .ui-sheet__title:focus-visible { outline: none; }
 .inspector__loose { display: contents; }
 .inspector__body { --gutter: var(--s-4); --sheet-bg: var(--c-surface-container); flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
@@ -389,6 +390,7 @@
 @container page (width < 37.5rem) { .ui-toasts__list > :not(:last-child) { display: none; } }
 /* Dentro de una hoja van arriba, bajo la barra del título: abajo tapaban el botón principal y el teclado. */
 dialog[open] .ui-toasts { inset-block: calc(4rem + env(safe-area-inset-top)) auto; }
+dialog[open]:has(.ui-sheet__slot:not(:empty)) .ui-toasts { inset-block-start: calc(5.25rem + env(safe-area-inset-top)); }
 
 /* ---------- Copia del libro de un cliente ---------- */
 .copy-strip {
