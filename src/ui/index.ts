@@ -142,6 +142,7 @@ export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
 export { Projection } from './charts/Projection';
 export { River, Road, Steps, Strata } from './charts/Strata';
+export { TwoSides, type SidePart, type TwoSidesProps } from './charts/TwoSides';
 export type { Layer, RiverProps, RiverSource, RoadProps, StepColumn, StepsProps, StrataColumn, StrataProps } from './charts/Strata';
 export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';

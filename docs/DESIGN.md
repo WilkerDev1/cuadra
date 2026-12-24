@@ -161,6 +161,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | De dónde vino y a dónde fue | `River` | Lo que entró a la izquierda, en qué se fue a la derecha y lo que quedó. Los renglones son los mismos |
 | Una sola cosa mes a mes, para tocar | `Steps` | Se toca un mes y es el que se mira. Lo negativo cuelga de la línea |
 | Cómo se fue juntando un mes, contra el anterior | `Road` | Con flechas o el dedo, el día elegido dice las dos cifras |
+| Dos sumas que tienen que dar lo mismo | `TwoSides` | Una sobre otra y a la misma escala: si cuadra, acaban en el mismo sitio. Lo que resta va en el otro lado. La cifra que se vino a mirar, en lima; lo que falta, en ámbar |
 | Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
 | Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y sus números los da la pantalla como tabla (`?vista=tabla`) |
 
@@ -326,6 +327,8 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
 **Cifra que se abre** (Resumen). Una pregunta, una cifra y de qué está hecha. El dibujo y la lista son una sola pieza: cada capa llega a su renglón, y señalar uno enciende el otro. Tocar un renglón entra en él, con el mismo dibujo una capa más abajo, hasta los movimientos; arriba queda el camino de vuelta. Las otras dos cifras van al lado y se tocan para ponerse delante. Lo que cambió va bajo cada monto, contra los mismos días de antes, y no se dice si antes no había libro. Nada se elige antes de ver. La tabla es otra forma de mirar lo mismo, a un toque. Una vista guardada se ve en su propio dibujo, en pequeño.
+
+**Un libro en su hoja** (Libros). Arriba, un solo sitio para cambiar, igual en el teléfono y en ancho: para qué se abre (Mirar, Corregir, Entregar) y cuál. Debajo manda la hoja: su nombre, el sello si cuadra, una cifra grande, cuánto cambió y por qué cuenta, y las dos mitades (`TwoSides`). El color de cada mitad es el de su sección en la tabla. Al sello se le puede pedir la prueba: lleva a la balanza. Lo que se corrige y lo que se entrega son piezas sueltas sobre la mesa, no hojas.
 
 **Pendientes.** Una sola lista de lo que toca, en la tarjeta de Inicio (tres líneas) y en su página (todas, por cuándo). La fila se titula con la cosa o la persona, y debajo va qué le pasa: «Venció hace 4 días». Arriba, por cobrar y por pagar, que filtran; luego «Lo primero», una sola pieza en bosque con la cifra resaltada; lo que no corre prisa, en filas quietas. El botón de cada fila lleva la palabra exacta de su siguiente paso (`step.word`: «Cobrar», «Pagado», «Respaldar»); posponer va en su ⋯. Solo lo atrasado va en tinta de aviso y solo el libro dañado en tinta de error. Nada se marca como leído: se vacía al resolverlo, a la vista de quien lo resolvió, o al posponerlo.
 

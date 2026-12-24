@@ -12,7 +12,7 @@ import {
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker,
   PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand,
   SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
-  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange, River, Road, Steps, Strata,
+  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange, River, Road, Steps, Strata, TwoSides,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -579,6 +579,18 @@ function Inside() {
       </Row>
       <Row label="Río: de dónde vino y a dónde fue" column>
         <River label="De dónde vino y a dónde fue" sourceLabel="Lo que entró" sources={[{ id: 'in', label: 'Entró', value: 1_225 }]} values={PARTS.map((p) => p.values[LAST]!)} layers={layers} row={row} />
+      </Row>
+      <Row label="Dos mitades: lo que entró, y en qué se fue más lo que quedó" column>
+        <TwoSides
+          label="Lo que entró y en qué se fue"
+          sides={[
+            [{ id: 'in', name: 'Ingresos', value: 1_225_000, tint: 'var(--c-in)', amount: <AmountText currency={DOP} minor={1_225_000} neutral symbol={false} size="table" /> }],
+            [
+              ...PARTS.slice(0, 2).map((p) => ({ id: p.id, name: p.name, value: p.values[LAST]! * 1_000, tint: p.tint, amount: <AmountText currency={DOP} minor={p.values[LAST]! * 1_000} neutral symbol={false} size="table" /> })),
+              { id: 'net', name: 'Ganancia', value: 355_000, tint: '', strong: true, amount: <AmountText currency={DOP} minor={355_000} neutral symbol={false} size="table" /> },
+            ],
+          ]}
+        />
       </Row>
       <Row label="Pasos: una sola cosa, mes a mes" column>
         <Steps label="Regalos, por mes" tint="var(--tint-3)" onColumn={setOn} columns={PART_MONTHS.map((m, i) => ({ id: m, label: m, name: m, value: PARTS[2]!.values[i]!, said: String(PARTS[2]!.values[i]!), on: m === on }))} />
