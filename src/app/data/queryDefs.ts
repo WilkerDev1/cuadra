@@ -16,6 +16,7 @@ import type {
   TxKind,
   TxSort,
   ViewRecipe,
+  Actor,
   AuditAction,
   DashboardOptions,
 } from '../../core';
@@ -263,7 +264,7 @@ export const queryDefs = {
     def(['views.list', ws, kind], tablesOf('saved_views', FIELD_TABLES, 'workspaces'), (c) => c.views.list(ws, kind)),
   audit: (
     ws: Id,
-    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; group?: Id; limit?: number; cursor?: string },
+    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; via?: Actor['via']; group?: Id; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
   /** Qué pasará al deshacer un grupo, con lo que ya va en algo presentado. */
   undoOutlook: (ws: Id, group: Id) => def(['undo.outlook', ws, group], tablesOf('audit_log', FISCAL_TABLES), (c) => c.undo.outlook(ws, group)),

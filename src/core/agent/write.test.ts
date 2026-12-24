@@ -318,6 +318,32 @@ describe('reintentos', () => {
   });
 });
 
+describe('lo que una conexión ve del historial', () => {
+  it('lo suyo y lo de la persona; ni los permisos ni lo que hizo otra', async () => {
+    const [mine, theirs] = [await connect('record'), await connect('record')];
+    await call(mine.key, 'anotar_movimientos', CASES[0]!.input(''));
+    await call(theirs.key, 'anotar_movimientos', { movimientos: [{ tipo: 'salida', monto: '99.00', concepto: 'Secreto ajeno', cuenta: 'Caja' , categoria: 'Electricidad' }] }, 'do', { face: 'cli' });
+    await call(theirs.key, 'corregir_movimientos', { cambios: [{ movimiento: await refOf(theirs.key, 'Fundas'), nota: 'Tocado por la otra' }] });
+    await accept();
+    const seen = async (key: string, input: unknown = { periodo: 'todo', limite: 50 }) => (await call(key, 'ver_historial', input, 'see')).text;
+    const all = await seen(mine.key);
+    expect(all).toContain('Hielo');
+    // Lo que anotó la persona en la app sigue ahí.
+    expect(all).toContain('Fundas plásticas');
+    for (const hidden of ['Secreto ajeno', 'Tocado por la otra', 'conex', 'permiso']) expect(all, hidden).not.toContain(hidden);
+    expect(await seen(mine.key, { periodo: 'todo', solo_ia: true })).not.toContain('Secreto ajeno');
+    // Tampoco al pedir la historia de una sola cosa.
+    const one = await seen(mine.key, { de: await refOf(mine.key, 'Fundas') });
+    expect(one).not.toContain('Tocado por la otra');
+    expect(await seen(theirs.key, { de: await refOf(theirs.key, 'Fundas') })).toContain('Tocado por la otra');
+    // La persona, en la app, lo ve todo y lo separa por dónde llegó.
+    const byCli = (await k.cuadra.audit.list(k.ws, { via: 'cli' })).items;
+    expect(byCli.map((e) => e.author?.via)).toEqual(['cli']);
+    expect((await k.cuadra.audit.list(k.ws, { via: 'mcp' })).items.length).toBe(2);
+    expect((await k.cuadra.audit.list(k.ws, { via: 'android' })).items).toEqual([]);
+  });
+});
+
 describe('lo mismo por dentro, por el protocolo y por la terminal', () => {
   /** Los doce pedidos de §9.4 que ya tienen herramienta: preguntas, un cliente, tres gastos, la trampa y lo prohibido. */
   const ASKS: ReadonlyArray<readonly [tool: string, input: unknown]> = [

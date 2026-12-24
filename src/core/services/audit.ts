@@ -14,7 +14,7 @@ import {
   type AuditChangeRecord,
   type AuditLogRecord,
 } from '../sql/rows';
-import type { AuditAction, AuditEntry, FieldValue, Id, IsoDate, Page, Transaction } from '../types';
+import type { Actor, AuditAction, AuditEntry, FieldValue, Id, IsoDate, Page, Transaction } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 
 export type { AuditAction, AuditEntry } from '../types';
@@ -30,6 +30,10 @@ export interface AuditFilter {
   entityTypes?: readonly string[];
   /** Solo lo que hizo el asistente o un programa conectado. */
   assisted?: boolean;
+  /** Solo lo que llegó por ahí: el asistente de dentro, un programa conectado, la terminal o el teléfono. */
+  via?: Actor['via'];
+  /** Lo que puede ver una conexión: ni los permisos de las conexiones ni lo que hizo otra (`seenByConnection`). */
+  seenBy?: Id;
   /** Solo lo de un grupo. */
   group?: Id;
 }
@@ -247,6 +251,10 @@ function localDayStart(iso: IsoDate): string {
   return fromIsoDate(iso).toISOString();
 }
 
+/** Lo mismo que `seenBy`, para las listas que ya vienen leídas. */
+export const seenByConnection = ({ message, author }: Pick<AuditEntry, 'message' | 'author'>, connection: Id): boolean =>
+  !message.startsWith('connections.') && (author === undefined || author.via === 'assistant' || author.connection === connection);
+
 /** Las condiciones de `list` y de `count`: las mismas para las dos. */
 function auditWhere(workspaceId: Id, input: AuditFilter): { where: string[]; params: Record<string, SqlValue> } {
   const where: string[] = ['a.workspace_id = :ws'];
@@ -280,6 +288,14 @@ function auditWhere(workspaceId: Id, input: AuditFilter): { where: string[]; par
     where.push(`a.entity_type IN (${keys.join(', ')})`);
   }
   if (input.assisted === true) where.push("a.meta ->> '$.via' IS NOT NULL");
+  if (input.via !== undefined) {
+    where.push("a.meta ->> '$.via' = :via");
+    params['via'] = input.via;
+  }
+  if (input.seenBy !== undefined) {
+    where.push("a.message NOT LIKE 'connections.%' AND (a.meta ->> '$.via' IS NULL OR a.meta ->> '$.via' = 'assistant' OR a.meta ->> '$.conexion' = :seen)");
+    params['seen'] = input.seenBy;
+  }
   if (input.group !== undefined) {
     where.push("a.meta ->> '$.grupo' = :grp");
     params['grp'] = input.group;
