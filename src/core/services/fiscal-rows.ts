@@ -93,6 +93,18 @@ interface Held {
   isrKey: string | null;
 }
 
+/**
+ * De qué cargos es lo que retuvo un pago: de los que cubre. Pero lo retenido sobre una factura sigue siendo de ella aunque
+ * después una nota de crédito la dejara saldada y ese dinero fuera a otra, o quedara a favor.
+ */
+function retainedOn(ledger: DebtLedger, p: DebtLedger['payments'][number], mine: ReadonlyArray<{ chargeId: Id; amountMinor: Minor }>): ReadonlyArray<{ chargeId: Id; amountMinor: Minor }> {
+  const asked = p.links.flatMap((l) => ledger.charges.filter((c) => c.invoiceId === l.invoiceId).map((c) => ({ chargeId: c.id, amountMinor: l.amountMinor })));
+  if (asked.some((a) => (mine.find((x) => x.chargeId === a.chargeId)?.amountMinor ?? 0) < a.amountMinor)) return asked;
+  if (mine.length > 0) return mine;
+  const charge = ledger.charges.findLast((c) => c.date <= p.date) ?? ledger.charges[0];
+  return charge === undefined ? [] : [{ chargeId: charge.id, amountMinor: 1 }];
+}
+
 export const refOf = (d: Pick<TaxDocument, 'source' | 'id' | 'debtId'>): EntityRef =>
   d.source === 'transaction' ? { type: 'movement', id: d.id } : d.source === 'debt_entry' ? { type: 'debt', id: d.debtId! } : { type: 'invoice', id: d.id };
 
@@ -236,19 +248,22 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
     for (const p of ledger.payments) {
       if (p.date > to) continue;
       const mine = ledger.settlement.applications.filter((a) => a.paymentId === p.id && a.amountMinor > 0);
-      if (mine.length === 0) continue;
       const doc = p.transactionId === null ? undefined : byTransaction.get(p.transactionId);
       const all = doc !== undefined && retains(doc) && !standsAlone(doc) ? heldBy(doc) : null;
-      const parts = (total: Minor) => (total === 0 ? mine.map(() => 0) : shareOut(total, mine.map((a) => a.amountMinor)));
-      const [v, onV, i, onI] = [parts(all?.vatMinor ?? 0), parts(all?.onVatMinor ?? 0), parts(all?.isrMinor ?? 0), parts(all?.onIsrMinor ?? 0)];
-      mine.forEach((a, n) => {
-        const held = all === null ? null : { ...all, vatMinor: v[n]!, onVatMinor: onV[n]!, isrMinor: i[n]!, onIsrMinor: onI[n]! };
-        applied.set(a.chargeId, [...(applied.get(a.chargeId) ?? []), { date: p.date, amountMinor: a.amountMinor, transactionId: p.transactionId, held }]);
-        if (held !== null) {
-          covered.add(invoiceOf.get(a.chargeId) ?? a.chargeId);
-          if (!targets.has(doc!.id)) targets.set(doc!.id, invoiceOf.get(a.chargeId) ?? a.chargeId);
-        }
+      const apply = (chargeId: Id, amountMinor: Minor, held: Held | null) => applied.set(chargeId, [...(applied.get(chargeId) ?? []), { date: p.date, amountMinor, transactionId: p.transactionId, held }]);
+      if (all === null) {
+        for (const a of mine) apply(a.chargeId, a.amountMinor, null);
+        continue;
+      }
+      const on = retainedOn(ledger, p, mine);
+      const parts = (total: Minor) => (total === 0 ? on.map(() => 0) : shareOut(total, on.map((a) => a.amountMinor)));
+      const [v, onV, i, onI] = [parts(all.vatMinor), parts(all.onVatMinor), parts(all.isrMinor), parts(all.onIsrMinor)];
+      on.forEach(({ chargeId }, n) => {
+        apply(chargeId, mine.find((a) => a.chargeId === chargeId)?.amountMinor ?? 0, { ...all, vatMinor: v[n]!, onVatMinor: onV[n]!, isrMinor: i[n]!, onIsrMinor: onI[n]! });
+        covered.add(invoiceOf.get(chargeId) ?? chargeId);
+        if (!targets.has(doc!.id)) targets.set(doc!.id, invoiceOf.get(chargeId) ?? chargeId);
       });
+      for (const a of mine) if (!on.some((x) => x.chargeId === a.chargeId)) apply(a.chargeId, a.amountMinor, null);
     }
   }
   const near = [...documents, ...siblings];

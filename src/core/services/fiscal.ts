@@ -291,7 +291,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
         if (isDeliverable(obligation)) {
           const b = await loadMonthBook(ctx.tx, workspaceId, period, today());
           hash = contentHash(obligation, b);
-          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, period, today())).amountMinor : 0);
+          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, b)).amountMinor : 0);
           if (figures !== null && input.newCreditMinor !== undefined) figures = { ...figures, newCreditMinor: input.newCreditMinor };
         }
         const row: FilingRecord = {

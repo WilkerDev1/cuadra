@@ -176,6 +176,18 @@ describe('cada mes, con el perfil que valía al terminar ese mes', () => {
   });
 });
 
+describe('el saldo a favor empieza en el primer mes que tiene algo que declarar', () => {
+  it('aunque de ese mes solo haya lo que retuvo la tarjeta, o un papel anotado después', async () => {
+    const k = await fiscalKit();
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-02', 15_000);
+    const id = await k.buy(100_000, { who: await k.contact('Almacén Ficticio', '999000012'), voucher: ncf('B01', 1), date: '2026-05-04' });
+    expect((await month(k, '2026-03')).vat.carried).toMatchObject({ amountMinor: 15_000, from: 'book', confirmed: false });
+    await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-02', null);
+    await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: id })).id, { docDate: '2026-04-29' });
+    expect((await month(k, '2026-05')).vat.carried).toMatchObject({ amountMinor: 18_000, computedMonths: 1 });
+  });
+});
+
 describe('desde cuándo declara y el saldo con el que empezó', () => {
   const start = async (closed: IsoDate | null, today: IsoDate = '2026-07-20') => {
     const k = await fiscalKit({ today, profile: { since: '2026-04' } });
