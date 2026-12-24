@@ -161,6 +161,7 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Texto que se repite: un concepto | `Combobox text onText` | Lo escrito vale tal cual, y además sugiere |
 | Texto largo | `Textarea` | Papel rayado que crece |
 | Teléfono, correo, RNC o cédula | `Input type="tel"`, `type="email"`, `format="taxId"` | Se ordenan solos y dicen qué les falta. Avisan, no impiden guardar |
+| Contraseña | `Input type="password"` | Trae su ojo para verla mientras se escribe; no se pone otro |
 | Dinero | `MoneyInput` (`app/data`). Si es la única cifra y hay teclado de montos, `AmountKeypad` | Entiende «1500+250» |
 | Fecha de algo que se anota | `DateField posting` | Lo de un periodo cerrado sale con candado |
 | Fecha por venir | `DateField future="ok"`, con `min` si va después de otra | Los atajos van hacia delante |
