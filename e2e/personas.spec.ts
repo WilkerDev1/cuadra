@@ -404,4 +404,13 @@ test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo tr
     await expect(late.locator('time:not([data-late])')).toHaveCount(0);
     await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
   }
+
+  // Las facturas, en el estudio: dos vencidas, la primera arriba y la otra con su nombre.
+  await go(page, '/');
+  await page.getByRole('main').getByText('Estudio Creativo Brisa, SRL', { exact: true }).first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await go(page, `/e/${wsFromUrl(page)}/facturas`);
+  const panel = page.locator('.ppl-today');
+  await expect(panel.getByRole('region', { name: 'Vencido' }).locator('time[data-late]')).toHaveCount(1);
+  await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
 });

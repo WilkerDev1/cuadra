@@ -296,16 +296,20 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 /* En el teléfono, lo que queda en su línea; lo del día y el tope, en la suya. */
 @container page (width < 37.5rem) { .up-gauge__say > :first-child:has(+ .up-gauge__day) { flex-basis: 100%; } }
 /* Las filas del teléfono, apretadas, para que doce categorías no pidan tres pantallas: cara pequeña, barra fina y un renglón
-   con lo que queda y el tope. Lo del día, solo en la que pide cuidado. El tope se sigue tocando con 48 px: su zona sale. */
+   con lo que queda y el tope. Lo del día, solo en la que pide cuidado. El tope se sigue tocando con 48 px: su zona sale.
+   Solo en la pantalla: las tarjetas de Inicio van con sus medidas. */
 @container page (width < 37.5rem) {
-  .up-under .ui-row__main { min-block-size: 0; padding-block: var(--s-2) 0; }
-  .up-under .ui-row__lead > * { --size: 2rem; --mark-size: 2rem; }
-  .up-under .ui-row__control { padding-block-end: var(--s-1); }
-  .up-under .up-cap .ui-edit__value { min-block-size: 1.75rem; }
-  .up-under .up-gauge { gap: 0; padding-block-start: 0; }
-  .up-under .up-bar { --bar: 0.5rem; margin-block: var(--s-2) var(--s-1); }
-  .up-under .up-gauge__say > :first-child:not(.up-warn):has(+ .up-gauge__day) { flex-basis: auto; }
-  .up-under .up-gauge__say > :not(.up-warn) + .up-gauge__day { display: none; }
+  .up-part:not(.up-card) .up-under .ui-row__main { min-block-size: 0; padding-block: var(--s-2) 0; }
+  .up-part:not(.up-card) .up-under .ui-row__lead > * { --size: 2rem; --mark-size: 2rem; }
+  .up-part:not(.up-card) .up-under .ui-row__control { padding-block-end: var(--s-1); }
+  .up-part:not(.up-card) .up-under .up-cap .ui-edit__value { min-block-size: 1.75rem; }
+  /* Sin tope no hay barra que separe: «Poner tope» va bajo el nombre, sin meterse en la cara. */
+  .up-part:not(.up-card) .up-under:not(:has(.up-gauge)) .ui-row__control { padding-block: var(--s-1) var(--s-2); padding-inline-start: calc(var(--s-4) + 2rem + var(--s-3)); }
+  .up-part:not(.up-card) .up-under .up-gauge__say { column-gap: var(--s-2); }
+  .up-part:not(.up-card) .up-under .up-gauge { gap: 0; padding-block-start: 0; }
+  .up-part:not(.up-card) .up-under .up-bar { --bar: 0.5rem; margin-block: var(--s-2) var(--s-1); }
+  .up-part:not(.up-card) .up-under .up-gauge__say > :first-child:not(.up-warn):has(+ .up-gauge__day) { flex-basis: auto; }
+  .up-part:not(.up-card) .up-under .up-gauge__say > :not(.up-warn) + .up-gauge__day { display: none; }
 }
 /* Hoy, yendo justo. */
 .up-bar > b { position: absolute; inset-block: -0.3125rem; inset-inline-start: calc(100% * var(--at)); inline-size: 4px; translate: -50% 0; border-radius: var(--shape-full); background: var(--c-on-surface); box-shadow: 0 0 0 2px var(--card); }
@@ -397,6 +401,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 @container jar (width < 12rem) {
   .up-jar__say, .up-jar__foot { max-inline-size: calc(100% - 1.25rem); }
   .up-jar__say .ui-amount { font: var(--type-title-md-em); }
+  /* El aviso gana lo que sus lados le quitaban: su texto queda con lo demás y la caja no llega a las marcas. */
+  .up-jar__warn { margin-inline: calc(-1 * var(--s-2)) var(--s-1); padding-inline: var(--s-2); }
   .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); }
   .up-jar__wall li:not([data-top]) { flex-direction: column; align-items: flex-end; gap: 0; translate: none; margin-block-end: -1px; line-height: 1.1; }
   .up-jar__wall li:not([data-top]) > :is(span, svg) { margin-inline-end: var(--s-1); }
