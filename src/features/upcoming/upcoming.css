@@ -289,6 +289,18 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-bar[data-over] .up-bar__track::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: calc(100% * var(--cap) - 1.5px); inline-size: 3px; background: var(--card); }
 /* En el teléfono, lo que queda en su línea; lo del día y el tope, en la suya. */
 @container page (width < 37.5rem) { .up-gauge__say > :first-child:has(+ .up-gauge__day) { flex-basis: 100%; } }
+/* Las filas del teléfono, apretadas, para que doce categorías no pidan tres pantallas: cara pequeña, barra fina y un renglón
+   con lo que queda y el tope. Lo del día, solo en la que pide cuidado. El tope se sigue tocando con 48 px: su zona sale. */
+@container page (width < 37.5rem) {
+  .up-under .ui-row__main { min-block-size: 0; padding-block: var(--s-2) 0; }
+  .up-under .ui-row__lead > * { --size: 2rem; --mark-size: 2rem; }
+  .up-under .ui-row__control { padding-block-end: var(--s-1); }
+  .up-under .up-cap .ui-edit__value { min-block-size: 1.75rem; }
+  .up-under .up-gauge { gap: 0; padding-block-start: 0; }
+  .up-under .up-bar { --bar: 0.5rem; margin-block: var(--s-2) var(--s-1); }
+  .up-under .up-gauge__say > :first-child:not(.up-warn):has(+ .up-gauge__day) { flex-basis: auto; }
+  .up-under .up-gauge__say > :not(.up-warn) + .up-gauge__day { display: none; }
+}
 /* Hoy, yendo justo. */
 .up-bar > b { position: absolute; inset-block: -0.3125rem; inset-inline-start: calc(100% * var(--at)); inline-size: 4px; translate: -50% 0; border-radius: var(--shape-full); background: var(--c-on-surface); box-shadow: 0 0 0 2px var(--card); }
 .up-gauge__say > .up-gauge__day { color: var(--c-on-surface-variant); }
