@@ -47,7 +47,7 @@ export function Component() {
     />
   );
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('subscriptions.retry')}</Button>}>{t('subscriptions.error')}</Banner></div>;
-  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
+  if (q.data === undefined) return <div className="up"><PageHeader title={t('subscriptions.title')} /><Skeleton rows={6} /></div>;
   const { active, cancelled, monthlyMinor, yearlyMinor, savedYearlyMinor } = q.data;
   const all = [...active, ...cancelled];
 

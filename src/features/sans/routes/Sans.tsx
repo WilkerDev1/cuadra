@@ -32,7 +32,7 @@ export function Component() {
     />
   );
   if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('sans.retry')}</Button>}>{t('sans.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={4} /></>;
+  if (q.data === undefined) return <><PageHeader title={t('sans.title')} /><Skeleton rows={4} /></>;
   const open = q.data.filter((s) => s.closedAt === null);
   const closed = q.data.filter((s) => s.closedAt !== null);
 

@@ -43,7 +43,8 @@ export function Component() {
         <Banner tone="error" action={<Button onClick={() => void failed.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner>
       </div>
     );
-  if (list.data === undefined || monthly.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
+  // Mientras no se sabe si hay algo, sin botón de crear: en blanco no lo lleva, y parpadeaba.
+  if (list.data === undefined || monthly.data === undefined) return <div className="up"><PageHeader title={t('upcoming.fixed')} /><Skeleton rows={7} /></div>;
   // Sin ninguno, se crea desde las sugerencias: la cabecera no lo repite.
   if (list.data.length === 0) return <div className="up"><PageHeader title={t('upcoming.fixed')} /><StartFixed /></div>;
 

@@ -32,7 +32,7 @@ export function Component() {
     />
   );
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
-  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
+  if (q.data === undefined) return <div className="up"><PageHeader title={t('upcoming.goals')} /><Skeleton rows={6} /></div>;
   const { savedMinor, availableMinor, open, closed } = q.data;
   const start = (kind: GoalKind) => {
     const name = t(`upcoming.goal.common.${kind}`);
