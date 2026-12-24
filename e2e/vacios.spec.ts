@@ -34,6 +34,42 @@ test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en gra
   await expect(more.getByRole('link', { name: 'Luz', exact: true })).toHaveCount(0);
 });
 
+test('con algo que se repite y ningún fijo, también se crea uno que no está entre lo propuesto', async ({ page, context, mobile }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/nuevo?modo=texto`);
+  const field = sheet(page, mobile, 'Nuevo movimiento').getByRole('textbox', { name: 'Escribe o pega' });
+  await field.focus();
+  const lines = [14, 7, 0].map((back) => {
+    const d = new Date();
+    d.setDate(d.getDate() - back);
+    return `pagué 900 de limpieza el ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} con Efectivo`;
+  });
+  await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
+  await page.keyboard.press('ControlOrMeta+V');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Guardar (3)' }).click();
+  await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
+
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  await expect(main.getByRole('button', { name: /^Sí, .+ se repite/ })).toBeVisible();
+  await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otro', exact: true }).click();
+  await expect(sheet(page, mobile, 'Nuevo fijo').getByRole('textbox', { name: 'Nombre' })).toHaveValue('');
+});
+
+test('el monto a medias de una cuenta no pasa a la siguiente al cambiar de pantalla', async ({ page }) => {
+  const ws = await fresh(page);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '¿Cuánto hay en Efectivo?' }).click();
+  const first = page.getByRole('dialog', { name: '¿Cuánto hay en Efectivo?' });
+  await first.getByRole('button', { name: 'cinco', exact: true }).click();
+  await expect(first.getByRole('status')).toContainText('5');
+  await go(page, `/e/${ws}/cuentas`);
+  await expect(first).toBeHidden();
+  await main.getByRole('button', { name: '¿Cuánto hay en Cuenta bancaria?' }).click();
+  await expect(page.getByRole('dialog', { name: '¿Cuánto hay en Cuenta bancaria?' }).getByRole('status')).not.toContainText('5');
+});
+
 test('Movimientos: lo escrito en la hoja va a anotarse, y vuelve a ella ya escrito', async ({ page }) => {
   const ws = await fresh(page);
   await go(page, `/e/${ws}/movimientos`);

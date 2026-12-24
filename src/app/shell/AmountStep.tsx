@@ -1,6 +1,6 @@
 // La hoja que pregunta un monto para empezar el libro: cuánto hay en una cuenta o cuánto es un fijo. Vive en el marco porque
 // la abren varias pantallas (Inicio, Cuentas, una cuenta) y porque al guardar el primer monto quien la abrió se rehace.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { systemClock } from '../../core';
 import { useT } from '../../i18n';
@@ -30,14 +30,21 @@ export function AmountStep() {
   const last = useRef(open);
   if (open !== null) last.current = open;
   const shown = open ?? last.current;
-  // Irse a otra pantalla deja la pregunta; rehacerse la que la abrió, no: la dirección es la misma.
+  const clear = useCallback(() => {
+    setExpr('');
+    setDay(null);
+  }, []);
+  // Irse a otra pantalla deja la pregunta, con lo escrito a medias: la hoja sigue montada y se lo pondría a la cuenta
+  // siguiente. Rehacerse la que la abrió, no: la dirección es la misma.
   const { pathname } = useLocation();
   const from = useRef(pathname);
   useEffect(() => {
     if (from.current === pathname) return;
     from.current = pathname;
-    if (useSetupStep.getState().task !== null) askNext(ws, null);
-  }, [pathname, ws]);
+    if (useSetupStep.getState().task === null) return;
+    clear();
+    askNext(ws, null);
+  }, [pathname, ws, clear]);
 
   const nameOf = (a: AmountTask) => (a.kind === 'opening' ? a.name : t(`onboarding.fixed.${a.fixed.key}`));
   // Al guardar una, la hoja pasa a la siguiente sin cerrarse: poner tres montos son tres montos, no nueve toques.
@@ -61,10 +68,6 @@ export function AmountStep() {
     askNext(ws, input.next);
     return { ...done, value: null };
   });
-  const clear = () => {
-    setExpr('');
-    setDay(null);
-  };
   const title = shown === null ? '' : shown.kind === 'fixed' ? t(shown.fixed.kind === 'income' ? 'onboarding.setup.q.income' : 'onboarding.setup.q.fixed', { name: nameOf(shown) }) : t(shown.type === 'card' ? 'onboarding.setup.q.card' : 'onboarding.setup.q.account', { name: nameOf(shown) });
   const oneDay = shown?.kind === 'fixed' && shown.fixed.freq === 'month' && shown.fixed.days.length === 1 ? shown.fixed.days[0]! : null;
   return (
