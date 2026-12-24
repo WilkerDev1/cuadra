@@ -36,6 +36,8 @@ export interface FiscalFile {
   fileName: string;
   /** null: hay algo con `severity: 'blocks'` en `problems`. */
   text: string | null;
+  /** Solo el 608: lo que sí puede salir mientras a alguna fila le falta el motivo de la anulación. */
+  draft?: string;
   problems: FileProblem[];
 }
 export interface FiscalFilePreview extends FiscalFile {
@@ -159,7 +161,7 @@ const recordFiling = (ctx: UowCtx, row: FilingRecord, message: 'audit.filing.fil
 const STATUSES: readonly Filing['status'][] = ['filed', 'filed_zero', 'not_applicable'];
 
 const fileOf = (f: FilingFile, refs: ReadonlyMap<Id, EntityRef>): FiscalFile => ({
-  form: f.form, period: f.period, fileName: f.fileName, text: f.text, problems: f.problems.map((p) => ({ ...p, ref: p.id === null ? null : (refs.get(p.id) ?? null) })),
+  form: f.form, period: f.period, fileName: f.fileName, text: f.text, ...(f.draft === undefined ? {} : { draft: f.draft }), problems: f.problems.map((p) => ({ ...p, ref: p.id === null ? null : (refs.get(p.id) ?? null) })),
 });
 
 export function createFiscalService(deps: CoreDeps, transactions: Pick<TransactionsService, 'get' | 'create' | 'update'>, vouchers: Pick<VouchersService, 'attach' | 'update'>): FiscalService {

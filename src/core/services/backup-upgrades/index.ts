@@ -144,6 +144,7 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
   { from: 9, to: 10, upgrade: (file) => file },
   // 011 añade una tabla del aparato, que no viaja en el respaldo.
   { from: 10, to: 11, upgrade: (file) => file },
+  { from: 11, to: 12, upgrade: (file) => file },
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */

@@ -37,7 +37,7 @@ export function Lines({ form, month }: { form: FilingForm; month: string }) {
   const who = (l: Line) => l.doc?.contact?.name ?? l.doc?.description ?? l.columns[0] ?? '';
   const when = (l: Line) => words.date(l.doc?.date ?? fileDate(l.columns[1] ?? ''));
   const voided = form === '608';
-  const reason = (l: Line) => t(`invoices.void.code.${Number(l.columns[2] ?? 4)}`);
+  const reason = (l: Line) => (l.columns[2] ? t(`invoices.void.code.${Number(l.columns[2])}`) : t('fiscal.file.void_code_missing'));
   // Lo que ya se informó en su mes vuelve a salir por lo retenido después: se dice, para que no parezca repetido.
   const again = (l: Line) =>
     l.doc === null || l.doc.reportMonth >= month ? null : t('taxes.lines.again', { month: words.month(l.doc.reportMonth), amount: words.money(l.doc.vatWithheldMinor + l.doc.isrWithheldMinor) });

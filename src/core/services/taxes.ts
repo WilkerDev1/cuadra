@@ -17,7 +17,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, vatAlreadyCountedSql, type TaxRecord } from '../sql/rows';
 import { NO_TAX_DEFAULTS, taxDefaultsOf, usualTaxes, type TaxDefaults, type TaxHint } from '../tax-defaults';
 import { inForce, isVatWithholding, readBreakdown, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
-import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind, Timestamp, VoucherExtra } from '../types';
+import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind, Timestamp, VoucherExtra, Warning } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
@@ -198,20 +198,38 @@ const usedOption = (role: 'category' | 'contact'): string =>
 
 /** La costumbre se aprende de los movimientos más recientes: en un libro grande, leerlos todos tardaría segundos. */
 export const LEARNED_FROM = 20_000;
+/** Hasta aquí (la categoría y la persona de un apunte) se va a los movimientos de cada una; con más preguntas se miran los recientes. */
+const BY_OPTION_UP_TO = 2;
+
+const RECENT = "FROM transactions WHERE workspace_id = :ws AND status = 'active' AND kind IN ('income', 'expense') ORDER BY date DESC, recorded_at DESC, id DESC";
+/** Las opciones preguntadas y las que se fusionaron en ellas. */
+const ASKED_OPTIONS = `SELECT id FROM field_options WHERE id IN (SELECT value FROM json_each(:asked)) OR merged_into_id IN (SELECT value FROM json_each(:asked))`;
 
 /**
  * Lo que necesita `usualTaxes` (core/tax-defaults.ts), en una consulta; en un espacio sin impuestos, ninguna. Con
- * `hints` solo se trae lo que contesta a esas preguntas. Pagar una deuda no enseña nada: el impuesto lo llevó la compra.
+ * `hints` solo se trae lo que contesta a esas preguntas, y si son pocas se leen solo los movimientos de esa categoría
+ * y esa persona, por su índice.
+ * Pagar una deuda no enseña nada: el impuesto lo llevó la compra.
  */
 export async function loadTaxDefaults(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, hints?: readonly TaxHint[]): Promise<TaxDefaults> {
-  const asked = hints === undefined ? null : [...new Set(hints.flatMap((h) => h.categoryOptionId ?? h.contactId ?? []))];
+  const asked = hints === undefined ? null : [...new Set(hints.flatMap((h) => [h.categoryOptionId, h.contactId].filter((id): id is Id => id != null)))];
   if (taxes.size === 0 || asked?.length === 0) return NO_TAX_DEFAULTS;
+  const params = { ws: workspaceId, ...(asked === null ? {} : { asked: JSON.stringify(asked) }) };
+  const recent = `(SELECT id, direction, date, recorded_at ${RECENT} LIMIT ${LEARNED_FROM}) t WHERE`;
+  // Los de las opciones preguntadas, desde el más viejo de los que se miran; o los que se miran.
+  const source =
+    asked === null
+      ? recent
+      : asked.length <= BY_OPTION_UP_TO
+        ? `(SELECT DISTINCT transaction_id AS id FROM transaction_field_values WHERE value_option_id IN (${ASKED_OPTIONS})) x CROSS JOIN transactions t ON t.id = x.id
+           WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense')
+             AND t.date || char(1) || t.recorded_at || char(1) || t.id >= COALESCE((SELECT date || char(1) || recorded_at || char(1) || id ${RECENT} LIMIT 1 OFFSET ${LEARNED_FROM - 1}), '')
+             AND`
+        : `${recent} EXISTS (SELECT 1 FROM transaction_field_values v WHERE v.transaction_id = t.id AND v.value_option_id IN (${ASKED_OPTIONS})) AND`;
   const rows = await tx.all<{ what: 'own' | 'last'; direction: Direction; category: Id | null; contact: Id | null; taxes: string }>(
     `WITH m AS (
        SELECT t.id, t.direction, ${usedOption('category')} AS category, ${usedOption('contact')} AS contact, t.date || t.recorded_at || t.id AS at
-       FROM (SELECT id, direction, date, recorded_at FROM transactions WHERE workspace_id = :ws AND status = 'active' AND kind IN ('income', 'expense')
-         ORDER BY date DESC, recorded_at DESC, id DESC LIMIT ${LEARNED_FROM}) t
-       WHERE NOT EXISTS (SELECT 1 FROM debt_entries e WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment')
+       FROM ${source} NOT EXISTS (SELECT 1 FROM debt_entries e WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment')
      ), l AS (SELECT id, direction, category, contact, MAX(at) AS at FROM m
          WHERE ${asked === null ? 'COALESCE(category, contact) IS NOT NULL' : 'category IN (SELECT value FROM json_each(:asked)) OR contact IN (SELECT value FROM json_each(:asked))'}
          GROUP BY direction, category, contact)
@@ -219,7 +237,7 @@ export async function loadTaxDefaults(tx: SqlExecutor, taxes: ReadonlyMap<Id, Ta
      UNION ALL
      SELECT 'own', o.direction, o.option_id, NULL, json_group_array(o.tax_id), '' FROM taxes k JOIN option_taxes o ON o.tax_id = k.id WHERE k.workspace_id = :ws GROUP BY o.direction, o.option_id
      ORDER BY at DESC`,
-    { ws: workspaceId, ...(asked === null ? {} : { asked: JSON.stringify(asked) }) },
+    params,
   );
   const read = (what: 'own' | 'last') => rows.filter((r) => r.what === what).map((r) => ({ ...r, optionId: r.category!, taxIds: JSON.parse(r.taxes) as Id[] }));
   return taxDefaultsOf(taxes, read('own'), read('last'));
@@ -435,6 +453,19 @@ export function repeatedUses(uses: readonly VoucherUse[]): (id: Id) => VoucherUs
         (x.debtId === null || x.debtId !== mine.debtId),
     );
   };
+}
+
+/**
+ * El aviso de una compra a crédito, como el de un gasto al contado: su comprobante ya está en un gasto, o en otra compra, de
+ * la misma persona. El abono de esa libreta que lo cite no es otra compra; otro cargo suyo, sí.
+ */
+export async function creditVoucherWarning(tx: SqlExecutor, workspaceId: Id, debtId: Id, entryId: Id, number: string): Promise<Warning | null> {
+  const uses = (await loadUses(tx, workspaceId, [number])).filter((u) => u.id === entryId || u.source === 'debt_entry' || u.debtId !== debtId);
+  const others = repeatedUses(uses.map((u) => ({ ...u, debtId: null })))(entryId);
+  const twin = others.find((u) => u.source === 'transaction');
+  if (twin === undefined) return others.length === 0 ? null : { code: 'voucher_repeated', transactionId: null, seq: null };
+  const row = await tx.get<{ seq: number }>('SELECT seq FROM transactions WHERE id = ?', [twin.id]);
+  return { code: 'voucher_repeated', transactionId: twin.id, seq: Number(row!.seq) };
 }
 
 const signed = (d: Pick<TaxDocument, 'sign'>, amount: Minor): Minor => (d.sign === -1 && amount !== 0 ? -amount : amount);

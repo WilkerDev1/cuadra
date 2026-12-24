@@ -302,8 +302,11 @@ export async function noteDebtCleared(ctx: UowCtx, after: DebtSummary, before: P
   const who = after.contactId === null ? null : await loadContact(ctx.tx, after.contactId);
   if (who === null) return ctx.fact(fact);
   const all = await debtTotals(ctx.tx, after.workspaceId, { contactId: who.id });
-  const rest = (after.side === 'owed' ? all.owedMinor : all.oweMinor) > 0;
-  ctx.fact(rest ? { ...fact, rest: true } : { ...fact, name: who.name });
+  const owed = after.side === 'owed';
+  if ((owed ? all.owedMinor : all.oweMinor) > 0) return ctx.fact({ ...fact, rest: true });
+  // Al nombrar a la persona, el saldo a favor puede venir de otra de sus cuentas.
+  const credit = (owed ? all.owedCreditMinor : all.oweCreditMinor) > 0;
+  ctx.fact({ ...fact, name: who.name, ...(credit ? { credit: true } : {}) });
 }
 
 /** Avisa si con lo que se acaba de abonar la deuda quedó por debajo de cero. */

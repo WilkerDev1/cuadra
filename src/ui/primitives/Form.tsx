@@ -16,7 +16,7 @@ import {
 import { CircleAlert, Eye, EyeOff, Lock, Search, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
-import { withThousands } from '../domain/amountText';
+import { withThousands } from '../domain/typedAmount';
 import { cx } from '../lib';
 import { formatProblem, tidy, whileTyping, type DataFormat } from './formats';
 

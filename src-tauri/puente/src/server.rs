@@ -48,7 +48,7 @@ async fn attend<F: Future<Output = String>>(
 #[cfg(unix)]
 pub use unix::{same_user, Listener};
 #[cfg(windows)]
-pub use windows::Listener;
+pub use windows::{same_user, Listener};
 
 #[cfg(unix)]
 mod unix {
@@ -115,17 +115,77 @@ mod unix {
 #[cfg(windows)]
 mod windows {
     use super::*;
+    use std::os::windows::io::AsRawHandle;
     use std::ptr::null_mut;
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
-    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS};
     use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+        SE_KERNEL_OBJECT,
     };
-    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::Security::{
+        EqualSid, GetTokenInformation, TokenOwner, TokenUser, OWNER_SECURITY_INFORMATION, PSID,
+        SECURITY_ATTRIBUTES, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     pub struct Listener {
         link: String,
         first: NamedPipeServer,
+    }
+
+    /// ¿La abrió este mismo usuario? Quien crea una tubería es su dueño, y eso no lo finge otro usuario. En la duda, no.
+    pub fn same_user(pipe: &impl AsRawHandle) -> bool {
+        let mut owner: PSID = null_mut();
+        let mut descriptor = null_mut();
+        // SAFETY: el asa vive mientras `pipe`; `owner` apunta dentro de `descriptor`, que se libera al final.
+        let found = unsafe {
+            GetSecurityInfo(
+                pipe.as_raw_handle(),
+                SE_KERNEL_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                &mut descriptor,
+            )
+        };
+        if found != ERROR_SUCCESS {
+            return false;
+        }
+        let same = !owner.is_null() && is_mine(owner);
+        // SAFETY: lo reservó la llamada de arriba y ya nadie lo usa.
+        unsafe { LocalFree(descriptor) };
+        same
+    }
+
+    /// El usuario de este proceso, o a nombre de quien queda lo que crea: con permisos de administrador es su grupo.
+    fn is_mine(owner: PSID) -> bool {
+        let mut token = null_mut();
+        // SAFETY: `token` se cierra abajo.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return false;
+        }
+        let mine = [TokenUser, TokenOwner].into_iter().any(|what| {
+            // De sobra para un identificador (68 bytes), y alineado para el puntero con el que empiezan las dos respuestas.
+            let mut said = [0u64; 32];
+            let mut size = 0;
+            // SAFETY: se da el tamaño de verdad de `said`; si la llamada sale bien, empieza por un puntero a dentro de él.
+            unsafe {
+                GetTokenInformation(
+                    token,
+                    what,
+                    said.as_mut_ptr().cast(),
+                    size_of_val(&said) as u32,
+                    &mut size,
+                ) != 0
+                    && EqualSid(*said.as_ptr().cast::<PSID>(), owner) != 0
+            }
+        });
+        // SAFETY: lo abrió esta función.
+        unsafe { CloseHandle(token) };
+        mine
     }
 
     /// Una tubería que solo abre su dueño, y nunca desde otro equipo: las de Windows se alcanzan por la red.
@@ -195,6 +255,33 @@ mod windows {
                 });
             }
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    #[tokio::test]
+    async fn la_tuberia_propia_se_reconoce_y_contesta() {
+        let dir = std::env::temp_dir().join(format!("cuadra-tuberia-{}", std::process::id()));
+        let listener = Listener::bind(&dir, "prueba").unwrap();
+        assert!(
+            Listener::bind(&dir, "prueba").is_err(),
+            "nadie más toma el nombre"
+        );
+        tokio::spawn(listener.serve(|line| async move { line.trim().to_uppercase() }));
+        let pipe = ClientOptions::new()
+            .open(place::link_in(&dir, "prueba"))
+            .unwrap();
+        assert!(same_user(&pipe));
+        let mut pipe = BufReader::new(pipe);
+        pipe.write_all(b"hola\n").await.unwrap();
+        let mut said = String::new();
+        pipe.read_line(&mut said).await.unwrap();
+        assert_eq!(said, "HOLA\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

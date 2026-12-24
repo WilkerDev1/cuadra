@@ -2,8 +2,11 @@
 // repite el id con ok/result o con un error serializado que el cliente reconstruye con su clase.
 import type { Row, SqlDriverInfo, SqlParams, SqlStep, SqlValue } from '../../core/ports';
 
-/** Carpeta de opfs-sahpool. */
-export const SAHPOOL_DIRECTORY = '.cuadra-sahpool';
+/**
+ * Carpeta de opfs-sahpool. Lo que guarda el navegador es de todo el dominio, y en él sigue publicada la 0.1, que es otro
+ * programa: por eso el «2» aquí, en el candado, en IndexedDB y en localStorage. Ninguna de las dos toca lo de la otra.
+ */
+export const SAHPOOL_DIRECTORY = '.cuadra-2';
 
 /** 'image': una imagen de SQLite suelta, en memoria y sin guardar nada (abrir una copia vieja). */
 export type StorageMode = 'opfs' | 'memory-idb' | 'image';

@@ -37,6 +37,17 @@ const TAIL = new RegExp(`[${WRAP}]*$`);
 /** Lo que se pega entero (un recibo, un mensaje) no se busca por trozos: SQLite no puede con cientos de condiciones. */
 const MAX_PIECES = 24;
 const MAX_TERM = 100;
+/** Nadie busca más que esto: lo que pasa es un recibo o un mensaje pegado entero, y con todo ello SQLite no puede. */
+const MAX_SEARCH = 200;
+
+/** Lo que de lo escrito se busca: el principio, cortado entre palabras. */
+export function clipSearch(input: string): string {
+  const text = input.normalize('NFC');
+  if (text.length <= MAX_SEARCH) return text;
+  const head = text.slice(0, MAX_SEARCH + 1);
+  const cut = head.search(/\s+\S*$/);
+  return cut > 0 ? head.slice(0, cut) : head.slice(0, MAX_SEARCH);
+}
 
 /** Un número largo o que empieza por cero es una referencia (un NCF, un RNC), no dinero. */
 const isReference = (token: string): boolean => /^\d+$/.test(token) && (token.length >= 8 || (token.startsWith('0') && token.length > 1));
@@ -49,7 +60,7 @@ function dateTerms(raw: string): string[] {
 
 /** Todo lo escrito como una sola palabra. */
 export function literalPiece(input: string): QueryPiece {
-  const text = input.normalize('NFC');
+  const text = clipSearch(input);
   return { type: 'word', terms: [normalizeSearch(text).slice(0, MAX_TERM)], start: 0, end: text.length, raw: text.trim() };
 }
 
@@ -72,7 +83,7 @@ const NONE: ReadonlySet<number> = new Set();
  * `numbers`: dónde empiezan los números que no se leen como un día (`readAsName`).
  */
 export function readQuery(input: string, today: IsoDate, rules: PeriodRules = CALENDAR, numbers: ReadonlySet<number> = NONE): QueryPiece[] {
-  const text = input.normalize('NFC');
+  const text = clipSearch(input);
   const folded = fold(text);
   const all: Span = { start: 0, end: folded.length };
   const pieces: QueryPiece[] = [];
@@ -135,7 +146,7 @@ const NUMBER_AND_MONTH = new RegExp(`^(\\d{1,2})[ -](?:de(?:l)? )?${FULL_MONTH}(
  * dos vale lo dice el libro. `null`: lo escrito no se presta.
  */
 export function readAsName(input: string, today: IsoDate, rules: PeriodRules = CALENDAR): QueryPiece[] | null {
-  const text = input.normalize('NFC');
+  const text = clipSearch(input);
   const folded = fold(text);
   const names = scanDates(folded, text, { start: 0, end: folded.length }, today).flatMap((day) => {
     const number = day.date === null ? null : NUMBER_AND_MONTH.exec(folded.slice(day.start, day.end));

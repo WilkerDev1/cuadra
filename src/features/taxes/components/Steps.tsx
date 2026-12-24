@@ -9,9 +9,10 @@ import { openExternal } from '../../../app/data/openExternal';
 import { hrefFor, hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
-import type { FiscalMonth, MonthObligation } from '../../../core';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { VOID_CODES, type FiscalFilePreview, type FiscalMonth, type Id, type MonthObligation } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Disclosure, DoneMark, List, ListItem, Skeleton } from '../../../ui';
+import { Button, Disclosure, DoneMark, Field, FieldGroup, List, ListItem, Select, Skeleton } from '../../../ui';
 import { useSkip } from '../actions';
 import { taxDefs, taxHref, useTax } from '../data';
 import { fixesOf, isEmpty, isFileForm, skipsMonth, whyBlocked, type FormId } from '../model';
@@ -122,7 +123,7 @@ function Step({ title, children }: { title: string; children?: ReactNode }) {
   );
 }
 
-function useDownload(form: '606' | '607' | '608' | '609', month: string) {
+function useDownload(form: '606' | '607' | '608' | '609', month: string, draft = false) {
   const t = useT();
   const cuadra = useCuadra();
   const ws = useWorkspaceId();
@@ -131,8 +132,11 @@ function useDownload(form: '606' | '607' | '608' | '609', month: string) {
   const run = async () => {
     setBusy(true);
     try {
-      const { fileName, text } = await cuadra.fiscal.export(ws, form, month);
-      if (text !== null && (await saveFileOrWarn(new Blob([text], { type: 'text/plain' }), fileName)) !== 'cancelled') pushToast({ message: 'common.export.saved', params: { name: fileName } });
+      const file = await cuadra.fiscal.export(ws, form, month);
+      const text = draft ? file.draft : file.text;
+      // El borrador lo dice en el nombre: no es el que se sube.
+      const name = draft ? file.fileName.replace(/\.txt$/i, '_BORRADOR.txt') : file.fileName;
+      if (text != null && (await saveFileOrWarn(new Blob([text], { type: 'text/plain' }), name)) !== 'cancelled') pushToast({ message: 'common.export.saved', params: { name } });
     } catch (e) {
       pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, t) }, tone: 'warn' });
     } finally {
@@ -154,22 +158,30 @@ function FileStep({ form, m }: { form: '606' | '607' | '608' | '609'; m: FiscalM
   const go = useGo();
   const ws = useWorkspaceId();
   const file = useDownload(form, m.month);
+  const draft = useDownload(form, m.month, true);
   const p = useTax(taxDefs.preview(ws, form, m.month)).data;
   if (p === undefined) return <li><Skeleton rows={1} /></li>;
   const blocked = whyBlocked(p);
   if (p.text === null) {
     const canFix = fixesOf(m).length > 0;
+    // El motivo de una anulación se pone aquí mismo; lo demás, en su sitio.
+    const unreasoned = p.problems.filter((x) => x.code === 'void_code_missing');
+    const rest = blocked.filter((b) => b.code !== 'void_code_missing');
     return (
       <li data-blocked="">
         <div>
           <p className="tx-steps__title"><TriangleAlert aria-hidden="true" />{t('taxes.steps.blocked')}</p>
-          <List label={t('taxes.steps.blocked')}>
-            {blocked.map((b) => {
-              const to = b.ref === null ? null : hrefFor(b.ref, ws);
-              return <ListItem key={b.code} title={t(`fiscal.file.${b.code}`)} wrap {...(b.count < 2 ? {} : { trailing: <span className="num">{b.count}</span> })} {...(canFix || to === null ? {} : { href: hrefOf(to), onOpen: () => go(to), chevron: true })} />;
-            })}
-          </List>
-          {canFix ? <Button variant="filled" size="lg" fullWidth onClick={() => go(taxHref(ws, 'arreglar', m.month))}>{t('taxes.fix.go')}</Button> : null}
+          {unreasoned.length === 0 ? null : <VoidCodes p={p} rows={unreasoned} />}
+          {rest.length === 0 ? null : (
+            <List label={t('taxes.steps.blocked')}>
+              {rest.map((b) => {
+                const to = b.ref === null ? null : hrefFor(b.ref, ws);
+                return <ListItem key={b.code} title={t(`fiscal.file.${b.code}`)} wrap {...(b.count < 2 ? {} : { trailing: <span className="num">{b.count}</span> })} {...(canFix || to === null ? {} : { href: hrefOf(to), onOpen: () => go(to), chevron: true })} />;
+              })}
+            </List>
+          )}
+          {canFix && rest.length > 0 ? <Button variant="filled" size="lg" fullWidth onClick={() => go(taxHref(ws, 'arreglar', m.month))}>{t('taxes.fix.go')}</Button> : null}
+          {p.draft === undefined ? null : <Button icon={Download} fullWidth loading={draft.busy} onClick={draft.run}>{t('taxes.steps.draft', { n: unreasoned.length })}</Button>}
         </div>
       </li>
     );
@@ -184,6 +196,31 @@ function FileStep({ form, m }: { form: '606' | '607' | '608' | '609'; m: FiscalM
         </Disclosure>
       )}
     </Step>
+  );
+}
+
+/** A cada anulada sin motivo se le pone aquí; su número abre lo que era. */
+function VoidCodes({ p, rows }: { p: FiscalFilePreview; rows: FiscalFilePreview['problems'] }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const set = useCuadraMutation((c, { id, code }: { id: Id; code: number }) => c.vouchers.void(id, { code }));
+  const options = VOID_CODES.map((n) => ({ value: String(n), label: t(`invoices.void.code.${n}`) }));
+  return (
+    <FieldGroup>
+      {rows.map((x) => {
+        const number = p.lines[x.row! - 1]?.columns[0] ?? '';
+        const to = x.ref === null ? null : hrefFor(x.ref, ws);
+        return (
+          <div key={x.id}>
+            <Field label={t('taxes.steps.voidCode', { number })}>
+              <Select value="" placeholder={t('taxes.steps.voidCodePick')} options={options} onChange={(v) => { if (v !== '') set.mutate({ id: x.id!, code: Number(v) }); }} />
+            </Field>
+            {to === null ? null : <Button variant="ghost" onClick={() => go(to)}>{t('taxes.steps.voidOpen', { number })}</Button>}
+          </div>
+        );
+      })}
+    </FieldGroup>
   );
 }
 

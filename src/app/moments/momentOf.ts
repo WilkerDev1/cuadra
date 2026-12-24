@@ -132,7 +132,7 @@ export function factOf(facts: readonly DomainFact[]): Moment | null {
   if (paid !== undefined) return moment('invoice_paid', { subjectId: paid.invoiceId, params: { number: paid.number } });
   const cleared = facts.find((f) => f.fact === 'debt_cleared');
   if (cleared !== undefined) {
-    const announce = `moments.debt_cleared${cleared.rest === true ? '_one' : ''}${cleared.side === 'owed' ? '' : '_owe'}`;
+    const announce = `moments.debt_cleared${cleared.rest === true ? '_one' : ''}${cleared.side === 'owed' ? '' : '_owe'}${cleared.credit === true ? '_credit' : ''}`;
     return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce });
   }
   const balanced = facts.find((f) => f.fact === 'statement_balanced');

@@ -629,6 +629,7 @@ export type { EcfCandidate, EcfReading, SaveEcfInput } from './services/fiscal-e
 export type { FiscalOutlook, FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
 export type { FiscalSequence, NewSequence, VoidedUnused } from './services/fiscal-sequences';
 export type { FilingForm, FilingProblem, FilingProblemCode } from './fiscal/do/exports/common';
+export { VOID_CODES } from './fiscal/do/exports/f608';
 export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
 export type { It1Check, It1Sheet } from './fiscal/do/sheets/it1';

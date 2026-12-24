@@ -4,7 +4,7 @@ import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode, typ
 import { batchBalanced, playMoment, useMoment } from '../../../app/moments';
 import { useT } from '../../../i18n';
 import { AmountText, Button, Input, Stamp, cx, formatExpression } from '../../../ui';
-import { withThousands } from '../../../ui/domain/amountText';
+import { withThousands } from '../../../ui/domain/typedAmount';
 import { unfinished } from '../logic/count';
 import { COL_AMOUNT } from '../logic/grid';
 import { COL_ACCOUNT, routeText } from '../logic/sheet';

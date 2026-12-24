@@ -194,7 +194,7 @@ export type Warning =
   | { code: 'schedules_paused'; count: number } // se importó un espacio con fijos automáticos: no anotan nada hasta reanudarlos
   | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
   | { code: 'voucher_invalid'; reason: string; suggestion: string | null } // parece un NCF y no lo es
-  | { code: 'voucher_repeated'; transactionId: Id; seq: number } // ese comprobante ya está en otro movimiento
+  | { code: 'voucher_repeated'; transactionId: Id | null; seq: number | null } // ese comprobante ya está en otro movimiento; null: en otra compra a crédito
   | { code: 'contact_has_balance'; contactId: Id; owedMinor: Minor; oweMinor: Minor } // se desactivó y hay deuda abierta
   | { code: 'contact_needs_tax_id'; contactId: Id } // un comprobante de crédito fiscal sin el RNC de quien lo recibe
   | { code: 'credit_limit_exceeded'; contactId: Id; limitMinor: Minor; balanceMinor: Minor }
@@ -634,6 +634,7 @@ export type IntegrityProblem =
   | { code: 'statement_changed'; statementId: Id } // una conciliación terminada ya no dice lo que se terminó, o falta
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
   | { code: 'invoice_changed'; invoiceId: Id; kind: InvoiceKind; number: number | null } // un documento emitido ya no dice lo que decía, o falta
+  | { code: 'collection_changed'; invoiceId: Id; number: number | null } // lo cobrado de una factura no es lo que dicen sus cobros
   | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
   | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba

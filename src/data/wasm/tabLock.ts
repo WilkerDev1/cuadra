@@ -1,12 +1,12 @@
 // Candado entre pestañas (ADR-9). opfs-sahpool admite UNA conexión por origen, y el modo :memory:+IDB
 // crearía libros divergentes si dos pestañas escribieran a la vez. Por eso:
-// - navigator.locks.request('cuadra-db') protege la apertura y se mantiene mientras la pestaña use la base;
+// - navigator.locks.request('cuadra-2-db') protege la apertura y se mantiene mientras la pestaña use la base;
 // - la pestaña sin candado avisa con onBlocked(takeOver) ("Cuadra está abierta en otra pestaña · Usar aquí")
 //   y queda en cola: si la otra se cierra, obtiene el candado sola;
 // - takeOver() manda 'release-request' por BroadcastChannel; la pestaña dueña ejecuta onReleaseRequested
 //   (cerrar la base y pauseVfs) y SOLO después suelta el candado.
 
-export const TAB_LOCK_NAME = 'cuadra-db';
+export const TAB_LOCK_NAME = 'cuadra-2-db';
 
 type ChannelMessage = { type: 'release-request' | 'release-denied'; from: string };
 

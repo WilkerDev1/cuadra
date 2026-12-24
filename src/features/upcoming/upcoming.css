@@ -394,7 +394,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
   .up-jars { gap: var(--s-2); }
   .up-jar { min-block-size: 15.5rem; }
   .up-jars:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .up-jars:has(> :nth-child(3)) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .up-jars:has(> :nth-child(3)) > .up-jar:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 /* Estrecho, la pared es una columna a la derecha: el mes va encima de su raya (y la bandera encima del mes), y lo escrito
    le deja su sitio. */

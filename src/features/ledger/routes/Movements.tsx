@@ -118,9 +118,12 @@ const EVERYTHING: TxFilter = { period: { preset: 'all' }, status: 'all' };
 
 /** Los del libro entero cuando caben en una hoja, ninguno incluido. `null` si son más; `undefined` mientras no se sabe. */
 function useLeaf(filter: TxFilter, order: Order, filtered: boolean): readonly TransactionRow[] | null | undefined {
-  // La misma consulta que la lista: si ya trae de sobra, no hay que esperar a la otra.
-  const here = useLedgerRows(filter, order).data?.pages[0]?.items.length ?? 0;
-  const all = useCuadraQuery(queryDefs.transactions(useWorkspaceId(), EVERYTHING, { limit: FEW + 1 })).data;
+  // La misma consulta que la lista: si ya trae de sobra, la del libro entero no se pide (suma sus totales: en un libro
+  // grande era lo más caro de abrir Movimientos).
+  const list = useLedgerRows(filter, order).data;
+  const here = list?.pages[0]?.items.length ?? 0;
+  const few = !filtered && list !== undefined && here <= FEW;
+  const all = useCuadraQuery({ ...queryDefs.transactions(useWorkspaceId(), EVERYTHING, { limit: FEW + 1 }), enabled: few }).data;
   // A quien no se le invita a anotar, la lista de siempre.
   const can = useCanStart();
   if (filtered || here > FEW) return null;

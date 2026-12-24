@@ -33,6 +33,7 @@ import type { AuditRecordInput } from './audit';
 import { sameContactSql } from './contact-store';
 import { AMOUNT, COUNTS, debtTotals, insertDebtEntries, loadDebtStatus, noteDebtCleared, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
 import { localDay, loadOccurrences, loadSchedules, marks, openDates, rowsOf } from './schedule-store';
+import { creditVoucherWarning } from './taxes';
 import { insertMovements } from './transactions';
 import {
   assertDate,
@@ -452,6 +453,8 @@ export async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSumm
     const side = debt.side === 'owe' ? 'received' : 'issued';
     await insertVouchers(ctx, debt.workspaceId, [{ side, number: voucher, docDate: date, target: { debtEntryId: added.ids[0]! } }]);
     changes.push({ entityId: debt.id, path: `voucher:${added.ids[0]!}`, old: null, new: voucher ?? 'none' });
+    const twice = side === 'received' && voucher !== null ? await creditVoucherWarning(ctx.tx, debt.workspaceId, debt.id, added.ids[0]!, voucher) : null;
+    if (twice !== null) ctx.warn(twice);
   }
   return {
     entryId: added.ids[0]!,

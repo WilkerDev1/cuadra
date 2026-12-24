@@ -271,6 +271,68 @@ describe('manipulación por fuera de la app', () => {
     expect(await problems()).toEqual([changed(q)]);
   });
 
+  it('collection_changed: lo cobrado de una factura no es lo que dicen sus cobros, o vuelve a contar uno anulado', async () => {
+    const who = (await t.cuadra.contacts.create({ workspaceId: ws.id, name: 'Ana' })).value;
+    const issue = async (amountMinor: number) => {
+      const { id } = (await t.cuadra.invoices.create({ workspaceId: ws.id, kind: 'invoice', contactId: who.id, lines: [{ description: 'Trabajo', unitPriceMinor: amountMinor }] })).value;
+      return (await t.cuadra.invoices.issue(id)).value;
+    };
+    const collect = async (id: Id, amountMinor: number) => (await t.cuadra.invoices.collect(id, { accountId: caja.id, amountMinor })).value.payments.at(-1)!;
+    const a = await issue(10_000);
+    const b = await issue(5_000);
+    const first = await collect(a.id, 4_000);
+    const second = await collect(a.id, 6_000);
+    const gone = await collect(b.id, 2_000);
+    await t.cuadra.debts.voidEntry(gone.entryId);
+    expect(await verify()).toMatchObject({ ok: true, problems: [] });
+
+    const changed = (i: typeof a) => ({ code: 'collection_changed', invoiceId: i.id, number: i.number });
+    const links = await t.driver.all<{ invoice_id: string; debt_entry_id: string; amount_minor: number; created_at: string }>('SELECT * FROM invoice_payments WHERE debt_entry_id = ?', [first.entryId]);
+    const row = links[0]!;
+    const back = `INSERT INTO invoice_payments VALUES ('${row.invoice_id}', '${row.debt_entry_id}', ${row.amount_minor}, '${row.created_at}')`;
+    const stored = (await t.driver.get<{ m: number | null }>('SELECT amount_minor AS m FROM debt_entries WHERE id = ?', [first.entryId]))!.m;
+    const cases: Array<[sql: string, undo: string, found: unknown]> = [
+      [`UPDATE invoice_payments SET amount_minor = 1 WHERE debt_entry_id = '${first.entryId}'`, `UPDATE invoice_payments SET amount_minor = 4000 WHERE debt_entry_id = '${first.entryId}'`, changed(a)],
+      [`DELETE FROM invoice_payments WHERE debt_entry_id = '${first.entryId}'`, back, changed(a)],
+      [`UPDATE debt_entries SET voided_at = NULL WHERE id = '${gone.entryId}'`, `UPDATE debt_entries SET voided_at = '2026-06-15T00:00:00.000Z' WHERE id = '${gone.entryId}'`, changed(b)],
+      [`UPDATE debt_entries SET voided_at = '2026-06-15T00:00:00.000Z' WHERE id = '${second.entryId}'`, `UPDATE debt_entries SET voided_at = NULL WHERE id = '${second.entryId}'`, changed(a)],
+      [`UPDATE debt_entries SET amount_minor = 1 WHERE id = '${first.entryId}'`, `UPDATE debt_entries SET amount_minor = ${stored ?? 'NULL'} WHERE id = '${first.entryId}'`, changed(a)],
+    ];
+    for (const [sql, undo, found] of cases) {
+      await tamper(t.driver, sql);
+      expect(await problems(), sql).toEqual([found]);
+      await tamper(t.driver, undo);
+      expect(await problems(), undo).toEqual([]);
+    }
+  });
+
+  it('cobros que la app cambia de sitio no parecen alterados', async () => {
+    const who = (await t.cuadra.contacts.create({ workspaceId: ws.id, name: 'Ana' })).value;
+    const issue = async () => {
+      const { id } = (await t.cuadra.invoices.create({ workspaceId: ws.id, kind: 'invoice', contactId: who.id, lines: [{ description: 'Trabajo', unitPriceMinor: 10_000 }] })).value;
+      return (await t.cuadra.invoices.issue(id)).value;
+    };
+    const a = await issue();
+    const b = await issue();
+    const paid = (await t.cuadra.invoices.collect(a.id, { accountId: caja.id, amountMinor: 4_000 })).value.payments[0]!;
+    // A otra factura, a otra cuenta (solo y en bloque), a otro monto, y un cobro anulado y repuesto.
+    await t.cuadra.invoices.applyPayment(paid.entryId, [{ invoiceId: b.id, amountMinor: 4_000 }]);
+    const movementOf = async () => (await t.cuadra.invoices.get(b.id)).payments[0]!.transactionId!;
+    await t.cuadra.transactions.moveToAccount(await movementOf(), banco.id);
+    const bulk = await t.cuadra.bulk.move({ workspaceId: ws.id, select: { ids: [await movementOf()] }, change: { op: 'account', accountId: caja.id } });
+    await t.cuadra.bulk.revert(bulk.auditActionId!);
+    const moved = await movementOf();
+    await t.cuadra.transactions.void(moved);
+    await t.cuadra.transactions.restore(moved);
+    await t.cuadra.transactions.update(await movementOf(), { amountMinor: 3_000 });
+    const entry = (await t.cuadra.invoices.get(b.id)).payments[0]!.entryId;
+    await t.cuadra.debts.voidEntry(entry);
+    await t.cuadra.debts.restoreEntry(entry);
+    const note = (await t.cuadra.invoices.creditNote(a.id)).value;
+    await t.cuadra.invoices.issue(note.id);
+    expect(await verify()).toMatchObject({ ok: true, problems: [] });
+  });
+
   it('statement_changed: una conciliación terminada que se retocó, se vació, se reabrió o se borró por fuera', async () => {
     const R = t.cuadra.reconciliation;
     await sale(25_000);

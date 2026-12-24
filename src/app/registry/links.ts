@@ -14,6 +14,10 @@ export function hrefOf(path: string): string {
   return `#${path}`;
 }
 
+/** La lista de Impuestos donde se pone lo que le falta a un mes, una cosa cada vez. */
+export const taxFixPath = (ws: Id, month: string): string =>
+  `/e/${ws}/impuestos/arreglar?${new URLSearchParams({ [PARAM.period]: formatPeriodParam(monthRange(month)) }).toString()}`;
+
 /** Pagar una tarjeta es una transferencia hacia ella, con el monto ya puesto. */
 export const payCardPath = (wsId: Id, accountId: Id, minor: Minor, minorDigits: number): string =>
   resolveTo('workspace', `transferencia?hacia=${accountId}&monto=${Money.toDecimalString(minor, minorDigits)}`, wsId);

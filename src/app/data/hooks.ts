@@ -100,6 +100,15 @@ export function useSpaceProfileReady(id: Id): boolean {
   return useCuadraQuery(queryDefs.spaceProfile(id)).data !== undefined;
 }
 
+/**
+ * ¿Hay un orden suyo que enseñar, leído o el de la última vez? Solo la primera vez que se abre un espacio no lo hay, y
+ * pintar mientras lo de serie haría asomar otra barra. Si la lectura falla, vale lo de serie.
+ */
+export function useSpaceProfileKnown(id: Id): boolean {
+  const known = useUiStore((s) => s.profiles[id] !== undefined);
+  return !useCuadraQuery(queryDefs.spaceProfile(id)).isPending || known;
+}
+
 /** El reloj del espacio: hoy, y cuándo empiezan su mes y su semana. Con él, «este mes» es el mismo que suma el núcleo. */
 export function useSpaceClock(id?: Id): SpaceClock {
   const today = useToday();

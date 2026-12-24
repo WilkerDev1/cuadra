@@ -106,6 +106,7 @@ export default {
   'attention.cash_uncounted': '{name}: sin contar',
   'attention.cash_uncounted.many': '{n} cajas sin contar',
   'attention.receipt_missing': '{n, plural, one {# gasto sin comprobante} other {# gastos sin comprobante}}',
+  'attention.receipt_missing.credit': '{n, plural, one {# compra a crédito sin comprobante} other {# compras a crédito sin comprobante}}',
   'attention.movement_unclassified': '{n, plural, one {# movimiento sin categoría} other {# movimientos sin categoría}}',
   'attention.book_missing': 'No hay ningún movimiento anotado',
   'attention.question_open': '{n, plural, one {# pregunta por contestar} other {# preguntas por contestar}}',

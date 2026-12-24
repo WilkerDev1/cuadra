@@ -11,6 +11,7 @@ import { ROWS_PER_TRIP, type Row, type SqlExecutor } from '../ports';
 import type { CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
 import {
+  APP_VERSION,
   BACKUP_TABLES,
   backupTablesOf,
   createBackupService,
@@ -689,7 +690,7 @@ describe('backup', () => {
     }
     const out = await backup.export({ scope: 'all' });
     const r = await backup.inspect(out.blob);
-    expect(r).toMatchObject({ ok: true, encrypted: false, appVersion: '0.1.0', createdAt: '2026-06-15T12:00:00.000Z' });
+    expect(r).toMatchObject({ ok: true, encrypted: false, appVersion: APP_VERSION, createdAt: '2026-06-15T12:00:00.000Z' });
     expect(await h!.driver.transaction((tx) => dump(tx))).toEqual(before);
     // Conteos que no cuadran con las filas también invalidan.
     const lying = await rewriteBackup(out.blob, (f) => {

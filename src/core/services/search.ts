@@ -8,7 +8,7 @@ import { matchesContact, type Searchable } from '../contacts';
 import { addDays, type PeriodRules } from '../dates';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
-import { literalPiece, mayBeName, readAsName, readQuery, saysWords, withoutPiece, type QueryPiece } from '../search/read';
+import { type QueryPiece, clipSearch, literalPiece, mayBeName, readAsName, readQuery, saysWords, withoutPiece } from '../search/read';
 import { compileFilter } from '../sql/filter';
 import { byCost, namedSql, nameWinsSql, pieceConditions } from '../sql/text-filter';
 import { escapeLike, normalizeSearch } from '../text';
@@ -615,14 +615,16 @@ export function createSearchService(deps: CoreDeps): SearchService {
     find: (workspaceId, input) =>
       readTx(deps, async (tx) => {
         const scope = await scopeOf(tx, workspaceId);
+        // Se devuelve lo que se escribió y se busca lo que cabe de ello.
         const text = input.text.trim();
-        const pieces = await piecesOf(tx, scope, text);
+        const said = clipSearch(text);
+        const pieces = await piecesOf(tx, scope, said);
         if (pieces.length === 0) return { text, pieces, best: null, groups: [], without: null, capture: null };
-        const { best, groups, things } = await search(tx, scope, text, pieces, input);
+        const { best, groups, things } = await search(tx, scope, said, pieces, input);
         const nothing = best === null && groups.length === 0;
         // Un monto y algo más se lee como un movimiento.
-        const capture = input.only === undefined && pieces.filter((p) => p.type === 'amount').length === 1 && pieces.some((p) => p.type === 'word') ? text : null;
-        return { text, pieces, best, groups, without: nothing ? await relaxed(tx, scope, text, pieces, things, input) : null, capture };
+        const capture = input.only === undefined && pieces.filter((p) => p.type === 'amount').length === 1 && pieces.some((p) => p.type === 'word') ? said : null;
+        return { text, pieces, best, groups, without: nothing ? await relaxed(tx, scope, said, pieces, things, input) : null, capture };
       }),
 
     lookup: (workspaceId, refs) =>

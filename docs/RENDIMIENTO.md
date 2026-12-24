@@ -176,6 +176,33 @@ Lo que se lee al abrirlo. El de antes traía doce meses de una sola cifra; el de
 | La cifra y el dibujo | 87 | 53 |
 | Todo el libro por categoría | sin medir | 83 |
 
+## Segunda tanda (50 000 movimientos, 2026-12-24)
+
+Cada «antes» y «después» se midió en el mismo equipo, compartido; los de CPU sirven para comparar entre sí.
+
+| Operación | Antes | Después |
+| --- | ---: | ---: |
+| Ensayar un gasto por la puerta del asistente (Node, ms de reloj) | 405 | 111 |
+| Ensayar veinte | 569 | 306 |
+| Buscar «zzzz yyyy 7777», sin resultados (Node, ms de CPU, con 1 500 contactos) | 146 | unos 80 |
+| Buscar «zzzz» / «l» | 87 / 83 | 28 / 23 |
+| Buscar «luz enero» / «2150» / «juana 500» | 88 / 85 / 124 | 29 / 27 / 62 |
+| Abrir Movimientos (Chromium, ms) | unos 170 | 142 |
+| Bajar por Movimientos a 600 px por cuadro: estilo / hilo principal (ms de CPU por cuadro) | 7,6 / 15,5 | 4,5 / 13,2 |
+
+Qué cambió de fondo:
+
+- **Ensayar.** La costumbre sale de un índice por concepto en vez de ordenar el libro con una función de ventana, y los impuestos solo se miran para las opciones de lo que se anota.
+- **Buscar.** La lista de contactos dejó de recorrer todas las opciones por cada una, y las tildes solo se quitan de los textos que las tienen.
+- **Migración 012.** Dos índices nuevos y uno más ancho: la base crece un 7 % y anotar 5 000 filas de golpe, en SQLite a secas, tarda entre un 13 y un 30 % más (unos 10-20 µs por fila). La importación desde la app no se ha medido.
+- **Estilos.** Un `:has()` delante de «cualquier cosa» (`> *`, `> :last-child`) restila de más con cada fila que entra, aunque la regla sea de otra pantalla. Lo vigila `src/ui/hasSelectors.test.ts`.
+
+Sin medir: ensayar y buscar en el navegador y en el escritorio; filtrar y cambiar de mes en Movimientos; `queries.perf` y `books.perf` tras los cambios. Con la CPU a un cuarto, bajar a 600 px por cuadro daba 83 ms por cuadro antes del arreglo de estilos y no se ha repetido; a 150 px iba a 17.
+
+Probado y sin provecho: guardas `EXISTS` en la búsqueda, compartir sus subconsultas en una CTE materializada (2 ms), `:focus-within` y `@property` para la regla de la cabecera. Quitar todos los `:has` dejaría el estilo en 2,2 ms; lo que queda está repartido entre muchas reglas.
+
+Pendiente, sin empezar: la vista de año del Inicio (400 ms con 100 000; meta 200), los avisos de cambios (`tell()`, crece al cuadrado), las señales (`signals.list`) y `useAttention`. Buscar sin resultados sigue por encima de la meta de 50 ms: quedan dos pasadas y media por el libro.
+
 ## Qué se cambió
 
 - **Índices (`003_perf_indexes.sql`).** Saldos, totales y saldo corrido salen del índice sin abrir cada fila, y el listado por fecha sale ya ordenado. Se quitó `tx_ws_desc`, que nadie usaba.

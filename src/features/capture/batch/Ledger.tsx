@@ -6,7 +6,7 @@ import type { Selection } from '../../../app/state/useSelection';
 import type { QuickKind } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { AmountText, CategoryMark, IconButton, KIND_ICON, KindBadge, Menu, RowMark, cx, type MenuItem } from '../../../ui';
-import { withThousands } from '../../../ui/domain/amountText';
+import { withThousands } from '../../../ui/domain/typedAmount';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, completeChoice, completeOption, normalizeCell, resolveOption, type GridColumn } from '../logic/grid';
 import { COL_ACCOUNT, COL_KIND, LACKS, isBlank, narrow, readRow, splitRoute, spread, tidyAmount, writeCell, type ListField, type SheetResult, type SheetRow } from '../logic/sheet';
