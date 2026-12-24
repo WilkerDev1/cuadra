@@ -338,7 +338,8 @@ test('apartados: apartar un poco más dice cuándo se llega, y se aparta desde a
   const put = page.getByRole('button', { name: /^Apartar RD\$/ });
   const amount = minorOf(await put.innerText());
   await put.click();
-  await expect.poll(async () => minorOf(await page.getByRole('textbox', { name: 'Cuánto apartas' }).inputValue())).toBe(amount);
+  // El campo no escribe los céntimos en cero.
+  await expect.poll(async () => Number((await page.getByRole('textbox', { name: 'Cuánto apartas' }).inputValue()).replace(/,/g, '')) * 100).toBe(amount);
 });
 
 test('espacio nuevo: cada pantalla trae lo que la llena, y el primer tope se pone en su fila', async ({ page, colmado: _ }) => {
