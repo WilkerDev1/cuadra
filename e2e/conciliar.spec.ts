@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { expect, go, minorOf, test } from './fixtures';
-import { chooseItem, sheet } from './helpers';
+import { choose, chooseItem, sheet } from './helpers';
 
 const typed = (minor: number) => (minor / 100).toFixed(2);
 /** Hoy, dd/mm/aaaa, con la zona fija de las pruebas. */
@@ -211,4 +211,26 @@ test('un archivo sin saldo: se concilia igual, preguntando cuánto dice el banco
   await ask.getByRole('button', { name: 'Empezar' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Conciliar Tarjeta de crédito' })).toBeVisible();
   await missing(page, 1);
+});
+
+test('lo que se dijo de las columnas al traer vale también al conciliar', async ({ page, colmado: ws, mobile }) => {
+  await openAccount(page, ws, 'Tarjeta de crédito');
+  await page.getByRole('main').getByRole('button', { name: 'Conciliar', exact: true }).click();
+  await sheet(page, mobile, '¿Cuánto dice el banco?').getByRole('button', { name: 'Traer el archivo del banco' }).click();
+  const file = test.info().outputPath('sin-signos.csv');
+  await writeFile(file, `Fecha,Descripción,Monto\n${today()},TIENDA DE EJEMPLO,100.00`);
+  const bring = page.getByRole('dialog', { name: 'Traer datos' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bring.getByRole('button', { name: 'Elegir archivo' }).click()]);
+  await chooser.setFiles(file);
+  await bring.getByRole('button', { name: 'Columnas' }).click();
+  const columns = page.getByRole('dialog', { name: 'Columnas' });
+  await choose(columns.getByRole('combobox', { name: 'Los montos' }), 'Todos salen');
+  await columns.getByRole('button', { name: 'Leer con estas columnas' }).click();
+  await expect(columns).toBeHidden();
+  await bring.getByRole('button', { name: 'Conciliar', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: '¿Cuánto dice el banco?' });
+  await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill('5000');
+  await ask.getByRole('button', { name: 'Empezar' }).click();
+  await missing(page, 1);
+  await expect(page.locator('[data-row]', { hasText: 'TIENDA DE EJEMPLO' })).toContainText(/−\s*RD\$\s*100\.00/);
 });

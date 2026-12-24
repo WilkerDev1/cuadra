@@ -298,9 +298,20 @@ export function guessSigns(lines: readonly ParsedLine[], explicit: boolean): Sig
   return lines.some((l) => signFromWords(l.description) < 0) ? 'by_words' : 'as_is';
 }
 
-export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: StatementLayout | undefined; delimiter?: string }): RawStatement {
+/** Lo que falte del mapeo se deduce; una columna con oficio no hace además otro. */
+function layoutOf(rows: Rows, given: Partial<StatementLayout> | undefined, today: IsoDate): StatementLayout {
+  const guess = guessLayout(rows, today);
+  if (given === undefined) return guess;
+  const out = { ...guess, ...given };
+  const { date, amount } = out;
+  const used = new Set([date?.column, ...(amount === null ? [] : amount.mode === 'split' ? [amount.inColumn, amount.outColumn] : [amount.column, amount.mode === 'with_type' ? amount.typeColumn : undefined])]);
+  const free = (column: number | null) => (column !== null && (used.has(column) || given.description?.includes(column) === true) ? null : column);
+  return { ...out, description: out.description.filter((c) => !used.has(c)), reference: given.reference ?? free(out.reference), balance: given.balance ?? free(out.balance) };
+}
+
+export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: Partial<StatementLayout> | undefined; delimiter?: string }): RawStatement {
   if (rows.length > MAX_STATEMENT_ROWS) throw fileInvalid('too_many_lines', { max: MAX_STATEMENT_ROWS });
-  const layout = opts.layout ?? guessLayout(rows, ctx.today);
+  const layout = layoutOf(rows, opts.layout, ctx.today);
   const read = readRows(rows, layout, ctx);
   const signs = opts.layout?.signs ?? guessSigns(read.lines, layout.amount !== null && layout.amount.mode !== 'signed');
   const start = layout.headerRow === null ? 0 : layout.headerRow + 1;

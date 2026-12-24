@@ -42,8 +42,8 @@ export interface StatementInput {
   /** El archivo, el texto pegado o las filas de una hoja. Sin esto es a mano: el saldo final y su fecha. */
   source?: StatementSource;
   fileName?: string;
-  /** Cómo leer las columnas, cuando lo deducido no vale. */
-  layout?: StatementLayout;
+  /** Cómo leer las columnas, cuando lo deducido no vale. Lo que no se diga se deduce. */
+  layout?: Partial<StatementLayout>;
   /** Si el archivo trae varias cuentas, cuál: 0 es la primera. */
   index?: number;
   /** Lo que se corrija a mano manda sobre lo que diga el archivo. Con el signo del libro: lo que se debe, en negativo. */
@@ -466,7 +466,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
     skipped: [], notes: [], table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
   };
   if (input.source !== undefined) {
-    const read = (layout?: StatementLayout) => readStatement(input.source!, { currency, today, layout });
+    const read = (layout?: Partial<StatementLayout>) => readStatement(input.source!, { currency, today, layout });
     let all = read(input.layout);
     const table = all[0]?.table ?? null;
     if (input.layout === undefined && table !== null && known?.layout != null && known.signature === signatureOf(table)) {
@@ -487,7 +487,8 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
 
   if (parsed !== null) {
     let { lines, openingMinor, closingMinor } = parsed;
-    if (account.type === 'card' && (await looksFlipped(tx, account.id, parsed))) {
+    // Con los signos ya dichos no se adivinan otra vez.
+    if (account.type === 'card' && input.layout?.signs === undefined && (await looksFlipped(tx, account.id, parsed))) {
       lines = lines.map((l) => ({ ...l, amountMinor: -l.amountMinor, balanceMinor: l.balanceMinor === null ? null : -l.balanceMinor || 0 }));
       [openingMinor, closingMinor] = [openingMinor, closingMinor].map((v) => (v === null ? null : -v || 0)) as [Minor | null, Minor | null];
       preview.flipped = true;

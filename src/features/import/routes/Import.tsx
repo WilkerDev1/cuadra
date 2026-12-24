@@ -21,7 +21,7 @@ import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { leaveFile, takeFile } from '../../../app/state/openedFile';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
-import { doubtsOf, isDomainError, rowTotals, toIsoDate, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id, type IsoDate, type StatementInput } from '../../../core';
+import { doubtsOf, isDomainError, reviewedLayout, rowTotals, toIsoDate, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id, type IsoDate, type StatementInput } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate, getLocale } from '../../../i18n/format';
 import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, SheetSave, Skeleton } from '../../../ui';
@@ -308,7 +308,9 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     if (source === null) return;
     setStarting(true);
     try {
-      const input = await inputOf(source);
+      // Las columnas corregidas aquí valen también allí: lo que se revisó es lo que se concilia.
+      const layout = edited.current && reading?.mapping != null ? { layout: reviewedLayout(reading.mapping, reading.base, currency) } : {};
+      const input = { ...(await inputOf(source)), ...layout };
       const read = await cuadra.reconciliation.preview(input);
       // Lo escrito al empezar solo vale para esa cuenta y donde el archivo calla.
       const own = params.get('cuenta') === account;
