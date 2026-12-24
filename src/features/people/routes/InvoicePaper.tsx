@@ -23,12 +23,13 @@ export function Component() {
   const q = useCuadraQuery(queryDefs.invoiceDocument(useWorkspaceId(), invoiceId));
   const paper = useMemo(() => (q.data === undefined ? null : invoicePaper(q.data, words)), [q.data, words]);
   const onScreen = useMemo(() => (q.data === undefined ? null : invoicePaper(q.data, seen)), [q.data, seen]);
-  if (q.isError) return <><PageHeader title={t('invoices.one')} /><Banner tone="info">{t('contacts.gone')}</Banner></>;
-  if (q.data === undefined || paper === null || onScreen === null) return <Skeleton rows={8} />;
+  const back = <IconButton className="ppl-back" icon={ArrowLeft} label={t('invoices.back')} onClick={() => go(`facturas/${invoiceId}`)} />;
+  if (q.isError) return <div className="ppl-doc"><PageHeader lead={back} title={t('invoices.one')} /><Banner tone="info">{t('contacts.gone')}</Banner></div>;
+  if (q.data === undefined || paper === null || onScreen === null) return <div className="ppl-doc"><PageHeader lead={back} title={t('invoices.one')} /><Skeleton rows={8} /></div>;
   const title = invoiceTitle(q.data, t);
   return (
     <div className="ppl-doc">
-      <PageHeader lead={<IconButton className="ppl-back" icon={ArrowLeft} label={t('invoices.back')} onClick={() => go(`facturas/${invoiceId}`)} />} title={title} actions={<PaperActions paper={paper} />} />
+      <PageHeader lead={back} title={title} actions={<PaperActions paper={paper} />} />
       <div className="ppl-doc__paper">
         <PaperView paper={onScreen} label={t('invoices.paper.says', { title, name: q.data.customer?.name ?? t('invoices.noCustomer'), amount: money(q.data.totals.totalMinor) })} />
       </div>

@@ -76,9 +76,11 @@ export interface ContactSummary extends Contact, ContactBalance {
   /** Lo que entró de él y lo que salió hacia él este año, en dinero y hasta hoy: lo fechado después aún no ha pasado (I-1). */
   yearInMinor: Minor;
   yearOutMinor: Minor;
+  /** Solo al buscar: el nombre de antes (de una ficha que se juntó con esta) por el que apareció. */
+  formerName?: string;
 }
 export interface ContactFilter {
-  /** Nombre, razón social, RNC o cédula, o teléfono. Sin acentos ni guiones. */
+  /** Nombre, razón social, RNC o cédula, o teléfono; también el nombre de una ficha juntada con esta. Sin acentos ni guiones. */
   text?: string;
   /** 'customer' y 'supplier' traen también a quien es las dos cosas. */
   kind?: ContactKind;
@@ -194,6 +196,17 @@ async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate, o
     yearOutMinor: Number(r.year_out),
   }));
   return { items: items.sort(byUrgency), totals, unnamed };
+}
+
+/** Los nombres de las fichas que se juntaron con otra, por la que se quedó. */
+async function formerNames(tx: SqlExecutor, workspaceId: Id): Promise<Map<Id, string[]>> {
+  const rows = await tx.all<{ id: Id; label: string }>(
+    "SELECT o.merged_into_id AS id, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? AND f.role = 'contact' AND o.merged_into_id IS NOT NULL ORDER BY o.updated_at DESC",
+    [workspaceId],
+  );
+  const by = new Map<Id, string[]>();
+  for (const r of rows) by.set(r.id, [...(by.get(r.id) ?? []), r.label]);
+  return by;
 }
 
 const overdueOf = (c: ContactBalance): Minor => c.owedOverdueMinor + c.oweOverdueMinor;
@@ -370,14 +383,18 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         const all = await loadSummaries(tx, workspaceId, today());
         if (all.items.length === 0) await requireWorkspace(tx, workspaceId);
         const { text = '', kind, side, includeInactive = false } = filter;
-        const items = all.items.filter(
-          (c) =>
-            // Desactivado y con algo pendiente sigue a la vista: si no, la lista no sumaría lo que dice arriba.
+        const former = text.trim() === '' ? undefined : await formerNames(tx, workspaceId);
+        const items = all.items.flatMap((c): ContactSummary[] => {
+          // Desactivado y con algo pendiente sigue a la vista: si no, la lista no sumaría lo que dice arriba.
+          const listed =
             (c.active || includeInactive || pendingOf(c) > 0) &&
             (kind === undefined || c.kind === kind || (c.kind === 'both' && (kind === 'customer' || kind === 'supplier'))) &&
-            (side === undefined || (side === 'owed' ? c.owedMinor : c.oweMinor) > 0) &&
-            matchesContact(c, text),
-        );
+            (side === undefined || (side === 'owed' ? c.owedMinor : c.oweMinor) > 0);
+          if (!listed) return [];
+          if (matchesContact(c, text)) return [c];
+          const formerName = former?.get(c.id)?.find((name) => matchesContact({ name, legalName: '', taxId: null, phone: '' }, text));
+          return formerName === undefined ? [] : [{ ...c, formerName }];
+        });
         return { ...all, items };
       });
     },

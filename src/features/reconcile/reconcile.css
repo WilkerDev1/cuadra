@@ -1,6 +1,8 @@
 /* Conciliar: lo que falta por cuadrar, las líneas del banco y lo del libro. */
 /* En columna y no en rejilla: lo pegado arriba no ocupa sitio, y una rejilla no resta su separación */
 .rec { display: flex; flex-direction: column; gap: var(--section-gap); min-inline-size: 0; }
+/* La mesa junta sus filas para el teclado sin ser una caja: sus partes se reparten como las demás de la pantalla. */
+.rec-desk { display: contents; }
 .rec-part { display: grid; gap: var(--s-3); min-inline-size: 0; scroll-margin-block-start: calc(var(--sticky-top, 0px) + var(--s-16)); }
 .rec-part__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-block-size: var(--touch); }
 .rec-count { color: var(--c-on-surface-variant); font-weight: var(--w-regular, 400); }

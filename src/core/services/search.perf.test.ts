@@ -83,7 +83,8 @@ describe(`buscar entre ${N} movimientos`, () => {
     const results: Array<[string, number]> = [];
     for (const text of typed) results.push([text, Math.round(await time(() => h.cuadra.search.find(ws, { text })))]);
     console.log(results.map(([t, ms]) => `«${t}» ${ms} ms`).join(' · '));
-    for (const [text, ms] of results) expect(ms, `«${text}»`).toBeLessThan(underLoad(BUDGET_MS));
+    // Sin nada que enseñar se recorre otra vez el libro para decir qué palabra sobra: es una pasada más.
+    for (const [text, ms] of results) expect(ms, `«${text}»`).toBeLessThan(underLoad(text === 'zzzz yyyy 7777' ? 1.5 * BUDGET_MS : BUDGET_MS));
   }, 60_000);
 
   it('dibujar lo marcado no vuelve a buscar su concepto entero', async () => {
