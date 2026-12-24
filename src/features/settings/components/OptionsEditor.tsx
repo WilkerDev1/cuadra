@@ -1,6 +1,6 @@
 // Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
 import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
-import { useState, type CSSProperties, type FormEvent } from 'react';
+import { useRef, useState, type ClipboardEvent, type CSSProperties, type FormEvent } from 'react';
 import { OPTION_USE_TABLES, type Cuadra, type Field, type FieldOption, type Id, type OptionUse } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
@@ -8,14 +8,14 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible, type Undo } from '../../../app/data/useReversible';
 import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, FieldGroup, Input, List } from '../../../ui';
+import { Button, ButtonGroup, cleanList, FieldGroup, FieldNote, Input, List } from '../../../ui';
 import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, NO_USE, splitActive, valuesBefore } from '../lib/fieldRules';
 import { tintCss } from '../lib/tint';
 import { Group } from './Group';
 import { MergeDialog } from './MergeDialog';
 import { TintPicker } from './TintPicker';
 
-type Toast = { key: string; params: Record<string, string> };
+type Toast = { key: string; params: Record<string, string | number> };
 type OptionPatch = Partial<Pick<FieldOption, 'label' | 'color' | 'appliesTo'>>;
 type Act = (act: (c: Cuadra) => Promise<Undo>, toast?: Toast) => Promise<boolean>;
 
@@ -26,6 +26,10 @@ export function OptionsEditor({ field }: { field: Field }) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [merging, setMerging] = useState<FieldOption | null>(null);
+  const [taken, setTaken] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  // Enter dos veces no añade dos.
+  const adding = useRef(false);
   const act: Act = (run, toast) => reversible(() => run(cuadra), toast);
 
   const found = findOptions(field.options, text);
@@ -44,18 +48,38 @@ export function OptionsEditor({ field }: { field: Field }) {
   const movable = found.all && active.length > 1;
   const prompt = t(field.options.length > 6 ? 'options.find' : 'options.add');
 
+  /** Las añade de una vez y «Deshacer» las quita todas. */
+  const addAll = async (labels: string[]) => {
+    if (adding.current) return false;
+    adding.current = true;
+    const ok = await act(
+      async (c) => {
+        const made: Id[] = [];
+        for (const label of labels) made.push((await c.fields.addOption(field.id, { label })).value.id);
+        return async () => {
+          for (const id of made) await c.fields.deleteOption(id);
+        };
+      },
+      labels.length === 1 ? { key: 'settings.options.added', params: { label: labels[0]! } } : { key: 'settings.options.addedMany', params: { n: labels.length } },
+    );
+    adding.current = false;
+    return ok;
+  };
   const add = async (e: FormEvent) => {
     e.preventDefault();
     const label = text.trim();
-    if (label === '' || found.exact) return;
-    const ok = await act(
-      async (c) => {
-        const { value } = await c.fields.addOption(field.id, { label });
-        return () => c.fields.deleteOption(value.id);
-      },
-      { key: 'settings.options.added', params: { label } },
-    );
-    if (ok) setText('');
+    if (label === '') return box.current?.focus();
+    if (found.exact) return setTaken(true);
+    if (await addAll([label])) setText('');
+  };
+  // Varias líneas pegadas son varias opciones; las que ya están no se repiten.
+  const paste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const lines = cleanList(e.clipboardData.getData('text').split(/\r?\n/));
+    if (lines.length < 2) return;
+    e.preventDefault();
+    const fresh = lines.filter((line) => !findOptions(field.options, line).exact);
+    if (fresh.length === 0) return setTaken(true);
+    void addAll(fresh);
   };
 
   const row = (option: FieldOption, grip?: ReturnType<typeof sort.grip>) => {
@@ -98,11 +122,24 @@ export function OptionsEditor({ field }: { field: Field }) {
         </h2>
       </div>
       <form className="set-add" onSubmit={(e) => void add(e)}>
-        <Input aria-label={prompt} placeholder={prompt} value={text} onChange={(e) => setText(e.currentTarget.value)} autoComplete="off" enterKeyHint="done" />
-        <Button type="submit" variant="secondary" icon={Plus} disabled={text.trim() === '' || found.exact}>
+        <Input
+          ref={box}
+          aria-label={prompt}
+          placeholder={prompt}
+          value={text}
+          onChange={(e) => {
+            setText(e.currentTarget.value);
+            setTaken(false);
+          }}
+          onPaste={paste}
+          autoComplete="off"
+          enterKeyHint="done"
+        />
+        <Button type="submit" variant="secondary" icon={Plus}>
           {t('options.addAction')}
         </Button>
       </form>
+      {taken ? <FieldNote>{t('options.exists')}</FieldNote> : null}
       {active.length === 0 ? null : <List label={t('options.title')}>{sort.items.map(({ option }) => row(option, movable ? sort.grip(option.id) : undefined))}</List>}
       {sort.status}
       {inactive.length === 0 ? null : (

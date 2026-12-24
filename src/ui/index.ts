@@ -34,7 +34,7 @@ export type { ChipProps, ToggleGridProps, ButtonGroupProps, GroupOption, GroupOp
 export { Field, FieldAction, FieldGroup, FieldNote, Input, PasswordInput, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
 export { DateField, DateRulesProvider } from './primitives/DateField';
-export { TextList } from './primitives/TextList';
+export { cleanList, TextList } from './primitives/TextList';
 export { EditableRows } from './primitives/EditableRows';
 export { SortGrip, useSortable } from './primitives/Sortable';
 export { mergeOrder } from './primitives/order';

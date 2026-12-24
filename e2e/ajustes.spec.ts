@@ -18,7 +18,9 @@ test('un campo: añadir, renombrar, ordenar, apartar y eliminar opciones', async
   const box = main(page).getByRole('textbox', { name: 'Buscar o añadir' });
   await box.fill('EFECTIVO');
   await expect(options.locator('.ajfold')).toHaveCount(1);
-  await expect(main(page).getByRole('button', { name: 'Añadir' })).toBeDisabled();
+  await box.press('Enter');
+  await expect(main(page).getByText('Ya está en la lista.')).toBeVisible();
+  await expect(options.locator('.ajfold')).toHaveCount(1);
   await box.fill('Vale de regalo');
   await main(page).getByRole('button', { name: 'Añadir' }).click();
   await expect(row('Vale de regalo')).toBeVisible();
