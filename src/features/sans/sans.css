@@ -10,6 +10,8 @@
 .san-track > span { flex: 1; block-size: 45%; border-radius: var(--shape-xs); background: currentColor; opacity: 0.28; }
 .san-track > .is-past { opacity: 0.85; }
 .san-track > .is-mine { block-size: 100%; }
+/* La fila de rondas se lee a lo ancho: en su pieza va siempre debajo */
+@container piece (width >= 48rem) { .ui-pieces__cell > .ui-piece--drawn:has(.san-track) { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); min-block-size: 0; } }
 
 .san-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .san-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-4); }

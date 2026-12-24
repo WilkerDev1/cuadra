@@ -24,7 +24,7 @@
   font: var(--type-headline-lg-em); letter-spacing: var(--track-headline); text-wrap: balance;
   text-decoration: underline var(--c-highlight) 0.16em; text-underline-offset: 0.14em; text-decoration-skip-ink: auto;
 }
-.ui-empty--clear :is(.t-body, .ui-empty__then) { color: var(--c-on-forest-variant); }
+.ui-empty--clear .t-body { color: var(--c-on-forest-variant); }
 
 /* ---------- Por dónde empezar ---------- */
 .ui-empty--start { container: empty / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
@@ -92,7 +92,7 @@
 @media (forced-colors: active) { .ui-start, .ui-lead { border: 1px solid LinkText; } }
 
 /* ---------- La hoja: renglones y la columna del dinero ---------- */
-.ui-leaf { --leaf-rule: color-mix(in srgb, currentColor 26%, transparent); --leaf-sum: 7rem; container: leafrows / inline-size; margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
+.ui-leaf { --room: 100cqi; --leaf-rule: color-mix(in srgb, currentColor 26%, transparent); --leaf-sum: 7rem; container: leafrows / inline-size; margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
 .ui-leaf__row {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--leaf-sum), auto); min-block-size: 3rem; border-block-end: 1px solid var(--leaf-rule);
   color: inherit; font: var(--type-title-md); text-decoration: none;
@@ -102,6 +102,11 @@
 .ui-leaf__sum { display: grid; align-items: center; justify-items: end; padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--leaf-rule); }
 .ui-leaf--marks .ui-leaf__what::before { content: ""; inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 1px solid var(--leaf-rule); }
 @container leafrows (width < 12rem) { .ui-leaf__row { grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); } }
+/* Con la letra al doble no hay sitio para dos columnas: la cifra va debajo de lo suyo */
+@container leafrows (width < 14rem) {
+  .ui-leaf__row:has(.ui-leaf__sum > *) { grid-template-columns: minmax(0, 1fr); padding-block-end: var(--s-1); }
+  .ui-leaf__sum:has(> *) { padding: 0; border: 0; }
+}
 @container leafrows (width >= 36rem) { .ui-leaf__row { grid-template-columns: minmax(0, 1fr) minmax(10rem, auto); min-block-size: 3.5rem; font: var(--type-title-lg); } }
 
 /* ---------- Una, dos o tres: cada una en su pieza ---------- */
@@ -126,7 +131,8 @@
 .ui-piece__sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
 .ui-piece__of { font: var(--type-body-sm); }
 .ui-piece .ui-meter { --mt: var(--tint); background: color-mix(in srgb, var(--tint) 26%, transparent); }
-.ui-piece__facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--s-3) var(--s-4); margin: 0; }
+.ui-piece__facts { --room: calc(100cqi - 2 * var(--s-4)); display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); margin: 0; }
+.ui-piece__facts > div { flex: 1 1 8rem; }
 .ui-piece__facts dt { font: var(--type-body-sm); }
 .ui-piece__facts dd { margin: 0; font: var(--type-title-md); overflow-wrap: anywhere; }
 .ui-piece__foot { margin-block-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
@@ -134,8 +140,13 @@
 .ui-piece__meta.is-warn { color: var(--c-warn); font-weight: var(--w-medium); }
 .ui-piece__do { position: relative; display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ui-piece__do .ui-btn:not(.ui-btn--filled) { background-color: color-mix(in srgb, var(--card) 72%, transparent); color: var(--c-on-surface); }
+/* La cifra larga encoge antes que salirse */
+:is(.ui-leaf, .ui-piece__facts, .ui-piece__page) .ui-amount__figure { font-size: min(1em, calc(var(--room) / ((var(--chars) + var(--sym, 3)) * 0.6))); }
+.ui-piece__do, .ui-piece__do > * { max-inline-size: 100%; }
+.ui-piece__do .ui-btn__label { overflow-wrap: anywhere; }
+
 /* Su papel, sobre su color */
-.ui-piece__page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0 var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: color-mix(in srgb, var(--card) 72%, transparent); }
+.ui-piece__page { --room: calc(100cqi - 4 * var(--s-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0 var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: color-mix(in srgb, var(--card) 72%, transparent); }
 .ui-piece__draw { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 @container piece (width < 18rem) {
   .ui-piece__head { flex-direction: column; align-items: stretch; }
