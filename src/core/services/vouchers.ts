@@ -402,7 +402,8 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       return change(id, 'vouchers.void', async (ctx, v, now) => {
         if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
         // Lo que ya entró en un mes cerrado está declarado: anularlo movería su IT-1.
-        assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [paperDate(v.docDate, v.reportMonth)], { voucherId: id });
+        const day = paperDate(v.docDate, v.reportMonth);
+        assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [day], { voucherId: id, reason: 'paper', month: day.slice(0, 7) });
         await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, input.code ?? null, reason, now, id]);
         ctx.touch('vouchers');
         await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });

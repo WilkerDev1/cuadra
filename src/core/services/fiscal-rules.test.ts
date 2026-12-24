@@ -685,7 +685,8 @@ describe('con el mes cerrado, un comprobante no se anula ni con motivo', () => {
   it('se niega y el IT-1 de ese mes no se mueve', async () => {
     const { k, id } = await closedPaper();
     const before = await boxes(k, '2026-06', '2', '25');
-    await expect(k.cuadra.vouchers.void(id, { reason: 'Deshacer' })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    // Y dice por qué: el día no lo escribió nadie, es el mes en que ese papel se informa.
+    await expect(k.cuadra.vouchers.void(id, { reason: 'Deshacer' })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed' && e.details?.['reason'] === 'paper' && e.details['month'] === '2026-06');
     expect(await boxes(k, '2026-06', '2', '25')).toEqual(before);
     expect((await k.cuadra.vouchers.get(id)).voidedAt).toBeNull();
   });
