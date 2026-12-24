@@ -9,6 +9,7 @@ import type { SafetyCopy } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { Banner, Button, Card, Dialog, InfoTip, Menu } from '../../../ui';
+import { backupDefs } from '../data';
 import { formatBytes, formatMoment, localIsoDate } from '../logic';
 
 type Asking = { act: 'back' | 'delete'; copy: SafetyCopy };
@@ -19,8 +20,7 @@ export function CopiesCard() {
   const cuadra = useCuadra();
   const toast = useUiStore((s) => s.pushToast);
   const ids = useId();
-  // No viven en la base: restaurar toca todas las tablas y las vuelve a pedir; borrar una, a mano.
-  const copies = useCuadraQuery({ key: ['backup.copies', undefined], tables: ['settings', 'workspaces'], fn: (c) => c.backup.copies() });
+  const copies = useCuadraQuery(backupDefs.copies());
   const [asking, setAsking] = useState<Asking | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

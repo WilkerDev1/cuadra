@@ -20,11 +20,11 @@ import type {
   DashboardOptions,
 } from '../../core';
 import { profileOf } from './spaceProfile';
-import type { QueryDef } from './useCuadraQuery';
+import type { PagedQueryDef, QueryDef } from './useCuadraQuery';
 
-export type { QueryDef } from './useCuadraQuery';
+export type { PagedQueryDef, QueryDef } from './useCuadraQuery';
 
-const def = <T>(key: readonly unknown[], tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key, tables, fn });
+export const def = <T>(key: readonly unknown[], tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key, tables, fn });
 
 /**
  * Deja pasar antes a las consultas que se piden en el mismo pintado. SQLite atiende de una en una, y la lista de
@@ -145,6 +145,18 @@ export const queryDefs = {
         ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
       }),
     ),
+  /** La misma lista, por páginas que se van pidiendo («cargar más»). */
+  transactionsInfinite: (ws: Id, filter: TxFilter, opts: { limit?: number; sort?: TxSort } = {}): PagedQueryDef<Awaited<ReturnType<Cuadra['queries']['listTransactions']>>> => ({
+    key: ['transactions.infinite', ws, filter, opts],
+    tables: TX_TABLES,
+    fn: (c, cursor) =>
+      c.queries.listTransactions(ws, {
+        filter,
+        ...(opts.sort === undefined ? {} : { sort: opts.sort }),
+        ...(opts.limit === undefined ? {} : { limit: opts.limit }),
+        ...(cursor === undefined ? {} : { cursor }),
+      }),
+  }),
   transactionsByDay: (ws: Id, filter: TxFilter, page: Pick<TxPage, 'limit' | 'cursor'> = {}) =>
     def(['transactions.byDay', ws, filter, page], TX_TABLES, (c) =>
       c.queries.listByDay(ws, {
@@ -201,6 +213,12 @@ export const queryDefs = {
   attachments: (ws: Id, transactionId: Id) =>
     def(['attachments.list', ws, transactionId], ['attachments', 'transaction_groups'], (c) => c.attachments.list(transactionId)),
   attachmentUsage: () => def(['attachments.usage', undefined], ['attachments'], (c) => c.attachments.usage()),
+  /** El contenido de una foto o un PDF. No cambia nunca (quitarlo lo saca de la lista): se lee una vez y no depende de nada. */
+  attachmentFile: (ws: Id, id: Id) =>
+    def(['attachments.read', ws, id], [], async (c) => {
+      const { attachment, bytes } = await c.attachments.read(id);
+      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: attachment.mime });
+    }),
   views: <K extends ViewRecipe['kind']>(ws: Id, kind: K) =>
     def(['views.list', ws, kind], ['saved_views'], (c) => c.views.list(ws, kind)),
   audit: (

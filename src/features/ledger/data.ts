@@ -5,7 +5,7 @@ import { reportToSheets, transactionsToSheet, type Account, type Batch, type Bul
 import { useCuadra } from '../../app/data/CuadraProvider';
 import type { ExportSource } from '../../app/data/ExportButton';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
-import { TX_TABLES } from '../../app/data/queryDefs';
+import { def, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useReversible } from '../../app/data/useReversible';
 import { useToday } from '../../app/state/day';
@@ -102,14 +102,18 @@ export function useExportSource() {
   };
 }
 
-/** Los nombres de lo que un filtro solo trae por su id: «de la deuda Juana», «del lote Caja 22 dic». */
-export function useFilterNames(filter: TxFilter): ReadonlyMap<string, string> {
-  const ws = useWorkspaceId();
-  const { taxIds = [], debtId, invoiceId, scheduleId, batchId } = filter;
-  const names = useCuadraQuery({
-    key: ['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''],
-    tables: ['taxes', 'debts', 'invoices', 'schedules', 'batches', 'field_options'],
-    fn: async (c) => {
+/** Lo que el libro lee por su cuenta. */
+export const ledgerDefs = {
+  /** Los demás del mismo concepto que todavía no tienen la categoría de este. */
+  similar: (ws: Id, txId: Id, fieldId: Id | undefined, value: FieldValue | undefined) =>
+    def(['bulk.similar', ws, txId, fieldId ?? '', value ?? null], [...TX_TABLES, 'period_closings'], (c) => c.bulk.similar(txId, fieldId!)),
+  /** Lo preguntado sobre un movimiento. */
+  asked: (ws: Id, txId: Id) => def(['questions.list', ws, txId], ['questions', 'question_items'], (c) => c.questions.list(ws, { state: 'all', transactionId: txId })),
+  /** Qué pasaría al cambiar en bloque lo marcado, sin cambiar nada. */
+  bulkPreview: (ws: Id, select: BulkSelection, call: BulkCall, reconciled: boolean) =>
+    def(['bulk.preview', ws, select, call, reconciled], [...TX_TABLES, 'period_closings', 'statements'], async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
+  filterNames: (ws: Id, { taxIds = [], debtId, invoiceId, scheduleId, batchId }: TxFilter) =>
+    def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], ['taxes', 'debts', 'invoices', 'schedules', 'batches', 'field_options'], async (c) => {
       const found = new Map<string, string>();
       // Un enlace viejo puede traer un id que ya no está: ese se queda sin nombre.
       const add = async (id: Id | undefined, read: (id: Id) => Promise<string | null>) => {
@@ -122,7 +126,17 @@ export function useFilterNames(filter: TxFilter): ReadonlyMap<string, string> {
       await add(scheduleId, async (id) => (await c.schedules.get(id)).description);
       await add(batchId, async (id) => (await c.batches.get(id)).label);
       return found;
-    },
+    }),
+  batches: (ws: Id) => def<Batch[]>(['ledger.batches', ws], ['batches', 'transactions'], (c) => c.batches.list(ws, { limit: 1000 })),
+  batch: (ws: Id, id: Id) => def<Batch>(['ledger.batch', ws, id], [...TX_TABLES], (c) => c.batches.get(id)),
+};
+
+/** Los nombres de lo que un filtro solo trae por su id: «de la deuda Juana», «del lote Caja 22 dic». */
+export function useFilterNames(filter: TxFilter): ReadonlyMap<string, string> {
+  const ws = useWorkspaceId();
+  const { taxIds = [], debtId, invoiceId, scheduleId, batchId } = filter;
+  const names = useCuadraQuery({
+    ...ledgerDefs.filterNames(ws, filter),
     enabled: taxIds.length > 0 || [debtId, invoiceId, scheduleId, batchId].some((x) => x !== undefined),
     keepPrevious: true,
   }).data;
@@ -132,15 +146,10 @@ const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 export function useBatches() {
   const ws = useWorkspaceId();
-  return useCuadraQuery<Batch[]>({ key: ['ledger.batches', ws], tables: ['batches', 'transactions'], fn: (c) => c.batches.list(ws, { limit: 1000 }) });
+  return useCuadraQuery(ledgerDefs.batches(ws));
 }
 
 export function useBatch(id: Id | undefined) {
   const ws = useWorkspaceId();
-  return useCuadraQuery<Batch>({
-    key: ['ledger.batch', ws, id ?? ''],
-    tables: [...TX_TABLES],
-    fn: (c) => c.batches.get(id ?? ''),
-    enabled: id !== undefined,
-  });
+  return useCuadraQuery({ ...ledgerDefs.batch(ws, id ?? ''), enabled: id !== undefined });
 }

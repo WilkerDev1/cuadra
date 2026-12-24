@@ -11,6 +11,7 @@ import type { CreateManyDraft, Id, IsoDate, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { AmountText, Button, Chip, Dialog, Field, KIND_ICON, ListRow, Select, formatExpression } from '../../../ui';
+import { captureDefs } from '../data';
 import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
@@ -310,19 +311,6 @@ const NO_ERRORS: ReadonlyMap<number, string> = new Map();
 function useDuplicates(drafts: ReadonlyArray<CreateManyDraft | null>): ReadonlyMap<number, number> {
   const ws = useWorkspaceId();
   const wanted = useDebounced(drafts.slice(0, MAX_CHECKS), 350);
-  const q = useCuadraQuery({
-    key: ['capture.reviewCheck', ws, wanted],
-    tables: ['transactions', 'transaction_field_values', 'accounts'],
-    keepPrevious: true,
-    enabled: wanted.some((d) => d !== null),
-    fn: (c) =>
-      Promise.all(
-        wanted.map(async (d) => {
-          if (d === null || d.kind === 'opening') return null;
-          const hit = (await c.transactions.check(ws, d)).find((w) => w.code === 'possible_duplicate');
-          return hit?.code === 'possible_duplicate' ? hit.seq : null;
-        }),
-      ),
-  });
+  const q = useCuadraQuery({ ...captureDefs.reviewCheck(ws, wanted), keepPrevious: true, enabled: wanted.some((d) => d !== null) });
   return useMemo(() => new Map((q.data ?? []).flatMap((s, i) => (s === null ? [] : [[i, s] as const]))), [q.data]);
 }
