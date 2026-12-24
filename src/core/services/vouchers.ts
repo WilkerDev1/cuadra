@@ -14,7 +14,7 @@ import type { AuditRecordInput } from './audit';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
 import {
-  amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, wholeVouchers, type VoucherDetails,
+  amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, paperDate, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, wholeVouchers, type VoucherDetails,
   type VoucherTarget,
 } from './voucher-store';
 import { requireWorkspace } from './workspaces';
@@ -401,6 +401,8 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
       return change(id, 'vouchers.void', async (ctx, v, now) => {
         if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
+        // Lo que ya entró en un mes cerrado está declarado: anularlo movería su IT-1.
+        assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [paperDate(v.docDate, v.reportMonth)], { voucherId: id });
         await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, input.code ?? null, reason, now, id]);
         ctx.touch('vouchers');
         await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });

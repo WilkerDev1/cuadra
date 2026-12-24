@@ -671,3 +671,59 @@ describe('si en el mes se retuvo ISR a alguien, el mes pide el IR-17', () => {
     expect(await k.cuadra.fiscal.nextDue(k.ws)).toMatchObject({ key: 'ir17', period: '2026-06' });
   });
 });
+
+describe('con el mes cerrado, un comprobante no se anula ni con motivo', () => {
+  const closedPaper = async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const tx = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-10' });
+    const id = (await voucherOf(k, { transactionId: tx })).id;
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    return { k, id, tx };
+  };
+
+  it('se niega y el IT-1 de ese mes no se mueve', async () => {
+    const { k, id } = await closedPaper();
+    const before = await boxes(k, '2026-06', '2', '25');
+    await expect(k.cuadra.vouchers.void(id, { reason: 'Deshacer' })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    expect(await boxes(k, '2026-06', '2', '25')).toEqual(before);
+    expect((await k.cuadra.vouchers.get(id)).voidedAt).toBeNull();
+  });
+
+  it('con el mes reabierto sí', async () => {
+    const { k, id } = await closedPaper();
+    await k.cuadra.closings.reopen((await k.cuadra.closings.current(k.ws))!.id, 'Prueba');
+    await k.cuadra.vouchers.void(id, { reason: 'Deshacer' });
+    expect((await k.cuadra.vouchers.get(id)).voidedAt).not.toBeNull();
+  });
+
+  it('el de un cargo, informado en un mes abierto, se sigue deshaciendo', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const { value } = await k.cuadra.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 118_000, date: '2026-06-10', categoryOptionId: k.cat['mercancia']!, taxes: [{ taxId: k.tax['itbis_18']! }] });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    // Un papel que llega tarde se informa en el mes en que se anota: su «Deshacer» tiene que seguir funcionando.
+    const { value: paper } = await k.cuadra.vouchers.attach({ debtEntryId: value.entry.id }, { number: ncf('B01', 7), docDate: '2026-07-02' });
+    expect(paper.reportMonth).toBe('2026-07');
+    await k.cuadra.vouchers.void(paper.id, { reason: 'Deshacer' });
+    expect((await k.cuadra.vouchers.get(paper.id)).voidedAt).not.toBeNull();
+  });
+
+  it('las facturas propias se emiten y se anulan como antes, y su número va al 608', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Cliente Ficticio', '999000012');
+    const make = async (issueDate: IsoDate, fiscalNumber: string) => {
+      const draft = (await k.cuadra.invoices.create({ workspaceId: k.ws, contactId: who, issueDate, categoryOptionId: k.cat['ventas']!, fiscalNumber, lines: [{ description: 'Artículo', unitPriceMinor: 100_000, taxId: k.tax['itbis_18']! }] })).value;
+      return (await k.cuadra.invoices.issue(draft.id)).value;
+    };
+    const old = await make('2026-06-10', ncf('B01', 1));
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    await expect(k.cuadra.invoices.void(old.id, { reason: 'Prueba', code: 5 })).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    const now = await make('2026-07-02', ncf('B01', 2));
+    await k.cuadra.invoices.void(now.id, { reason: 'Prueba', code: 5 });
+    await k.cuadra.fiscal.voidUnused(k.ws, { from: ncf('B01', 3), to: ncf('B01', 4), date: '2026-07-10', code: 4 });
+    const f608 = await k.cuadra.fiscal.preview(k.ws, '608', '2026-07');
+    expect(f608.lines.map((l) => l.columns[0])).toEqual([ncf('B01', 2), ncf('B01', 3), ncf('B01', 4)]);
+    expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+  });
+});
