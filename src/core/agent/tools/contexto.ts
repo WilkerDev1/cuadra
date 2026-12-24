@@ -22,10 +22,10 @@ const nextCut = (terms: CardTerms, today: IsoDate): OutObject => {
   return { fecha: day(nextClosing), se_paga_antes_de: day(dueOf(terms, nextClosing)) };
 };
 
-/** Con varios libros y sin decir cuál: cuáles hay. */
+/** Cuáles hay. Con uno solo no hay que decir de cuál se habla. */
 export const spaceList = (spaces: readonly Workspace[], refs: RefBook): OutObject => ({
   libros: rows(spaces.map((s) => ({ ref: refs.give(s.id, 'espacio', s.id), nombre: quote(s.name), moneda: quote(s.currency.code, 10), archivado: s.archivedAt !== null }))),
-  siguiente_paso: own('Di en espacio de qué libro hablas, con su nombre o su referencia, en todas las llamadas.'),
+  ...(spaces.length > 1 ? { siguiente_paso: own('Di en espacio de qué libro hablas, con su nombre o su referencia, en todas las llamadas.') } : {}),
 });
 
 export const contexto = defineTool({

@@ -149,6 +149,8 @@ describe('un libro no se ve desde otro', () => {
     const one = strictSession(t, () => [a.ws]);
     expect((await one.tools()).some((x) => 'espacio' in x.input.properties)).toBe(false);
     expect((await one.call('resumir_dinero', { espacio: 'Uno' })).ok).toBe(true);
+    expect(read(await one.books())).not.toHaveProperty('siguiente_paso');
+    expect(read(await session.books())).toHaveProperty('siguiente_paso');
   });
 
   it('un libro archivado se lee, y se dice', async () => {
