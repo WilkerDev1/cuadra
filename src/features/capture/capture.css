@@ -122,12 +122,14 @@
 .cap-divided__more { font: var(--type-label-md); color: var(--c-on-surface-variant); padding-inline-start: var(--s-8); }
 /* Al otro lado del monto: escribirlo de una vez y lo que va en esta tanda. */
 .cap-beside { display: flex; align-items: center; gap: var(--s-1); padding-block-end: var(--s-4); }
+.cap-beside:has(> .cap-paste > span) { padding-block-end: var(--s-1); }
 .cap-paste {
   display: flex; align-items: center; gap: var(--s-2); min-block-size: var(--touch); min-inline-size: var(--touch); padding: var(--s-1) var(--s-2); margin-inline-start: calc(-1 * var(--s-2));
   border-radius: var(--shape-lg); background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent); color: var(--c-primary); font: var(--type-label-lg); line-height: 1.15; text-align: start;
 }
 .cap-paste > svg { flex: none; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
-.cap-paste > span { max-inline-size: 4.5rem; }
+/* Con su texto es un botón más de la hoja; con la cuenta de lo anotado al lado, solo el icono */
+.cap-paste:has(> span) { flex: none; min-block-size: var(--touch); padding-inline: var(--s-3) var(--s-4); margin-inline-start: 0; border-radius: var(--shape-full); background-color: color-mix(in srgb, var(--c-on-secondary-container) var(--state, 0%), var(--c-secondary-container)); color: var(--c-on-secondary-container); white-space: nowrap; }
 .cap-tally { display: grid; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .cap-tally .ui-amount { font: var(--type-label-lg-em); color: var(--c-on-surface); }
 
@@ -245,8 +247,13 @@
 @media (height < 36rem) {
   .cap-entry--keypad:has([data-part="description"] :focus) .ui-keypad__keys { display: none; }
 }
-/* Más bajas todavía: mientras no hay monto, lo de siempre ocupa una de las dos filas del estante. */
+/* Más bajas todavía: mientras no hay monto, lo de siempre ocupa una de las dos filas del estante, y los márgenes ceden para que ningún rótulo quede a medias. */
 @media (height < 45rem) {
+  .cap-beside { padding-block-end: 0; }
+  .cap-entry--keypad:not(.cap-burst) .ui-keypad__actions { padding-block-end: max(var(--s-3), env(safe-area-inset-bottom)); }
+  .cap-entry--keypad:not(.cap-burst) { --cap-foot: var(--cap-key); }
+  .cap-entry--keypad .ui-keypad__keys { padding-block-start: var(--s-1); }
+  .cap-start .ui-shelf__label { -webkit-line-clamp: 1; line-clamp: 1; }
   .cap-start ~ .cap-shelf { min-block-size: 3.75rem; }
   .cap-start ~ .cap-shelf .ui-shelf--tile .ui-shelf__item:nth-child(n + 4):not([aria-pressed="true"], .ui-shelf__item--more) { display: none; }
   .cap-start ~ .cap-shelf .ui-shelf__grid:has(> :nth-child(n + 4)[aria-pressed="true"]) > :nth-child(3) { display: none; }
