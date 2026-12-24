@@ -4,7 +4,7 @@ import { Camera, ChevronLeft, ChevronRight, Download, FileText, ImagePlus, Trash
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Attachment, Id, NewAttachment } from '../../core';
 import { useT } from '../../i18n';
-import { Button, IconButton, LoadingIndicator, Sheet, cx } from '../../ui';
+import { Button, Chip, IconButton, LoadingIndicator, Sheet, cx } from '../../ui';
 import { useCuadra } from '../data/CuadraProvider';
 import { hasNativeSaver, localUrl, saveFileOrWarn } from '../data/download';
 import { errorMessage } from '../data/errorMessage';
@@ -169,9 +169,11 @@ export interface AddReceiptProps {
   more?: boolean;
   /** Hay un archivo encima, a punto de soltarse. */
   over?: boolean;
+  /** En pastillas, para ir en la línea con lo demás que falta. */
+  chips?: boolean;
 }
 
-export function AddReceipt({ onFiles, busy = false, more = false, over = false }: AddReceiptProps) {
+export function AddReceipt({ onFiles, busy = false, more = false, over = false, chips = false }: AddReceiptProps) {
   const t = useT('common');
   const file = useRef<HTMLInputElement>(null);
   const photo = useRef<HTMLInputElement>(null);
@@ -184,12 +186,17 @@ export function AddReceipt({ onFiles, busy = false, more = false, over = false }
   };
   const label = more ? t('receipt.another') : camera ? t('receipt.file') : t('receipt.add');
   return (
-    <div className="rec-add" data-over={over || undefined}>
+    <div className="rec-add" data-over={over || undefined} data-chips={chips || undefined}>
       {over ? (
         <p className="rec-add__drop">
           <ImagePlus aria-hidden="true" />
           {t('receipt.drop')}
         </p>
+      ) : chips ? (
+        <>
+          {camera ? <Chip icon={Camera} disabled={busy} onClick={() => photo.current?.click()}>{t('receipt.camera')}</Chip> : null}
+          <Chip icon={ImagePlus} disabled={busy} onClick={() => file.current?.click()}>{busy ? t('receipt.preparing') : label}</Chip>
+        </>
       ) : (
         <>
           {camera ? (
@@ -327,8 +334,8 @@ function StoredTile({ item, onOpen }: { item: Attachment; onOpen: () => void }) 
   return <Tile name={item.name} pdf={pdf} size={item.sizeBytes} url={useObjectUrl(pdf ? (picture ?? undefined) : stored.data)} failed={stored.isError} onOpen={onOpen} />;
 }
 
-/** Los de un movimiento guardado, con su visor. */
-export function Receipts({ transactionId, over = false, onFiles, busy = false }: { transactionId: Id; over?: boolean; onFiles?: (files: File[]) => void; busy?: boolean }) {
+/** Los de un movimiento guardado, con su visor. Sin `onFiles` no se añaden; con `canRemove`, sí se quitan. */
+export function Receipts({ transactionId, over = false, onFiles, busy = false, canRemove = onFiles !== undefined }: { transactionId: Id; over?: boolean; onFiles?: (files: File[]) => void; busy?: boolean; canRemove?: boolean }) {
   const t = useT('common');
   const items = useCuadraQuery(queryDefs.attachments(useWorkspaceId(), transactionId)).data;
   const [openId, setOpenId] = useState<Id | null>(null);
@@ -343,7 +350,7 @@ export function Receipts({ transactionId, over = false, onFiles, busy = false }:
         </ul>
       )}
       {onFiles === undefined ? null : <AddReceipt onFiles={onFiles} busy={busy} over={over} more={items.length > 0} />}
-      <Viewer items={items} openId={openId} onOpen={setOpenId} canRemove={onFiles !== undefined} />
+      <Viewer items={items} openId={openId} onOpen={setOpenId} canRemove={canRemove} />
     </div>
   );
 }

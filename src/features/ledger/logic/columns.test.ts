@@ -28,4 +28,13 @@ describe('columnas de la tabla', () => {
     expect(keys(80, true)).toEqual(['cat', 'proyecto', 'persona', 'seq', 'amount', 'balance']);
     expect(keys(40, true)).toEqual(['amount', 'balance']);
   });
+  it('sin días en la lista, la fecha sale la primera y, por falta de sitio, solo le gana el monto', () => {
+    const dated = (width: number, single = false) => columnsFor({ width, single, dated: true, fields, filled }).map((c) => (c.key === 'field' ? c.field.id : c.key));
+    expect(dated(90)).toEqual(['date', 'cat', 'proyecto', 'persona', 'account', 'seq', 'amount']);
+    // Donde sin fecha cabía la categoría, ahora va la fecha.
+    expect(dated(40)).toEqual(['date', 'amount']);
+    expect(dated(47, true)).toEqual(['date', 'amount', 'balance']);
+    expect(dated(40, true)).toEqual(['date', 'amount']);
+    expect(dated(37)).toEqual(['amount']);
+  });
 });

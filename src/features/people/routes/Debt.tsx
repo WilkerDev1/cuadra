@@ -11,6 +11,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { debtSettled, useMoment } from '../../../app/moments';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { useOpenDetail } from '../../../app/registry/inspector';
 import { Related } from '../../../app/registry/related';
 import { useToday } from '../../../app/state/day';
 import type { DebtDetail } from '../../../core';
@@ -18,6 +19,8 @@ import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, DateField, Detail, DetailData, DetailSection, DoubleRule, Meter, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { DebtLines } from '../components/AccountLines';
+import { PayMore, usePayMore } from '../components/PayMore';
+import { OwnRoad } from '../components/Road';
 import { creditText, dueText } from '../logic/people';
 import { sideWord, usePlace } from '../use';
 import '../people.css';
@@ -44,6 +47,10 @@ function Card({ d }: { d: DebtDetail }) {
   const related = useCuadraQuery(queryDefs.relations(ws, { type: 'debt', id: d.id })).data?.related ?? [];
   const contact = related.find((r) => r.ref.type === 'contact');
   const closed = d.settledAt !== null;
+  const plan = useCuadraQuery(queryDefs.debtOutlook(ws)).data?.plans.find((p) => p.debtId === d.id);
+  const push = usePayMore(plan === undefined ? [] : [plan]);
+  // Con la lista al lado, su barra y lo de poner más están allí: aquí va lo que ella no dice.
+  const beside = useOpenDetail() !== null;
   const closedThrough = useCuadraQuery(queryDefs.closing(ws)).data?.closing?.throughDate ?? null;
   const left = closed ? 0 : Math.max(d.balanceMinor, 0);
   // Se acaba de pagar delante de ti: la cuenta se cierra con su doble raya, y no hace falta un aviso.
@@ -78,6 +85,10 @@ function Card({ d }: { d: DebtDetail }) {
         ];
   const meta = closed ? t(`debts.closedOn.${d.settledAs ?? 'paid'}`, { date: formatDate(d.settledAt!.slice(0, 10)) }) : d.balanceMinor < 0 ? creditText(d.side, money(-d.balanceMinor), t) : left === 0 ? t('debts.zero') : dueText(d.nextDueDate, today, t);
   const rows: DetailRow[] = [
+    ...(plan === undefined ? [] : [
+      { id: 'quota', label: t('debts.coming.owe'), value: <AmountText minor={plan.quotaMinor} currency={currency} neutral /> },
+      ...(plan.interestMinor === null || plan.interestMinor === 0 ? [] : [{ id: 'interest', label: t('debts.interest'), value: <AmountText minor={plan.interestMinor} currency={currency} neutral /> }]),
+    ]),
     ...(contact === undefined ? [] : [{ id: 'contact', label: t('contacts.one'), value: contact.label, href: hrefOf(hrefFor(contact.ref, ws)) }]),
     // Si la fecha es la de sus facturas, se cambia en ellas.
     ...(closed || (d.dueDate === null && d.nextDueDate !== null)
@@ -109,7 +120,9 @@ function Card({ d }: { d: DebtDetail }) {
       {...(meta === null ? {} : { meta })}
       actions={actions}
       more={more}
-      {...(d.paidMinor > 0 && d.chargedMinor > 0
+      {...(plan !== undefined && !beside
+        ? { media: <OwnRoad p={plan} preview={push.preview}><PayMore state={push} /></OwnRoad> }
+        : d.paidMinor > 0 && d.chargedMinor > 0
         ? { media: <Meter label={t(d.side === 'owed' ? 'debts.collected' : 'debts.paid')} value={d.paidMinor / d.chargedMinor} detail={t('contacts.limit.used', { amount: money(d.paidMinor), limit: money(d.chargedMinor) })} /> }
         : {})}
     >

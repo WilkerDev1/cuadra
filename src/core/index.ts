@@ -31,6 +31,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createRhythmService, type RhythmService } from './services/rhythm';
 import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
 import { createMonthCloseService, type MonthCloseService } from './services/month-close';
 import { createQuestionsService, type QuestionsService } from './services/questions';
@@ -98,6 +99,7 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  readonly rhythm: RhythmService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
   readonly audit: AuditService;
@@ -206,6 +208,7 @@ function createServices(core: CoreDeps): Services {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    rhythm: createRhythmService(core),
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -449,6 +452,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { extraScale, payoffWith, type DebtOutlook, type DebtPlan, type DebtSideOutlook, type Payoff, type PlanGap } from './debt-path';
 export { paidSince, type InvoiceOutlook, type WaitingInvoice } from './invoice-outlook';
 export { paperOf, type PaperInput } from './invoice-paper';
 export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';
@@ -656,6 +660,7 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type { LedgerRhythm, RhythmService, RhythmStep, RhythmUnit } from './services/rhythm';
 export type {
   AccountReconciliation,
   ReconciliationService,

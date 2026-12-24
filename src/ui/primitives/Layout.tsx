@@ -109,7 +109,7 @@ export interface PageHeaderProps {
   title: ReactNode;
   /** Dato corto bajo el título («12 cuentas»). Nunca una explicación. */
   meta?: ReactNode;
-  /** Lo que se crea aquí. En ancho flota abajo a la derecha; en el teléfono, con su icono en la barra de arriba. */
+  /** Lo que se crea aquí. En ancho flota abajo a la derecha o, con `at: 'title'`, va en la línea del título; en el teléfono, con su icono en la barra de arriba. */
   create?: PageCreate;
   /** Botones a la derecha, dos como mucho; el resto a un `Menu`. En el teléfono van en la barra de arriba, solo con su icono. */
   actions?: ReactNode;
@@ -137,7 +137,8 @@ export function PageHeader({ title, meta, create, actions, tools, lead, level = 
   const frame = useContext(PageActionsSlot);
   const slot = level === 1 ? frame : null;
   const bar = slot?.bar === true;
-  const row = [tools, bar ? null : actions, create !== undefined && slot === null ? <PageCreateButton create={create} at="row" /> : null].filter((part) => part != null);
+  const floats = slot !== null && create?.at !== 'title';
+  const row = [tools, bar ? null : actions, create !== undefined && !bar && !floats ? <PageCreateButton create={create} at="row" /> : null].filter((part) => part != null);
   const beside = row.length === 0 ? null : <div className="ui-pagehead__actions">{row.map((part, i) => <Fragment key={i}>{part}</Fragment>)}</div>;
   return (
     <header className={cx('ui-pagehead', className)}>
@@ -156,7 +157,7 @@ export function PageHeader({ title, meta, create, actions, tools, lead, level = 
             slot.at,
           )
         : null}
-      {!bar && slot?.create != null && create !== undefined ? createPortal(<PageCreateButton create={create} at="float" />, slot.create) : null}
+      {!bar && floats && slot.create != null && create !== undefined ? createPortal(<PageCreateButton create={create} at="float" />, slot.create) : null}
     </header>
   );
 }

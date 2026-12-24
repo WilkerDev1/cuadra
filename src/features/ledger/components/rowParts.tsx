@@ -25,6 +25,9 @@ export function accountName(accounts: readonly Account[], id: Id): string {
 /** El nombre de su categoría, si la tiene. */
 export const categoryOf = (row: TransactionRow, fields: readonly Field[]): string | null => categoryIn(row.values, fields)?.label ?? null;
 
+/** ¿El concepto ya lo dice? «Compra de mercancía — Granos y Más» no necesita debajo «Compra de mercancía». */
+const says = (title: string, what: string): boolean => title.toLocaleLowerCase().includes(what.toLocaleLowerCase());
+
 export function useRowText() {
   const t = useT();
   const route = (row: TransactionRow, ctx: RowCtx): string | null => {
@@ -43,7 +46,7 @@ export function useRowText() {
       const way = route(row, ctx);
       if (way !== null) return [title(row).includes(way) ? null : way];
       const what = parts !== undefined ? t('ledger.parts.count', { n: parts.length }) : row.kind === 'opening' && row.description.trim() !== '' ? t('ledger.kind.opening') : categoryOf(row, ctx.fields);
-      return [what, ctx.singleAccount ? null : accountName(ctx.accounts, row.accountId)];
+      return [what === null || says(title(row), what) ? null : what, ctx.singleAccount ? null : accountName(ctx.accounts, row.accountId)];
     },
     /** Junto al concepto en la tabla, si no hay columna que lo diga ni lo dice el concepto. */
     sub: (row: TransactionRow, ctx: RowCtx): string => {

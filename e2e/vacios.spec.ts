@@ -170,12 +170,29 @@ test('una deuda: desde la pieza del banco llega empezada, y queda en grande con 
   await expect(form.getByRole('textbox', { name: 'De qué es' })).toHaveValue('Préstamo del banco');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('60000');
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.locator('.ui-detail')).toContainText('60,000.00');
   await go(page, `/e/${ws}/deudas`);
   const piece = main.getByRole('article').filter({ hasText: 'Préstamo del banco' });
   await expect(piece).toContainText('60,000.00');
   // Con una sola no hay dos totales que repitan su cifra.
   await expect(main.getByText('60,000.00', { exact: false })).toHaveCount(2);
-  await expect(main.getByRole('region', { name: '¿Qué más se debe?' })).toBeVisible();
+  // Sin ninguna en cuotas, lo que se ofrece es eso: se anota y lo siguiente es ponerle los plazos.
+  await main.getByRole('region', { name: '¿Alguna se paga por partes?' }).getByRole('link', { name: 'Algo que compraste' }).click();
+  const bought = sheet(page, mobile, 'Nueva deuda');
+  await bought.getByRole('textbox', { name: 'De qué es' }).fill('Nevera');
+  await bought.getByRole('textbox', { name: 'Monto', exact: true }).fill('24000');
+  await bought.getByRole('button', { name: 'Guardar', exact: true }).click();
+  const terms = sheet(page, mobile, 'Poner plazos');
+  await terms.getByRole('textbox', { name: 'Cuántos pagos' }).fill('6');
+  await terms.getByRole('button', { name: 'Poner plazos', exact: true }).click();
+  await expect(terms).toBeHidden();
+  await go(page, `/e/${ws}/deudas`);
+  const plans = main.getByRole('list', { name: 'En cuotas' });
+  await expect(plans).toContainText('Nevera');
+  await expect(plans).toContainText('Cuota 1 de 6');
+  await expect(plans).toContainText('4,000.00');
+  await expect(plans).toContainText('En cero');
+  await expect(main.getByRole('region', { name: '¿Alguna se paga por partes?' })).toHaveCount(0);
 });
 
 test('un tope: se toca la categoría, se escribe en las teclas y queda en grande', async ({ page }) => {

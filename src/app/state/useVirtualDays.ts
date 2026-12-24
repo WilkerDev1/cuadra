@@ -99,5 +99,24 @@ export function useVirtualDays(items: readonly DayListItem[], { ref, row, day, a
   useEffect(() => {
     if (last >= items.length - 20) onEnd();
   }, [last, items.length, onEnd]);
-  return { v, virtual, margin, active: active.current };
+  /** Dónde va cada día entero, aunque de él solo se vea un trozo: para pintarlo en su propia caja, con su cabecera pegada dentro. */
+  const blocks = useMemo(() => {
+    const byDay: Array<{ day: number; seen: typeof virtual }> = [];
+    let k = -1;
+    for (const vi of virtual) {
+      while (k + 1 < days.length && days[k + 1]! <= vi.index) k += 1;
+      const day = k < 0 ? 0 : days[k]!;
+      const at = byDay.at(-1);
+      if (at?.day === day) at.seen.push(vi);
+      else byDay.push({ day, seen: [vi] });
+    }
+    return byDay.map(({ day, seen }) => {
+      const next = days.find((d) => d > day);
+      const all = v.measurementsCache;
+      const start = (all[day]?.start ?? margin) - margin;
+      const end = (next === undefined ? v.getTotalSize() + margin : (all[next]?.start ?? margin)) - margin;
+      return { day, start, size: end - start, seen };
+    });
+  }, [v, virtual, days, margin]);
+  return { v, virtual, margin, active: active.current, blocks };
 }
