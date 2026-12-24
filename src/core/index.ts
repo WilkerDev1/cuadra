@@ -54,6 +54,7 @@ import { createFiscalService, type FiscalService } from './services/fiscal';
 import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createSearchService, type SearchService } from './services/search';
 import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
@@ -89,6 +90,8 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  /** Cualquier cosa del libro, dicha como se dice. */
+  readonly search: SearchService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
   readonly audit: AuditService;
@@ -204,6 +207,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    search: createSearchService(core),
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -428,6 +432,8 @@ export {
   type StatementTextFormat,
 } from './contacts';
 export { groupFilter } from './services/queries';
+export { SEARCH_KINDS, SEARCH_LIMIT, searchFilter, type SearchGroup, type SearchHit, type SearchInput, type SearchKind, type SearchRef, type SearchResults, type SearchService } from './services/search';
+export { readQuery, withoutPiece, type QueryPiece } from './search/read';
 export type { SpaceClock } from './services/space-clock';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
