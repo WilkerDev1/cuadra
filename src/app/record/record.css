@@ -77,25 +77,11 @@ span.rec-tile__face { cursor: default; }
 
 /* ── Reparto ── */
 .rec-split { container: split / inline-size; display: grid; gap: var(--s-2); }
-.rec-split__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--seg-gap); outline: none; }
-.rec-split__line {
-  display: grid; grid-template-columns: minmax(0, 1fr) var(--touch); align-items: center; gap: var(--s-2);
-  padding: var(--s-3); background: var(--card); border-radius: var(--seg-inner);
-}
-.rec-split__line:first-child { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
-.rec-split__line:last-child { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
-.rec-split__line > .ui-input { grid-column: 1; grid-row: 2; }
-.rec-split__line > .ui-iconbtn { grid-column: 2; grid-row: 1; }
+.rec-split__line { display: grid; gap: var(--s-2); }
 .rec-split__name { font: var(--type-body-lg); }
-.rec-split__line:first-child > :first-child { grid-column: 1 / -1; }
-.rec-split__rest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-3); padding-inline: var(--s-3); font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.rec-split__rest { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-3); font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .rec-split__rest .ui-amount { font: var(--type-title-md); color: var(--c-on-surface); }
-.rec-split__line[data-over] .rec-split__rest, .rec-split__line[data-over] .rec-split__rest .ui-amount { color: var(--c-out); }
-.rec-split__add { justify-self: start; }
+.rec-split__rest[data-over], .rec-split__rest[data-over] .ui-amount { color: var(--c-out); }
 @container split (width >= 26rem) {
-  .rec-split__line { grid-template-columns: minmax(0, 1fr) 10rem var(--touch); }
-  .rec-split__line > .ui-input { grid-column: 2; grid-row: 1; }
-  .rec-split__line > .ui-iconbtn { grid-column: 3; }
-  .rec-split__line:first-child > :first-child { grid-column: 1; }
-  .rec-split__rest { grid-column: 2 / -1; }
+  .rec-split__line { grid-template-columns: minmax(0, 1fr) 10rem; align-items: end; }
 }

@@ -32,10 +32,8 @@
 .cap-form__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-form__actions > * { flex: 1 1 auto; }
 .cap-receipt { display: grid; gap: var(--s-2); }
-/* «No dividir» va al otro lado de «Añadir parte», en su mismo renglón. */
-.cap-split { display: grid; }
-.cap-split > * { grid-area: 1 / 1; }
-.cap-split > .ui-btn { place-self: end; }
+.cap-split { display: grid; gap: var(--s-2); }
+.cap-split > .ui-btn { justify-self: end; }
 
 /* Avisos suaves: línea discreta con icono, nunca una caja de color */
 .cap-warnings { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }

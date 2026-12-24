@@ -12,7 +12,7 @@ import { SplitParts } from '../../../app/record/SplitParts';
 import { linesOf, problemOf, restOf, toParts, type PartLine } from '../../../app/record/split';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, ctrlEnterSaves, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, ctrlEnterSaves, FieldNote, SheetSave, Skeleton } from '../../../ui';
 import { useCurrency } from '../data';
 import { belongsTo } from '../logic/workspace';
 import '../ledger.css';
@@ -68,7 +68,7 @@ function Editor({ tx, parts, category }: { tx: Transaction; parts: readonly Tran
       // Al monto que falta o, si sobra o no queda nada para la primera, al último.
       const form = e.currentTarget as HTMLFormElement;
       requestAnimationFrame(() => {
-        const amounts = [...form.querySelectorAll<HTMLInputElement>('.rec-split input[inputmode="decimal"]')];
+        const amounts = [...form.querySelectorAll<HTMLInputElement>('.rec-split .ui-rowedit:not([data-blank]) input[inputmode="decimal"]')];
         (amounts.find((a) => a.getAttribute('aria-invalid') === 'true') ?? amounts.at(-1))?.focus();
       });
       return;
@@ -95,9 +95,7 @@ function Editor({ tx, parts, category }: { tx: Transaction; parts: readonly Tran
       />
       <SheetSave>
         {problem !== null && (tried || problem === 'over') ? (
-          <p className="lg-split__problem" role="alert">
-            {t(`common.split.${problem}`, { amount: money(-restOf(total, lines)) })}
-          </p>
+          <FieldNote>{t(`common.split.${problem}`, { amount: money(-restOf(total, lines)) })}</FieldNote>
         ) : null}
         <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>
           {t('ledger.split.save', { n: lines.length })}

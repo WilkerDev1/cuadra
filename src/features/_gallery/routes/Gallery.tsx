@@ -365,8 +365,8 @@ function Fields() {
         <div className="gal-column">
           <p className="t-meta">Una lista de textos</p>
           <TextList label="Opciones" values={options} onChange={setOptions} placeholder="Escribe otra opción" />
-          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere</p>
-          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
+          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere. La primera no se quita.</p>
+          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} keep={(row) => row.id === lines[0]!.id} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
             {(line) => (
               <div className="gal-line">
                 <Field label="Concepto">
