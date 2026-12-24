@@ -171,7 +171,7 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Varias de una tira fija: días de la semana, números de un san | `ToggleGrid` | Casillas iguales que se encienden. Con Tab se entra una vez; las flechas se mueven |
 | Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
 | Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
-| Las de siempre, a un toque | `PickGrid` | Cinco piezas y «Otra», sin desplazar de lado. La lista entera la abre «Otra». Con `icon`, cada una con el suyo en su color |
+| Las de siempre, a un toque | `PickGrid` | Cinco piezas y «Otra», sin desplazar de lado. La lista entera la abre «Otra». Con `icon` o `initial`, cada una con el suyo en su color |
 | Una persona, cuando es la primera pregunta | `Combobox layout="inline" featured={4}` | Las de siempre en grande, con lo que deben. Elegida, `PersonLine` |
 | Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
 | Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |

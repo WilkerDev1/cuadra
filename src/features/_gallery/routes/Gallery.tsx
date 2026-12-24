@@ -342,6 +342,12 @@ function Fields() {
             value={usual}
             onChange={setUsual}
           />
+          <PickGrid
+            label="Con inicial"
+            options={['Netflix', 'Spotify', 'iCloud'].map((label, i) => ({ value: label, label, initial: label.slice(0, 1).toUpperCase(), mark: `var(--tint-${i + 4})` }))}
+            value={usual}
+            onChange={setUsual}
+          />
           <FieldGroup title="Con icono, todos o ninguno">
             <Field label="Concepto" icon={Tag}>
               <Input placeholder="Qué fue" />

@@ -13,6 +13,8 @@ export interface PickOption {
   mark?: string | undefined;
   /** Icono propio, en el color de `mark`, en lugar del punto. */
   icon?: LucideIcon | undefined;
+  /** Sin icono que lo diga (una marca, un servicio): su inicial, en el color de `mark`. */
+  initial?: string | undefined;
 }
 
 export interface PickGridProps {
@@ -48,6 +50,8 @@ export function PickGrid({ label, options, value, onChange, more, error, classNa
           >
             {o.icon !== undefined ? (
               <o.icon className="ui-pick__icon" style={o.mark === undefined ? undefined : { color: o.mark }} aria-hidden="true" />
+            ) : o.initial !== undefined ? (
+              <span className="ui-pick__icon ui-pick__initial" style={o.mark === undefined ? undefined : { color: o.mark }} aria-hidden="true">{o.initial}</span>
             ) : o.mark === undefined ? null : (
               <span className="ui-pick__dot" style={{ background: o.mark }} aria-hidden="true" />
             )}

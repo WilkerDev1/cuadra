@@ -10,9 +10,10 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { COMMON_SERVICES, isOpenAccount, nextOccurrence, type AccountWithBalance, type FieldValue, type Id, type Minor, type ScheduleKind, type ScheduleRule, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, Checkbox, ctrlEnterSaves, DateField, Disclosure, Field, FieldGroup, FieldInput, focusFirstInvalid, Input, PickGrid, Select, SheetSave, Skeleton, Textarea } from '../../../ui';
+import { Button, ButtonGroup, Checkbox, ctrlEnterSaves, DateField, Disclosure, Field, FieldGroup, FieldInput, focusFirstInvalid, Input, PickGrid, Select, SheetSave, Skeleton, spaceInitial, Textarea } from '../../../ui';
 import { COMMON, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
 import { ruleErrors, ruleOf, type RuleDraft } from '../logic/rule';
+import { tintOf } from '../logic/subscription';
 import { RuleEditor } from './RuleEditor';
 import { FIXED_LOOK } from './looks';
 import { useWords } from './words';
@@ -66,12 +67,12 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
   const fields = draft.kind === 'transfer' ? [] : (schema.data?.fields ?? []).filter((f) => f.active);
   const category = fields.find((f) => f.role === 'category' && f.type === 'list');
   const others = fields.filter((f) => f !== category);
-  // Al crear, los de siempre, con el mismo icono que cuando no hay ninguno; con menos de tres no hay entre qué escoger.
+  // Al crear, los de siempre, con el mismo icono o inicial que cuando no hay ninguno; con menos de tres no hay entre qué escoger.
   const usualNames =
     original !== undefined
       ? []
       : draft.subscription
-        ? COMMON_SERVICES.slice(0, 6).map((s) => ({ value: s.name, label: s.name }))
+        ? COMMON_SERVICES.slice(0, 6).map((s) => ({ value: s.name, label: s.name, initial: spaceInitial(s.name), mark: `var(--tint-${tintOf(s.name)})` }))
         : COMMON.filter((c) => c.kind === draft.kind).map((c) => ({
             value: t(`upcoming.start.${c.key}`),
             label: t(`upcoming.start.${c.key}`),

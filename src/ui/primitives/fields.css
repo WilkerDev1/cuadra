@@ -306,6 +306,7 @@
 .ui-pick > svg { flex: none; inline-size: 1rem; block-size: 1rem; color: var(--c-on-surface-variant); }
 .ui-pick:has(> .ui-pick__icon) { flex-direction: column; gap: 0.25rem; padding: var(--s-2) 0.125rem; }
 .ui-pick > .ui-pick__icon { inline-size: var(--icon-row); block-size: var(--icon-row); }
+.ui-pick > .ui-pick__initial { display: grid; place-items: center; font: var(--type-title-md); line-height: 1; }
 .ui-pick[aria-expanded="true"] > svg { rotate: 180deg; }
 .ui-pick[aria-pressed="true"] { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
 .ui-pick:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
