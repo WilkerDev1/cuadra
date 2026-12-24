@@ -19,6 +19,7 @@ import { useToday } from '../state/day';
 import { useUiStore } from '../state/uiStore';
 import { buildPaletteItems, findInApp, type PaletteItem, type PaletteRun } from './palette';
 import { backCloses } from './searchBack';
+import { Drawing } from './SearchDrawing';
 import { AppCard, AppRow, AppTile, HitActions, HitAmount, HitCard, HitFace, HitFacts, HitRelated, HitRow, HitTile, hitTint, KindCard, SearchIcon, shortName } from './SearchPieces';
 import { placeSearch } from './searchPlace';
 import { entriesOf, hitId, startOf, viewOf, type Block, type Entry, type View } from './searchView';
@@ -495,7 +496,7 @@ function Beside({ entry, keys, wsId, currency, listed, open, onGo, onPost }: { e
     return (
       <aside key={entry.id} className="search__side" aria-label={hit.title}>
         <HitCard hit={hit} actions={wsId === undefined ? null : <HitActions hit={hit} wsId={wsId} onGo={onGo} onPost={onPost} />}>
-          {wsId === undefined || currency === undefined || !rested ? null : <HitRelated hit={hit} wsId={wsId} currency={currency} listed={listed} onGo={onGo} />}
+          {wsId === undefined || currency === undefined ? null : <Drawing {...{ hit, wsId, currency, rested }} none={<HitRelated hit={hit} wsId={wsId} currency={currency} listed={listed} onGo={onGo} />} />}
         </HitCard>
       </aside>
     );

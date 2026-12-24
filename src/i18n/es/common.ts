@@ -216,6 +216,12 @@ export default {
   'common.search.kind.san': 'Sanes',
   'common.search.kind.category': 'Categorías y listas',
   'common.search.kind.report': 'Informes y vistas',
+  // Los dibujos de la ficha no llevan título a la vista: esto lo dice el lector de pantalla.
+  'common.search.draw.times': '{name}, las últimas veces',
+  'common.search.draw.months': '{name}, por mes',
+  'common.search.draw.balance': '{name}: {first} {start}, {last} {end}',
+  'common.search.draw.on': 'el {date}',
+  'common.search.draw.today': 'hoy',
   'common.search.do.post': 'Registrar',
   'common.search.do.open': 'Abrir',
   'common.search.do.edit': 'Editar',

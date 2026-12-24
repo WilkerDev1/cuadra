@@ -248,14 +248,16 @@ function RelatedList({ refTo, wsId, currency, listed, onGo }: { refTo: EntityRef
 /** De color, las personas y lo que tiene una cifra propia. Un movimiento ya lleva su color en el monto. */
 const tinted = (hit: FoundHit): boolean => hit.kind === 'contact' || (hit.amount !== null && hit.kind !== 'transaction');
 
-/** En ancho, al lado de la lista: lo que está marcado, sin abrirlo. Arriba qué es; abajo, siempre en el mismo sitio, cuánto y qué se hace. */
+/** En ancho, al lado de la lista: lo que está marcado, sin abrirlo. Qué es, cuánto y qué se hace; debajo, sus datos dibujados, que llegan los últimos. */
 export function HitCard({ hit, actions, children }: { hit: FoundHit; actions: ReactNode; children?: ReactNode }) {
   return (
     <div className={cx('search__card', !tinted(hit) && 'search__card--plain')} style={tintVars(hitTint(hit))}>
-      <HitFacts hit={hit} />
-      <div className="search__card-more">{children}</div>
+      <div className="search__card-head">
+        <HitFacts hit={hit} />
+      </div>
       <HitAmount hit={hit} size="l" />
       {actions}
+      {children}
     </div>
   );
 }
@@ -266,14 +268,15 @@ export function AppCard({ app, keys }: { app: AppHit; keys: boolean }) {
   const tint = item.tone === undefined ? undefined : ACTION_TINT[item.tone];
   return (
     <div className={cx('search__card', tint === undefined && 'search__card--plain')} {...(tint === undefined ? {} : { style: tintVars(tint) })}>
-      {item.space !== undefined ? <SpaceMark {...item.space} /> : tint !== undefined ? <TintMark icon={item.icon} tint={tint} size="3.5rem" /> : <SearchIcon icon={item.icon} />}
-      <span className="search__card-text">
-        <span className="search__card-name">
-          <Marked text={item.label} marks={marks} />
+      <div className="search__card-head">
+        {item.space !== undefined ? <SpaceMark {...item.space} /> : tint !== undefined ? <TintMark icon={item.icon} tint={tint} size="3.5rem" /> : <SearchIcon icon={item.icon} />}
+        <span className="search__card-text">
+          <span className="search__card-name">
+            <Marked text={item.label} marks={marks} />
+          </span>
+          {item.where === undefined ? null : <span className="search__card-about">{item.where}</span>}
         </span>
-        {item.where === undefined ? null : <span className="search__card-about">{item.where}</span>}
-      </span>
-      <div className="search__card-more" />
+      </div>
       {item.amount === undefined ? null : <AmountText {...item.amount} size="l" />}
       {keys && item.keys !== undefined ? <kbd aria-hidden="true">{item.keys}</kbd> : null}
     </div>
@@ -286,9 +289,10 @@ export function KindCard({ kind, total }: { kind: FoundKind; total: number }) {
   const mark = thingMark(MARK[kind as EntityKind] ?? (kind === 'category' ? 'option' : kind === 'report' ? 'view' : kind));
   return (
     <div className="search__card" style={tintVars(mark.tint)}>
-      <TintMark {...mark} size="3.5rem" />
-      <span className="search__card-name">{t(`common.search.kind.${kind}`)}</span>
-      <div className="search__card-more" />
+      <div className="search__card-head">
+        <TintMark {...mark} size="3.5rem" />
+        <span className="search__card-name">{t(`common.search.kind.${kind}`)}</span>
+      </div>
       <span className="search__card-count num">{total}</span>
     </div>
   );

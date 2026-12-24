@@ -32,6 +32,8 @@ export interface FoundHit {
   amount: { minor: Minor; currency: Currency; tone: 'in' | 'out' | 'neutral' } | null;
   /** De qué lado está lo que falta: `owed` se cobra, `owe` se paga. `null`: no falta nada, o no es de nadie. */
   side: DebtSide | null;
+  /** De una categoría, la lista a la que pertenece: hace falta para filtrar por ella. */
+  field: Id | null;
   /** Lo que necesita `thingMark`. Una persona se pinta con su inicial (su `title`). */
   mark: ThingMark;
   state: 'active' | 'voided' | 'archived';
@@ -176,6 +178,7 @@ export function toHit(h: SearchHit, ctx: FoundContext, pieces: readonly QueryPie
     when: h.date,
     amount: h.amountMinor === null ? null : { minor: h.amountMinor, currency: ctx.currency, tone: kind === 'income' ? 'in' : kind === 'expense' ? 'out' : 'neutral' },
     side: sideOf(h),
+    field: h.kind === 'category' ? h.fieldId : null,
     mark: markFor(h),
     state: h.state,
   };

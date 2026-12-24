@@ -4,7 +4,7 @@ import type { AppHit, PaletteItem } from './palette';
 import { entriesOf, startOf, viewOf } from './searchView';
 
 const icon = (() => null) as unknown as PaletteItem['icon'];
-const hit = (kind: FoundKind, id: string): FoundHit => ({ kind, id, to: `/${kind}/${id}`, title: id, marks: [], about: null, when: null, amount: null, side: null, mark: { icon, tint: 1 }, state: 'active' });
+const hit = (kind: FoundKind, id: string): FoundHit => ({ kind, id, to: `/${kind}/${id}`, title: id, marks: [], about: null, when: null, amount: null, side: null, field: null, mark: { icon, tint: 1 }, state: 'active' });
 const group = (kind: FoundKind, total: number, more: string | null = null): FoundGroup => ({ kind, total, hits: Array.from({ length: Math.min(total, 8) }, (_, i) => hit(kind, `${kind}${i}`)), more });
 const found = (extra: Partial<Found> = {}): Found => ({ query: 'x', pieces: [], best: null, groups: [], without: null, capture: null, ...extra });
 const item = (id: string, section: PaletteItem['section'] = 'go'): PaletteItem => ({ id, section, label: id, icon, run: { type: 'help' } });

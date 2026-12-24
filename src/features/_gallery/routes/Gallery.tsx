@@ -6,12 +6,12 @@ import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
+  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Columns, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
+  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Trend, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -742,6 +742,12 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
       </Card>
       <Card>
         <Line currency={DOP} title="Saldo por mes" points={LINE} step />
+      </Card>
+      <Card style={{ display: 'grid', blockSize: '14rem' }}>
+        <Columns currency={DOP} title="Luz, las últimas veces" data={LINE.map((p) => ({ id: p.label, label: p.label, name: p.label, minor: p.minor }))} marked={LINE.at(-1)!.label} tone="out" />
+      </Card>
+      <Card style={{ display: 'grid', blockSize: '14rem' }}>
+        <Trend currency={DOP} title="Lo que falta por pagar" points={LINE.map((p, i) => ({ label: p.label, minor: p.minor, at: i / LINE.length }))} step start={LINE[0]!.label} end="hoy" />
       </Card>
       <Card>
         <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />

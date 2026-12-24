@@ -96,7 +96,7 @@
 .search__tile-about { font: var(--type-body-sm); }
 .search__tile > .ui-amount { grid-row: -2; margin-block-start: var(--s-1); justify-self: end; font: var(--type-title-md-em); }
 /* Sobre su propia tinta, el distintivo va en el tono fuerte */
-:is(.search__tile, .search__best, .search__card) > .ui-person, :is(.search__tile, .search__best-open) > .ui-person { --mark-bg: var(--mark) !important; color: var(--c-on-primary); }
+:is(.search__tile, .search__best-open, .search__card-head) > .ui-person { --mark-bg: var(--mark) !important; color: var(--c-on-primary); }
 .search__opt--tile[aria-selected="true"] > .search__tile, .search__opt--tile:active > .search__tile { border-radius: var(--shape-lg); }
 .search__opt--tile[aria-selected="true"] { outline: 3px solid var(--c-focus); outline-offset: 2px; border-radius: var(--shape-lg); }
 
@@ -117,7 +117,7 @@
 @container search (inline-size >= 20rem) { .search__opt--row .ui-row__meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 .search__card-text { display: grid; justify-items: start; min-inline-size: 0; }
 .search__card-name { font: var(--type-title-lg); overflow-wrap: anywhere; }
-.search__card-about { font: var(--type-body-md); }
+.search__card-about { font: var(--type-body-md); text-wrap: balance; }
 .search__card-text > .ui-row__void { margin: var(--s-1) 0; }
 .search__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .search__best .search__do > .ui-btn { flex: 1 1 auto; }
@@ -137,20 +137,34 @@
 
 /* ───────────── En ancho: la lista y, al lado, lo marcado ───────────── */
 .search__body--two { grid-template-columns: minmax(0, 1fr) 24rem; }
-.search__side { min-block-size: 0; padding: 0 var(--s-4) var(--s-4) 0; }
-.search__card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-4); block-size: 100%; overflow: auto; overscroll-behavior: contain; padding: var(--s-6); border-radius: var(--shape-xl); background-color: var(--tint-soft); transition: background-color var(--motion-effects); }
+.search__side { min-block-size: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 0 var(--s-4) var(--s-4) 0; }
+/* Alta, solo si tiene con qué: el dibujo toma lo que sobre */
+.search__card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-4); align-self: start; max-block-size: 100%; overflow: auto; overscroll-behavior: contain; padding: var(--s-6); border-radius: var(--shape-xl); background-color: var(--tint-soft); transition: background-color var(--motion-effects); }
 /* Sin tinta propia, el tono de su fila marcada: se ve que son lo mismo */
 .search__card--plain { background-color: var(--c-surface-container-high); }
 .search__card > * { flex: none; }
-.search__card-more { flex: 1 0 auto !important; inline-size: 100%; }
+.search__card:has(> .search__draw:not(.search__draw--low)) { align-self: stretch; }
+.search__card-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-4); inline-size: 100%; }
+.search__draw { display: grid; inline-size: 100%; }
+.search__card > .search__draw { flex: 1 0 10rem; }
+.search__card > .search__draw--low { flex: none; align-content: end; gap: var(--s-2); min-block-size: 3.5rem; }
+.search__draw .ui-trend { --line: var(--tint); }
+.search__draw .ui-columns--neutral { --bar: var(--tint); }
+.search__draw > .ui-meter { block-size: var(--s-6); background: color-mix(in srgb, currentColor 14%, transparent); --mt: var(--tint); }
+.search__ends { display: flex; align-items: baseline; justify-content: space-between; font: var(--type-title-md); }
+.search__rounds { display: flex; align-items: end; gap: var(--s-1); block-size: 3rem; }
+.search__rounds > span { flex: 1; block-size: 50%; border-radius: var(--shape-xs); background: color-mix(in srgb, currentColor 16%, transparent); }
+.search__rounds > .is-past { background: color-mix(in srgb, currentColor 40%, transparent); }
+.search__rounds > .is-mine { block-size: 100%; background: var(--tint); }
+.search__turn { margin-inline-start: calc(var(--p) * 100%); translate: calc(var(--p) * -100%) 0; }
 .search__card-count { font: var(--type-display-sm); }
-.search__card > .search__icon { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg); background-color: var(--c-surface-container-highest); }
-.search__card > .ui-space { --size: 3.5rem; }
+.search__card-head > .search__icon { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg); background-color: var(--c-surface-container-highest); }
+.search__card-head > .ui-space { --size: 3.5rem; }
 .search__card > kbd { padding: var(--s-1) var(--s-3); border-radius: var(--shape-sm); background-color: var(--c-surface-container-highest); font: var(--type-title-md); }
 .search__card > * { animation: ui-fade-in var(--motion-effects) both; }
 .search__card .search__card-name { font: var(--type-headline-sm-em); text-wrap: balance; }
-.search__card > .ui-kind--mark { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg-inc); }
-.search__card > .ui-kind--mark svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+.search__card-head > .ui-kind--mark { inline-size: 3.5rem; block-size: 3.5rem; border-radius: var(--shape-lg-inc); }
+.search__card-head > .ui-kind--mark svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
 .search__related > h3 { padding-inline: 0; }
 @container search (inline-size >= 48rem) { .search__body:not(.search__body--start) .search__list:not(:has(> .search__nothing)) .search__tile { min-block-size: 10rem; } }
 .search__body--start [role="listbox"] { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: var(--s-4); align-items: start; }
