@@ -10,7 +10,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Dialog, Field, IconButton, Input, Menu, PageHeader, Skeleton, Stamp, type MenuItem } from '../../../ui';
+import { AmountText, Banner, Button, Dialog, Field, IconButton, InOut, Input, Menu, PageHeader, Skeleton, Stamp, type MenuItem } from '../../../ui';
 import { LedgerView } from '../components/LedgerView';
 import { accountName } from '../components/rowParts';
 import { localDay } from '../components/format';
@@ -57,6 +57,7 @@ function BatchView({ batch }: { batch: Batch }) {
     successToast: (o) => ({ key: 'ledger.batch.toast.restored', params: { n: o.restoredCount } }),
   });
   const balance = totals.data === undefined ? null : batchBalance(batch, totals.data);
+  const flows = totals.data !== undefined && (totals.data.inMinor !== 0 || totals.data.outMinor !== 0);
 
   const pick = useRef<() => void>(() => undefined);
   const compact = useBreakpoint() === 'compact';
@@ -90,7 +91,10 @@ function BatchView({ batch }: { batch: Batch }) {
         actions={more.length === 0 ? null : <Menu label={t('ledger.batch.more')} items={more} />}
       />
 
-      {balance !== null ? (
+      {/* La suma junta lo que entra y lo que sale: solo dice algo al lado de su total de control. */}
+      {balance === null ? null : balance.controlMinor === null && flows ? (
+        <InOut inMinor={totals.data.inMinor} outMinor={totals.data.outMinor} currency={currency} />
+      ) : (
         <section className="lg-batch" aria-label={t('ledger.batch.balance')}>
           {/* Primero, si cuadra; debajo, con qué se compara. */}
           {balance.differenceMinor === null || batch.activeCount === 0 ? null : balance.differenceMinor === 0 ? (
@@ -130,7 +134,7 @@ function BatchView({ batch }: { batch: Batch }) {
             </div>
           ) : null}
         </section>
-      ) : null}
+      )}
 
       <LedgerView filter={filter} filtered={false} totals={false} pick={pick} emptyMessage={t('ledger.batch.emptyRows')} />
 

@@ -82,7 +82,8 @@ export interface ReportDocument {
    * (`balanceMinor`, que también cuenta transferencias y saldos iniciales). No está en ninguna otra cifra; null si no hay.
    */
   scheduled: (NonNullable<CashTotals['scheduled']> & { balanceMinor: Minor }) | null;
-  byAccount: Array<{ account: Account } & StatementLine>;
+  /** `scheduledMinor`: cuánto cambiará su saldo final lo ya fechado; la suma de todas es `scheduled.balanceMinor`. */
+  byAccount: Array<{ account: Account; scheduledMinor: Minor } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
   movements: TransactionRow[] | null; // detallado
@@ -311,10 +312,12 @@ export function createReportsService(deps: CoreDeps): ReportsService {
       const { lines, statement } = await statementOf(tx, ctx, filter, range);
       // Lo que entra, sale y cambia el saldo final con fecha posterior a hoy, dentro de lo que se pidió.
       let scheduled: ReportDocument['scheduled'] = null;
+      let whole = lines;
       if (cut) {
         const flows = (await queryMoney(tx, workspaceId, withStatus(asked, 'active'), clock)).cash.scheduled;
-        const whole = await statementOf(tx, ctx, asked, resolvePeriod(asked.period, clock));
-        const balanceMinor = minorOf(whole.statement.closingMinor - statement.closingMinor);
+        const all = await statementOf(tx, ctx, asked, resolvePeriod(asked.period, clock));
+        whole = all.lines;
+        const balanceMinor = minorOf(all.statement.closingMinor - statement.closingMinor);
         if (flows !== null || balanceMinor !== 0) scheduled = { inMinor: 0, outMinor: 0, netMinor: 0, ...flows, balanceMinor };
       }
       const nonZero = (l: StatementLine | undefined) =>
@@ -323,9 +326,12 @@ export function createReportsService(deps: CoreDeps): ReportsService {
       // archivadas que tengan algo en el informe.
       const byAccountFilter = (filter.accountIds?.length ?? 0) > 0;
       const shown = ctx.accounts.filter((a) =>
-        byAccountFilter ? accountFilter.includes(a.id) : (a.archivedAt === null && a.heldFor === undefined) || nonZero(lines.get(a.id)),
+        byAccountFilter ? accountFilter.includes(a.id) : (a.archivedAt === null && a.heldFor === undefined) || nonZero(whole.get(a.id)),
       );
-      const byAccount = shown.map((account) => ({ account, ...(lines.get(account.id) ?? emptyStatement()) }));
+      const byAccount = shown.map((account) => {
+        const line = lines.get(account.id) ?? emptyStatement();
+        return { account, ...line, scheduledMinor: minorOf((whole.get(account.id)?.closingMinor ?? 0) - line.closingMinor) };
+      });
 
       // Reparto por campos (solo entradas/salidas activas del periodo).
       const byField: ReportDocument['byField'] = [];

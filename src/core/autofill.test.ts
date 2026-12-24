@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { autofill, matchExpected, type FillContext, type Habit, type PartialDraft } from './autofill';
 import { ACCOUNTS, field, FIELDS, list, one, SUGGESTIONS } from './quicktext/quicktext.fixture';
+import { proposeForLines, type MovementFill } from './statements/propose';
 import { taxDefaultsOf } from './tax-defaults';
 import type { AgendaItem, DebtSummary, Direction, IsoDate, Tax } from './types';
 
@@ -60,10 +61,58 @@ describe('autofill: quién manda', () => {
     expect(autofill(draft({ accountId: null, description: 'Hielo para la nevera' }), { ...CTX, habits: old }).accountId).toBeNull();
   });
 
-  it('el número del terminal o de la factura no estorba para reconocer un concepto', () => {
+  it('el número del terminal o de la factura no estorba para reconocer un concepto, con poca seguridad', () => {
     const habits: Habit[] = [{ description: 'COMPRA SUPERMERCADO EL SOL 4532', uses: 2, kind: 'expense', accountId: 'caja', lastValues: { [CAT]: list('Compra de mercancía') } }];
     expect(category(draft({ description: 'COMPRA SUPERMERCADO EL SOL 8871' }), { habits })).toEqual(['Compra de mercancía', 'habit', 'low']);
     expect(category(draft({ description: '8871' }), { habits })).toBeNull();
+  });
+
+  it.each([
+    ['Recibo 1203', 'Recibo 1204'],
+    ['CHEQUE PAGADO NO. 1203', 'CHEQUE PAGADO NO. 1204'],
+    ['Mensualidad 15', 'Mensualidad 30'],
+  ])('de «%s» a «%s» solo se aprende la categoría: ni persona, ni método, ni cuenta', (before, now) => {
+    const habits: Habit[] = [{ description: before, uses: 1, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Suministros y empaques'), [WHO]: list('Ana Pérez'), 'Método de pago': list('Efectivo') } }];
+    const filled = autofill(draft({ kind: null, accountId: null, description: now }), { ...CTX, habits });
+    // Lo que el texto nombra (el método «Cheque») sí se pone: está escrito.
+    const learned = Object.entries(filled.values).filter(([, v]) => v.source === 'habit');
+    expect(learned).toEqual([[CAT, { value: list('Suministros y empaques'), source: 'habit', confidence: 'low', why: 'alike' }]]);
+    expect([filled.kind?.confidence, filled.accountId, filled.values[WHO]]).toEqual(['low', null, undefined]);
+  });
+
+  it.each([
+    ['Alquiler del salón.', 'ALQUILER DEL SALON'],
+    ['CHEQUE PAGADO NO. 1203', 'Cheque pagado no 1203'],
+    ['POS*EL SOL', 'pos el sol'],
+  ])('«%s» y «%s» son el mismo concepto: los signos no cuentan', (before, now) => {
+    const habits: Habit[] = [{ description: before, uses: 1, kind: 'expense', accountId: 'banco', lastValues: { [WHO]: list('Ana Pérez') } }];
+    const filled = autofill(draft({ accountId: null, description: now }), { ...CTX, habits });
+    expect([filled.accountId?.value, filled.values[WHO]?.why]).toEqual(['banco', 'last_time']);
+  });
+
+  it('a igual concepto manda lo último, aunque otro se usara más', () => {
+    const at = (description: string, last: string, uses: number, cat: string): Habit => ({ description, last, uses, kind: 'expense', accountId: 'caja', lastValues: { [CAT]: list(cat) } });
+    const habits = [at('Super El Sol 11', '2026-01-01', 9, 'Agua'), at('Súper El Sol 12', '2026-02-01', 1, 'Nómina')];
+    expect(category(draft({ description: 'SUPER EL SOL 99' }), { habits })?.[0]).toBe('Nómina');
+    expect(category(draft({ description: 'super el sol 11' }), { habits })?.[0]).toBe('Agua');
+  });
+
+  it('dice por qué: la última vez, el nombre, la persona o un parecido', () => {
+    const why = (description: string, over: Partial<PartialDraft> = {}) => {
+      const { values, concept } = autofill(draft({ description, ...over }), CTX);
+      return [CAT, WHO, 'Método de pago'].map((id) => (values[id]?.value.type === 'list' ? `${values[id].value.optionId}/${values[id].why}` : null)).concat(concept);
+    };
+    expect(why('Tornillos')).toEqual(['Suministros y empaques/last_time', 'Ferretería Central/last_time', null, 'Tornillos']);
+    expect(why('Clavos de Ferretería Central')).toEqual(['Suministros y empaques/person', 'Ferretería Central/name', null, null]);
+    expect(why('Recibo del agua en efectivo')).toEqual(['Agua/name', null, 'Efectivo/name', null]);
+    expect(why('COMPRA HIELO PARA LA NEVERA SUCURSAL 3')).toEqual(['Suministros y empaques/alike', null, null, 'Hielo para la nevera']);
+    expect(why('Compra', {})).toEqual([null, null, null, null]);
+  });
+
+  it('una línea del banco ya anotada enseña cómo se llama en el libro', () => {
+    const habits: Habit[] = [{ description: 'POS 4532 SM EL SOL', named: 'Compra del mes', uses: 0, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Compra de mercancía') } }];
+    const filled = autofill(draft({ description: 'POS 8871 SM EL SOL' }), { ...CTX, habits });
+    expect([filled.concept, filled.values[CAT]?.why]).toEqual(['Compra del mes', 'alike']);
   });
 
   it('una opción fusionada vale por la que quedó; una desactivada, por nada', () => {
@@ -81,7 +130,7 @@ describe('autofill: quién manda', () => {
       autofill(draft({ description: 'Pan del día', ...over }), {
         ...CTX, taxes: taxDefaultsOf(new Map([['itbis', { ...itbis, from }]]), [{ optionId: 'Compra de mercancía', direction, taxIds: ['itbis'] }], []),
       }).taxIds;
-    expect(taxes()).toEqual({ value: ['itbis'], source: 'default', confidence: 'medium' });
+    expect(taxes()).toEqual({ value: ['itbis'], source: 'default', confidence: 'medium', why: 'usual_tax' });
     expect(taxes({ values: { [CAT]: list('Agua') } })).toBeNull();
     expect(taxes({}, { ...tax, from: '2027-01-01' })).toBeNull();
     expect(taxes({ date: '2027-01-01' }, { ...tax, from: '2027-01-01' })?.value).toEqual(['itbis']);
@@ -135,5 +184,42 @@ describe('matchExpected', () => {
   it('la cuota de un préstamo sale una vez: por su fijo', () => {
     const loan = debt({ id: 'coop', side: 'owe', name: 'Cooperativa', contactId: null });
     expect(brief(draft({ accountId: 'banco', description: 'Cuota Cooperativa' }), [due({ description: 'Cuota Cooperativa', debtId: 'coop' })], [loan])).toEqual([['agua', true]]);
+  });
+});
+
+describe('qué deuda paga una línea: la misma regla al importar y al conciliar', () => {
+  type Spec = readonly [id: string, name: string, contact: string | null, balanceMinor: number];
+  const OVEN: Spec = ['horno', 'Préstamo del horno', 'Juana Ejemplo', 80_000];
+  const FRIDGE: Spec = ['nevera', 'Nevera', 'Juana Ejemplo', 50_000];
+  const blank: MovementFill = { concept: null, values: {}, taxIds: [], why: null, last: null };
+
+  const imported = (text: string, minor: number, specs: readonly Spec[]) => {
+    const debts = specs.map(([id, name, contactName, balanceMinor]) => ({
+      id, workspaceId: 'ws', side: 'owe' as const, name, notes: '', dueDate: null, settledAt: null, settledAs: null, contactId: contactName, contactName, createdAt: '', updatedAt: '',
+      chargedMinor: balanceMinor, paidMinor: 0, balanceMinor, lastEntryDate: null, scheduleIds: [],
+    }));
+    const line = { kind: minor < 0 ? ('expense' as const) : ('income' as const), accountId: 'banco', amountMinor: Math.abs(minor), date: '2026-12-20', description: text, values: {} };
+    const match = matchExpected(line, [], debts).find((m) => m.clear);
+    return match?.as === 'debt' ? match.debtId : null;
+  };
+  const reconciled = (text: string, minor: number, specs: readonly Spec[]) => {
+    const debts = specs.map(([debtId, name, contact, balanceMinor]) => ({ debtId, names: contact === null ? [name] : [name, contact], sign: -1 as const, balanceMinor, dueDate: null }));
+    const lines = [{ id: 'l', ord: 0, date: '2026-12-20', amountMinor: minor, description: text, reference: '' }];
+    const found = proposeForLines(lines, { pending: [], transfers: [], debts }, () => blank).get('l');
+    return found?.as === 'debt' ? found.debtId : null;
+  };
+
+  it.each([
+    ['por el nombre de su persona', 'PAGO JUANA EJEMPLO', -50_000, [OVEN], 'horno'],
+    ['por el nombre de la deuda', 'CUOTA PRESTAMO HORNO', -50_000, [OVEN], 'horno'],
+    ['sin nombre, el monto no basta', 'PAGO LUZ', -80_000, [OVEN], null],
+    ['con medio nombre no basta', 'PAGO JUANA', -50_000, [OVEN], null],
+    ['un cobro no paga lo que debo', 'PAGO JUANA EJEMPLO', 50_000, [OVEN], null],
+    ['no cabe en lo que falta', 'PAGO JUANA EJEMPLO', -90_000, [OVEN], null],
+    ['dos deudas de la misma persona: no está claro', 'PAGO JUANA EJEMPLO', -10_000, [OVEN, FRIDGE], null],
+    ['el monto justo desempata', 'PAGO JUANA EJEMPLO', -50_000, [OVEN, FRIDGE], 'nevera'],
+    ['nombrar más palabras pesa más que el monto', 'PRESTAMO HORNO JUANA', -50_000, [OVEN, ['otro', 'Horno', null, 50_000] as Spec], 'horno'],
+  ] as const)('%s', (_name, text, minor, specs, debtId) => {
+    expect([imported(text, minor, specs), reconciled(text, minor, specs)]).toEqual([debtId, debtId]);
   });
 });

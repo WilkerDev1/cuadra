@@ -73,7 +73,8 @@ describe('propuestas', () => {
 describe('preguntas para mandar', () => {
   const m = (description: string) => ({ ...classify(1, 'gas').movement!, description });
   const q = (text: string, movements: Question['movements']) => ({ text, movements }) as Question;
-  const text = { date: () => '1 nov', money: () => 'RD$1.00', more: (n: number) => `y ${n} más`, untitled: 'Sin concepto' };
+  // Lo que se manda lleva las cifras, también con «Esconder montos» (aquí encendido): no toma el formato de la pantalla.
+  const text = { date: () => '1 nov', currency: { code: 'DOP', minorDigits: 2 as const, symbol: 'RD$' }, more: (n: number) => `y ${n} más`, untitled: 'Sin concepto' };
 
   it('numera, y con varios movimientos los pone debajo', () => {
     expect(questionsText('Estudio', [q('¿Y esto?', [m('Pago J. P.')]), q('¿Son del negocio?', [m('A'), m('')])], text)).toBe(

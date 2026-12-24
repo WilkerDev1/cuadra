@@ -1,7 +1,7 @@
 // Datos y estado compartidos por las pantallas del libro.
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
-import { transactionsToSheet, type Account, type Batch, type BulkMove, type BulkSelection, type Cuadra, type Currency, type DateRange, type Field, type FieldValue, type Id, type TransactionRow, type TxFilter } from '../../core';
+import { reportToSheets, transactionsToSheet, type Account, type Batch, type BulkMove, type BulkSelection, type Cuadra, type Currency, type DateRange, type Field, type FieldValue, type Id, type TransactionRow, type TxFilter } from '../../core';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import type { ExportSource } from '../../app/data/ExportButton';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
@@ -12,6 +12,7 @@ import { useToday } from '../../app/state/day';
 import { useT } from '../../i18n';
 import { DEFAULT_CURRENCY } from '../../ui';
 import { readLedgerSearch, writeLedgerSearch } from '../../app/data/txFilterUrl';
+import { withReport } from './logic/select';
 
 export function useCurrency(): Currency {
   return useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
@@ -81,6 +82,8 @@ export function useBulkApply() {
 export function useExportSource() {
   const t = useT();
   const fetchAll = useFetchAll();
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
   const currency = useCurrency();
   const today = useToday();
   const { accounts, fields } = useLookups();
@@ -88,7 +91,13 @@ export function useExportSource() {
     const out = new Set(select.except);
     return {
       name: `${t('ledger.title')} ${name} ${today}`,
-      sheets: async () => [transactionsToSheet((await fetchAll(select.filter)).filter((r) => !out.has(r.id)), fields, { accounts, currency })],
+      sheets: async (format) => {
+        const movements = transactionsToSheet((await fetchAll(select.filter)).filter((r) => !out.has(r.id)), fields, { accounts, currency, today });
+        if (!withReport(format, select.filter, select.except)) return [movements];
+        // El libro del contador: los movimientos y, del mismo filtro, el resumen y las cuentas del informe.
+        const doc = await cuadra.reports.build(ws, { ...cuadra.reports.preset('summary', select.filter.period ?? { preset: 'all' }), filter: select.filter });
+        return reportToSheets(doc, undefined, movements);
+      },
     };
   };
 }

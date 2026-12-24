@@ -263,8 +263,9 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
         expect(doc.statement.closingMinor + (doc.scheduled?.balanceMinor ?? 0), label).toBe(modelStatement(model, null, p.from, p.to).closingMinor);
         for (const line of doc.byAccount) {
           expect(identity(line), label).toBe(line.closingMinor);
-          const { account, ...rest } = line;
+          const { account, scheduledMinor, ...rest } = line;
           expect(rest, `${label} ${account.name}`).toEqual(modelStatement(model, account.id, p.from, end));
+          expect(rest.closingMinor + scheduledMinor, `${label} ${account.name}`).toBe(modelStatement(model, account.id, p.from, p.to).closingMinor);
         }
         const sum = (k: keyof StatementLine) => doc.byAccount.reduce((s, l) => s + l[k], 0);
         for (const k of Object.keys(doc.statement) as Array<keyof StatementLine>) expect(sum(k), `${label} Σ${k}`).toBe(doc.statement[k]);

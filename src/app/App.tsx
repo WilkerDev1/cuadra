@@ -14,6 +14,7 @@ import { MomentProvider } from './moments';
 import { LoadingScreen } from './shell/LoadingScreen';
 import { followLinks } from './shell/linkClicks';
 import { LockGate } from './shell/LockGate';
+import { shareThrough } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
 import { isSkippedTransition } from '../ui';
 
@@ -71,6 +72,7 @@ function Screens({ main }: { main: DataRouter }) {
   // Los enlaces sueltos van por el router que se está viendo: prestado, el principal no pinta nada.
   const shown = lentRouter ?? main;
   useEffect(() => followLinks(shown), [shown]);
+  useEffect(() => shareThrough((path) => void shown.navigate(path)), [shown]);
   if ((wsId === null) !== (lentRouter === null)) return <LoadingScreen />;
   return <RouterProvider router={shown} />;
 }

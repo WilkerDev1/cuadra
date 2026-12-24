@@ -14,7 +14,8 @@ import { looksLikeVoucher } from '../fiscal/voucher';
 import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
-import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
+import type { Pace } from '../pace';
+import { ROWS_PER_TRIP, runManyInTrips, runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
   fieldValueToRecord,
   groupFieldValues,
@@ -160,6 +161,8 @@ export interface DescriptionSuggestion {
   lastValues: FieldValues;
   /** Los impuestos que llevó, sin montos: con el nuevo se calculan. */
   lastTaxes: TaxInput[];
+  /** Cuándo fue la última vez. */
+  last: string;
   /** El monto que más se repite con esa descripción, si se repite (3 veces o más): «Café · 75». */
   usualMinor: Minor | null;
 }
@@ -395,6 +398,9 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
 
 const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => ({ transaction_id: transactionId, tax_id: x.taxId, base_minor: x.baseMinor, amount_minor: x.amountMinor });
 
+/** Dos por fila: reservar su número e insertarla. */
+const STEPS_PER_TRIP = 2 * ROWS_PER_TRIP;
+
 /**
  * Inserta las filas. El trigger tx_seq_reserved exige que cada INSERT lleve seq = next_seq − 1 de su cuenta,
  * así que cada fila sigue siendo «reservar (UPDATE next_seq + 1) y luego insertar», en ese orden. Pero los
@@ -411,6 +417,7 @@ export async function insertRows(
   before: readonly SqlStep[] = [],
   /** El papel de un recibo dividido es uno para todas sus partes: `shared` si nace ahora, `later` si ya existe y lo enlaza quien llama. */
   vouchers: 'each' | 'shared' | 'later' = 'each',
+  pace?: Pace,
 ): Promise<TransactionRecord[]> {
   const workspaceId = workspace.workspace.id;
   const now = uow.clock.now().toISOString();
@@ -466,7 +473,12 @@ export async function insertRows(
     for (const [fieldId, v] of Object.entries(row.values)) values.push(fieldValueToRecord(row.id, fieldId, v));
     for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
   }
-  const { changes } = await runSeries(uow.tx, steps);
+  // En varias idas: cada una es un SAVEPOINT y su tiempo crece con el cuadrado de las filas. Deshacer lo garantiza la transacción.
+  const changes: number[] = [];
+  for (let at = 0; at < steps.length; at += STEPS_PER_TRIP) {
+    changes.push(...(await runSeries(uow.tx, steps.slice(at, at + STEPS_PER_TRIP))).changes);
+    await pace?.('save', Math.min(rows.length, Math.floor((at + STEPS_PER_TRIP) / 2)), rows.length);
+  }
   // Cada reserva debe tocar exactamente su cuenta (si no, el trigger ya habría abortado el INSERT). Y el
   // contexto queda al día por si quien llama vuelve a insertar en la misma transacción.
   if (changes.some((n, i) => i >= before.length && (i - before.length) % 2 === 0 && n !== 1)) {
@@ -477,14 +489,15 @@ export async function insertRows(
     if (known !== undefined) workspace.accounts.set(id, { ...known, next_seq: seq });
   }
   if (values.length > 0) {
-    await uow.tx.runMany(
+    await runManyInTrips(
+      uow.tx,
       insertSql('transaction_field_values'),
       values.map((v) => recordValues('transaction_field_values', v)),
     );
     uow.touch('transaction_field_values');
   }
   if (taxes.length > 0) {
-    await uow.tx.runMany(insertSql('transaction_taxes'), taxes.map((x) => recordValues('transaction_taxes', x)));
+    await runManyInTrips(uow.tx, insertSql('transaction_taxes'), taxes.map((x) => recordValues('transaction_taxes', x)));
     uow.touch('transaction_taxes');
   }
   uow.touch('transactions', 'accounts');
@@ -572,6 +585,7 @@ export interface InsertBatchResult {
 export async function insertBatch(
   ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
   input: Omit<CreateManyInput, 'audit'>,
+  pace?: Pace,
 ): Promise<InsertBatchResult> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
   const ws = await loadWorkspaceContext(ctx.tx, input.workspaceId);
@@ -626,7 +640,7 @@ export async function insertBatch(
 
   const rows = items.flatMap((it) => it.rows);
   // El lote y sus filas en un solo viaje (el lote primero: las filas lo referencian).
-  const records = await insertRows(ctx, ws, rows, batchId, [batchStep]);
+  const records = await insertRows(ctx, ws, rows, batchId, [batchStep], 'each', pace);
 
   // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
   const deltas = new Map<Id, Minor>();
@@ -1132,8 +1146,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const kinds: TxKind[] = opts.kind ? [opts.kind] : ['income', 'expense'];
       const pattern = `${escapeLike(normalizeSearch(prefix))}%`;
       return readTx(deps, async (tx) => {
-        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; taxes: string }>(
-          `SELECT s.id, s.description, s.uses, s.kind, s.account_id, ${taxesJsonSql('s.id')} AS taxes FROM (
+        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; taxes: string; last: string }>(
+          `SELECT s.id, s.date || s.recorded_at AS last, s.description, s.uses, s.kind, s.account_id, ${taxesJsonSql('s.id')} AS taxes FROM (
              SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
                COUNT(*) OVER (PARTITION BY lower(t.description)) AS uses,
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
@@ -1169,6 +1183,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           accountId: r.account_id,
           lastValues: values.get(r.id) ?? {},
           lastTaxes: parseTaxes(r.taxes).map(({ taxId }) => ({ taxId })),
+          last: r.last,
           usualMinor: usual.get(r.id) ?? null,
         }));
       });
