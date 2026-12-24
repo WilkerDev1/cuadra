@@ -221,11 +221,44 @@ describe('ritmo: una regla que se puede explicar', () => {
     expect(pace({ usedMinor: 12_000 }).perDayMinor).toBe(0);
     expect(pace({ dayOfMonth: null }).perDayMinor).toBeNull();
   });
+  it('a buen paso: lo que se llevaría gastado hoy yendo justo al tope, con lo fijo aparte', () => {
+    expect(pace({ usedMinor: 4_000, looseMinor: 4_000 }).evenMinor).toBe(5_000); // la mitad del mes, la mitad del tope
+    expect(pace({ dayOfMonth: 30 }).evenMinor).toBe(10_000);
+    // Alquiler de 6 000 ya pagado: de los 4 000 sueltos toca la mitad, no de los 10 000.
+    expect(pace({ usedMinor: 7_000, looseMinor: 1_000 }).evenMinor).toBe(8_000);
+    // Uno que aún no ha salido no adelanta a nadie: baja lo que se puede ir gastando.
+    expect(pace({ usedMinor: 1_000, looseMinor: 1_000, committedMinor: 6_000 }).evenMinor).toBe(2_000);
+  });
+  it('sin nada suelto que gastar no hay paso que llevar', () => {
+    expect(pace({ usedMinor: 10_000, looseMinor: 0 }).evenMinor).toBeNull();
+    expect(pace({ usedMinor: 0, committedMinor: 12_000 }).evenMinor).toBeNull();
+    expect(pace({ dayOfMonth: null }).evenMinor).toBeNull();
+    expect(pace({ direction: 'in', usedMinor: 2_000, looseMinor: 2_000 }).evenMinor).toBeNull();
+  });
   it('en una meta de ingreso pasarse es bueno', () => {
     expect(pace({ direction: 'in', usedMinor: 10_000 }).state).toBe('reached');
     expect(pace({ direction: 'in', usedMinor: 6_000, committedMinor: 4_000 }).state).toBe('on_track');
     expect(pace({ direction: 'in', usedMinor: 2_000, looseMinor: 2_000 })).toMatchObject({ state: 'behind', projectedMinor: 4_000 });
     expect(pace({ direction: 'in', usedMinor: 6_000, looseMinor: 6_000 }).state).toBe('on_track');
+  });
+  it('el mes entero: su paso, cómo acaba y cuánto queda por día salen de sus categorías', async () => {
+    await cap('Comida', 30_000);
+    await cap('Luz', 5_000);
+    for (const d of ['2026-06-02', '2026-06-05', '2026-06-09']) await spend('Comida', 6_000, d);
+    await spend('Luz', 5_000, '2026-06-03');
+    const { out, daysInMonth } = await c.budgets.month(ws);
+    expect(daysInMonth).toBe(30);
+    // Comida: 18 000 en 15 días, 36 000 al acabar. Luz: una sola compra no se multiplica.
+    expect(out).toMatchObject({ usedMinor: 23_000, projectedMinor: 41_000, perDayMinor: 750 });
+    expect(out.evenMinor).toBe(15_000 + 2_500);
+    const before = (await c.budgets.month(ws, '2026-05')).out;
+    expect(before).toMatchObject({ projectedMinor: null, perDayMinor: null, evenMinor: null });
+  });
+  it('lo que sobra en una categoría no paga lo que falta en otra: al día se cuenta sin las pasadas', async () => {
+    await cap('Comida', 16_000);
+    await cap('Luz', 5_000);
+    await spend('Luz', 9_000, '2026-06-03');
+    expect((await c.budgets.month(ws)).out).toMatchObject({ remainingMinor: 12_000, perDayMinor: 1_000 });
   });
   it('un mes pasado solo dice si se cumplió, y uno por venir solo lo comprometido', async () => {
     await cap('Comida', 5_000, '2026-04');

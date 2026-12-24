@@ -31,6 +31,11 @@ export interface BudgetPace {
   projectedMinor: Minor | null;
   /** Lo que se puede gastar al día en lo que resta, contando hoy. null fuera del mes en curso y en las metas. */
   perDayMinor: Minor | null;
+  /**
+   * Lo que se llevaría gastado hoy yendo justo al tope, para compararlo con lo gastado. Lo fijo cuenta cuando sale y no se
+   * reparte por días: el alquiler del día 1 no es ir deprisa. null fuera del mes en curso, en las metas y donde todo es fijo.
+   */
+  evenMinor: Minor | null;
 }
 
 export interface BudgetRow extends BudgetPace {
@@ -67,6 +72,12 @@ export interface BudgetSide {
   usedMinor: Minor;
   committedMinor: Minor;
   remainingMinor: Minor;
+  /** Cómo acabaría el mes, sumando el de cada una; null si aún no lo dice ninguna. */
+  projectedMinor: Minor | null;
+  /** Lo que se puede gastar al día entre todas. Lo que le sobra a una no paga lo que se pasó otra. */
+  perDayMinor: Minor | null;
+  /** Lo que se llevaría gastado hoy a buen paso. */
+  evenMinor: Minor | null;
   rows: BudgetRow[];
   /** Lo que se movió fuera del presupuesto, de mayor a menor. */
   unbudgetedMinor: Minor;
@@ -78,6 +89,7 @@ export interface BudgetMonth {
   today: IsoDate;
   /** Días que quedan contando hoy; 0 si el mes ya pasó, todos si no ha empezado. */
   daysLeft: number;
+  daysInMonth: number;
   /** Campo del que salen las categorías. null: el espacio no tiene. */
   field: { id: Id; label: string } | null;
   out: BudgetSide;
@@ -149,14 +161,32 @@ export function paceOf(p: {
       : sure + Math.round((Math.max(0, p.looseMinor) * (p.daysInMonth - day)) / day);
   if (p.direction === 'in') {
     const late = p.ended === true || (projectedMinor !== null && projectedMinor < p.amountMinor);
-    return { state: p.usedMinor >= p.amountMinor ? 'reached' : sure < p.amountMinor && late ? 'behind' : 'on_track', projectedMinor, perDayMinor: null };
+    return { state: p.usedMinor >= p.amountMinor ? 'reached' : sure < p.amountMinor && late ? 'behind' : 'on_track', projectedMinor, perDayMinor: null, evenMinor: null };
   }
   const state: BudgetState =
     p.usedMinor > p.amountMinor ? 'over'
     : sure > p.amountMinor ? 'committed_over'
     : projectedMinor !== null && projectedMinor > p.amountMinor ? 'at_risk'
     : 'on_track';
-  return { state, projectedMinor, perDayMinor: day === null ? null : Math.floor(Math.max(0, p.amountMinor - sure) / (p.daysInMonth - day + 1)) };
+  const fixedMinor = p.usedMinor - p.looseMinor;
+  const free = p.amountMinor - fixedMinor - p.committedMinor;
+  return {
+    state,
+    projectedMinor,
+    perDayMinor: day === null ? null : Math.floor(Math.max(0, p.amountMinor - sure) / (p.daysInMonth - day + 1)),
+    evenMinor: day === null || free <= 0 ? null : fixedMinor + Math.round((free * day) / p.daysInMonth),
+  };
+}
+
+/** El mes entero a partir de sus categorías: cada una pone lo que se sabe de ella. */
+function sidePace(rows: readonly BudgetRow[]): Pick<BudgetSide, 'projectedMinor' | 'perDayMinor' | 'evenMinor'> {
+  const sum = (pick: (r: BudgetRow) => Minor) => rows.reduce((n, r) => Money.add(n, pick(r)), 0);
+  const some = (key: 'projectedMinor' | 'perDayMinor' | 'evenMinor') => rows.some((r) => r[key] !== null);
+  return {
+    projectedMinor: some('projectedMinor') ? sum((r) => r.projectedMinor ?? r.usedMinor + r.committedMinor) : null,
+    perDayMinor: some('perDayMinor') ? sum((r) => r.perDayMinor ?? 0) : null,
+    evenMinor: some('evenMinor') ? sum((r) => r.evenMinor ?? r.usedMinor) : null,
+  };
 }
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
@@ -332,11 +362,12 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
       }
       const order = (id: Id): number => ws.options.get(id)?.sort_order ?? 0;
       for (const side of Object.values(sides)) {
+        Object.assign(side, sidePace(side.rows));
         side.rows.sort((a, b) => order(a.optionId) - order(b.optionId) || (a.optionId < b.optionId ? -1 : 1));
         side.unbudgeted.sort((a, b) => Number(a.optionId === null) - Number(b.optionId === null) || b.usedMinor - a.usedMinor || b.committedMinor - a.committedMinor);
       }
       return {
-        month: key, today, daysLeft: past ? 0 : current ? diffDays(today, to) + 1 : daysInMonth,
+        month: key, today, daysLeft: past ? 0 : current ? diffDays(today, to) + 1 : daysInMonth, daysInMonth,
         field: field === null ? null : { id: field.id, label: field.label },
         out: sides.out, in: sides.in,
       };
@@ -479,7 +510,7 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
   };
 }
 
-const emptySide = (): BudgetSide => ({ amountMinor: 0, usedMinor: 0, committedMinor: 0, remainingMinor: 0, rows: [], unbudgetedMinor: 0, unbudgeted: [] });
+const emptySide = (): BudgetSide => ({ amountMinor: 0, usedMinor: 0, committedMinor: 0, remainingMinor: 0, projectedMinor: null, perDayMinor: null, evenMinor: null, rows: [], unbudgetedMinor: 0, unbudgeted: [] });
 
 /** El valor de en medio, con los meses en cero incluidos: lo que solo pasó una vez no es de todos los meses. */
 function median(values: Minor[]): Minor {
