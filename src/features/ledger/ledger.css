@@ -151,6 +151,7 @@
 }
 .lg-t__day th > span { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .lg-t__day .ui-amount { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.lg-t__cat { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-t__what { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-t__link { flex: 0 1 auto; min-inline-size: 0; color: inherit; font-weight: var(--w-medium); text-decoration: none; }
 .lg-t__sub { flex: 0 9 auto; min-inline-size: 0; color: var(--c-on-surface-variant); }

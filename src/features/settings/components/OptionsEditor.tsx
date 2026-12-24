@@ -1,7 +1,8 @@
 // Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
 import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
-import { useState, type CSSProperties, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { Cuadra, Field, FieldOption, Id, OptionUse } from '../../../core';
+import { optionMark } from '../../../app/data/categories';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -10,7 +11,6 @@ import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings'
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, FieldGroup, Input, List } from '../../../ui';
 import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, NO_USE, splitActive, valuesBefore } from '../lib/fieldRules';
-import { tintCss } from '../lib/tint';
 import { settingsDefs } from '../data';
 import { Group } from './Group';
 import { MergeDialog } from './MergeDialog';
@@ -67,7 +67,7 @@ export function OptionsEditor({ field }: { field: Field }) {
     if (target !== undefined) {
       return (
         <div key={option.id} role="listitem" className="ajrow set-merged">
-          <Dot color={option.color} />
+          {optionMark(field, option)}
           <span className="ajrow__text">
             <span className="ajrow__title">{option.label}</span>
             <span className="ajrow__hint">{t('options.mergedInto', { target })}</span>
@@ -78,7 +78,7 @@ export function OptionsEditor({ field }: { field: Field }) {
     return (
       <FoldRow
         key={option.id}
-        lead={<Dot color={option.color} />}
+        lead={optionMark(field, option)}
         title={option.label}
         hint={hint}
         muted={!option.active}
@@ -120,11 +120,6 @@ export function OptionsEditor({ field }: { field: Field }) {
     </section>
   );
 }
-
-const Dot = ({ color }: { color: string | null }) => {
-  const tint = tintCss(color);
-  return <span className="set-dot" data-none={tint === null || undefined} aria-hidden="true" style={tint === null ? undefined : ({ '--set-tint': tint } as CSSProperties)} />;
-};
 
 /** Quién usa cada opción (`fields.optionUses`). */
 function useOptionUses(field: Field): Record<Id, OptionUse> | undefined {

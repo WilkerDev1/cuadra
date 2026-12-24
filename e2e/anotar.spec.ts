@@ -1,6 +1,6 @@
 // Anotar con el teclado propio (móvil) o con el campo de monto (escritorio) y transferir entre cuentas.
 import { expect, go, test } from './fixtures';
-import { balanceOf, expectBalance, keypad, searchList } from './helpers';
+import { balanceOf, concept, expectBalance, keypad, searchList } from './helpers';
 
 test('anotar una salida con aritmética y ver bajar el saldo', async ({ page, colmado, mobile }) => {
   const before = await balanceOf(page, colmado, 'Caja');
@@ -10,9 +10,8 @@ test('anotar una salida con aritmética y ver bajar el saldo', async ({ page, co
   if (mobile) await keypad(page, '1500+250*2');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('1500+250*2');
   await expect(form.getByRole('status').first()).toContainText('2,000.00');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Prueba E2E: compra de fundas');
-  if (mobile) await form.getByRole('button', { name: 'Anotar salida' }).click();
-  else await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await concept(form).fill('Prueba E2E: compra de fundas');
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
   await expectBalance(page, colmado, 'Caja', before - 200_000);
   await go(page, `/e/${colmado}/movimientos`);
@@ -43,7 +42,7 @@ test('transferencia entre cuentas mueve el saldo de las dos', async ({ page, col
   await expect(form).toBeVisible();
   if (mobile) await keypad(page, '5000');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('5000');
-  const note = form.getByRole('textbox', { name: 'Nota', exact: true });
+  const note = form.getByRole('textbox', { name: 'Concepto', exact: true });
   if (await note.isVisible()) await note.fill('Depósito E2E');
   await form.getByRole('button', { name: 'Transferir', exact: true }).click();
   await expect(form).toBeHidden();
@@ -51,15 +50,15 @@ test('transferencia entre cuentas mueve el saldo de las dos', async ({ page, col
   await expectBalance(page, colmado, 'Banco', banco + 500_000);
 });
 
-test('dos toques seguidos en Guardar anotan un solo movimiento', async ({ page, colmado, mobile }) => {
+test('dos toques seguidos en «Anotar salida» anotan un solo movimiento', async ({ page, colmado, mobile }) => {
   const before = await balanceOf(page, colmado, 'Caja');
   await go(page, `/e/${colmado}/nuevo?tipo=salida`);
   const form = mobile ? page.getByRole('dialog', { name: 'Nuevo movimiento' }) : page.getByRole('region', { name: 'Nuevo movimiento' });
   if (mobile) await keypad(page, '300');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('300');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Doble toque E2E');
+  await concept(form).fill('Doble toque E2E');
   // Los dos clics en la misma tarea del navegador: es lo que pasa cuando la pantalla va lenta y se encolan.
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).evaluate((b: HTMLElement) => {
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).evaluate((b: HTMLElement) => {
     b.click();
     b.click();
   });
@@ -79,7 +78,7 @@ test('en el teléfono, Esc en el buscador de categoría no cierra la hoja', asyn
   await go(page, `/e/${colmado}/nuevo?tipo=salida`);
   const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
   await keypad(page, '350');
-  await form.getByRole('button', { name: 'Otra', exact: true }).click();
+  await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
   const search = form.getByRole('combobox', { name: 'Categoría' });
   await search.fill('nómi');
   await search.press('Escape');
@@ -94,15 +93,15 @@ test('cambiar el ancho de la ventana a mitad de un formulario no borra lo escrit
   await go(page, `/e/${colmado}/nuevo?tipo=salida`);
   const form = page.getByRole('region', { name: 'Nuevo movimiento' }).or(page.getByRole('dialog', { name: 'Nuevo movimiento' }));
   await form.getByRole('textbox', { name: 'Monto' }).fill('450');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Bombillos');
+  await concept(form).fill('Bombillos');
   // El panel fijo pasa a hoja, la hoja al teléfono, y vuelta.
   for (const width of [1100, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole(width === 1440 ? 'region' : 'dialog', { name: 'Nuevo movimiento' })).toBeVisible();
-    await expect(form.getByRole('textbox', { name: 'Concepto' })).toHaveValue('Bombillos');
+    await expect(concept(form)).toHaveValue('Bombillos');
   }
   await expect(form.getByRole('textbox', { name: 'Monto' })).toHaveValue('450');
   // Esc desde un campo sigue preguntando antes de cerrar.
-  await form.getByRole('textbox', { name: 'Concepto' }).press('Escape');
+  await concept(form).press('Escape');
   await expect(page.getByRole('dialog', { name: '¿Descartar los cambios?' })).toBeVisible();
 });

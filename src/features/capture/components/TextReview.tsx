@@ -81,6 +81,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
   const [editing, setEditing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<null | 'save' | 'discard'>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
 
   const { required, pending: requiredPending } = useRequiredFields();
   const ctx = {
@@ -144,7 +145,9 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
     setSaveError(null);
     if (validCount === 0) {
       setSaveError(errorCount > 0 ? t('review.fix') : t('grid.nothing'));
+      // La tabla lleva el foco a la celda; en la lista, a la fila que falla.
       setFocusError((n) => n + 1);
+      requestAnimationFrame(() => list.current?.querySelector('.cap-review__issue')?.closest('li')?.querySelector<HTMLElement>('button')?.focus());
     } else if (errorCount > 0) setConfirm('save');
     else void save();
   };
@@ -170,7 +173,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
 
   return (
     <section className="cap-review" aria-label={t('review.title')}>
-      <FieldGroup row title={t('review.defaults')}>
+      <FieldGroup row>
         <Field label={t('review.kindIfMissing')}>
           <ButtonGroup
             label={t('review.kindIfMissing')}
@@ -194,7 +197,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
       ))}
 
       {compact ? (
-        <ul className="cap-review__list" aria-label={t('review.list')}>
+        <ul ref={list} className="cap-review__list" aria-label={t('review.list')}>
           {rows.map((row, i) => {
             const r = results[i]!;
             if (r.blank) return null;

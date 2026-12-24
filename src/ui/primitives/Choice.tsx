@@ -17,17 +17,20 @@ export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,
   onRemove?: () => void;
   /** Punto de tinta (lomo) delante: `var(--tint-3)`. */
   tint?: string;
+  /** Un distintivo propio delante (`CategoryMark`). */
+  mark?: ReactNode;
 }
 
 /** Filtros y opciones cortas que se combinan. Para elegir una sola entre 2 a 5, `ButtonGroup`. */
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
-  { variant = 'choice', selected = false, icon: Icon, value, onRemove, tint, className, children, type = 'button', ...rest },
+  { variant = 'choice', selected = false, icon: Icon, value, onRemove, tint, mark, className, children, type = 'button', ...rest },
   ref,
 ) {
   const t = useT();
   const content = (
     <>
       {tint === undefined ? null : <span className="ui-chip__dot" style={{ background: tint }} aria-hidden="true" />}
+      {mark}
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-chip__icon" />}
       {children === undefined || children === '' ? null : <span className="ui-chip__label">{children}</span>}
       {value === undefined ? null : <span className="ui-chip__value">{value}</span>}
