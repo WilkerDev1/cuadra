@@ -86,7 +86,7 @@ export function PartRow({ label, mark, value, measure, diff = null, inactive = f
   const up = (diff ?? 0) > 0;
   return (
     <button type="button" className={cx('ins-row', inactive && 'is-inactive', strong && 'is-strong')} onClick={onOpen}>
-      {bar === undefined ? null : <span className="ins-row__bar" aria-hidden="true" style={{ '--w': `${bar * 100}%` } as CSSProperties} />}
+      {bar === undefined ? null : <span className="ins-row__bar" aria-hidden="true" data-down={value < 0 || undefined} style={{ '--w': `${bar * 100}%` } as CSSProperties} />}
       {mark === undefined ? null : <span className="ins-row__mark">{mark}</span>}
       <span className="ins-row__name">
         <span>{label}</span>

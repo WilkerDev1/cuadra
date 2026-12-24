@@ -100,6 +100,8 @@ button.ins-row:active { border-radius: var(--shape-xl); }
 @container ins (width >= 48rem) { .ins-beside { grid-template-columns: minmax(0, 1fr) 27rem; gap: var(--s-8); } }
 /* En el teléfono, el tiempo es una sola lista: cada mes con su largo detrás */
 .ins-row__bar { position: absolute; z-index: -1; inset-block: 0.1875rem; inset-inline-start: 0; inline-size: var(--w); border-radius: var(--shape-md); background: color-mix(in srgb, var(--bar) 16%, transparent); transition: inline-size var(--motion-spatial-slow); }
+/* Lo que faltó se ve distinto: el largo solo no dice de qué lado cayó. */
+.ins-row__bar[data-down] { background: color-mix(in srgb, var(--c-warn) 24%, transparent); }
 .ins-list .ins-row { position: relative; isolation: isolate; }
 .ins-list { margin: 0; padding: 0; list-style: none; display: grid; }
 .ins-list > li { min-block-size: 3rem; display: grid; }
