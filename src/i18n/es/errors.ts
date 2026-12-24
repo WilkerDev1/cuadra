@@ -89,6 +89,7 @@ export default {
   'errors.ecf_invalid.no_link': 'Ahí no hay un enlace de la DGII.',
   'errors.ecf_invalid.direction': 'Ese comprobante no es de este movimiento.',
   'errors.period_closed': 'Esa fecha está en un periodo cerrado.',
+  'errors.period_closed.fiscal_start': 'Declaras desde un mes que ya está cerrado. Para cambiarlo, reabre {month} en Cierres.',
   'errors.closing_not_latest': 'Primero hay que reabrir el cierre más reciente.',
   'errors.closing_already_reopened': 'Ese periodo ya está reabierto.',
   'errors.closing_date_invalid': 'Elige una fecha posterior al último cierre y que no sea futura.',

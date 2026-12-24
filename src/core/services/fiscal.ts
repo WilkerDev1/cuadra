@@ -88,10 +88,13 @@ export interface FiscalService {
   /** El que vale ese día (por defecto, hoy). null: sin poner. */
   profile(workspaceId: Id, date?: IsoDate): Promise<StoredFiscalProfile | null>;
   profileHistory(workspaceId: Id): Promise<StoredFiscalProfile[]>;
-  /** Sin `from` corrige el vigente; con `from` empieza otro ese día. 'unknown' es «no sé». */
+  /**
+   * Sin `from` corrige el vigente; con `from` empieza otro ese día. 'unknown' es «no sé» y null borra la respuesta. `since`
+   * y el saldo con el que empezó valen en todas las versiones.
+   */
   saveProfile(workspaceId: Id, input: FiscalProfileInput, opts?: { from?: IsoDate }): Promise<Mutation<StoredFiscalProfile>>;
 
-  /** Lo que tocaría presentar ese mes con estas respuestas, sin guardar nada. */
+  /** Lo que tocaría presentar ese mes con estas respuestas sobre lo que valía en él, sin guardar nada. */
   outlook(workspaceId: Id, input: FiscalProfileInput, month: string): Promise<FiscalOutlook>;
 
   /** A qué tipo de gasto o de ingreso va cada categoría. */
@@ -216,7 +219,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       });
     },
 
-    outlook: (workspaceId, input, month) => read(workspaceId, (tx) => wouldFile(tx, workspaceId, input, month, today())),
+    outlook: (workspaceId, input, month) => read(workspaceId, (tx) => wouldFile(tx, workspaceId, input, month)),
     monthToFile: (workspaceId) => read(workspaceId, (tx) => monthToFile(tx, workspaceId, today())),
     nextDue: (workspaceId) => read(workspaceId, (tx) => nextDue(tx, workspaceId, today())),
     documents: (workspaceId, month) => read(workspaceId, async (tx) => documentsOf(await loadMonthBook(tx, workspaceId, month, today()))),
@@ -288,7 +291,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
         if (isDeliverable(obligation)) {
           const b = await loadMonthBook(ctx.tx, workspaceId, period, today());
           hash = contentHash(obligation, b);
-          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, period, b.profile, today())).amountMinor : 0);
+          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, period, today())).amountMinor : 0);
           if (figures !== null && input.newCreditMinor !== undefined) figures = { ...figures, newCreditMinor: input.newCreditMinor };
         }
         const row: FilingRecord = {

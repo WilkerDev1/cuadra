@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { fiscalKit, ncf, type FiscalKit } from '../../test/fiscalKit';
 import { fiscalPackToSheets } from '../export/fiscal';
+import { isDomainError } from '../errors';
 import type { Id, IsoDate, Minor } from '../types';
 import type { VoucherTarget } from './voucher-store';
 
@@ -135,5 +136,112 @@ describe('lo que retiene la tarjeta', () => {
     expect(await reasons(k, '2026-06')).toEqual([]);
     await k.cuadra.fiscal.setCardWithheld(k.ws, '2026-06', 23_600);
     expect(await reasons(k, '2026-06')).toEqual([['card_withheld', -23_600]]);
+  });
+});
+
+describe('cada mes, con el perfil que valía al terminar ese mes', () => {
+  /** En RST hasta junio; desde julio, ordinario. */
+  const changed = async (before: Parameters<FiscalKit['cuadra']['fiscal']['saveProfile']>[1], after: typeof before) => {
+    const k = await fiscalKit({ today: '2026-08-10', profile: before });
+    await k.buy(10_000_000, { who: await k.contact('Almacén Ficticio', '999000012'), voucher: ncf('B01', 1), date: '2026-03-10' });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    await k.cuadra.fiscal.saveProfile(k.ws, after);
+    await k.sell(1_000_000, { voucher: ncf('B02', 1), date: '2026-07-05', account: 'caja' });
+    return k;
+  };
+  it.each([
+    ['RST', { regime: 'rst_income' }, { regime: 'ordinary' }],
+    ['no cobraba ITBIS', { vatPayer: false }, { vatPayer: true }],
+  ] as const)('los meses sin IT-1 (%s) no juntan saldo a favor', async (_name, before, after) => {
+    const k = await changed(before, after);
+    const { vat } = await month(k, '2026-07');
+    expect(vat.carried).toMatchObject({ amountMinor: 0, confirmed: false });
+    expect([vat.newCreditMinor, vat.toPayMinor]).toEqual([0, 180_000]);
+  });
+
+  it('lo que falta de junio sigue avisando aunque en julio ya sea RST', async () => {
+    const k = await fiscalKit({ today: '2026-07-13' });
+    const c = k.cuadra;
+    await k.buy(100_000, { who: await k.contact('Almacén Ficticio', '999000012'), voucher: ncf('B01', 1) });
+    await c.closings.close(k.ws, { throughDate: '2026-06-30' });
+    await c.fiscal.saveProfile(k.ws, { regime: 'rst_purchases' });
+    expect((await month(k, '2026-06')).obligations.map((o) => o.key)).toEqual(['ir17', '606', '607', '608', 'advance', 'it1']);
+    expect(await c.fiscal.nextDue(k.ws)).toMatchObject({ key: '606', period: '2026-06', dueDate: '2026-07-15' });
+    const told = (await c.attention.list(k.ws)).flatMap((i) => (i.kind === 'filing_due' ? [`${String(i.facts['obligation'])}:${String(i.facts['period'])}`] : []));
+    expect(told).toEqual(expect.arrayContaining(['ir17:2026-06', '606:2026-06', '607:2026-06', '608:2026-06', 'it1:2026-06']));
+    expect(await c.fiscal.monthToFile(k.ws)).toBe('2026-06');
+    // Y lo que tocaría en junio se contesta con lo que valía en junio.
+    expect((await c.fiscal.outlook(k.ws, {}, '2026-06')).obligations.map((o) => o.key)).toContain('it1');
+    expect((await c.fiscal.outlook(k.ws, {}, '2026-07')).obligations.map((o) => o.key)).not.toContain('it1');
+  });
+});
+
+describe('desde cuándo declara y el saldo con el que empezó', () => {
+  const start = async (closed: IsoDate | null, today: IsoDate = '2026-07-20') => {
+    const k = await fiscalKit({ today, profile: { since: '2026-04' } });
+    for (const [i, m] of ['04', '05', '06'].entries()) await k.sell(100_000, { voucher: ncf('B02', i + 1), date: `2026-${m}-05`, account: 'caja' });
+    if (closed !== null) await k.cuadra.closings.close(k.ws, { throughDate: closed });
+    return k;
+  };
+  const refused = async (work: Promise<unknown>) => {
+    const e = await work.then(() => null, (x: unknown) => x);
+    return isDomainError(e) ? [e.code, e.details] : e;
+  };
+
+  it('con el mes del principio cerrado no se cambian, y se dice cuál hay que reabrir', async () => {
+    const k = await start('2026-05-31');
+    expect(await refused(k.cuadra.fiscal.saveProfile(k.ws, { openingCreditMinor: 100_000 }))).toEqual(['period_closed', expect.objectContaining({ month: '2026-04' })]);
+    expect(await refused(k.cuadra.fiscal.saveProfile(k.ws, { since: '2026-05' }))).toEqual(['period_closed', expect.objectContaining({ month: '2026-04' })]);
+    expect((await month(k, '2026-04')).vat.toPayMinor).toBe(18_000);
+    expect((await month(k, '2026-06')).vat).toMatchObject({ carried: { amountMinor: 0 }, toPayMinor: 18_000 });
+  });
+
+  it('abierto, valen en todas las versiones del perfil', async () => {
+    const k = await start('2026-03-31');
+    await k.cuadra.fiscal.saveProfile(k.ws, { size: 'medium' }, { from: '2026-06-01' });
+    await k.cuadra.fiscal.saveProfile(k.ws, { openingCreditMinor: 100_000 });
+    expect((await k.cuadra.fiscal.profileHistory(k.ws)).map((p) => [p.since, p.openingCreditMinor])).toEqual([['2026-04', 100_000], ['2026-04', 100_000]]);
+    const vats = [];
+    for (const m of ['2026-04', '2026-05', '2026-06']) vats.push((await month(k, m)).vat);
+    expect(vats.map((v) => [v.carried.amountMinor, v.newCreditMinor])).toEqual([[100_000, 82_000], [82_000, 64_000], [64_000, 46_000]]);
+    expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+  });
+});
+
+describe('null borra la respuesta de cualquier pregunta', () => {
+  it('las que nunca se contestaron vuelven a no estar, y las demás, a «no sé»', async () => {
+    const k = await fiscalKit({ profile: null });
+    const c = k.cuadra.fiscal;
+    const blank = (await c.saveProfile(k.ws, { person: 'company', regime: 'ordinary' })).value;
+    const answers = { paysAbroad: true, soleProprietor: true, commercialActivity: true, vatPayer: false, sells: 'goods', since: '2026-04', openingCreditMinor: 5 } as const;
+    for (const [key, value] of Object.entries(answers)) {
+      expect((await c.saveProfile(k.ws, { [key]: value })).value).toMatchObject({ [key]: value });
+      expect((await c.saveProfile(k.ws, { [key]: null })).value).toEqual(blank);
+    }
+    await c.saveProfile(k.ws, { person: 'unknown', paysAbroad: 'unknown' });
+    expect((await c.saveProfile(k.ws, { paysAbroad: null })).value.unknown).toEqual(['person']);
+    const none = (await c.saveProfile(k.ws, { person: null, regime: null, size: null, fiscalYearEnd: null, billing: null, hasEmployees: null })).value;
+    expect(none).toMatchObject({ person: 'natural', regime: 'ordinary', size: null, fiscalYearEnd: '12-31', billing: 'none', hasEmployees: false, unknown: ['person', 'regime'] });
+  });
+});
+
+describe('lo que se marcó no desaparece', () => {
+  it('un 609 presentado sale «cambió» si se anula su pago, y los demás también si ya no tocan', async () => {
+    const k = await fiscalKit({ today: '2026-09-10' });
+    const c = k.cuadra;
+    const who = await k.contact('Foreign Cloud Inc');
+    await c.contacts.update(who, { taxId: { kind: 'passport', value: 'US123456' } });
+    const id = await k.buy(1_000_000, { who, voucher: ncf('B17', 1), date: '2026-08-12', category: 'contador', taxes: ['ret_isr_27'] });
+    await c.vouchers.update((await voucherOf(k, { transactionId: id })).id, { extra: { foreign: { country: '840', serviceDetail: 84, related: false } } });
+    const keys = ['606', '607', '608', '609', 'it1', 'ir17'] as const;
+    for (const obligation of keys) await c.fiscal.file(k.ws, { obligation, period: '2026-08' });
+    const states = async () => Object.fromEntries((await month(k, '2026-08')).obligations.map((o) => [o.key, o.state]));
+    expect(await states()).toMatchObject(Object.fromEntries(keys.map((x) => [x, 'filed'])));
+    await c.transactions.void(id, 'Prueba');
+    expect(await states()).toMatchObject({ '606': 'changed', '607': 'filed', '609': 'changed', ir17: 'changed' });
+    expect((await month(k, '2026-08')).obligations.map((o) => o.key)).toEqual(['ir17', '606', '607', '608', '609', 'advance', 'it1']);
+
+    await c.fiscal.saveProfile(k.ws, { regime: 'rst_income' });
+    expect(await states()).toMatchObject({ '606': 'changed', '607': 'filed', it1: 'filed', ir17: 'changed' });
   });
 });
