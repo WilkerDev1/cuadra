@@ -13,7 +13,7 @@ import {
   seedWorkspace,
 } from './movements.testkit';
 import type { TxDraft } from './transactions';
-import { MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
+import { computeWarnings, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 let t: TestCuadra;
 let ws: Id;
@@ -199,5 +199,15 @@ describe('límites de longitud de los textos', () => {
     expect(await codeOf(t.cuadra.fields.addOption(ok.value.id, { label: 'O'.repeat(81) }))).toBe('text_too_long');
     const opt = await t.cuadra.fields.addOption(ok.value.id, { label: 'O'.repeat(80) });
     expect(await codeOf(t.cuadra.fields.updateOption(opt.value.id, { label: 'P'.repeat(81) }))).toBe('text_too_long');
+  });
+});
+
+describe('pedir solo una parte de los avisos', () => {
+  it('solo los duplicados: la consulta no recibe parámetros que no nombra', async () => {
+    await t.cuadra.transactions.create(draft({ kind: 'expense' }));
+    const warnings = await t.driver.transaction((tx) =>
+      computeWarnings(tx, [{ legs: [{ ...draft({ kind: 'expense' }), direction: 'out', notes: '', values: {} }] }], { today: t.clock.today(), basic: false, negative: false }),
+    );
+    expect(warnings[0]!.map((w) => w.code)).toEqual(['possible_duplicate']);
   });
 });

@@ -23,7 +23,7 @@ import type { SqlExecutor, SqlValue } from '../ports';
 import { LINK_DAYS } from '../schedule-match';
 import { sha256Hex } from '../sha256';
 import { batchRowsSql } from '../sql/filter';
-import { insertSql, recordValues, selectColumns, toAccount, toCurrency, toJson, type AccountRecord, type WorkspaceRecord } from '../sql/rows';
+import { insertSql, recordValues, selectColumns, toAccount, toCurrency, toField, toJson, type AccountRecord, type FieldOptionRecord, type FieldRecord, type WorkspaceRecord } from '../sql/rows';
 import { NO_TAX_DEFAULTS } from '../tax-defaults';
 import { cellToText, decodeCsvBytes, tableFromRows, type Cell, type RawTable, type TextEncoding } from '../tabular/cells';
 import { parseCsvText } from '../tabular/csv';
@@ -73,8 +73,8 @@ export interface ImportCsvService {
   suggestMapping(raw: RawTable, fields: Field[]): Partial<ColumnMapping>; // "Fecha", "Monto", "Débito", "Concepto"...
   /** ¿Es un estado de cuenta? Eso se concilia. Solo para ofrecerlo. */
   looksLikeStatement(raw: RawTable, mapping: Partial<ColumnMapping>, fields: Field[], currency: Currency): boolean;
-  /** Qué entraría de una tabla. No escribe nada. */
-  preview(workspaceId: Id, accountId: Id, raw: RawTable, mapping: ColumnMapping, opts?: PaceOptions): Promise<ImportPreview>;
+  /** Qué entraría de una tabla. No escribe nada. `propose: false`: omite propuestas de relleno (para la demo). */
+  preview(workspaceId: Id, accountId: Id, raw: RawTable, mapping: ColumnMapping, opts?: PaceOptions & { propose?: boolean }): Promise<ImportPreview>;
   /** Lo mismo con renglones escritos: una lista copiada de una conversación. */
   previewText(workspaceId: Id, accountId: Id, text: string, opts?: PaceOptions): Promise<ImportPreview>;
   /**
@@ -169,7 +169,8 @@ const movementOf = ({ draft, transfer }: ReadRow): PartialDraft =>
 /** `undone`: las opciones que se fueron al deshacer una importación; al traerlo otra vez, vuelven. */
 type Reading = ReadingContext & { records: Account[]; undone: FieldOption[] };
 
-async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, today: IsoDate): Promise<Reading> {
+async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, today: IsoDate, opts: { withFill?: boolean; withTaxes?: boolean } = {}): Promise<Reading> {
+  const withFill = opts.withFill ?? true;
   const ws = await tx.get<WorkspaceRecord>('SELECT * FROM workspaces WHERE id = ?', [workspaceId]);
   if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
   if (ws.archived_at !== null) throw new DomainError('workspace_archived', { id: workspaceId });
@@ -180,9 +181,24 @@ async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, toda
   const records = (await tx.all<AccountRecord>(`SELECT ${selectColumns('accounts')} FROM accounts WHERE workspace_id = ? AND held_for IS NULL ORDER BY sort_order, id`, [workspaceId])).map(toAccount);
   // Un saldo inicial anulado no cuenta como existente.
   const openings = await tx.all<{ account_id: string; date: string }>("SELECT account_id, date FROM transactions WHERE workspace_id = ? AND kind = 'opening' AND status = 'active'", [workspaceId]);
-  const fill = await loadFillContext(tx, workspaceId);
-  // Con el módulo apagado no se pone ningún impuesto.
-  if ((await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false) fill.taxes = NO_TAX_DEFAULTS;
+  let fill: Reading['fill'];
+  if (withFill) {
+    fill = await loadFillContext(tx, workspaceId);
+    // Con el módulo apagado no se pone ningún impuesto.
+    if ((await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false) fill.taxes = NO_TAX_DEFAULTS;
+  } else {
+    const fieldRows = await tx.all<FieldRecord>(`SELECT ${selectColumns('fields')} FROM fields WHERE workspace_id = ? ORDER BY sort_order, id`, [workspaceId]);
+    const optionRows = await tx.all<FieldOptionRecord>(
+      `SELECT ${selectColumns('field_options', 'o')} FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id`,
+      [workspaceId],
+    );
+    const fields = fieldRows.map((f) => toField(f, optionRows));
+    const taxes =
+      opts.withTaxes === true && (await readWsSetting(tx, workspaceId, 'modules'))['taxes'] !== false
+        ? (await loadFillContext(tx, workspaceId)).taxes
+        : NO_TAX_DEFAULTS;
+    fill = { fields, accounts: records, habits: [], taxes: taxes ?? NO_TAX_DEFAULTS };
+  }
   const gone = new Set(await removedByUndo(tx, fill.fields.flatMap((f) => f.options.filter((o) => !o.active).map((o) => o.id))));
   return {
     accountId, currency: toCurrency(ws), today, accounts: records, records, fill,
@@ -249,14 +265,15 @@ const broughtBefore = ({ draft, transfer }: ReadRow, before: readonly Brought[] 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createImportCsvService(deps: CoreDeps): ImportCsvService {
-  async function previewSource(workspaceId: Id, accountId: Id, source: PreviewSource, opts: PaceOptions = {}): Promise<ImportPreview> {
+  async function previewSource(workspaceId: Id, accountId: Id, source: PreviewSource, opts: PaceOptions & { propose?: boolean } = {}): Promise<ImportPreview> {
     const pace = createPace(opts);
+    const doPropose = opts.propose !== false;
     const today = deps.clock.today();
     const fingerprint = fingerprintOf(source);
     // Lo que hace falta para proponer se lee aquí, una vez para todas las filas.
     const { ctx, upcoming, earlier } = await readTx(deps, async (tx) => ({
-      ctx: await loadReading(tx, workspaceId, accountId, today),
-      upcoming: await loadUpcoming(tx, workspaceId, today),
+      ctx: await loadReading(tx, workspaceId, accountId, today, { withFill: doPropose }),
+      upcoming: doPropose ? await loadUpcoming(tx, workspaceId, today) : null,
       earlier: await earlierImport(tx, workspaceId, fingerprint),
     }));
     const read = source.kind === 'table' ? await readTable(source.raw, source.mapping, ctx, pace) : await readPasted(source.text, ctx.records, ctx, pace);
@@ -264,8 +281,10 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     capVolume(rows);
     markOpenings(rows, read.openings, ctx.openings);
     await markDuplicates(workspaceId, rows, earlier?.rows ?? new Map(), read.parts, pace);
-    matchRows(rows, upcoming);
-    await propose(rows, ctx, pace);
+    if (doPropose && upcoming !== null) {
+      matchRows(rows, upcoming);
+      await propose(rows, ctx, pace);
+    }
     return {
       rows,
       totals: rowTotals(rows, (r) => !r.skipByDefault),
@@ -511,7 +530,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     const alike = new Set(opts.alike ?? []);
     const pace = createPace(opts);
     const m = await mutate(deps, workspaceId, 'import.commit', async (u): Promise<Omit<ImportResult, 'check'>> => {
-      const ctx = await loadReading(u.tx, workspaceId, accountId, u.clock.today());
+      const ctx = await loadReading(u.tx, workspaceId, accountId, u.clock.today(), { withFill: false, withTaxes: opts.taxes === true });
       const openingTaken = new Set<Id>(ctx.openings.keys());
       const chosen: Array<{ row: ImportPreviewRow; draft: CreateManyDraft; accountId: Id }> = [];
       const wanted = new Map<string, { fieldId: Id; label: string }>();

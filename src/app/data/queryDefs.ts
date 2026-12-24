@@ -121,6 +121,8 @@ export const queryDefs = {
       await yieldTurn();
       return c.workspaces.list(opts);
     }),
+  /** Los libros de ejemplo que aún están por llegar (services/demo.ts). */
+  demoPending: () => def(['demo.pending', undefined], ['settings'], (c) => c.demo.pending()),
   workspace: (id: Id) => def(['workspaces.get', id], ['workspaces'], (c) => c.workspaces.get(id)),
   /** Lo que el espacio y su plantilla deciden sobre el marco: módulos, orden, barra del móvil y tarjetas de Inicio. */
   spaceProfile: (ws: Id) =>

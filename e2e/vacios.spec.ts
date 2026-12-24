@@ -1,7 +1,7 @@
 // Las pantallas sin estrenar: se empieza tocando la propia pantalla, y lo primero se ve en grande.
 import { expect, go, test, wsFromUrl } from './fixtures';
 import type { Page } from '@playwright/test';
-import { keypad, sheet } from './helpers';
+import { concept, keypad, sheet } from './helpers';
 
 /** Un libro personal recién abierto, con sus cuentas y nada más. */
 async function fresh(page: Page): Promise<string> {
@@ -11,6 +11,17 @@ async function fresh(page: Page): Promise<string> {
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
   await expect(page.getByRole('region', { name: '¿Cuánto tienes?' })).toBeVisible();
   return wsFromUrl(page);
+}
+
+/** Un gasto de 350.00. */
+async function spend(page: Page, ws: string, mobile: boolean, what: string): Promise<void> {
+  await go(page, `/e/${ws}/nuevo?tipo=salida`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  if (mobile) await keypad(page, '350');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
+  await concept(form).fill(what);
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
+  await expect(form).toBeHidden();
 }
 
 test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en grande', async ({ page, mobile }) => {
@@ -32,6 +43,42 @@ test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en gra
   const more = main.getByRole('region', { name: '¿Qué más pagas?' });
   await expect(more.getByRole('link', { name: 'Agua', exact: true })).toBeVisible();
   await expect(more.getByRole('link', { name: 'Luz', exact: true })).toHaveCount(0);
+});
+
+test('con algo que se repite y ningún fijo, también se crea uno que no está entre lo propuesto', async ({ page, context, mobile }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/nuevo?modo=texto`);
+  const field = sheet(page, mobile, 'Nuevo movimiento').getByRole('textbox', { name: 'Escribe o pega' });
+  await field.focus();
+  const lines = [14, 7, 0].map((back) => {
+    const d = new Date();
+    d.setDate(d.getDate() - back);
+    return `pagué 900 de limpieza el ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} con Efectivo`;
+  });
+  await page.evaluate((text) => navigator.clipboard.writeText(text), lines.join('\n'));
+  await page.keyboard.press('ControlOrMeta+V');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Anotar 3 movimientos' }).click();
+  await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
+
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  await expect(main.getByRole('button', { name: /^Sí, .+ se repite/ })).toBeVisible();
+  await main.getByRole('region', { name: '¿Qué más pagas?' }).getByRole('link', { name: 'Otra cosa', exact: true }).click();
+  await expect(sheet(page, mobile, 'Nuevo fijo').getByRole('textbox', { name: 'Nombre' })).toHaveValue('');
+});
+
+test('el monto a medias de una cuenta no pasa a la siguiente al cambiar de pantalla', async ({ page }) => {
+  const ws = await fresh(page);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '¿Cuánto hay en Efectivo?' }).click();
+  const first = page.getByRole('dialog', { name: '¿Cuánto hay en Efectivo?' });
+  await first.getByRole('button', { name: 'cinco', exact: true }).click();
+  await expect(first.getByRole('status')).toContainText('5');
+  await go(page, `/e/${ws}/cuentas`);
+  await expect(first).toBeHidden();
+  await main.getByRole('button', { name: '¿Cuánto hay en Cuenta bancaria?' }).click();
+  await expect(page.getByRole('dialog', { name: '¿Cuánto hay en Cuenta bancaria?' }).getByRole('status')).not.toContainText('5');
 });
 
 test('Movimientos: lo escrito en la hoja va a anotarse, y vuelve a ella ya escrito', async ({ page }) => {
@@ -150,6 +197,61 @@ test('un tope: se toca la categoría, se escribe en las teclas y queda en grande
   await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
 });
 
+test('Presupuesto: a cualquier categoría se le pone tope, no solo a las que caben en las piezas', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  const tiles = main.locator('.ui-start');
+  await expect(tiles).toHaveCount(6);
+  await main.getByRole('button', { name: /^Ver las \d+ categorías$/ }).press('Enter');
+  await expect.poll(() => tiles.count()).toBeGreaterThan(12);
+  // Quien va con teclado sigue donde estaba, en la primera de las que salieron.
+  await expect(tiles.nth(5)).toBeFocused();
+  const name = await tiles.last().innerText();
+  await tiles.last().click();
+  await keypad(page, '900');
+  await page.getByRole('button', { name: 'Poner tope', exact: true }).click();
+  await expect(main.getByRole('article').filter({ hasText: name })).toContainText('900.00');
+  // Con uno puesto, a las demás se llega igual.
+  await main.getByRole('region', { name: '¿Qué más limitas?' }).getByRole('button', { name: /^Ver las \d+ categorías$/ }).click();
+  await expect.poll(() => tiles.count()).toBeGreaterThan(12);
+});
+
+test('Presupuesto: lo gastado sin categoría también sale en la hoja, y lleva a sus movimientos', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  // Un concepto que no dice de qué categoría es.
+  await spend(page, ws, mobile, 'Cosas sueltas');
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  const row = main.getByRole('listitem').filter({ hasText: 'Sin categoría' });
+  await expect(row).toContainText('350.00');
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos\\?`));
+  await expect(main.getByText('Cosas sueltas').first()).toBeVisible();
+});
+
+test('«Quién», creado desde su pieza, es el campo de Personas', async ({ page, mobile }) => {
+  await fresh(page);
+  await go(page, '/bienvenida/plantillas');
+  await page.getByRole('main').getByRole('button', { name: 'En blanco' }).click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  await go(page, `/e/${ws}/ajustes/campos`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Quién', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Nuevo campo' }).getByRole('button', { name: 'Crear campo' }).click();
+  await page.waitForURL(/\/ajustes\/campos\/[^/]+$/);
+  await go(page, `/e/${ws}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  // Va a ese campo: no se crea otro aparte.
+  await go(page, `/e/${ws}/ajustes/campos`);
+  await expect(main.getByRole('link', { name: /^Quién/ })).toContainText('1 opción');
+});
+
 test('un campo: la pieza lo trae nombrado y, creado, se abre el suyo', async ({ page }) => {
   const ws = await fresh(page);
   await go(page, `/e/${ws}/ajustes/campos`);
@@ -200,13 +302,7 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   await expect(main.getByRole('link', { name: 'Traer del banco' })).toBeVisible();
   await main.getByRole('link', { name: 'Anotar algo' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/movimientos$`));
-  await go(page, `/e/${ws}/nuevo?tipo=salida`);
-  const form = sheet(page, mobile, 'Nuevo movimiento');
-  if (mobile) await keypad(page, '350');
-  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill('Gasolina');
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
-  await expect(form).toBeHidden();
+  await spend(page, ws, mobile, 'Gasolina');
   await go(page, `/e/${ws}/resumen`);
   await expect(main.getByRole('heading', { name: 'Lo que va' })).toBeVisible();
   await expect(main.getByRole('link', { name: /Gasolina/ })).toContainText('350.00');
@@ -268,6 +364,30 @@ test('sin un mes terminado, Cierres enseña el que va corriendo y lo que le falt
   const main = page.getByRole('main');
   await expect(main.getByText('Movimientos del mes')).toBeVisible();
   await expect(main.getByText(/^Se cierra desde el /)).toBeVisible();
+});
+
+test('con pocas personas, quien llega por «Debes» ve lo que debe y no lo que le deben', async ({ page, mobile }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  const id = /personas\/([^/?]+)$/.exec(page.url())![1]!;
+  for (const [side, title, button, amount] of [['owed', 'Fiar', 'Fiar', '300'], ['owe', 'Quedar debiendo', 'Anotar deuda', '120']] as const) {
+    await go(page, `/e/${ws}/personas/fiar?persona=${id}&lado=${side}`);
+    const charge = sheet(page, mobile, title);
+    if (mobile) await keypad(page, amount);
+    else await charge.getByRole('textbox', { name: 'Monto' }).fill(amount);
+    await charge.getByRole('button', { name: button, exact: true }).click();
+    await expect(charge).toBeHidden();
+  }
+  const main = page.getByRole('main');
+  await go(page, `/e/${ws}/personas`);
+  await expect(main.getByRole('article').filter({ hasText: 'Carmen Peralta' })).toContainText('300.00');
+  await go(page, `/e/${ws}/personas?lado=owe`);
+  await expect(main.getByRole('button', { name: 'Pagar a Carmen Peralta' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Cobrar a Carmen Peralta' })).toHaveCount(0);
 });
 
 test('el estado de cuenta de quien no tiene nada es su papel en blanco, y de ahí se fía', async ({ page, mobile }) => {

@@ -225,6 +225,7 @@ function casesFor(): Cases {
   return {
     queryDefs: {
       workspaces: [queryDefs.workspaces(), queryDefs.workspaces({ includeArchived: true })],
+      demoPending: [queryDefs.demoPending()],
       workspace: each((w) => queryDefs.workspace(w.id)),
       spaceProfile: each((w) => queryDefs.spaceProfile(w.id)),
       accounts: each((w) => [queryDefs.accounts(w.id), queryDefs.accounts(w.id, { includeArchived: true, asOf: RANGE.to })]),
