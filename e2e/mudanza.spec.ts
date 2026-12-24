@@ -124,6 +124,22 @@ const workers = (page: Page): Promise<Worker[]> =>
   );
 const cacheNames = (page: Page): Promise<string[]> => page.evaluate(() => caches.keys());
 
+/**
+ * Recarga la versión vieja cerrando antes su worker. Ella no espera a que el de la página anterior suelte el libro (la de
+ * hoy sí: `waitForFreeFiles`) y, con la máquina cargada, se abría sin él. Ya está publicada así y no es lo que se prueba.
+ */
+async function reloadOld(page: Page): Promise<void> {
+  await Promise.all(
+    page.workers().map(async (worker) => {
+      const closed = worker.waitForEvent('close');
+      // Al cerrarse se lleva también la respuesta.
+      await worker.evaluate(() => self.close()).catch(() => undefined);
+      await closed;
+    }),
+  );
+  await page.reload();
+}
+
 /** Crea un espacio en la versión vieja (con su bienvenida, no la de hoy), anota y espera a que su service worker controle la página. */
 async function useOldVersion(page: Page): Promise<string> {
   await page.goto(`${ROOT}#/bienvenida`);
@@ -141,7 +157,7 @@ async function useOldVersion(page: Page): Promise<string> {
   await form.getByRole('button', { name: 'Anotar entrada' }).click();
   await expect(form).toBeHidden();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await page.reload();
+  await reloadOld(page);
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
   await expect(page.getByText('Venta antes de la mudanza').first()).toBeVisible();
   return ws;
@@ -193,7 +209,7 @@ test('app abierta con una anotación a medias: nada la interrumpe hasta pulsar �
 
   // Recargar no la deja atrapada ni la cambia sola; el aviso de siempre lleva a la nueva, en la misma pantalla.
   await page.goto(`${ROOT}#/e/${ws}`);
-  await page.reload();
+  await reloadOld(page);
   await page.getByRole('button', { name: 'Actualizar' }).click();
   await page.waitForURL(`${APP}#/e/${ws}`);
   await expectMoved(page, ws);
@@ -209,7 +225,7 @@ test('cerrar y volver a abrir por un enlace viejo, también sin conexión', asyn
   const ws = await useOldVersion(page);
   published = NEW;
   // Abre la versión vieja desde su caché; el relevo se descarga por detrás y espera.
-  await page.reload();
+  await reloadOld(page);
   await expect.poll(() => workers(page), { timeout: 30_000 }).toEqual([{ scope: ROOT, active: true, waiting: true }]);
 
   // Se cierra y la siguiente vez no hay red: la app nueva ya estaba guardada entera.
