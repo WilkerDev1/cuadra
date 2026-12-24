@@ -26,13 +26,22 @@ const amountOf = (r: EcfReading, currency: InvoiceContext['currency']): Minor | 
 
 const fieldOf = (fields: readonly Field[], role: Field['role']) => fields.find((f) => f.role === role && f.active);
 
-/** Los datos del papel que van en campos: el número y de quién es, si ya tiene ficha. */
+/** La plantilla de despacho trae «Fecha de factura»; quien la crea a mano queda con la otra clave. */
+const DATE_KEYS = ['fecha_factura', 'fecha_de_factura'];
+
+/** El campo para la fecha del papel, si el libro lo lleva. */
+export const invoiceDateField = (fields: readonly Field[]) => fields.find((f) => f.type === 'date' && f.active && DATE_KEYS.includes(f.key));
+
+/** Los datos del papel que van en campos: el número, su fecha y de quién es, si ya tiene ficha. */
 function paperValues(r: EcfReading, fields: readonly Field[]): Array<{ id: Id; value: FieldValue | null }> {
   const out: Array<{ id: Id; value: FieldValue | null }> = [];
   const contact = fieldOf(fields, 'contact');
   const reference = fieldOf(fields, 'reference');
   if (contact !== undefined) out.push({ id: contact.id, value: r.contact === null ? null : { type: 'list', optionId: r.contact.id } });
   if (reference !== undefined) out.push({ id: reference.id, value: { type: 'text', value: r.draft.voucher } });
+  // Si el QR no trae la fecha ya se pide la del movimiento: marcar también este campo sería pedirla dos veces.
+  const issued = invoiceDateField(fields);
+  if (issued !== undefined && r.draft.date !== null) out.push({ id: issued.id, value: { type: 'date', value: r.draft.date } });
   return out;
 }
 

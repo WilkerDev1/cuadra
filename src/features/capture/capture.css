@@ -61,6 +61,8 @@
 :is(.cap-photo__warn, .cap-photo__lacks) > svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-block-start: 0.125rem; }
 .cap-photo__link, .cap-photo__warn a { position: relative; padding: 0; font: inherit; color: var(--c-primary); text-decoration: underline; text-underline-offset: 0.2em; }
 .cap-photo__link::after, .cap-photo__warn a::after { content: ""; position: absolute; inset: calc((1lh - var(--touch)) / 2) calc(-1 * var(--s-1)); }
+/* Con el texto muy grande no caben en una fila: lo que dice baja a la suya. */
+@container cap-entry (width < 17rem) { .cap-photo:not([data-wide]) > .cap-photo__text { grid-area: 2 / 1 / auto / -1; padding-inline: var(--s-2); } }
 /* El teléfono no crece con la foto: el visor le cede el aire. */
 .cap-entry--keypad:has(> .cap-photo) .ui-keypad__display { min-block-size: 4rem; }
 /* De dónde salió un dato, a la derecha de su rótulo: lo leído con su QR, lo que falta con su hueco. */

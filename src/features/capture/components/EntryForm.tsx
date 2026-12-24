@@ -41,7 +41,7 @@ import {
   type EntryState,
 } from '../logic/entry';
 import { exprFromMinor } from '../logic/amount';
-import { fillInvoice, invoiceMarks, NO_MARKS, type PaperPart } from '../logic/invoice';
+import { fillInvoice, invoiceDateField, invoiceMarks, NO_MARKS, type PaperPart } from '../logic/invoice';
 import { propose, type ProposedPart } from '../logic/propose';
 import { fillEntry, unfill, type QuickPart, type Reading } from '../logic/quick';
 import { AmountEntry } from './AmountEntry';
@@ -577,7 +577,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   );
   const notes = <NotesField value={state.notes} onChange={(text) => patch({ notes: text })} />;
   const nameOfPart = (part: PaperPart) => (part === 'taxes' ? t('invoice.vat') : describePart(part).name);
-  const onPaper = (part: PaperPart) => (paper === null ? '' : part === 'amount' ? money(paper.amountMinor) : part === 'date' ? formatDate(paper.draft.date ?? '') : part === `field:${referenceId ?? ''}` ? paper.draft.voucher : (paper.contact?.name ?? ''));
+  const onPaper = (part: PaperPart) => (paper === null ? '' : part === 'amount' ? money(paper.amountMinor) : part === 'date' || part === `field:${invoiceDateField(fields)?.id ?? ''}` ? formatDate(paper.draft.date ?? '') : part === `field:${referenceId ?? ''}` ? paper.draft.voucher : (paper.contact?.name ?? ''));
   const photoView = editing ? null : (
     <PhotoBeside
       invoice={invoice}

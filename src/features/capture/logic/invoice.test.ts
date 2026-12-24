@@ -29,6 +29,16 @@ describe('una factura leída de su foto', () => {
     expect(marks(s, r)).toEqual({ read: new Set(['amount', 'date', 'field:ref']), missing: ['description', 'field:who', 'taxes'], other: [] });
   });
 
+  it('si el libro lleva la fecha de la factura, también la pone; y si el QR no la trae, no la pide dos veces', () => {
+    const withDate = [...fields, { ...field('emitida', null, 'date'), key: 'fecha_factura' }];
+    const ctx = { fields: withDate, currency };
+    const s = fillInvoice(said(), reading(), { ...ctx, openedOn: TODAY });
+    expect(s.values['emitida']).toEqual({ type: 'date', value: '2026-11-05' });
+    expect(invoiceMarks(s, reading(), { ...ctx, taxes: true }).read).toContain('field:emitida');
+    const bare = reading({ date: null, warnings: ['date_missing', 'no_credit'] });
+    expect(invoiceMarks(fillInvoice(said(), bare, { ...ctx, openedOn: TODAY }), bare, { ...ctx, taxes: true }).missing).toEqual(['date', 'description', 'field:who']);
+  });
+
   it('una marca se va al rellenar lo que falta', () => {
     const r = reading();
     const s = { ...fill(said(), r), description: 'Mercancía', taxes: ['itbis'], values: { ...fill(said(), r).values, who: { type: 'list' as const, optionId: 'almacen' } } };
