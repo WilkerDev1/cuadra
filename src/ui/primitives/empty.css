@@ -91,6 +91,19 @@
 }
 @media (forced-colors: active) { .ui-start, .ui-lead { border: 1px solid LinkText; } }
 
+/* ---------- La hoja: renglones y la columna del dinero ---------- */
+.ui-leaf { --leaf-rule: color-mix(in srgb, currentColor 26%, transparent); --leaf-sum: 7rem; container: leafrows / inline-size; margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
+.ui-leaf__row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--leaf-sum), auto); min-block-size: 3rem; border-block-end: 1px solid var(--leaf-rule);
+  color: inherit; font: var(--type-title-md); text-decoration: none;
+}
+.ui-leaf__what { display: grid; align-content: center; padding-block: var(--s-1); padding-inline-end: var(--s-3); min-inline-size: 0; overflow-wrap: anywhere; }
+.ui-leaf__what small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.ui-leaf__sum { display: grid; align-items: center; justify-items: end; padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--leaf-rule); }
+.ui-leaf--marks .ui-leaf__what::before { content: ""; inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 1px solid var(--leaf-rule); }
+@container leafrows (width < 12rem) { .ui-leaf__row { grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); } }
+@container leafrows (width >= 36rem) { .ui-leaf__row { grid-template-columns: minmax(0, 1fr) minmax(10rem, auto); min-block-size: 3.5rem; font: var(--type-title-lg); } }
+
 /* ---------- Una, dos o tres: cada una en su pieza ---------- */
 .ui-pieces { display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); margin: 0; padding: 0; list-style: none; }
 .ui-pieces__cell { container: piece / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
@@ -101,7 +114,7 @@
 .ui-piece__main { flex: 1; display: flex; flex-direction: column; gap: var(--s-3); min-inline-size: 0; }
 .ui-piece__head { display: flex; align-items: center; gap: var(--s-3); }
 .ui-piece__head > .ui-tint { --size: 3.5rem; }
-.ui-piece__head > .ui-person { --mark-size: 3.5rem; --mark-bg: var(--card); }
+.ui-piece__head > .ui-person { --mark-size: 3.5rem; background: var(--tint); color: var(--c-on-primary); }
 /* La cifra se mide con este ancho: se encoge antes que partirse */
 .ui-piece__what { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-inline-size: 0; }
 .ui-piece__name { font: var(--type-title-md); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
@@ -131,7 +144,7 @@
   .ui-piece { padding: var(--s-6); }
   .ui-piece__head { gap: var(--s-4); }
   .ui-piece__head > .ui-tint { --size: 5rem; }
-  .ui-piece__head > .ui-person { --mark-size: 5rem; }
+  .ui-piece__head > .ui-person { --mark-size: 5rem; font: var(--type-headline-md); }
   .ui-piece__name { font: var(--type-headline-sm); letter-spacing: var(--track-headline); }
   .ui-piece__sum .ui-amount--m { --fig-md: var(--fig-lg); }
   .ui-piece__of, .ui-piece__meta { font: var(--type-body-md); }
