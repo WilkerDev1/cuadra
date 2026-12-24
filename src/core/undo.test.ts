@@ -1243,8 +1243,10 @@ describe('deshacer lo que ya va en un formulario presentado', () => {
     await file('606');
     await file('607');
     await file('it1');
-    expect((await outlook(done.group)).filed).toEqual([{ obligation: '606', period: '2026-06' }, { obligation: 'it1', period: '2026-06' }]);
-    expect((await undo(done.group)).status).toBe('undone');
+    const filed = [{ obligation: '606', period: '2026-06' }, { obligation: 'it1', period: '2026-06' }];
+    expect((await outlook(done.group)).filed).toEqual(filed);
+    // Quien deshace sin haber mirado antes también se entera.
+    expect(await undo(done.group)).toMatchObject({ status: 'undone', filed });
   });
 
   it('no dice nada de lo presentado antes, de lo que se quitó ni de lo que no tocaba', async () => {

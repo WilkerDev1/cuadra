@@ -27,6 +27,10 @@ export interface UndoReport {
 export type UndoLeaves = 'archived' | 'closed' | 'ended' | 'count';
 /** `person`: habla con la DGII, cierra algo o es de ajustes, y lo hace la persona en su pantalla. `undo`: ya era una vuelta atrás. `missing`: no tiene. `nothing`: no anotó nada que se pueda quitar. */
 export type NoUndo = 'person' | 'undo' | 'missing' | 'nothing';
+/** Todo lo que un grupo nombra: es lo que se busca en lo presentado. */
+const thingsIn = (entries: readonly AuditEntry[]): Set<Id> =>
+  new Set(entries.flatMap((e) => [e.entityId, ...e.changes.flatMap((l) => [l.entityId ?? null, l.path.startsWith('entry:') ? after(l.path, 'entry:') : null])]).filter((x) => x !== null));
+
 /** Lo que pasará al deshacer, para decirlo antes. */
 export interface UndoOutlook {
   can: boolean;
@@ -36,7 +40,8 @@ export interface UndoOutlook {
   filed?: Array<{ obligation: ObligationKey; period: string }>;
 }
 
-export type GroupUndo = { status: 'undone'; group: Id; entries: AuditEntry[]; warnings: Warning[] } | { status: 'already'; group: Id };
+/** `filed`: lo presentado que llevaba algo de lo que se quitó (el 606 de ese mes ya no coincide). */
+export type GroupUndo = { status: 'undone'; group: Id; entries: AuditEntry[]; warnings: Warning[]; filed?: UndoOutlook['filed'] } | { status: 'already'; group: Id };
 
 export interface UndoService {
   /** Deshace lo que se hizo a varias cosas de una vez: un cambio en bloque, unos fijos, un reparto. Lo que se tocó después se respeta y se cuenta. */
@@ -824,8 +829,7 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
     outlook: (workspaceId, group) =>
       readTx(deps, async (tx) => {
         const { entries, last } = await groupOf(tx, workspaceId, group);
-        const things = new Set(entries.flatMap((e) => [e.entityId, ...e.changes.flatMap((l) => [l.entityId ?? null, l.path.startsWith('entry:') ? after(l.path, 'entry:') : null])]).filter((x) => x !== null));
-        return undoOutlook(entries, undoOutlook(entries).can ? await filedWith(tx, workspaceId, things, last, deps.clock.today()) : []);
+        return undoOutlook(entries, undoOutlook(entries).can ? await filedWith(tx, workspaceId, thingsIn(entries), last, deps.clock.today()) : []);
       }),
 
     async group(actor, workspaceId, group) {
@@ -838,6 +842,8 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
           const { why } = undoOutlook(entries);
           if (why !== null) throw new DomainError('not_undoable', { reason: why, message: (entries.find((e) => undoOutlook([e]).why !== null) ?? entries[0]!).message });
           await assertUntouched(driver, workspaceId, entries, last);
+          // Antes de quitarlo: después ya no se sabe en qué iba.
+          const { filed } = undoOutlook(entries, await filedWith(driver, workspaceId, thingsIn(entries), last, deps.clock.today()));
           const made = await madeBy(driver, entries);
           const renames = createRenames();
           for (const e of [...entries].reverse()) {
@@ -850,12 +856,14 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
           // Lo que anotó el grupo no puede quedar contando, ni con otro número.
           const left = await active(driver, 'transactions', made.map(renames.resolve));
           if (left.length > 0) throw new DomainError('not_undoable', { reason: 'differs', message: entries[0]!.message });
-          return 'undone' as const;
+          return { filed };
         },
         { workspaceId, mode: 'commit', expect: null },
       );
       if (run.status !== 'committed') throw new Error(run.status);
-      return run.value === 'already' ? { status: 'already', group } : { status: 'undone', group, entries: run.entries, warnings: run.warnings };
+      if (run.value === 'already') return { status: 'already', group };
+      const { filed } = run.value;
+      return { status: 'undone', group, entries: run.entries, warnings: run.warnings, ...(filed === undefined ? {} : { filed }) };
     },
   };
 }
