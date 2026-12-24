@@ -1,4 +1,5 @@
 import type { Currency, TransactionRow } from '../../../core';
+import { useCategoryIn } from '../../../app/data/categories';
 import { useAccounts } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { formatShortDate } from '../../../i18n/format';
@@ -11,6 +12,7 @@ export function MoveList({ rows, currency, label }: { rows: readonly Transaction
   const t = useT();
   const today = useToday();
   const { go } = usePlace();
+  const category = useCategoryIn();
   const accounts = useAccounts({ includeArchived: true }).data;
   return (
     <List label={label}>
@@ -20,6 +22,7 @@ export function MoveList({ rows, currency, label }: { rows: readonly Transaction
           title={m.description === '' ? t(`ui.kind.${m.kind}`) : m.description}
           meta={[accounts?.find((a) => a.id === m.accountId)?.name]}
           kind={m.kind}
+          category={category(m.values)}
           minor={m.amountMinor}
           currency={currency}
           voided={m.status === 'voided'}

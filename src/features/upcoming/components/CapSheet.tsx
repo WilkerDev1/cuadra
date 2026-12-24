@@ -64,7 +64,6 @@ export function CapSheet({ month, asked, onClose }: { month: string; asked: Aske
           expression={expr ?? typed(asked.minor, currency.minorDigits)}
           proposed={expr === null && asked.minor > 0}
           onExpressionChange={(e) => setExpr(e)}
-          showKindWord={false}
           label={title}
           submitLabel={t(goal ? 'upcoming.budget.addGoal' : 'upcoming.budget.add')}
           systemKeyboard={systemKeyboard}

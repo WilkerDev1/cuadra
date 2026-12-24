@@ -2,6 +2,7 @@
 // en filas, y el tope se cambia en la fila. Sin ninguno, se pregunta por las categorías de este libro.
 import { useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
+import { CategoryIcon } from '../../../app/data/categories';
 import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
@@ -133,6 +134,7 @@ function Rows({ b, rows, label, cap: other }: { b: BudgetMonth; rows: readonly B
             <ListItem
               key={r.optionId}
               className="up-under up-row"
+              lead={<CategoryIcon id={r.optionId} />}
               title={r.label}
               trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
               muted={!r.active}
@@ -153,7 +155,7 @@ function Rows({ b, rows, label, cap: other }: { b: BudgetMonth; rows: readonly B
       </section>
     );
   const columns: TableColumn<BudgetRow>[] = [
-    { key: 'name', header: b.field?.label ?? '', width: '16rem', render: (r) => <a href={open(r.optionId).href}>{r.label}</a> },
+    { key: 'name', header: b.field?.label ?? '', width: '16rem', render: (r) => <span className="up-cat"><CategoryIcon id={r.optionId} size="sm" /><a href={open(r.optionId).href}>{r.label}</a></span> },
     { key: 'gauge', header: t('upcoming.budget.how'), grow: true, render: (r) => (r.amountMinor === 0 ? null : <BudgetLine r={r} />) },
     { key: 'used', header: t(rows[0]!.direction === 'in' ? 'upcoming.budget.col.in' : 'upcoming.budget.col.used'), align: 'end', numeric: true, width: '9rem', render: (r) => <AmountText minor={r.usedMinor} currency={currency} size="table" neutral /> },
     { key: 'committed', header: t('upcoming.budget.col.committed'), align: 'end', numeric: true, width: '9rem', render: (r) => (r.committedMinor === 0 ? '' : <AmountText minor={r.committedMinor} currency={currency} size="table" neutral />) },
@@ -189,11 +191,12 @@ function Loose({ b, rows, rest = [], readOnly = false }: { b: BudgetMonth; rows:
           const cap = fixed ? {} : { control: <span className="up-cap"><Cap month={b.month} optionId={r.optionId!} name={r.label ?? ''} minor={0} direction="out" /></span> };
           const said = r.label ?? t('upcoming.budget.none');
           // Sin gasto no hay movimientos que abrir ni cifra que decir.
-          if (r.usedMinor === 0) return <ListItem key={r.optionId} className="up-row" title={said} {...cap} />;
+          if (r.usedMinor === 0) return <ListItem key={r.optionId} className="up-row" lead={<CategoryIcon id={r.optionId} />} title={said} {...cap} />;
           return (
             <ListItem
               key={r.optionId ?? 'none'}
               className={readOnly ? 'up-row' : 'up-under up-row'}
+              {...(r.optionId === null ? {} : { lead: <CategoryIcon id={r.optionId} /> })}
               title={said}
               muted={!r.active}
               trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}

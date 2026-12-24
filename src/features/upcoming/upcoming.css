@@ -50,17 +50,9 @@
 .up-chips .ui-chip { flex: none; background-color: var(--c-surface-container-high); }
 .up-answer { display: flex; align-items: center; gap: var(--s-1); }
 
-/* ---------- Dos partes: la lista y, al lado, lo que la explica ---------- */
-.up-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
-@container page (width >= 64rem) {
-  .up-two:has(> :nth-child(2)) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-8); }
-  .up-side { position: sticky; inset-block-start: calc(var(--sticky-top, 0px) + var(--s-4)); }
-}
-.up-side > p { display: grid; gap: var(--s-1); justify-items: start; }
-.up-side { display: grid; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
-:is(.up-side, .up-card) h2 a { display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: 2.75rem; color: inherit; text-decoration: none; }
-:is(.up-side, .up-card) h2 a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-:is(.up-side, .up-card) h2 svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.up-card h2 a { display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: 2.75rem; color: inherit; text-decoration: none; }
+.up-card h2 a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.up-card h2 svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
 
 .up-hero__link { display: inline-flex; max-inline-size: 100%; overflow-wrap: anywhere; align-items: center; gap: var(--s-1); min-block-size: 2.75rem; color: inherit; text-decoration: none; }
 .up-hero__link:hover { text-decoration: underline; text-underline-offset: 0.2em; }
@@ -90,6 +82,7 @@
 }
 .up-cell { display: grid; grid-template-columns: minmax(0, 1fr); }
 .up-cell > * { justify-self: start; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
+.up-cat { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .up-cap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); font: var(--type-body-md); color: var(--c-on-surface-variant); white-space: nowrap; }
 .up-cap .ui-edit:not(.ui-edit--open) { min-inline-size: max-content; }
 .up-cap .ui-edit__value { max-inline-size: none; }
@@ -155,3 +148,66 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-sum dd { text-align: end; }
 .up-share__left { display: block; margin-block-end: var(--s-3); }
 .up-share__left[data-short] { color: var(--c-warn); }
+
+/* ---------- Agenda: la cifra y los días ---------- */
+.up-head { display: grid; gap: var(--s-4); min-inline-size: 0; }
+.up-head__figure { display: grid; justify-items: start; gap: var(--s-1); }
+.up-head__label { font: var(--type-title-sm); }
+.up-head__meta { display: flex; align-items: center; min-block-size: 2rem; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+
+/* Cada día, con su número en grande: encima de lo suyo en el teléfono, al lado con sitio. */
+.up-list { container: uplist / inline-size; display: grid; gap: var(--s-5); min-inline-size: 0; }
+.up-group { display: grid; gap: var(--s-5); min-inline-size: 0; }
+.up-group > h2 { margin-block: var(--s-3) calc(var(--s-3) * -1); padding-inline: var(--s-4); font: var(--type-title-lg-em); }
+.up-day { display: grid; gap: var(--s-2); min-inline-size: 0; content-visibility: auto; contain-intrinsic-size: auto 9rem; }
+.up-day__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding-inline: var(--s-4); }
+.up-day__title { font: var(--type-title-lg-em); }
+.up-day__date { display: flex; align-items: center; gap: var(--s-2); }
+.up-day__date strong { min-inline-size: 1.25em; font: var(--type-headline-md-em); line-height: 1; font-variant-numeric: var(--num); }
+.up-day__date span { display: grid; font: var(--type-title-sm); }
+.up-day__date span::first-letter { text-transform: uppercase; }
+.up-day__date small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.up-day[data-late] .up-day__title { color: var(--c-warn); }
+.up-day[data-today] .up-day__date strong { color: var(--c-primary); }
+.up-day__left { font: var(--type-body-sm); font-variant-numeric: var(--num); color: var(--c-on-surface-variant); text-align: end; }
+.up-day__what { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.up-all { justify-self: center; }
+/* En el teléfono los botones comparten la barra con el nombre del espacio; crear está en la pestaña de al lado, Fijos. */
+@media (width < 600px) { .ui-iconbtn.up-new { display: none; } }
+.up-link { display: block; color: inherit; text-decoration: none; }
+.up-link:hover { text-decoration: underline; }
+.up-table [data-late] { color: var(--c-warn); }
+.up-table .is-grow { min-inline-size: 13rem; }
+.up-amount { display: inline-flex; align-items: baseline; gap: 0.35em; }
+/* Las flechas de la tira, a la altura del renglón de la cifra. */
+@container page (width >= 38rem) { @media (hover: hover) { .up-head .ui-days { margin-block-start: calc(-1 * (2.25rem + var(--s-4))); } .up-head__figure { min-block-size: 6.5rem; align-content: start; } } }
+@container uplist (width < 30rem) { .up-amount { flex-direction: column-reverse; align-items: flex-end; gap: 0; } }
+@container uplist (width >= 38rem) {
+  .up-group > h2 { padding-inline: var(--s-2); }
+  .up-day { grid-template-columns: 8.75rem minmax(0, 1fr); gap: var(--s-4); }
+  .up-day__head { display: grid; align-content: start; justify-items: start; gap: var(--s-1); min-block-size: 4rem; padding: var(--s-3) 0 0 var(--s-2); }
+  .up-day__date strong { font: var(--type-headline-lg-em); line-height: 1; }
+  .up-day__left { text-align: start; }
+}
+.up-settled .ui-row__cell { display: inline-flex; align-items: center; gap: var(--s-1); }
+.up-settled .ui-row__cell svg { inline-size: 1rem; block-size: 1rem; color: var(--c-in); }
+
+/* El panel en reposo. */
+.up-rest { display: grid; gap: var(--s-6); }
+.up-rest h3 { padding: 0 var(--s-2) var(--s-2); font: var(--type-title-sm); }
+.up-crowd { display: grid; justify-items: start; gap: var(--s-3); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-title-lg); }
+.up-crowd__marks { display: flex; --mark-size: 3rem; }
+.up-crowd__marks > span + span { margin-inline-start: calc(var(--s-2) * -1); }
+.up-crowd__marks > span > * { --size: 3rem; --mark-size: 3rem; box-shadow: 0 0 0 3px var(--c-secondary-container); }
+
+/* ---------- Proyección: el camino, dentro de la losa ---------- */
+.up-path { position: relative; overflow: clip; padding-block-end: 0; }
+.up-path > .ui-hero__aside { --pad: var(--s-5); display: grid; gap: var(--s-2); margin-inline: calc(-1 * var(--pad)); }
+.up-path .ui-group { margin-inline: var(--pad); justify-self: start; --card: var(--c-forest); --seg-tone: var(--c-on-forest); }
+.up-path .ui-group__opt:not([aria-checked="true"]) { background-color: var(--c-forest-high); color: var(--c-on-forest); }
+.up-path .ui-proj__axis { padding-inline: var(--pad); }
+.up-path .ui-proj__name { inset-inline-end: var(--pad); }
+@container page (width >= 64rem) { .up-path > .ui-hero__aside { --pad: var(--s-8); } }
+@container page (width >= 40rem) { .up-path .ui-group { position: absolute; inset: var(--pad) 0 auto auto; } }
+.up-if { display: grid; gap: var(--s-3); }
+.up-cap1::first-letter { text-transform: uppercase; }

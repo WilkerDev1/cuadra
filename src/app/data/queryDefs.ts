@@ -282,6 +282,9 @@ export const queryDefs = {
   scheduleIdeas: (ws: Id) => def(['schedules.suggest', ws], tablesOf(UPCOMING_TABLES, 'transaction_field_values'), (c) => c.schedules.suggest(ws)),
   /** Fechas pendientes que ya parecen anotadas a mano. */
   noted: (ws: Id) => def(['schedules.noted', ws], UPCOMING_TABLES, (c) => c.schedules.noted(ws)),
+  /** Lo ya pagado o cobrado entre dos fechas. */
+  settled: (ws: Id, range: { from: IsoDate; to: IsoDate }) =>
+    def(['schedules.settled', ws, range], ['transactions', 'transaction_groups', 'accounts', 'schedule_occurrences', 'debts', 'debt_entries'], (c) => c.schedules.settled(ws, range)),
   forecast: (ws: Id, opts: { days: 30 | 60 | 90; trying?: TryingChange }) => def(['forecast.get', ws, opts], UPCOMING_TABLES, (c) => c.forecast.get(ws, opts)),
   monthlyFixed: (ws: Id) => def(['forecast.monthly', ws], UPCOMING_TABLES, (c) => c.forecast.monthly(ws)),
   /** Deudas sin saldar de un lado: las que un fijo puede ir pagando. */

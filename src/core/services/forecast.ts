@@ -11,7 +11,7 @@
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
 import { Money } from '../money';
-import { addCapped as add, projectDays, type DayMove } from '../projection';
+import { addCapped as add, crowdedDay, projectDays, type DayMove } from '../projection';
 import type { Forecast, Id, IsoDate, Minor, ScheduleRule } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import type { SqlExecutor } from '../ports';
@@ -19,9 +19,12 @@ import { effectOn, spaceMoney, totalAvailable, type SpaceMoney } from './balance
 import { rowsOf } from './schedule-store';
 import { agendaItems, loadUpcoming, patchRule, toView, type ScheduleAgendaItem, type UpcomingState } from './schedules';
 
+/** Algo por venir y lo que le hace al saldo: positivo entra, negativo sale, 0 se queda entre tus cuentas. */
+export type ForecastItem = ScheduleAgendaItem & { netMinor: Minor };
+
 export interface ForecastView extends Forecast {
   /** Lo que se sumó, con lo atrasado delante. Mirando unas cuentas, solo lo que las toca. */
-  items: ScheduleAgendaItem[];
+  items: ForecastItem[];
 }
 
 /** El mes de un vistazo: lo que ya está comprometido antes de empezar. */
@@ -71,20 +74,22 @@ export interface ForecastService {
 
 /** Lo que entra y sale cada día de la ventana, y de qué líneas. Lo atrasado cuenta el primer día; lo que está en pausa, no. */
 async function movesAhead(tx: SqlExecutor, st: UpcomingState, { from, to }: { from: IsoDate; to: IsoDate }, effectOf: (it: ScheduleAgendaItem) => DayMove | null) {
-  const items: ScheduleAgendaItem[] = [];
+  const items: ForecastItem[] = [];
   const byDay = new Map<IsoDate, DayMove>();
+  const outs: Array<{ date: IsoDate; amountMinor: Minor }> = [];
   let approximate = false;
   for (const it of await agendaItems(tx, st, { from, to })) {
     if (it.reason === 'paused') continue;
     const effect = effectOf(it);
     if (effect === null) continue;
-    items.push(it);
+    items.push({ ...it, netMinor: effect.in - effect.out });
     if (it.amountIsEstimate && effect.in !== effect.out) approximate = true;
     const day = it.date < from ? from : it.date;
     const sum = byDay.get(day) ?? { in: 0, out: 0 };
     byDay.set(day, { in: add(sum.in, effect.in), out: add(sum.out, effect.out) });
+    if (effect.out > effect.in) outs.push({ date: day, amountMinor: effect.out - effect.in });
   }
-  return { items, byDay, approximate };
+  return { items, byDay, approximate, outs };
 }
 
 /** El primer día en que el total del espacio no alcanza, o `null`. Si ya está bajo cero no es algo que viene: es lo que hay. */
@@ -114,7 +119,8 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         const startMinor = seen.reduce((sum, m) => add(sum, m.balanceMinor), 0);
         const reservedMinor = seen.reduce((sum, m) => add(sum, m.reservedMinor), 0);
 
-        const { items, byDay, approximate } = await movesAhead(tx, st, { from, to }, (it) => effectOn(it, accounts, only === null, money.held));
+        const { items, byDay, approximate, outs } = await movesAhead(tx, st, { from, to }, (it) => effectOn(it, accounts, only === null, money.held));
+        const crowded = crowdedDay(outs);
         const { points, endMinor, lowest, firstNegative } = projectDays(from, days, startMinor, byDay);
         return {
           from,
@@ -130,6 +136,8 @@ export function createForecastService(deps: CoreDeps): ForecastService {
           reservedShortfallMinor: Math.min(reservedMinor, Math.max(0, reservedMinor - lowest.balanceMinor)),
           items,
           approximate,
+          // Lo de hoy ya no se mueve a otro día.
+          crowded: crowded === null || crowded.date === from ? null : crowded,
         };
       });
     },
