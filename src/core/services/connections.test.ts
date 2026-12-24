@@ -87,8 +87,26 @@ describe('conexiones', () => {
     await t.cuadra.connections.setSpaces(connection.id, [colmado]);
     await t.cuadra.connections.remove(connection.id);
     const rows = await t.driver.all<{ message: string; params: string; workspace_id: string | null }>("SELECT message, params, workspace_id FROM audit_log WHERE message LIKE 'connections.%' ORDER BY rowid");
-    expect(rows.map((r) => r.message)).toEqual(['connections.audit.added', 'connections.audit.spaces', 'connections.audit.removed']);
-    expect(rows.every((r) => r.workspace_id === null && r.params === JSON.stringify({ name: 'Claude' }))).toBe(true);
+    expect(rows.filter((r) => r.workspace_id === null).map((r) => r.message)).toEqual(['connections.audit.added', 'connections.audit.spaces', 'connections.audit.removed']);
+    expect(rows.every((r) => r.params === JSON.stringify({ name: 'Claude' }))).toBe(true);
+  });
+
+  it('cada permiso que se da o se quita sale en el Historial de ese espacio', async () => {
+    const seen = async (space: string) =>
+      (await t.cuadra.audit.list(space, { things: 'setup' })).items.map((e) => e.message).filter((m) => m.startsWith('connections.'));
+    const { connection } = await add([casa, colmado]);
+    expect(await seen(casa)).toEqual(['connections.audit.granted']);
+    await t.cuadra.connections.setSpaces(connection.id, [colmado]);
+    expect(await seen(casa)).toEqual(['connections.audit.revoked', 'connections.audit.granted']);
+    await t.cuadra.connections.setSpaces(connection.id, [casa, colmado]);
+    // Un espacio archivado sigue teniendo historial.
+    await t.cuadra.workspaces.archive(colmado);
+    await t.cuadra.connections.remove(connection.id);
+    expect(await seen(colmado)).toEqual(['connections.audit.revoked', 'connections.audit.granted']);
+    expect(await seen(casa)).toEqual(['connections.audit.revoked', 'connections.audit.granted', 'connections.audit.revoked', 'connections.audit.granted']);
+    // La ficha de la quitada sigue diciendo qué leía.
+    expect((await t.cuadra.connections.list({ removed: true }))[0]!.spaces).toEqual([colmado, casa]);
+    expect((await t.cuadra.integrity.verify(casa)).ok).toBe(true);
   });
 
   it('no viaja en un respaldo ni la toca una restauración', async () => {

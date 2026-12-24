@@ -87,4 +87,6 @@ export default {
   'audit.added': 'Conexión hecha con {name}',
   'audit.spaces': 'Espacios que puede leer {name}',
   'audit.removed': 'Conexión quitada: {name}',
+  'audit.granted': 'Se dio permiso de lectura a «{name}»',
+  'audit.revoked': 'Se quitó el permiso de lectura a «{name}»',
 } as const;

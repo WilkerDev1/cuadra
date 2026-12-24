@@ -11,7 +11,7 @@ import { sha256Hex } from '../sha256';
 import { cleanText } from '../text';
 import type { SqlExecutor } from '../ports';
 import type { Id, Timestamp } from '../types';
-import { mutate, type CoreDeps } from '../uow';
+import { mutate, readTx, type CoreDeps } from '../uow';
 
 /** Lo que puede hacer una conexión. Los niveles que escriben se suman aquí y en `GRANT_RISKS` (agent/gateway.ts). */
 export const GRANTS = ['read'] as const;
@@ -171,20 +171,58 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     await tx.run(UPSERT, [key, JSON.stringify(value), now().toISOString()]);
   };
 
-  type Note = { message: 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed'; name: string; changes?: { path: string; old: unknown; new: unknown }[] };
-  /** Cambia la lista entera de una vez. `fn` devuelve qué queda en el historial del aparato; null si no cambió nada. */
-  async function change(reason: string, fn: (list: Stored[], tx: SqlExecutor) => Promise<Note | null>): Promise<void> {
-    await mutate(deps, null, reason, async (ctx) => {
+  type Note = {
+    message: 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed' | 'connections.audit.granted' | 'connections.audit.revoked';
+    name: string;
+    changes?: { path: string; old: unknown; new: unknown }[];
+  };
+  /**
+   * Cambia la lista entera de una vez. `fn` devuelve qué queda en el historial; null si no cambió nada. Con `space` la
+   * entrada va en el historial de ese libro, que es el que se ve; sin él, en el del aparato.
+   */
+  async function change(reason: string, space: Id | null, fn: (list: Stored[], tx: SqlExecutor) => Promise<Note | null>): Promise<void> {
+    await mutate(deps, space, reason, async (ctx) => {
       const list = await readList(ctx.tx);
       const note = await fn(list, ctx.tx);
       if (note === null) return;
       await write(ctx.tx, LIST_KEY, list);
       await ctx.audit.record(ctx.tx, {
-        workspaceId: null, action: 'config', entityType: 'settings', entityId: null, accountId: null, batchId: null,
+        workspaceId: space, action: 'config', entityType: 'settings', entityId: null, accountId: null, batchId: null,
         message: note.message, params: { name: note.name }, changes: note.changes ?? [],
       });
     });
     publish();
+  }
+
+  const exists = async (tx: SqlExecutor, space: Id): Promise<boolean> => (await tx.get('SELECT 1 FROM workspaces WHERE id = ?', [space])) !== undefined;
+
+  // Un espacio por guardado (I-10): el permiso y su entrada en el historial de ese libro, en la misma transacción.
+  const give = (id: Id, space: Id): Promise<void> =>
+    change('connections.grant', space, async (list, tx) => {
+      const c = active(list, id);
+      if (c.spaces.includes(space) || !(await exists(tx, space))) return null;
+      c.spaces = [...c.spaces, space];
+      return { message: 'connections.audit.granted', name: c.name };
+    });
+  /** De una conexión quitada no se vacía la lista: su ficha sigue diciendo qué leía. */
+  const take = (id: Id, space: Id): Promise<void> =>
+    change('connections.revoke', space, async (list, tx) => {
+      const c = list.find((x) => x.id === id);
+      if (c === undefined || !c.spaces.includes(space) || !(await exists(tx, space))) return null;
+      if (c.removedAt === null) c.spaces = c.spaces.filter((s) => s !== space);
+      return { message: 'connections.audit.revoked', name: c.name };
+    });
+
+  async function remove(id: Id): Promise<void> {
+    let had: Id[] = [];
+    // Primero se corta, de una vez; después se anota en el historial de cada libro.
+    await change('connections.remove', null, async (list) => {
+      const c = active(list, id);
+      c.removedAt = now().toISOString();
+      had = c.spaces;
+      return { message: 'connections.audit.removed', name: c.name };
+    });
+    for (const space of had) await take(id, space);
   }
 
   /**
@@ -225,33 +263,43 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       const clean = cleanLine(name, MAX_NAME);
       if (clean === '') throw new DomainError('name_required');
       const key = newKey();
-      let connection: Connection | null = null;
-      await change('connections.add', async (list, tx) => {
-        const stored: Stored = {
-          id: deps.ids.next(), program, name: clean, grant, spaces: await checkSpaces(tx, spaces, { fresh: true }), createdAt: now().toISOString(),
-          seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, keyHash: sha256Hex(key),
-        };
-        list.push(stored);
-        connection = publicOf(stored);
+      const stored: Stored = {
+        id: deps.ids.next(), program, name: clean, grant, spaces: [], createdAt: now().toISOString(),
+        seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, keyHash: sha256Hex(key),
+      };
+      let ids: Id[] = [];
+      await change('connections.add', null, async (list, tx) => {
+        ids = await checkSpaces(tx, spaces, { fresh: true });
+        list.push({ ...stored });
         return { message: 'connections.audit.added', name: clean };
       });
-      return { connection: connection!, key };
+      try {
+        for (const space of ids) await give(stored.id, space);
+      } catch (error) {
+        // A medias no se queda: la clave aún no la tiene nadie.
+        await remove(stored.id);
+        throw error;
+      }
+      return { connection: publicOf({ ...stored, spaces: ids }), key };
     },
-    setSpaces: (id, spaces) =>
-      change('connections.spaces', async (list, tx) => {
+    async setSpaces(id, spaces) {
+      const { old, next } = await readTx(deps, async (tx) => {
+        const c = active(await readList(tx), id);
+        return { old: c.spaces, next: await checkSpaces(tx, spaces, { had: c.spaces }) };
+      });
+      if (next.length === old.length && next.every((s) => old.includes(s))) return;
+      // Primero se quita: si algo se corta a medias, se lee de menos y no de más.
+      for (const space of old) if (!next.includes(space)) await take(id, space);
+      for (const space of next) if (!old.includes(space)) await give(id, space);
+      await change('connections.spaces', null, async (list, tx) => {
         const c = active(list, id);
-        const next = await checkSpaces(tx, spaces, { had: c.spaces });
-        const old = c.spaces;
-        if (next.length === old.length && next.every((s) => old.includes(s))) return null;
-        c.spaces = next;
+        const here: Id[] = [];
+        for (const space of c.spaces) if (await exists(tx, space)) here.push(space);
+        c.spaces = here;
         return { message: 'connections.audit.spaces', name: c.name, changes: [{ path: 'connection:spaces', old, new: next }] };
-      }),
-    remove: (id) =>
-      change('connections.remove', async (list) => {
-        const c = active(list, id);
-        c.removedAt = now().toISOString();
-        return { message: 'connections.audit.removed', name: c.name };
-      }),
+      });
+    },
+    remove,
 
     async resolve(key) {
       if (!KEY_SHAPE.test(key)) return null;
