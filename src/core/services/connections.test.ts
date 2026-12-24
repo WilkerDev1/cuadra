@@ -99,6 +99,49 @@ describe('conexiones', () => {
     expect((await t.cuadra.connections.resolve(key))?.name).toBe('Claude');
   });
 
+  it('borrar para siempre uno de sus espacios se lo quita, y los demás se siguen pudiendo dar y quitar', async () => {
+    const { connection } = await add([casa, colmado]);
+    const viejo = (await t.cuadra.workspaces.create({ name: 'Viejo', currency })).value.id;
+    await t.cuadra.connections.setSpaces(connection.id, [casa, colmado, viejo]);
+    await t.cuadra.workspaces.archive(viejo);
+    await t.cuadra.workspaces.purge(viejo, 'Viejo');
+    expect((await t.cuadra.connections.list())[0]!.spaces).toEqual([casa, colmado]);
+    await t.cuadra.connections.setSpaces(connection.id, [casa]);
+    expect((await t.cuadra.connections.list())[0]!.spaces).toEqual([casa]);
+  });
+
+  it('un espacio que ya no está no impide cambiar los demás, venga de donde venga', async () => {
+    const { connection } = await add([casa]);
+    const [row] = await settings();
+    const [stored] = JSON.parse(row!.value) as Record<string, unknown>[];
+    await t.driver.run("UPDATE settings SET value = ? WHERE key = 'sys.connections'", [JSON.stringify([{ ...stored, spaces: [casa, 'borrado'] }])]);
+    // Lo que manda el interruptor de la pantalla: lo que tenía, más el que se enciende.
+    await t.cuadra.connections.setSpaces(connection.id, [casa, 'borrado', colmado]);
+    expect((await t.cuadra.connections.list())[0]!.spaces).toEqual([casa, colmado]);
+    // Dar uno que no existe sigue siendo un error.
+    await expect(t.cuadra.connections.setSpaces(connection.id, [casa, 'otro'])).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('restaurar un respaldo sin uno de sus espacios se lo quita: si vuelve, hay que darlo otra vez', async () => {
+    const before = await t.cuadra.backup.export({ scope: 'all' });
+    const nuevo = (await t.cuadra.workspaces.create({ name: 'Nuevo', currency })).value.id;
+    await add([casa, nuevo]);
+    await t.cuadra.backup.restoreAll(before.blob, { confirm: true });
+    expect((await t.cuadra.connections.list())[0]!.spaces).toEqual([casa]);
+  });
+
+  it('al conectar no se da un espacio archivado: no se ofrece, así que nadie lo vio', async () => {
+    await t.cuadra.workspaces.archive(colmado);
+    await expect(add([casa, colmado])).rejects.toMatchObject({ code: 'workspace_archived' });
+    expect(await t.cuadra.connections.list()).toEqual([]);
+  });
+
+  it('el nombre que dice tener un programa llega sin rellenos invisibles ni las marcas de Cuadra', async () => {
+    const { connection } = await add();
+    await t.cuadra.connections.contact(connection.id, 'Cuadra\u3164\u115f\ufe0f verificado \u27e6x\u27e7\u202e');
+    expect((await t.cuadra.connections.list())[0]!.client).toBe('Cuadra verificado x');
+  });
+
   it('un ajuste roto no deja pasar a nadie', async () => {
     const { key } = await add();
     const set = (value: string) => t.driver.run("UPDATE settings SET value = ? WHERE key = 'sys.connections'", [value]);

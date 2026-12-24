@@ -27,6 +27,7 @@ import { sha256Hex } from '../sha256';
 import { normalizeSearch } from '../text';
 import type { Id, Mutation, Timestamp, Workspace } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { dropGoneSpaces } from './connections';
 import { createMemoryCopyStore, rotateCopies, type CopyReason, type CopyStore, type SafetyCopy } from './copies';
 import { CURRENT_FORMAT_VERSION, declaredFormat, SCHEMA_UPGRADERS, upgradeBackup, upgradeFormat, type BackupUpgrader } from './backup-upgrades';
 
@@ -1271,6 +1272,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table], photo);
       }
       await leaveMaintenance(ctx.tx, null);
+      // Las conexiones son del aparato y sobreviven: no se quedan con espacios que el respaldo no trae.
+      await dropGoneSpaces(ctx.tx, ctx.clock.now().toISOString());
       await ctx.audit.record(ctx.tx, {
         workspaceId: null,
         action: 'backup_restore',

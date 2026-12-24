@@ -8,6 +8,7 @@ import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceReco
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { balanceSql, inTotalSql } from './balances';
+import { dropGoneSpaces } from './connections';
 
 export interface WorkspacesService {
   list(opts?: { includeArchived?: boolean }): Promise<WorkspaceSummary[]>;
@@ -362,6 +363,8 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           now,
         ]);
         await purgeRows(ctx.tx, id);
+        // Ninguna IA conectada se queda con él: la pantalla no podría ni quitárselo.
+        await dropGoneSpaces(ctx.tx, now);
         await ctx.tx.run(
           "UPDATE settings SET value = 'null', updated_at = ? WHERE scope_id = '' AND key = 'workspace.lastOpened' AND value = ?",
           [now, JSON.stringify(id)],

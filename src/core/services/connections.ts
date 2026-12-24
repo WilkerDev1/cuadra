@@ -8,6 +8,7 @@
 // de fuera sería caro. Quien lo enseña se suscribe aquí.
 import { DomainError } from '../errors';
 import { sha256Hex } from '../sha256';
+import { cleanText } from '../text';
 import type { SqlExecutor } from '../ports';
 import type { Id, Timestamp } from '../types';
 import { mutate, type CoreDeps } from '../uow';
@@ -111,6 +112,9 @@ function readStored(raw: unknown): Stored | null {
 
 const publicOf = ({ keyHash: _hash, ...connection }: Stored): Connection => connection;
 
+const UPSERT =
+  "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?) ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
+
 async function readJson(ex: SqlExecutor, key: string): Promise<unknown> {
   const row = await ex.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = ?", [key]);
   if (row === undefined) return null;
@@ -124,12 +128,29 @@ const readList = async (ex: SqlExecutor): Promise<Stored[]> => {
   const raw = await readJson(ex, LIST_KEY);
   return Array.isArray(raw) ? raw.flatMap((r) => readStored(r) ?? []) : [];
 };
+/**
+ * Quita de las conexiones los espacios que ya no existen. Lo llama quien borra libros (eliminar para siempre, restaurar un
+ * respaldo), en su misma transacción: si un día vuelve uno con el mismo id, hay que darlo otra vez.
+ */
+export async function dropGoneSpaces(tx: SqlExecutor, at: Timestamp): Promise<void> {
+  const list = await readList(tx);
+  if (list.length === 0) return;
+  const here = new Set((await tx.all<{ id: Id }>('SELECT id FROM workspaces')).map((w) => w.id));
+  let changed = false;
+  for (const c of list) {
+    const left = c.spaces.filter((id) => here.has(id));
+    if (left.length === c.spaces.length) continue;
+    c.spaces = left;
+    changed = true;
+  }
+  if (changed) await tx.run(UPSERT, [LIST_KEY, JSON.stringify(list), at]);
+}
 const readOut = async (ex: SqlExecutor, id: Id): Promise<Outgoing[]> => {
   const raw = await readJson(ex, outKey(id));
   return Array.isArray(raw) ? (raw as Outgoing[]) : [];
 };
 
-const cleanLine = (text: string, max: number): string => [...text.replace(/[\p{C}\p{Z}]+/gu, ' ').trim()].slice(0, max).join('');
+const cleanLine = (text: string, max: number): string => [...cleanText(text)].slice(0, max).join('').trim();
 
 export function createConnectionsService(deps: CoreDeps): ConnectionsService {
   const listeners = new Set<() => void>();
@@ -147,10 +168,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
   }
 
   const write = async (tx: SqlExecutor, key: string, value: unknown): Promise<void> => {
-    await tx.run(
-      "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?) ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-      [key, JSON.stringify(value), now().toISOString()],
-    );
+    await tx.run(UPSERT, [key, JSON.stringify(value), now().toISOString()]);
   };
 
   type Note = { message: 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed'; name: string; changes?: { path: string; old: unknown; new: unknown }[] };
@@ -169,12 +187,22 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     publish();
   }
 
-  async function checkSpaces(tx: SqlExecutor, spaces: readonly Id[]): Promise<Id[]> {
-    const ids = [...new Set(spaces)];
-    if (ids.length === 0) throw new DomainError('invalid_setting', { key: 'spaces' });
-    for (const id of ids) {
-      if ((await tx.get('SELECT 1 FROM workspaces WHERE id = ?', [id])) === undefined) throw new DomainError('not_found', { entity: 'workspace', id });
+  /**
+   * Los que quedan dados. Uno que ya tenía y no existe se cae solo: no impide cambiar los demás. Uno nuevo tiene que existir
+   * y, con `fresh` (al conectar), no estar archivado: esos no se ofrecen, así que nadie lo vio marcado.
+   */
+  async function checkSpaces(tx: SqlExecutor, spaces: readonly Id[], { had = [], fresh = false }: { had?: readonly Id[]; fresh?: boolean } = {}): Promise<Id[]> {
+    const ids: Id[] = [];
+    for (const id of new Set(spaces)) {
+      const row = await tx.get<{ archived_at: string | null }>('SELECT archived_at FROM workspaces WHERE id = ?', [id]);
+      if (row === undefined) {
+        if (had.includes(id)) continue;
+        throw new DomainError('not_found', { entity: 'workspace', id });
+      }
+      if (fresh && row.archived_at !== null) throw new DomainError('workspace_archived', { id });
+      ids.push(id);
     }
+    if (ids.length === 0) throw new DomainError('invalid_setting', { key: 'spaces' });
     return ids;
   }
   const active = (list: Stored[], id: Id): Stored => {
@@ -200,7 +228,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       let connection: Connection | null = null;
       await change('connections.add', async (list, tx) => {
         const stored: Stored = {
-          id: deps.ids.next(), program, name: clean, grant, spaces: await checkSpaces(tx, spaces), createdAt: now().toISOString(),
+          id: deps.ids.next(), program, name: clean, grant, spaces: await checkSpaces(tx, spaces, { fresh: true }), createdAt: now().toISOString(),
           seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, keyHash: sha256Hex(key),
         };
         list.push(stored);
@@ -212,7 +240,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     setSpaces: (id, spaces) =>
       change('connections.spaces', async (list, tx) => {
         const c = active(list, id);
-        const next = await checkSpaces(tx, spaces);
+        const next = await checkSpaces(tx, spaces, { had: c.spaces });
         const old = c.spaces;
         if (next.length === old.length && next.every((s) => old.includes(s))) return null;
         c.spaces = next;
