@@ -405,7 +405,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 - El monto se lee en palabras («menos cuatro mil pesos»): lo hace `AmountText`.
 - Un gesto siempre tiene su botón. Un color, su palabra o su signo. Un icono, su `label`.
 - Al abrir una hoja o un panel el foco entra: al campo con `autoFocus` o, si no hay, al título. A quien ya está escribiendo dentro no se le quita. Al cerrar vuelve. Lo hace el marco (`enterFocus`).
-- A 320 px y con el texto al 200 % no hay desplazamiento lateral ni texto cortado que importe.
+- A 320 px no hay desplazamiento lateral ni texto cortado que importe. La letra al 200 % no se prueba ni se arregla mientras las pantallas sigan cambiando de forma; se repasa entera cuando estén fijas.
 
 ## 9. Prohibido
 

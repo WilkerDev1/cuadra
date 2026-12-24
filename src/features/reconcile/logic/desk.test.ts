@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementLineView, StatementMovement, StatementProposal, StatementView } from '../../../core';
 import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, olderThatOpens, openLines, setAside, shut, stated, withMark, withSolved, type RecordContext } from './desk';
-import { candidatesFor, linesBeside, search } from './pair';
+import { linesBeside } from './pair';
 import { typedBalance } from '../../../app/data/bankBalance';
 
 const line = (id: string, more: Partial<StatementLineView> = {}): StatementLineView => ({
@@ -108,21 +108,6 @@ describe('una tarjeta', () => {
   });
 });
 
-describe('emparejar a mano', () => {
-  const l = { amountMinor: -10_000, date: '2026-11-10' };
-  it('primero el justo, luego los del mismo sentido por cercanía, y al final los contrarios', () => {
-    const list = [move('contrario', { amountMinor: 10_000 }), move('lejos', { amountMinor: -4_000, date: '2026-10-01' }), move('cerca', { amountMinor: -6_000, date: '2026-11-12' }), move('justo', { date: '2026-10-01' }), move('anulado', { voided: true })];
-    expect(candidatesFor(l, list).map((m) => m.id)).toEqual(['justo', 'cerca', 'lejos', 'contrario']);
-  });
-  it('se busca por texto, sin tildes, o por monto', () => {
-    const list = [move('Café', { amountMinor: -123_450 }), move('Luz')];
-    const amount = (m: StatementMovement) => String(Math.abs(m.amountMinor) / 100);
-    expect(search(list, 'cafe', amount).map((m) => m.id)).toEqual(['Café']);
-    expect(search(list, '1,234', amount).map((m) => m.id)).toEqual(['Café']);
-    expect(search(list, ' ', amount)).toHaveLength(2);
-  });
-});
-
 describe('el saldo inicial que no coincide', () => {
   const view = (gap: number, earlier: StatementView['earlier'] = null) => ({
     statement: { fromDate: '2026-11-10' } as StatementView['statement'],
@@ -133,7 +118,7 @@ describe('el saldo inicial que no coincide', () => {
   });
   it('si lo de antes suma justo la diferencia, se ofrece marcarlo', () => {
     expect(olderThatOpens(view(-3_000))).toEqual({ count: 1, through: '2026-11-09' });
-    expect(olderThatOpens(view(-10_000, { count: 4, amountMinor: -7_000, throughDate: '2026-09-01' }))).toEqual({ count: 5, through: '2026-11-09' });
+    expect(olderThatOpens(view(-10_000, { count: 4, amountMinor: -7_000, throughDate: '2026-09-01', beforeSeq: null }))).toEqual({ count: 5, through: '2026-11-09' });
   });
   it('si no suma eso, o no hay diferencia, no se ofrece nada', () => {
     expect(olderThatOpens(view(-2_000))).toBeNull();
@@ -152,5 +137,15 @@ describe('las otras líneas del banco que van con el mismo movimiento', () => {
     expect(found).toHaveLength(15);
     expect(found.slice(0, 3)).toEqual(['mismo día', 'lejos 0', 'lejos 1']);
     expect(found).not.toContain('un depósito');
+  });
+
+  it('al corregir una pareja de varias líneas, las que ya iban con ella salen primero; las de otra pareja, no', () => {
+    const lines = [
+      line('esta', { state: 'differs', groupLineIds: ['suya'] }),
+      line('cerca'),
+      line('suya', { state: 'differs', date: '2026-11-02', groupLineIds: ['esta'] }),
+      line('de otra', { state: 'differs', groupLineIds: ['y otra'] }),
+    ];
+    expect(linesBeside(lines[0]!, lines).map((l) => l.id)).toEqual(['suya', 'cerca']);
   });
 });

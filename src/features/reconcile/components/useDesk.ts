@@ -129,8 +129,8 @@ export function useDesk(view: StatementView) {
       const added = (await cuadra.reconciliation.get(id)).marked.filter((m) => !before.has(m.id)).map((m) => m.id);
       remember(async () => settle((await cuadra.reconciliation.unmark(id, added)).value), { key: 'reconciliation.toast.marked', params: { count: added.length } });
     });
-  /** Todo lo libre hasta ese día. */
-  const markThrough = (date: IsoDate | undefined) => markSet(async () => (await cuadra.reconciliation.markBefore(id, date)).value);
+  /** Todo lo libre hasta ese día. Con `beforeSeq`, de ese día solo lo que no está ya en la lista. */
+  const markThrough = (date: IsoDate | undefined, beforeSeq?: number | null) => markSet(async () => (await cuadra.reconciliation.markBefore(id, date, beforeSeq)).value);
   const markAll = (ids: readonly Id[]) => {
     setKept((k) => new Set([...k, ...ids]));
     return markSet(async () => (await cuadra.reconciliation.mark(id, [...ids])).value);

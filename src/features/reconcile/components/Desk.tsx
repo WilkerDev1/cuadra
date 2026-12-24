@@ -241,7 +241,7 @@ export function Desk({ view: v }: { view: StatementView }) {
                   {...(editable
                     ? {
                         control: (
-                          <Button size="sm" loading={desk.busy === 'all'} onClick={() => void desk.markThrough(v.earlier?.throughDate)}>
+                          <Button size="sm" loading={desk.busy === 'all'} onClick={() => void desk.markThrough(v.earlier?.throughDate, v.earlier?.beforeSeq)}>
                             {t('reconciliation.earlier.mark')}
                           </Button>
                         ),
