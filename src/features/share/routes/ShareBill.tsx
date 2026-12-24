@@ -9,7 +9,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import { evenShares, isOpenAccount, type AccountWithBalance, type Field as FieldDef, type Id, type Minor, type ShareInput } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Combobox, ctrlEnterSaves, EditableRows, Field, FieldGroup, focusFirstInvalid, Input, SheetSave, Skeleton, Total } from '../../../ui';
+import { Banner, Button, ButtonGroup, Combobox, ctrlEnterSaves, EditableRows, Field, FieldGroup, focusFirstInvalid, Input, PersonMark, SheetSave, Skeleton, Total } from '../../../ui';
 import '../share.css';
 
 type Payer = 'me' | 'other';
@@ -102,7 +102,8 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
     });
   };
 
-  const known = (contacts?.options ?? []).filter((o) => o.active && o.mergedIntoId === null).map((o) => ({ value: o.id, label: o.label, uses: uses.get(o.id) ?? 0 }));
+  const face = (id: string, name: string) => ({ value: id, label: name, mark: <PersonMark id={id} name={name} /> });
+  const known = (contacts?.options ?? []).filter((o) => o.active && o.mergedIntoId === null).map((o) => ({ ...face(o.id, o.label), uses: uses.get(o.id) ?? 0 }));
   const person = (id: string, name: string): Person => ({ id, name, typed: null });
   const typedName = (name: string) => person(`+${name.trim()}`, name.trim());
   const noOne = tried && list.length === 0 ? { error: t('share.withBad') } : {};
@@ -140,6 +141,7 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
               p.id === 'blank' ? (
                 <Field label={t('share.with')} {...noOne}>
                   <Combobox
+                    placeholder={t('contacts.who.placeholder')}
                     options={known.filter((o) => !people.some((x) => x.id === o.value))}
                     value={null}
                     onChange={(id) => dirty(setPeople)([...people, person(id, known.find((o) => o.value === id)?.label ?? '')])}
@@ -162,7 +164,8 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
         <FieldGroup>
           <Field label={t('share.payer')} {...noOne}>
             <Combobox
-              options={other?.id.startsWith('+') === true ? [{ value: other.id, label: other.name }, ...known] : known}
+              placeholder={t('contacts.who.placeholder')}
+              options={other?.id.startsWith('+') === true ? [face(other.id, other.name), ...known] : known}
               value={other?.id ?? null}
               onChange={(id) => dirty(setPaidBy)(person(id, known.find((o) => o.value === id)?.label ?? other?.name ?? ''))}
               onCreate={(name) => dirty(setPaidBy)(typedName(name))}
