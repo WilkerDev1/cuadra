@@ -62,10 +62,8 @@
 .cap-entry--keypad .ui-key { min-block-size: var(--cap-key); }
 .cap-entry--keypad :is(.ui-keypad__msg:empty, .ui-keypad__expr[aria-hidden="true"]) { display: none; }
 .cap-context .ui-chip > svg:last-child:not(:first-child) { display: none; }
-/* Cuenta, fecha, foto y más campos caben sin desplazar: quien cede es el nombre de la cuenta. */
+/* Cuenta, fecha, foto y más campos caben en un teléfono de 390 sin desplazar. */
 .cap-context.cap-chips--scroll { gap: var(--s-1); }
-.cap-context > .ui-acct { flex: 0 1 auto; min-inline-size: 5rem; }
-.cap-context > .ui-acct .ui-chip__label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cap-entry--keypad .ui-keypad__actions .ui-btn--key { min-block-size: var(--cap-key); }
 .cap-entry--keypad > .ui-group { flex: none; }
 /* Calculadora: el visor ocupa el aire que sobra; el concepto, las categorías y las teclas quedan abajo, al alcance del pulgar. */
@@ -134,6 +132,11 @@
 .cap-xfer__balance { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 var(--s-1); white-space: normal; }
 .cap-xfer__balance .ui-amount { color: inherit; font-size: inherit; }
 .cap-xfer__balance .cap-xfer__after { color: var(--c-on-surface); font-weight: var(--w-medium); }
+/* Sin ancho para los dos (letra muy grande, teléfonos estrechos), invertir baja y los nombres se leen enteros. */
+@container fields (inline-size < 20rem) {
+  .cap-xfer__pair { grid-template-columns: minmax(0, 1fr); }
+  .cap-xfer__swap { grid-column: 1; grid-row: auto; padding-block: var(--s-1); }
+}
 
 /* ───────────────────────── La cinta: lo que se va sumando y si cuadra ───────────────────────── */
 .cap-tape, .cap-mini { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; background: var(--card); border-radius: var(--shape-xl); }
@@ -279,6 +282,8 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 .cap-review__list { display: grid; margin: 0; padding: 0; list-style: none; }
 .cap-review__list ~ .cap-review__actions > .cap-meta, .cap-review__list ~ .cap-review__actions > .cap-error { flex-basis: 100%; }
 .cap-review__list ~ .cap-review__actions > .ui-btn--primary { flex: 1; }
+/* Con letra muy grande el pie fijo taparía las filas: se suelta y va detrás de ellas. */
+.cap-review__list ~ .cap-review__actions { inset-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom) - max(0px, 20rem - 50dvh) * 99); }
 .cap-review__issue { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-warn); }
 .cap-review__issue svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); }
 .cap-review__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-block-size: var(--touch); }
