@@ -51,6 +51,20 @@ describe('el tope rige hasta que se cambia', () => {
     expect((await row('Comida', '2026-07')).fromMonth).toBe('2026-06');
   });
 
+  it('solo ese mes: al siguiente vuelve lo de antes, y lo que ya estuviera puesto manda', async () => {
+    await cap('Comida', 10_000, '2026-04');
+    await cap('Luz', 5_000, '2026-04');
+    await cap('Luz', 6_000, '2026-07');
+    const at = async (label: string, m: string) => (await row(label, m))?.amountMinor ?? null;
+    const m = await c.budgets.setMany(ws, { once: true, items: [{ optionId: o['Comida']!, amountMinor: 13_000 }, { optionId: o['Luz']!, amountMinor: 2_000 }] });
+    expect(m.auditActionId).not.toBeNull();
+    expect([await at('Comida', '2026-05'), await at('Comida', '2026-06'), await at('Comida', '2026-07')]).toEqual([10_000, 13_000, 10_000]);
+    expect([await at('Luz', '2026-05'), await at('Luz', '2026-06'), await at('Luz', '2026-07')]).toEqual([5_000, 2_000, 6_000]);
+    // Y se deshace igual.
+    await c.budgets.setMany(ws, { once: true, items: [{ optionId: o['Comida']!, amountMinor: 10_000 }, { optionId: o['Luz']!, amountMinor: 5_000 }] });
+    expect([await at('Comida', '2026-06'), await at('Comida', '2026-08'), await at('Luz', '2026-06'), await at('Luz', '2026-08')]).toEqual([10_000, 10_000, 5_000, 6_000]);
+  });
+
   it('cambiar el mismo mes no crea otra línea; guardar lo que ya rige no escribe nada', async () => {
     await cap('Comida', 10_000);
     await cap('Comida', 11_000);

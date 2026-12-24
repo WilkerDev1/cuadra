@@ -119,8 +119,8 @@ export interface BudgetsService {
   month(workspaceId: Id, month?: string): Promise<BudgetMonth>;
   /** Pone, cambia o quita (0) un tope desde un mes. Rige hasta el siguiente cambio que ya hubiera. */
   set(workspaceId: Id, input: BudgetItemInput & { fromMonth?: string }): Promise<Mutation<void>>;
-  /** Varios a la vez, con una sola acción: todo o nada. */
-  setMany(workspaceId: Id, input: { fromMonth?: string; items: readonly BudgetItemInput[] }): Promise<Mutation<void>>;
+  /** Varios a la vez, con una sola acción: todo o nada. `once`: solo ese mes, y al siguiente vuelve lo de antes. */
+  setMany(workspaceId: Id, input: { fromMonth?: string; once?: boolean; items: readonly BudgetItemInput[] }): Promise<Mutation<void>>;
   /** Topes de partida para un mes. No guarda nada. */
   propose(workspaceId: Id, opts: { from: BudgetSource; month?: string; direction?: Direction }): Promise<BudgetProposal>;
 }
@@ -374,7 +374,7 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
     });
   }
 
-  async function setMany(workspaceId: Id, input: { fromMonth?: string; items: readonly BudgetItemInput[] }): Promise<Mutation<void>> {
+  async function setMany(workspaceId: Id, input: { fromMonth?: string; once?: boolean; items: readonly BudgetItemInput[] }): Promise<Mutation<void>> {
     return mutate(deps, workspaceId, 'budgets.set', async (ctx) => {
       const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
       if (ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId });
@@ -412,6 +412,11 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
         const before = caps.get(key)?.amountMinor ?? null;
         if (amountMinor === (before ?? 0)) continue;
         put(optionId, direction, from, amountMinor, before);
+        if (input.once === true) {
+          const next = shiftMonth(from, 1);
+          // Si ese mes ya tenía el suyo, manda.
+          if (!lines.some((l) => l.option_id === optionId && l.direction === direction && l.from_month === next)) put(optionId, direction, next, before ?? 0, amountMinor);
+        }
         touched.push({ option, direction, amountMinor });
         // El monto nuevo es el de la categoría entera: lo que aportaban las que absorbió deja de sumar desde aquí.
         for (const other of ws.options.values()) {
