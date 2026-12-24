@@ -328,6 +328,22 @@ describe('presentar', () => {
     expect((await k.cuadra.integrity.verify(k.ws)).ok).toBe(true);
   });
 
+  it('deshacer el haber quitado la marca devuelve lo de aquel día: si el libro cambió, sigue cambiado', async () => {
+    await k.buy(100_000, { who: supplier, voucher: ncf('B01', 1), date: '2026-05-10' });
+    const filed = (await fiscal().file(k.ws, { obligation: '606', period: '2026-05', reference: 'R-1' })).value;
+    await k.buy(50_000, { who: supplier, voucher: ncf('B01', 2), date: '2026-05-12' });
+    expect(await state('606')).toBe('changed');
+    expect(await codeOf(fiscal().restoreFiling(filed.id))).toBe('not_voided');
+    await fiscal().unfile(filed.id, 'Sin querer');
+    expect(await state('606')).toBe('overdue');
+    const { id: _, ...same } = filed;
+    expect((await fiscal().restoreFiling(filed.id)).value).toEqual({ ...same, id: expect.not.stringMatching(filed.id) });
+    expect(await state('606')).toBe('changed');
+    expect((await fiscal().month(k.ws, '2026-05')).obligations.find((o) => o.key === '606')?.changes).toContainEqual({ figure: 'count', before: 1, after: 2 });
+    expect(await codeOf(fiscal().restoreFiling(filed.id))).toBe('not_voided');
+    expect((await k.cuadra.integrity.verify(k.ws)).ok).toBe(true);
+  });
+
   it('corregir enero no obliga a volver a presentar febrero', async () => {
     await k.buy(100_000, { who: supplier, voucher: ncf('B01', 1), date: '2026-04-10' });
     await fiscal().file(k.ws, { obligation: 'it1', period: '2026-04' });

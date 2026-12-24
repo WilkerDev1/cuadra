@@ -137,7 +137,6 @@ function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period:
 function Done({ filing, redo }: { filing: Filing; redo: () => void }) {
   const t = useT();
   const cuadra = useCuadra();
-  const ws = useWorkspaceId();
   const sheet = useSheet();
   const words = useTaxWords();
   const act = useReversible();
@@ -151,8 +150,7 @@ function Done({ filing, redo }: { filing: Filing; redo: () => void }) {
     const ok = await act(
       async () => {
         await cuadra.fiscal.unfile(filing.id, t('taxes.undo.reason'));
-        const { obligation, period, status, filedAt, reference } = filing;
-        return () => cuadra.fiscal.file(ws, { obligation, period, status, filedAt, reference, ...(credit === undefined ? {} : { newCreditMinor: credit }) });
+        return () => cuadra.fiscal.restoreFiling(filing.id);
       },
       { key: 'taxes.toast.unfiled', params: { name: words.name({ key: filing.obligation }) } },
     );
