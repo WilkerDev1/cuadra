@@ -6,13 +6,13 @@ import { MoneyInput } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useSheet } from '../../../app/registry/sheet';
+import { useAskedFor, useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type DebtSide, type Id, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, DateField, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
 import { PersonPick } from '../components/PersonPick';
-import { useAskedFor, usePlace } from '../use';
+import { usePlace } from '../use';
 import '../people.css';
 
 type Wrong = 'who' | 'amount';
