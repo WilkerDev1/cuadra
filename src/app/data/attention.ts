@@ -3,7 +3,7 @@
 import { attentionAmount, attentionSide, monthKey, shiftMonth, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
-import { entityPath, hasScreen } from '../registry/entities';
+import { hasScreen } from '../registry/entities';
 import { hrefFor, payCardPath } from '../registry/links';
 import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
@@ -202,14 +202,13 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
   switch (it.kind) {
     case 'account_negative':
       return movementsHref(ws, { accountIds: [ref.id] });
-    // Sin pantalla de conciliación, la cuenta enseña la que quedó a medias.
-    case 'statement_open':
-      return entityPath(ws, 'reconciliation', ref.id) ?? hrefFor({ type: 'account', id: String(it.facts['accountId']) }, ws);
     case 'cash_uncounted':
       return `${hrefFor(ref, ws)}/contar`;
+    case 'account_unreconciled':
+      return `${hrefFor(ref, ws)}/conciliar`;
+    case 'statement_open':
     case 'schedule_due':
     case 'schedule_held':
-    case 'account_unreconciled':
     case 'card_due':
     case 'debt_due':
     case 'invoice_overdue':

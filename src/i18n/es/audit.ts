@@ -220,6 +220,7 @@ export default {
   'audit.cash.sold': 'Se contó «{name}» y se anotó la venta del día, n.º {seq}',
   'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
   'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
+  'audit.statement.takeBack': '{count, plural, one {Se deshizo # movimiento anotado desde el estado de cuenta de «{name}»} other {Se deshicieron # movimientos anotados desde el estado de cuenta de «{name}»}}',
   'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',
   'audit.statement.ignore': '{count, plural, one {Se dejó fuera # línea del banco} other {Se dejaron fuera # líneas del banco}} en «{name}»: {reason}',
   'audit.statement.done': 'Se concilió «{name}» hasta el {through}',

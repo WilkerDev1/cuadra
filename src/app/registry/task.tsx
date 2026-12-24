@@ -1,4 +1,4 @@
-// Tarea a pantalla completa (Traer, Conciliar, Contar, Cerrar): una ruta con `presentation: 'task'`. El marco pone la
+// Tarea a pantalla completa (Traer, Contar, Cerrar): una ruta con `presentation: 'task'`. El marco pone la
 // pantalla, el título, ‹ y ×; aquí van los pasos. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y
 // Atrás vuelve al anterior.
 //

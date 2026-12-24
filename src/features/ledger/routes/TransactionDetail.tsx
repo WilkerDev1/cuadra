@@ -12,6 +12,7 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useReopenStatement } from '../../../app/data/useReopenStatement';
 import { ChangeHistory, useChangeContext } from '../../../app/record/ChangeHistory';
 import { Receipts, useAttach, useFileDrop } from '../../../app/record/Receipts';
 import { useRelations } from '../../../app/record/relations';
@@ -69,6 +70,7 @@ function Movement({ tx }: { tx: Transaction }) {
   const { over, drop } = useFileDrop(add, !voided);
   const noticeText = useNoticeText();
   const taxesOn = useModule('taxes');
+  const reopening = useReopenStatement(ws, tx.statement?.done === true ? tx.statement.id : null, [tx.accountId, tx.counterpart?.accountId]);
 
   const run: Record<DetailVerb, () => void> = {
     edit: () => go(`/e/${ws}/nuevo?editar=${tx.id}`),
@@ -120,6 +122,14 @@ function Movement({ tx }: { tx: Transaction }) {
                     </Link>
                   </>
                 )}
+                {n.code === 'movement_reconciled' && reopening.block === null ? (
+                  <>
+                    {' · '}
+                    <button type="button" className="lg-lock__do" onClick={() => void reopening.reopen()}>
+                      {t('reconciliation.reopen')}
+                    </button>
+                  </>
+                ) : null}
               </span>
             </p>
           );
