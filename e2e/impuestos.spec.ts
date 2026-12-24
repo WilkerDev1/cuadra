@@ -29,12 +29,13 @@ async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entra
   await go(page, `/e/${ws}/nuevo?tipo=${m.kind}&monto=${m.amount}`);
   const form = entrySheet(page, mobile, 'Nuevo movimiento');
   await concept(form).fill(m.concept);
-  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   if (m.category !== undefined) {
     // Las de siempre son botones; las demás salen de «Todas».
     await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
     await choose(form.getByRole('combobox', { name: 'Categoría' }), m.category);
   }
+  // En el teléfono «Más datos» ocupa el sitio de las categorías: se abre con la categoría ya puesta.
+  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   if (m.contact !== undefined) {
     const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
     await person.fill(m.contact);
