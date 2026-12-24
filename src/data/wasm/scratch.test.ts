@@ -4,6 +4,8 @@ import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openScratchDatabase } from '../index';
 import { LATEST_SCHEMA_VERSION } from '../migrations';
+import { createCuadra } from '../../core';
+import { FixedClock } from '../../core/dates';
 import type { SqlDriver } from '../../core/ports';
 
 let sqlite: Promise<Sqlite3Static> | null = null;
@@ -132,4 +134,36 @@ describe('openScratchDatabase', () => {
     await db.exec('ALTER TABLE workspaces ADD COLUMN nueva TEXT');
     expect(Object.keys((await db.get(sql))!)).toContain('nueva');
   });
+});
+
+// Más de 500 movimientos en una acción se sellan leyendo fila a fila, y verificar lee por JSON: tienen que ver lo mismo.
+it('un texto pegado con la marca U+FEFF se verifica limpio y un respaldo no se la quita', async () => {
+  const { driver, schemaVersion } = await openScratchDatabase();
+  open.push(driver);
+  const cuadra = createCuadra({ driver, clock: new FixedClock(T), locale: 'es-DO', schemaVersion });
+  const ws = (await cuadra.workspaces.create({ name: 'W', currency: { code: 'DOP', minorDigits: 2 } })).value;
+  const account = (await cuadra.accounts.create({ workspaceId: ws.id, name: 'Caja', type: 'cash' })).value;
+  const field = (await cuadra.fields.create({ workspaceId: ws.id, key: 'ref', label: 'Ref', type: 'text' })).value;
+  const marked = '\uFEFFA-001';
+  await cuadra.transactions.createMany({
+    workspaceId: ws.id,
+    batch: { source: 'template', accountId: account.id, label: 'muchos' },
+    drafts: Array.from({ length: 501 }, (_, i) => ({
+      accountId: account.id,
+      kind: 'expense' as const,
+      amountMinor: 100,
+      date: '2026-06-10',
+      description: `gasto ${i}`,
+      values: { [field.id]: { type: 'text' as const, value: i === 0 ? marked : 'A-002' } },
+    })),
+    audit: { action: 'batch_create', message: 'audit.batch.capture', params: {} },
+  });
+  const stored = "SELECT hex(value_text) AS h FROM transaction_field_values WHERE value_text <> 'A-002'";
+  expect(await driver.all(stored)).toEqual([{ h: 'EFBBBF412D303031' }]);
+  expect((await cuadra.integrity.verify(ws.id)).problems).toEqual([]);
+
+  const { blob } = await cuadra.backup.export({ scope: 'all' });
+  await cuadra.backup.restoreAll(blob, { confirm: true });
+  expect(await driver.all(stored)).toEqual([{ h: 'EFBBBF412D303031' }]);
+  expect((await cuadra.integrity.verify(ws.id)).problems).toEqual([]);
 });

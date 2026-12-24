@@ -183,6 +183,14 @@ describe('lo mismo que la API oficial', () => {
     expect(db.selectValue('SELECT COUNT(*) FROM t')).toBe(0);
   });
 
+  // Aquí sí se aparta de la oficial, que se traga la marca al leer: lo guardado la tiene.
+  it.each(['corto', 'largo'])('la marca U+FEFF del principio se lee como está guardada (texto %s)', (size) => {
+    const db = openDb();
+    const r = runnerFor(db);
+    const text = `\uFEFF${size === 'corto' ? 'abc' : LONG_ASCII}`;
+    expect(prepare(db, 'SELECT ? AS s', (stmt) => r.get(stmt, [text]))).toEqual({ s: text });
+  });
+
   it('un entero que no cabe en un número de JavaScript no se redondea: falla', () => {
     const db = openDb();
     const r = runnerFor(db);

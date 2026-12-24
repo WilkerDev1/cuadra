@@ -25,7 +25,12 @@ const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+/**
+ * Se lee lo que está guardado, también la marca U+FEFF del principio (`ignoreBOM`: no tragársela). Quien lee por JSON
+ * (verificar, las huellas de cada guardado) la conserva, y el SQLite nativo también: con dos lecturas distintas, el
+ * sello de un campo de texto pegado con esa marca no cuadraba y un respaldo la perdía.
+ */
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 interface RawWasmExports {
   sqlite3_bind_null(pStmt: number, idx: number): number;
