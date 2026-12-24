@@ -93,6 +93,41 @@ describe('la base de lo retenido en el IT-1 es la de lo que se retuvo ese mes', 
   });
 });
 
+describe('un comprobante de varias cosas es una sola compra', () => {
+  it('vuelve entero al 606 del mes en que se le retiene, también lo que es de otros meses', async () => {
+    const k = await fiscalKit();
+    const who = await k.contact('Servicios Inventados', '999000039');
+    const c = k.cuadra;
+    const { value } = await c.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 1_180_000, date: '2026-04-05', categoryOptionId: k.cat['contador']!, voucher: ncf('B01', 1), taxes: [{ taxId: k.tax['itbis_18']! }] });
+    const cash = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-04-06', category: 'contador' });
+    await c.vouchers.link((await voucherOf(k, { debtEntryId: value.entry.id })).id, { transactionId: cash });
+    await c.debts.addPayment(value.debt.id, { accountId: k.acc['banco']!, amountMinor: 1_126_000, date: '2026-06-10', taxes: [{ taxId: k.tax['itbis_18']! }, { taxId: k.tax['ret_itbis_30']! }] });
+    for (const [m, held] of [['2026-04', ''], ['2026-06', '540.00']] as const) expect((await file(k, m)).lines.map((l) => l.columns.slice(9, 12))).toEqual([['15000.00', '2700.00', held]]);
+  });
+
+  it('el ITBIS que trae el abono no es otra compra', async () => {
+    const k = await fiscalKit();
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const c = k.cuadra;
+    const { value } = await c.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 1_180_000, date: '2026-06-05', categoryOptionId: k.cat['mercancia']!, voucher: ncf('B01', 1) });
+    const paid = await c.debts.addPayment(value.debt.id, { accountId: k.acc['banco']!, amountMinor: 1_180_000, date: '2026-06-08', taxes: [{ taxId: k.tax['itbis_18']!, baseMinor: 1_000_000, amountMinor: 180_000 }] });
+    await c.vouchers.link((await voucherOf(k, { debtEntryId: value.entry.id })).id, { transactionId: paid.value.entry.transactionId! });
+    expect((await file(k, '2026-06')).lines.map((l) => l.columns.slice(9, 11))).toEqual([['10000.00', '1800.00']]);
+    expect((await c.fiscal.documents(k.ws, '2026-06')).map((d) => [d.totalMinor, d.vatMinor])).toEqual([[1_180_000, 180_000]]);
+  });
+});
+
+describe('una retención escrita a mano por menos que su porcentaje', () => {
+  it('declara la base que da lo retenido, y la casilla 60 es lo que se retuvo', async () => {
+    const k = await fiscalKit();
+    const id = await k.buy(1_000_000, { who: await k.contact('Servicios Inventados', '999000039'), voucher: ncf('B01', 1), category: 'contador' });
+    // La mitad del 30 %: la línea dice que fue sobre todo el ITBIS.
+    await k.cuadra.transactions.update(id, { amountMinor: 1_153_000, taxes: [{ taxId: k.tax['itbis_18']!, baseMinor: 1_000_000, amountMinor: 180_000 }, { taxId: k.tax['ret_itbis_30']!, baseMinor: 180_000, amountMinor: 27_000 }] });
+    expect(await boxes(k, '2026-06', '43', '60')).toEqual([500_000, 27_000]);
+    expect(await checks(k, '2026-06')).toEqual([]);
+  });
+});
+
 describe('un pago al exterior por partes', () => {
   it('la renta de cada 609 es la base de lo retenido ese mes, y el Excel dice lo mismo que el 606', async () => {
     const k = await fiscalKit({ today: '2026-09-20' });
