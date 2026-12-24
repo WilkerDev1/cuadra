@@ -49,6 +49,8 @@ interface Space {
   sans: Id[];
   counts: Id[];
   statements: Id[];
+  /** Una línea del banco de cada conciliación. */
+  bankLines: Array<{ id: Id; statementId: Id }>;
   closings: Id[];
   batches: Id[];
   adjustments: Id[];
@@ -99,6 +101,7 @@ async function space(ws: Id): Promise<Space> {
     sans: await of('sans'),
     counts: await of('cash_counts'),
     statements: await of('statements'),
+    bankLines: await k.driver.all<{ id: Id; statementId: Id }>('SELECT MIN(l.id) AS id, l.statement_id AS statementId FROM statement_lines l JOIN statements s ON s.id = l.statement_id WHERE s.workspace_id = ? GROUP BY l.statement_id LIMIT 4', [ws]),
     closings: await of('period_closings'),
     batches: await of('batches'),
     adjustments: await of('journal_entries'),
@@ -231,6 +234,7 @@ function casesFor(): Cases {
       cashCount: each((w) => w.counts.map((id) => queryDefs.cashCount(w.id, id))),
       cashCounts: forAccount((w, id) => queryDefs.cashCounts(w.id, id)),
       statement: each((w) => w.statements.map((id) => queryDefs.statement(w.id, id))),
+      statementCandidates: each((w) => w.bankLines.flatMap((l) => ['', 'luz 12'].map((text) => queryDefs.statementCandidates(w.id, l.statementId, l.id, { text, limit: 40 })))),
       openStatement: forAccount((w, id) => queryDefs.openStatement(w.id, id)),
       statements: forAccount((w, id) => queryDefs.statements(w.id, id)),
       relations: each((w) => refs(w).map((ref) => queryDefs.relations(w.id, ref))),
