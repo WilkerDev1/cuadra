@@ -173,7 +173,7 @@ pub fn lines(program: Program, launch: &Launch) -> String {
 }
 
 /// Para pegar en una terminal, aunque la ruta lleve espacios.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/\\:._-=+@%".contains(c);
     if !text.is_empty() && text.chars().all(plain) {
         text.into()
@@ -241,7 +241,8 @@ fn read(path: &Path) -> io::Result<Option<String>> {
             Err(io::ErrorKind::InvalidData.into())
         }
         Ok(_) => std::fs::read_to_string(path).map(Some),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        // Un enlace a algo que no está no es «no existe»: escribir encima se llevaría el enlace.
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !path.is_symlink() => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -383,8 +384,14 @@ fn toml_set(text: &str, launch: Option<&Launch>) -> Option<String> {
     }
     let after = doc.to_string();
     let read: DocumentMut = after.parse().ok()?;
-    (others(&read)? == before && toml_entry(&after) == Ok(launch.map(|_| true)))
-        .then(|| format!("{bom}{after}"))
+    (others(&read)? == before && toml_entry(&after) == Ok(launch.map(|_| true))).then(|| {
+        // `toml_edit` escribe con \n: un archivo con los finales de Windows vuelve a salir con ellos.
+        if text.contains("\r\n") {
+            format!("{bom}{}", after.replace("\r\n", "\n").replace('\n', "\r\n"))
+        } else {
+            format!("{bom}{after}")
+        }
+    })
 }
 
 /// Los datos sin su forma, para comparar.

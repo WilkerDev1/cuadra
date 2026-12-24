@@ -2,7 +2,7 @@
 //! terminal, con su clave y una nota corta para los agentes que la usan.
 
 use crate::place;
-use crate::programs::write_like;
+use crate::programs::{quoted, write_like};
 use serde::Serialize;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,66 @@ const NAME: &str = if cfg!(windows) {
     "cuadra"
 };
 const SKILL: &str = include_str!("../SKILL.md");
+/// La línea con la que una nota se reconoce como puesta por Cuadra. Lleva la huella del resto: cambiada a mano, ya es de
+/// la persona.
+const MARK: &str = "<!-- nota de Cuadra ";
+
+/// FNV-1a: basta para saber si alguien cambió el texto, y aquí no hay nada que esconder.
+fn print_of(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+/// La nota, con la orden que de verdad quedó puesta.
+fn note(command: &str) -> String {
+    let body = SKILL
+        .replace("\r\n", "\n")
+        .replace("{cuadra}", &quoted(command));
+    // Detrás de la cabecera, que tiene que ser lo primero del archivo.
+    let at = body.find("\n---\n").map_or(0, |i| i + 5);
+    let (head, rest) = body.split_at(at);
+    format!("{head}{MARK}{:016x} -->\n{rest}", print_of(&body))
+}
+fn is_ours(text: &str) -> bool {
+    let Some((head, marked)) = text.split_once(MARK) else {
+        return false;
+    };
+    let Some((said, rest)) = marked.split_once(" -->\n") else {
+        return false;
+    };
+    u64::from_str_radix(said, 16).is_ok_and(|h| h == print_of(&format!("{head}{rest}")))
+}
+
+enum Note {
+    /// No hay nada: se puede poner.
+    Free,
+    /// La puso Cuadra y nadie la tocó: se pone al día y se quita.
+    Ours(String),
+    /// De la persona: ni se pisa ni se borra.
+    Theirs,
+}
+fn note_at(file: &Path) -> Note {
+    let linked = |p: &Path| {
+        p.symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+    };
+    // A través de un enlace no se escribe ni se borra: lo de detrás lo puso otro.
+    if linked(file) || file.parent().is_some_and(linked) {
+        return Note::Theirs;
+    }
+    match std::fs::read_to_string(file) {
+        Ok(text) if is_ours(&text) => Note::Ours(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Note::Free,
+        _ => Note::Theirs,
+    }
+}
+/// Al lado y cambiada de una vez: nunca queda media nota.
+fn write_note(file: &Path, text: &str) -> io::Result<()> {
+    std::fs::create_dir_all(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let fresh = file.with_extension(format!("{}.tmp", std::process::id()));
+    write_like(&fresh, text, None)?;
+    std::fs::rename(&fresh, file)
+}
 
 /// El que viaja al lado de la app.
 fn bundled() -> io::Result<PathBuf> {
@@ -93,6 +153,8 @@ pub struct Terminal {
     pub command: String,
     /// Lo que se escribirá al conectarla.
     pub files: Vec<PathBuf>,
+    /// Notas «cuadra» de la persona que ya están en su sitio: no se tocan.
+    pub kept: Vec<PathBuf>,
 }
 
 /// El primero que encontraría la terminal.
@@ -131,7 +193,17 @@ fn state(home: &Path, helper: &Path) -> (CommandState, String) {
         (None, Some(link)) if link.symlink_metadata().is_err() || same(&link, helper) => {
             (CommandState::Missing, "cuadra".into())
         }
+        // En Windows no hay dónde enlazarlo: no está ocupado, se llama con su ruta.
+        (None, None) => (CommandState::Missing, full),
         _ => (CommandState::Taken, full),
+    }
+}
+/// Con qué se llama de verdad ahora mismo. El enlace puede estar puesto y su carpeta no: entonces, la ruta entera.
+fn command_now(helper: &Path) -> String {
+    if on_path().is_some_and(|p| same(&p, helper)) {
+        "cuadra".into()
+    } else {
+        helper.to_string_lossy().into_owned()
     }
 }
 
@@ -139,14 +211,19 @@ pub fn terminal(home: &Path, data_dir: &Path, skill: bool) -> io::Result<Termina
     let helper = helper_path(data_dir)?;
     let (state, command) = state(home, &helper);
     let link = link_place(home).filter(|_| state == CommandState::Missing);
+    let notes = if skill { skill_files(home) } else { Vec::new() };
+    let (kept, notes): (Vec<_>, Vec<_>) = notes
+        .into_iter()
+        .partition(|file| matches!(note_at(file), Note::Theirs));
     let files = std::iter::once(place::terminal_key_file(data_dir))
         .chain(link)
-        .chain(skill.then(|| skill_files(home)).into_iter().flatten())
+        .chain(notes)
         .collect();
     Ok(Terminal {
         state,
         command,
         files,
+        kept,
     })
 }
 
@@ -167,22 +244,32 @@ pub fn connect_terminal(
             }
         }
     }
+    let command = command_now(&helper);
     if skill {
         for file in skill_files(home) {
-            std::fs::create_dir_all(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-            std::fs::write(file, SKILL)?;
+            if !matches!(note_at(&file), Note::Theirs) {
+                write_note(&file, &note(&command))?;
+            }
         }
     }
     let file = place::terminal_key_file(data_dir);
     std::fs::create_dir_all(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     write_like(&file, &format!("{key}\n"), None)?;
-    // El enlace puede estar puesto y su carpeta no: entonces se dice la ruta entera.
-    let command = if on_path().is_some_and(|p| same(&p, &helper)) {
-        "cuadra".into()
-    } else {
-        helper.to_string_lossy().into_owned()
-    };
     Ok(Terminal { command, ..plan })
+}
+
+/// Al arrancar con la terminal conectada, las notas de Cuadra dicen la orden de ahora: la app pudo cambiar de sitio.
+pub fn refresh_notes(home: &Path, data_dir: &Path) -> io::Result<()> {
+    if !place::terminal_key_file(data_dir).is_file() {
+        return Ok(());
+    }
+    let fresh = note(&command_now(&helper_path(data_dir)?));
+    for file in skill_files(home) {
+        if matches!(note_at(&file), Note::Ours(old) if old != fresh) {
+            write_note(&file, &fresh)?;
+        }
+    }
+    Ok(())
 }
 
 /// Quita la clave, el enlace que puso Cuadra y sus notas. Lo que no es suyo se queda.
@@ -193,7 +280,7 @@ pub fn disconnect_terminal(home: &Path, data_dir: &Path) -> io::Result<()> {
         }
     }
     for file in skill_files(home) {
-        if std::fs::read_to_string(&file).is_ok_and(|text| text == SKILL) {
+        if matches!(note_at(&file), Note::Ours(_)) {
             let _ = std::fs::remove_file(&file);
             let _ = file.parent().map(std::fs::remove_dir);
         }
@@ -259,6 +346,63 @@ mod tests {
             state(&home, &helper),
             (CommandState::Taken, helper.to_string_lossy().into_owned())
         );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// `connect_terminal` busca el ayudante al lado del ejecutable: aquí, el de las pruebas. Con una carpeta de agente.
+    fn with_agent(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let helper = std::env::current_exe().unwrap().with_file_name(NAME);
+        if !helper.is_file() {
+            std::fs::write(helper, "x").unwrap();
+        }
+        let home = place_for(name);
+        std::fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        let note = home.join(".claude/skills/cuadra/SKILL.md");
+        (home.clone(), home.join("datos"), note)
+    }
+    fn read(file: &Path) -> String {
+        std::fs::read_to_string(file).unwrap()
+    }
+
+    #[test]
+    fn a_note_of_yours_is_neither_replaced_nor_removed() {
+        let (home, data, note) = with_agent("nota-propia");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, "mi nota").unwrap();
+        connect_terminal(&home, &data, "cuadra_x", true).unwrap();
+        assert_eq!(read(&note), "mi nota");
+        disconnect_terminal(&home, &data).unwrap();
+        assert_eq!(read(&note), "mi nota");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_linked_note_is_left_alone() {
+        let (home, data, note) = with_agent("nota-enlazada");
+        std::fs::create_dir_all(home.join("mio")).unwrap();
+        std::fs::write(home.join("mio/SKILL.md"), "mío").unwrap();
+        std::os::unix::fs::symlink(home.join("mio"), note.parent().unwrap()).unwrap();
+        connect_terminal(&home, &data, "cuadra_x", true).unwrap();
+        assert_eq!(read(&note), "mío");
+        disconnect_terminal(&home, &data).unwrap();
+        assert!(note.parent().unwrap().is_symlink() && note.is_file());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_note_says_the_command_that_was_left_and_goes_with_it() {
+        let (home, data, note) = with_agent("nota-orden");
+        let plan = connect_terminal(&home, &data, "cuadra_x", true).unwrap();
+        let text = read(&note);
+        assert!(text.contains(&format!("{} estado", plan.command)), "{text}");
+        disconnect_terminal(&home, &data).unwrap();
+        assert!(!note.exists());
+        // Editada a mano, ya es de quien la escribió.
+        connect_terminal(&home, &data, "cuadra_x", true).unwrap();
+        std::fs::write(&note, format!("{}\nlo mío\n", read(&note))).unwrap();
+        connect_terminal(&home, &data, "cuadra_x", true).unwrap();
+        disconnect_terminal(&home, &data).unwrap();
+        assert!(read(&note).ends_with("lo mío\n"));
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -17,7 +17,20 @@ use std::process::ExitCode;
 
 /// El comando `cuadra`.
 pub fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Result<Vec<String>, _> = std::env::args_os()
+        .skip(1)
+        .map(std::ffi::OsString::into_string)
+        .collect();
+    let args = match args {
+        Ok(args) => args,
+        Err(bad) => {
+            eprintln!(
+                "Un argumento no es texto que se entienda: «{}».",
+                bad.to_string_lossy()
+            );
+            return ExitCode::from(proto::MISSPELT);
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

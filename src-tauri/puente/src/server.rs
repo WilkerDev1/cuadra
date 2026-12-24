@@ -6,11 +6,17 @@ use crate::proto::{refusal_line, FAILED, MAX_REQUEST};
 use std::future::Future;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::Semaphore;
 
 /// Quien se conecta manda su pregunta enseguida.
 const TO_ASK: Duration = Duration::from_secs(5);
+/// Quien no recoge su respuesta se suelta: no se queda con un turno. En las pruebas, sin esperar tanto.
+const TO_TAKE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 10_000 });
+/// Cuántas preguntas a la vez. Las demás esperan su turno en la cola del sistema.
+const AT_ONCE: usize = 32;
 
 /// Contesta una conexión: lee una línea, la pasa entera a `handler` y devuelve la suya.
 async fn attend<F: Future<Output = String>>(
@@ -29,9 +35,14 @@ async fn attend<F: Future<Output = String>>(
         Ok(line) if line.ends_with('\n') => handler(line).await,
         _ => refusal_line(FAILED, "fallo", "Cuadra no entendió lo que le llegó."),
     };
-    stream.write_all(answer.as_bytes()).await?;
-    stream.write_all(b"\n").await?;
-    stream.flush().await
+    let give = async {
+        stream.write_all(answer.as_bytes()).await?;
+        stream.write_all(b"\n").await?;
+        stream.flush().await
+    };
+    tokio::time::timeout(TO_TAKE, give)
+        .await
+        .map_err(|_| io::ErrorKind::TimedOut)?
 }
 
 #[cfg(unix)]
@@ -82,12 +93,14 @@ mod unix {
         where
             F: Future<Output = String> + Send + 'static,
         {
-            loop {
+            let turns = Arc::new(Semaphore::new(AT_ONCE));
+            while let Ok(turn) = turns.clone().acquire_owned().await {
                 match self.0.accept().await {
                     Ok((stream, _)) if same_user(&stream) => {
                         let handler = handler.clone();
                         tokio::spawn(async move {
                             let _ = attend(stream, handler).await;
+                            drop(turn);
                         });
                     }
                     Ok(_) => {}
@@ -164,7 +177,8 @@ mod windows {
             F: Future<Output = String> + Send + 'static,
         {
             let mut waiting = Some(self.first);
-            loop {
+            let turns = Arc::new(Semaphore::new(AT_ONCE));
+            while let Ok(turn) = turns.clone().acquire_owned().await {
                 let Some(pipe) = waiting.take().or_else(|| open(&self.link, false).ok()) else {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     continue;
@@ -177,8 +191,87 @@ mod windows {
                 let handler = handler.clone();
                 tokio::spawn(async move {
                     let _ = attend(pipe, handler).await;
+                    drop(turn);
                 });
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    fn serving<F>(
+        name: &str,
+        handler: impl Fn(String) -> F + Clone + Send + Sync + 'static,
+    ) -> (tokio::runtime::Runtime, String)
+    where
+        F: Future<Output = String> + Send + 'static,
+    {
+        let dir = std::env::temp_dir().join(format!("cs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let listener = {
+            let _inside = runtime.enter();
+            Listener::bind(&dir, "prueba").unwrap()
+        };
+        runtime.spawn(listener.serve(handler));
+        (runtime, place::link_in(&dir, "prueba"))
+    }
+
+    #[test]
+    fn only_a_few_are_answered_at_once() {
+        let now = Arc::new(AtomicUsize::new(0));
+        let top = Arc::new(AtomicUsize::new(0));
+        let (most, running) = (top.clone(), now.clone());
+        let (_runtime, link) = serving("tope", move |_| {
+            let (now, top) = (running.clone(), most.clone());
+            async move {
+                top.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                now.fetch_sub(1, Ordering::SeqCst);
+                "{}".into()
+            }
+        });
+        let clients: Vec<_> = (0..100)
+            .map(|_| {
+                let link = link.clone();
+                std::thread::spawn(move || {
+                    let mut stream = UnixStream::connect(link).unwrap();
+                    stream.write_all(b"x\n").unwrap();
+                    let mut answer = String::new();
+                    std::io::BufReader::new(stream)
+                        .read_line(&mut answer)
+                        .unwrap();
+                    assert_eq!(answer, "{}\n");
+                })
+            })
+            .collect();
+        for client in clients {
+            client.join().unwrap();
+        }
+        assert!(top.load(Ordering::SeqCst) <= 32, "{top:?} a la vez");
+    }
+
+    #[test]
+    fn one_who_never_reads_is_let_go() {
+        const BIG: usize = 4 * 1024 * 1024;
+        let (_runtime, link) = serving("sordo", |_| async { "a".repeat(BIG) });
+        let mut stream = UnixStream::connect(link).unwrap();
+        stream.write_all(b"x\n").unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        let mut got = Vec::new();
+        stream.read_to_end(&mut got).unwrap();
+        assert!(got.len() < BIG, "se quedó esperando: {}", got.len());
     }
 }

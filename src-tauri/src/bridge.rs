@@ -126,6 +126,11 @@ pub fn bridge_listen(
     if let Err(error) = install::ready(&dir) {
         eprintln!("cuadra: no se pudo poner al día el ayudante: {error}");
     }
+    let notes =
+        home(&app).and_then(|home| install::refresh_notes(&home, &dir).map_err(|e| e.to_string()));
+    if let Err(error) = notes {
+        eprintln!("cuadra: no se pudo poner al día la nota de la terminal: {error}");
+    }
     let listener = {
         let handle = tauri::async_runtime::handle();
         let _inside = handle.inner().enter();

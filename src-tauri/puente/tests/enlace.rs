@@ -395,3 +395,112 @@ fn ends_when_its_program_does() {
     }
     panic!("se quedó corriendo sin nadie");
 }
+
+#[test]
+fn an_argument_that_is_not_text_is_misspelt() {
+    use std::os::unix::ffi::OsStrExt;
+    let app = App::closed("bytes");
+    let out = app
+        .command()
+        .env(place::KEY_ENV, "la-clave")
+        .arg("ver")
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("no es texto"));
+}
+
+#[test]
+fn a_full_disk_is_not_a_success() {
+    let mut app = App::closed("lleno");
+    app.open(json!({ "code": 0, "text": "{\"a\":1}" }));
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let out = app
+        .command()
+        .env(place::KEY_ENV, "la-clave")
+        .args(["ver", "algo", "--json"])
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("No se pudo escribir"));
+}
+
+#[test]
+fn a_request_that_is_too_big_says_so_and_not_closed() {
+    let mut app = App::closed("grande");
+    app.open(json!({ "code": 0, "text": "{}" }));
+    let mut mcp = app.mcp();
+    mcp.hello();
+    let result = mcp.ask(
+        "tools/call",
+        json!({ "name": "algo", "arguments": { "x": "a".repeat(1_200_000) } }),
+    );
+    let said = result["content"][0]["text"].as_str().unwrap();
+    assert!(said.contains("demasiado grande"), "{said}");
+}
+
+#[test]
+fn a_refused_key_does_not_keep_saying_the_list_changed() {
+    let mut app = App::closed("rechazada");
+    app.open(json!({ "code": 5, "text": "{\"error\":\"sin_permiso\"}" }));
+    let mut mcp = app.mcp();
+    mcp.hello();
+    for _ in 0..3 {
+        mcp.ask("tools/list", json!({}));
+        mcp.ask("tools/call", json!({ "name": "una" }));
+    }
+    assert!(mcp.notices.is_empty(), "{:?}", mcp.notices);
+}
+
+#[test]
+fn every_command_has_help_that_fits_and_says_how_to_go_on() {
+    let mut app = App::closed("ayuda");
+    for about in [
+        None,
+        Some("estado"),
+        Some("ver"),
+        Some("abrir"),
+        Some("mcp"),
+        Some("ayuda"),
+        Some("buscar_movimientos"),
+    ] {
+        let args: Vec<&str> = std::iter::once("ayuda").chain(about).collect();
+        let out = app.terminal(&args);
+        assert_eq!(out.status.code(), Some(0), "{about:?}");
+        for line in text(&out.stdout).lines() {
+            assert!(line.chars().count() <= 80, "{about:?}: {line}");
+        }
+    }
+    app.open(json!({ "code": 0, "text": "{}" }));
+    for wrong in [
+        vec!["ver", "algo", "--periodo", "junio"],
+        vec!["ver", "algo", "{}"],
+    ] {
+        let out = app.terminal(&wrong);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(text(&out.stderr).contains("--datos"), "{wrong:?}");
+    }
+}
+
+#[test]
+fn in_words_it_has_accents_and_says_the_options_once() {
+    let mut app = App::closed("palabras");
+    app.open(json!({ "code": 0, "text": "{\"conexion\":\"⟦Casa⟧\",\"categorias\":[\"a\"],\"por_categoria\":{\"entro\":\"1\",\"salio\":\"2\",\"dias\":3}}" }));
+    let out = app.terminal(&["estado"]);
+    let said = text(&out.stdout);
+    // Por una tubería las marcas siguen: lo lee un programa.
+    assert!(said.contains("conexión: ⟦Casa⟧"), "{said}");
+    for word in ["categorías", "por categoría", "entró", "salió", "días"] {
+        assert!(said.contains(word), "{word}: {said}");
+    }
+    app.close();
+    let _ = std::fs::remove_file(place::link_in(&app.dir, "prueba"));
+    app.open(json!({ "code": 7, "text": "{\"mensaje\":\"No hay ninguna cuenta. Hay: a, b.\",\"opciones\":[\"a\",\"b\"]}" }));
+    let out = app.terminal(&["ver", "algo"]);
+    assert_eq!(text(&out.stderr).matches("Hay:").count(), 1);
+}

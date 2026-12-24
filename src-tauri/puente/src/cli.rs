@@ -4,7 +4,8 @@ use crate::catalog::{self, Offer};
 use crate::client;
 use crate::place;
 use crate::proto::{
-    refusal, Answer, Ask, Face, Request, DENIED, DONE, MAX_REQUEST, MISSING, MISSPELT, VERSION,
+    refusal, Answer, Ask, Face, Request, DENIED, DONE, FAILED, MAX_REQUEST, MISSING, MISSPELT,
+    VERSION,
 };
 use serde_json::{json, Value};
 use std::io::{IsTerminal, Read, Write};
@@ -12,17 +13,58 @@ use std::io::{IsTerminal, Read, Write};
 const HELP: &str = "\
 Cuadra, desde la terminal. Lee el libro que tienes abierto en la app.
 
-  cuadra estado                        si está abierta y qué libros ve esta conexión
-  cuadra ver                           qué se puede consultar
-  cuadra ver <herramienta>             consultar, con --datos '<json>' o --datos - (entrada estándar)
-  cuadra abrir <pantalla>              llevar la app a una pantalla, con --espacio <libro> si ve varios
-  cuadra ayuda [<herramienta>]         esto, o los datos que admite una herramienta
-  cuadra mcp                           el servidor MCP, para configurarlo en un programa de IA
+  cuadra estado                 si está abierta y qué libros ve esta conexión
+  cuadra ver                    qué se puede consultar
+  cuadra ver <herramienta>      consultar, con --datos '<json>'
+  cuadra abrir <pantalla>       llevar la app a una pantalla
+  cuadra ayuda [<comando>]      esto, o cómo se usa un comando o herramienta
+  cuadra mcp                    el servidor MCP, para un programa de IA
 
   --json    la respuesta tal cual, en JSON
 
-Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 Cuadra cerrada · 4 bloqueada o prestada
-             5 sin permiso · 7 no existe";
+Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 Cuadra cerrada
+             4 bloqueada o prestada · 5 sin permiso · 7 no existe";
+
+/// La ayuda de cada comando. La de una herramienta sale de su esquema (`about`).
+const COMMANDS: &[(&str, &str)] = &[
+    (
+        "estado",
+        "cuadra estado [--json]
+
+Si Cuadra está abierta, qué permiso tiene esta conexión y qué libros ve.",
+    ),
+    (
+        "ver",
+        "cuadra ver
+cuadra ver <herramienta> [--datos '<json>'] [--json]
+
+Sin herramienta, la lista de lo que se puede consultar; con ella, la respuesta.
+Los datos van en --datos, como un objeto JSON. Con --datos - se leen de la
+entrada estándar. cuadra ayuda <herramienta> dice cuáles admite.",
+    ),
+    (
+        "abrir",
+        "cuadra abrir <pantalla> [--espacio <libro>] [--json]
+
+Lleva la app a una pantalla, por su nombre: movimientos, cuentas, ajustes…
+Si la conexión ve varios libros, di en cuál con --espacio.",
+    ),
+    (
+        "mcp",
+        "cuadra mcp
+
+El servidor MCP, por la entrada y la salida estándar. No se escribe a mano: se
+pone en la configuración del programa de IA, con su clave en CUADRA_CLAVE.",
+    ),
+    (
+        "ayuda",
+        "cuadra ayuda [<comando o herramienta>]
+
+Sin nada, los comandos. Con un comando, cómo se usa; con una herramienta, los
+datos que admite.",
+    ),
+];
+const WHERE_DATA: &str = "Los datos van en --datos '{…}'.";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -77,7 +119,9 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
                 }) = Some(value);
             }
             _ if name.starts_with("--") => {
-                return Err(misspelt(format!("No existe la opción «{name}».")))
+                return Err(misspelt(format!(
+                    "No existe la opción «{name}». {WHERE_DATA}"
+                )))
             }
             _ => words.push(arg.clone()),
         }
@@ -87,7 +131,7 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
         (None, ..) => Command::Help(None),
         (Some("ayuda"), about, _) => Command::Help(about),
         (Some("ver"), Some(tool), true) => Command::Help(Some(tool)),
-        (Some("estado" | "ver" | "abrir"), _, true) => Command::Help(None),
+        (Some(about @ ("estado" | "ver" | "abrir")), _, true) => Command::Help(Some(about.into())),
         (Some("estado"), None, _) => Command::Status,
         (Some("ver"), None, _) => Command::List,
         (Some("ver"), Some(tool), _) => Command::See {
@@ -110,7 +154,12 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
         }
     };
     if let Some(extra) = words.next() {
-        return Err(misspelt(format!("Sobra «{extra}».")));
+        let hint = if matches!(command, Command::See { .. }) {
+            format!(" {WHERE_DATA}")
+        } else {
+            String::new()
+        };
+        return Err(misspelt(format!("Sobra «{extra}».{hint}")));
     }
     if data.is_some() {
         return Err(misspelt(
@@ -148,9 +197,12 @@ fn read_data(data: &str) -> Result<Value, String> {
     let text = if data == "-" {
         let mut text = String::new();
         std::io::stdin()
-            .take(MAX_REQUEST)
+            .take(MAX_REQUEST + 1)
             .read_to_string(&mut text)
             .map_err(|e| format!("No se pudo leer la entrada: {e}."))?;
+        if text.len() as u64 > MAX_REQUEST {
+            return Err("Lo que llega por la entrada es demasiado grande.".into());
+        }
         text
     } else {
         data.to_string()
@@ -162,37 +214,98 @@ fn read_data(data: &str) -> Result<Value, String> {
     }
 }
 
-/// Quien lee puede cerrar antes de tiempo (`| head`): no es un fallo.
-fn print(text: &str) {
-    let _ = writeln!(std::io::stdout(), "{}", text.trim_end());
+/// Quien lee puede cerrar antes de tiempo (`| head`): no es un fallo. Cualquier otra cosa que impida escribir, sí.
+fn print(text: &str) -> u8 {
+    let mut out = std::io::stdout();
+    match writeln!(out, "{}", text.trim_end()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "No se pudo escribir la respuesta: {error}."
+            );
+            FAILED
+        }
+        _ => DONE,
+    }
+}
+
+/// El ancho en el que se escribe para una persona.
+fn width() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|c| c.parse().ok())
+        .filter(|c| *c >= 40)
+        .unwrap_or(80)
+}
+/// Parte en líneas que quepan, sin cortar palabras. `first` va en la primera y `rest` en las siguientes.
+fn wrap(text: &str, first: &str, rest: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut line = String::from(first);
+    let mut empty = true;
+    for word in text.split_whitespace() {
+        if !empty && line.chars().count() + 1 + word.chars().count() > width {
+            out.push_str(&line);
+            out.push('\n');
+            line = rest.into();
+            empty = true;
+        }
+        if !empty {
+            line.push(' ');
+        }
+        line.push_str(word);
+        empty = false;
+    }
+    out + &line
+}
+/// Cada línea en su ancho; lo que sobra baja con su sangría y dos espacios más.
+fn fit(text: &str, width: usize) -> String {
+    text.lines()
+        .map(|line| {
+            let words = line.trim_start();
+            let indent = &line[..line.len() - words.len()];
+            wrap(words, indent, &format!("{indent}  "), width)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+/// En una terminal las marcas de lo que escribió alguien se leen como comillas y las líneas largas se parten. Por una
+/// tubería lee un programa: va tal cual, con sus marcas.
+fn shown(text: &str, person: bool) -> String {
+    if person {
+        fit(&text.replace('⟦', "«").replace('⟧', "»"), width())
+    } else {
+        text.to_string()
+    }
+}
+
+/// Por qué no, en una frase, con las opciones si la frase no las trae ya.
+fn why(value: &Value, raw: &str) -> String {
+    let mut said = value["mensaje"].as_str().unwrap_or(raw).to_string();
+    if let Some(options) = value["opciones"].as_array() {
+        let options: Vec<&str> = options.iter().filter_map(Value::as_str).collect();
+        let told = said.contains("Hay:") || options.iter().all(|o| said.contains(o));
+        if !told {
+            said.push_str(&format!("\nHay: {}.", options.join(", ")));
+        }
+    }
+    said
 }
 
 fn show(answer: &Answer, json: bool) -> u8 {
+    let written = |code: u8| if code == DONE { answer.code } else { code };
     if json {
-        print(&answer.text);
-        return answer.code;
+        return written(print(&answer.text));
     }
     let value: Value =
         serde_json::from_str(&answer.text).unwrap_or_else(|_| Value::String(answer.text.clone()));
     if answer.code == DONE {
-        print(&words(&value));
-    } else {
-        let mut said = value["mensaje"]
-            .as_str()
-            .unwrap_or(&answer.text)
-            .to_string();
-        if let Some(options) = value["opciones"].as_array() {
-            said.push_str(&format!(
-                "\nHay: {}.",
-                options
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-        let _ = writeln!(std::io::stderr(), "{said}");
+        return written(print(&shown(
+            &words(&value),
+            std::io::stdout().is_terminal(),
+        )));
     }
+    let said = shown(&why(&value, &answer.text), std::io::stderr().is_terminal());
+    let _ = writeln!(std::io::stderr(), "{said}");
     answer.code
 }
 
@@ -223,52 +336,40 @@ pub async fn run(args: &[String]) -> u8 {
         ask,
     };
     let ask = match line.command {
-        Command::Version => {
-            print(&format!("cuadra {}", env!("CARGO_PKG_VERSION")));
-            return DONE;
-        }
-        Command::Help(None) => {
-            print(HELP);
-            return DONE;
-        }
-        Command::Help(Some(tool)) => {
+        Command::Version => return print(&format!("cuadra {}", env!("CARGO_PKG_VERSION"))),
+        Command::Help(None) => return print(HELP),
+        Command::Help(Some(topic)) => {
+            if let Some((_, help)) = COMMANDS.iter().find(|(name, _)| *name == topic) {
+                return print(help);
+            }
             let (offers, _) = catalog::offers(request(Ask::Tools)).await;
-            return match offers.iter().find(|o| o.name == tool) {
-                Some(offer) if json => {
-                    print(&json!({ "nombre": offer.name, "titulo": offer.title, "descripcion": offer.description, "datos": offer.schema }).to_string());
-                    DONE
-                }
-                Some(offer) => {
-                    print(&about(offer));
-                    DONE
-                }
-                None => show(&unknown(&tool, &offers), json),
+            return match offers.iter().find(|o| o.name == topic) {
+                Some(offer) if json => print(&json!({ "nombre": offer.name, "titulo": offer.title, "descripcion": offer.description, "datos": offer.schema }).to_string()),
+                Some(offer) => print(&about(offer, width())),
+                None => show(&unknown(&topic, &offers), json),
             };
         }
         Command::List => {
             let (offers, _) = catalog::offers(request(Ask::Tools)).await;
             if json {
-                print(
+                return print(
                     &json!(offers
                         .iter()
                         .map(|o| json!({ "nombre": o.name, "titulo": o.title }))
                         .collect::<Vec<_>>())
                     .to_string(),
                 );
-            } else {
-                let wide = offers.iter().map(|o| o.name.len()).max().unwrap_or(0);
-                print(
-                    &offers
-                        .iter()
-                        .map(|o| format!("{:wide$}  {}", o.name, o.title))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                );
-                if std::io::stdout().is_terminal() {
-                    print("\ncuadra ayuda <herramienta> dice qué datos admite.");
-                }
             }
-            return DONE;
+            let wide = offers.iter().map(|o| o.name.len()).max().unwrap_or(0);
+            let mut list = offers
+                .iter()
+                .map(|o| format!("{:wide$}  {}", o.name, o.title))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if std::io::stdout().is_terminal() {
+                list.push_str("\n\ncuadra ayuda <herramienta> dice qué datos admite.");
+            }
+            return print(&list);
         }
         Command::Status => Ask::Status,
         Command::Open { screen, space } => Ask::Open { screen, space },
@@ -295,24 +396,26 @@ fn unknown(tool: &str, offers: &[Offer]) -> Answer {
 }
 
 /// La ayuda de una herramienta sale entera de su esquema.
-fn about(offer: &Offer) -> String {
-    let mut out = format!("{}\n\n{}\n", offer.title, offer.description);
+fn about(offer: &Offer, width: usize) -> String {
+    let mut out = format!(
+        "{}\n\n{}\n",
+        offer.title,
+        wrap(&offer.description, "", "", width)
+    );
     for (name, about, required) in offer.fields() {
         out.push_str(&format!(
             "\n  {name}{}",
             if required { " (hace falta)" } else { "" }
         ));
         if let Some(text) = about["description"].as_str() {
-            out.push_str(&format!("\n      {text}"));
+            out.push_str(&format!("\n{}", wrap(text, "      ", "      ", width)));
         }
         let choices = about["enum"]
             .as_array()
             .or_else(|| about["items"]["enum"].as_array());
         if let Some(choices) = choices {
-            out.push_str(&format!(
-                "\n      {}",
-                choices.iter().map(plain).collect::<Vec<_>>().join(" · ")
-            ));
+            let said = choices.iter().map(plain).collect::<Vec<_>>().join(" · ");
+            out.push_str(&format!("\n{}", wrap(&said, "      ", "      ", width)));
         }
     }
     out.push_str(&format!("\n\n  cuadra ver {} --datos '{{…}}'", offer.name));
@@ -326,6 +429,87 @@ fn plain(value: &Value) -> String {
         Value::Null => "—".into(),
         other => other.to_string(),
     }
+}
+
+/// Los nombres de los campos viajan sin tildes; dichos en palabras las llevan.
+const SPELT: &[(&str, &str)] = &[
+    ("ademas", "además"),
+    ("anulo", "anuló"),
+    ("cerraria", "cerraría"),
+    ("categoria", "categoría"),
+    ("categorias", "categorías"),
+    ("codigo", "código"),
+    ("como", "cómo"),
+    ("conciliacion", "conciliación"),
+    ("conexion", "conexión"),
+    ("credito", "crédito"),
+    ("cuantas", "cuántas"),
+    ("cuantos", "cuántos"),
+    ("declaracion", "declaración"),
+    ("descripcion", "descripción"),
+    ("despues", "después"),
+    ("dia", "día"),
+    ("dias", "días"),
+    ("direccion", "dirección"),
+    ("donde", "dónde"),
+    ("entrara", "entrará"),
+    ("entro", "entró"),
+    ("habria", "habría"),
+    ("limite", "límite"),
+    ("lineas", "líneas"),
+    ("mas", "más"),
+    ("modulo", "módulo"),
+    ("modulos", "módulos"),
+    ("numero", "número"),
+    ("numeros", "números"),
+    ("operacion", "operación"),
+    ("pais", "país"),
+    ("pague", "pagué"),
+    ("prestamos", "préstamos"),
+    ("proxima", "próxima"),
+    ("proximo", "próximo"),
+    ("razon", "razón"),
+    ("retencion", "retención"),
+    ("saldra", "saldrá"),
+    ("salio", "salió"),
+    ("segun", "según"),
+    ("telefono", "teléfono"),
+    ("titulo", "título"),
+    ("todavia", "todavía"),
+    ("ultima", "última"),
+    ("ultimas", "últimas"),
+    ("ultimo", "último"),
+    ("ultimos", "últimos"),
+];
+/// Los que solo llevan tilde preguntando, y eso se sabe por el nombre entero.
+const ASKED: &[(&str, &str)] = &[
+    ("cual", "cuál"),
+    ("cuando", "cuándo"),
+    ("por que se anulo", "por qué se anuló"),
+    ("que declarar", "qué declarar"),
+    ("que es", "qué es"),
+    ("que es diferencia", "qué es diferencia"),
+    ("que pasa", "qué pasa"),
+    ("que paso", "qué pasó"),
+    ("que se hizo", "qué se hizo"),
+    ("quien", "quién"),
+    ("ya paso", "ya pasó"),
+];
+fn label(key: &str) -> String {
+    let spaced = key.replace('_', " ");
+    if let Some((_, said)) = ASKED.iter().find(|(from, _)| *from == spaced) {
+        return (*said).into();
+    }
+    spaced
+        .split(' ')
+        .map(|word| {
+            SPELT
+                .iter()
+                .find(|(from, _)| *from == word)
+                .map_or(word, |(_, said)| said)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Una respuesta en líneas, sin saber de qué herramienta es: dice lo mismo que el JSON, con las mismas cifras.
@@ -342,7 +526,7 @@ fn write_words(value: &Value, depth: usize, out: &mut String) {
         return;
     };
     for (key, value) in object {
-        let label = key.replace('_', " ");
+        let label = label(key);
         // Una lista con su cuenta: `filas`, `mostradas` y `total`.
         let (items, count) = match value["filas"].as_array() {
             Some(rows) => (
@@ -392,7 +576,7 @@ fn write_row(item: &Value, depth: usize, out: &mut String) {
     out.push_str(&format!(
         "{pad}- {}\n",
         flat.iter()
-            .map(|(k, v)| format!("{}: {}", k.replace('_', " "), plain(v)))
+            .map(|(k, v)| format!("{}: {}", label(k), plain(v)))
             .collect::<Vec<_>>()
             .join(" · ")
     ));
@@ -480,6 +664,19 @@ mod tests {
         for wrong in ["[1]", "3", "{a:1}", "{\"a\":1} x"] {
             assert!(read_data(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_person_reads_quotes_and_short_lines_and_a_program_the_marks() {
+        let said = "libro: ⟦Casa⟧\n  - concepto: ⟦una compra larga con muchas palabras que no caben de ninguna forma en una línea⟧";
+        assert_eq!(shown(said, false), said);
+        let read = shown(said, true);
+        assert!(
+            read.starts_with("libro: «Casa»\n  - concepto: «una compra"),
+            "{read}"
+        );
+        assert!(read.lines().all(|l| l.chars().count() <= 80), "{read}");
+        assert!(read.lines().nth(2).unwrap().starts_with("    "), "{read}");
     }
 
     #[test]

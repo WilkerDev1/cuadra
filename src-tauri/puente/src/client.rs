@@ -1,7 +1,7 @@
 //! El lado del ayudante: una conexión por pregunta. Si Cuadra se cerró y se volvió a abrir, no hay nada que reconectar.
 
 use crate::place;
-use crate::proto::{closed, refusal, Answer, Request, FAILED, MAX_ANSWER};
+use crate::proto::{closed, refusal, Answer, Request, FAILED, MAX_ANSWER, MAX_REQUEST, MISSPELT};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -20,6 +20,14 @@ fn links() -> Vec<String> {
 }
 
 pub async fn ask(request: &Request) -> Answer {
+    // Se dice aquí: la app cerraría a media lectura y parecería que está cerrada.
+    if serde_json::to_vec(request).is_ok_and(|line| line.len() as u64 >= MAX_REQUEST) {
+        return refusal(
+            MISSPELT,
+            "datos_invalidos",
+            "Lo que pides es demasiado grande. Pídelo en partes más pequeñas.",
+        );
+    }
     for link in links() {
         if let Some(stream) = connect(&link).await {
             return match tokio::time::timeout(PATIENCE, talk(stream, request)).await {

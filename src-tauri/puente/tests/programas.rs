@@ -264,3 +264,37 @@ fn the_ones_that_keep_their_own_file_are_copied() {
     assert_eq!(names(&home.0.join(".claude")).len(), 0);
     assert!(!found.iter().find(|f| f.id == "t3code").unwrap().installed);
 }
+
+#[test]
+fn windows_line_endings_survive_in_toml() {
+    let home = Home::new("crlf");
+    for before in [
+        "model = \"x\"\r\n\r\n[mcp_servers.otro]\r\ncommand = \"y\"\r\n",
+        "# nota\r\nmodel = \"x\"\r\n",
+        "model = \"\"\"\r\ndos\r\nlíneas\r\n\"\"\"\r\n",
+    ] {
+        let file = home.file(CODEX, before);
+        connect(&home.0, Program::Chatgpt, &launch("k")).unwrap();
+        let with = read(&file);
+        assert_eq!(
+            with.matches('\n').count(),
+            with.matches("\r\n").count(),
+            "{with:?}"
+        );
+        disconnect(&home.0, Program::Chatgpt).unwrap();
+        assert_eq!(read(&file), before);
+    }
+}
+
+#[test]
+fn a_link_to_nothing_is_not_replaced() {
+    let home = Home::new("enlace-roto");
+    std::fs::create_dir_all(home.0.join(".config/Claude")).unwrap();
+    symlink(home.0.join("no-esta/claude.json"), home.0.join(CLAUDE)).unwrap();
+    assert_eq!(
+        connect(&home.0, Program::Claude, &launch("k")),
+        Err(Refusal::Unreadable)
+    );
+    assert!(home.0.join(CLAUDE).is_symlink());
+    assert_eq!(home.state(Program::Claude), State::Unreadable);
+}

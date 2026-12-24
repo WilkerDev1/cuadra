@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const VERSION: u32 = 1;
-/// Un pedido es corto; una respuesta trae como mucho 20 000 caracteres más la lista de herramientas.
-pub const MAX_REQUEST: u64 = 1024 * 1024;
+/// Un pedido es corto, y se lee antes de saber de quién es; una respuesta trae como mucho 20 000 caracteres más la lista
+/// de herramientas.
+pub const MAX_REQUEST: u64 = 64 * 1024;
 pub const MAX_ANSWER: u64 = 4 * 1024 * 1024;
 
 // Con qué termina el comando. La tabla entera está en gateway.ts (`EXIT`); aquí, los que pone el puente.
