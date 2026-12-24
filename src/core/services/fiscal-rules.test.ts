@@ -384,6 +384,19 @@ describe('el pago al exterior cuya fecha se cambió', () => {
   });
 });
 
+describe('un IT-1 presentado cuyo saldo de antes cambia', () => {
+  it('se dice aunque solo cambie el saldo a favor, y el mes anterior nunca se hubiera presentado', async () => {
+    const k = await fiscalKit({ today: '2026-08-10', profile: { since: '2026-06', openingCreditMinor: 0 } });
+    await k.buy(5_000_000, { who: await k.contact('Almacén Ficticio', '999000012'), date: '2026-06-10', voucher: ncf('B01', 1) });
+    await k.sell(1_000_000, { date: '2026-07-10' });
+    const it1 = async () => (await k.cuadra.fiscal.month(k.ws, '2026-07')).obligations.find((o) => o.key === 'it1')!;
+    await k.cuadra.fiscal.file(k.ws, { obligation: 'it1', period: '2026-07' });
+    expect(await it1()).toMatchObject({ state: 'filed', changes: [] });
+    await k.buy(100_000, { who: await k.contact('Otro Almacén', '999000013'), date: '2026-06-11', voucher: ncf('B01', 2) });
+    expect(await it1()).toMatchObject({ state: 'filed', changes: [{ figure: 'newCreditMinor', before: 720_000, after: 738_000 }] });
+  });
+});
+
 describe('anular algo de un papel unido', () => {
   // El mismo papel pagado en dos veces, cada mitad anotada con lo suyo antes de unirlas.
   const halves = async (o: { parts?: number } = {}) => {
