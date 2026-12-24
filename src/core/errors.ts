@@ -139,7 +139,7 @@ export const ERROR_CODES = [
   'question_closed',
   // Deshacer (undo.ts).
   'changed_later', // lo que se quiere deshacer cambió después: details.entityId, details.path, details.message
-  'not_undoable', // no tiene vuelta atrás: details.reason ('person' | 'undo' | 'missing' | 'differs'), details.message
+  'not_undoable', // no tiene vuelta atrás: details.reason ('person' | 'undo' | 'missing' | 'nothing' | 'differs'), details.message
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;
 
