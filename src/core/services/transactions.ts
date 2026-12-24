@@ -285,15 +285,16 @@ async function loadOneWithWorkspace(
   id: Id,
   withVolume = true,
 ): Promise<{ loaded: Loaded; ws: WorkspaceContext }> {
+  // `|| ''`: buildLoaded espera texto, y según la versión de SQLite el JSON de una subconsulta entra como texto o como lista.
   const row = await ex.get<WorkspaceContextRow & { rows: string }>(
     `WITH ws AS (SELECT workspace_id AS id FROM transactions WHERE id = :id)
      SELECT
        (SELECT json_group_array(json_object(
          't', ${jsonObjectSql('transactions', 'k')},
          'split_group', (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = k.id),
-         'taxes', ${taxesJsonSql('k.id')},
-         'mark', ${statementOfRowSql('k')},
-         'field_values', (SELECT json_group_array(${LOAD_VALUE_JSON}) FROM transaction_field_values v WHERE v.transaction_id = k.id)
+         'taxes', ${taxesJsonSql('k.id')} || '',
+         'mark', ${statementOfRowSql('k')} || '',
+         'field_values', (SELECT json_group_array(${LOAD_VALUE_JSON}) FROM transaction_field_values v WHERE v.transaction_id = k.id) || ''
        )) FROM (SELECT ${TX_COLUMNS} FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq) k) AS rows,
        ${workspaceContextColumnsSql('(SELECT id FROM ws)', withVolume)}`,
     { id },
