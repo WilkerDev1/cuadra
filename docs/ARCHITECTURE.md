@@ -2716,7 +2716,7 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 - El arranque aplica el `locale` guardado con `setLocale` antes del primer pintado.
 - Retirado el banco de pruebas `app/dev/shellPreview` y `PROVISIONAL_WORKSPACE_ID`: `/` es de `workspaces`; sin ninguna feature que lo reclame, `RootRedirect` va al último espacio o a `/bienvenida`.
 
-Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transferencia, `g` + letra para ir, `/` buscar, `?` ayuda. No actúan al escribir ni con un diálogo modal abierto. Las features no renderizan `<main>` (lo pone el shell) ni usan `position: fixed` dentro de sus páginas.
+Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transferencia, `g` + letra para ir, `/` buscar, `?` ayuda. No actúan al escribir ni con un diálogo modal abierto. Las features no renderizan `<main>` (lo pone el shell) ni usan `position: fixed` dentro de sus páginas.
 
 ### 5.3 Enrutado
 
@@ -2763,9 +2763,9 @@ Navegación (derivada del registro, sin listas fijas en el shell):
 
 - **Destinos:** ocho y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Cuentas, Personas, Análisis, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
 - **Móvil:** barra inferior de hasta cinco sitios (`useBottomBar`): caben todos o van cuatro y «Más» (`/e/:wsId/mas`). Los cuatro los dice la plantilla del espacio (`navBar` del archivo; por defecto `DEFAULT_NAV_BAR`), y el hueco de un destino sin pantallas lo toma el siguiente. «Más» lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
-- **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
+- **Desde 600 px:** riel con espacio, Anotar, Buscar y los destinos; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
-- **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
+- **Buscar (`shell/CommandPalette`):** el `<dialog>` está siempre montado; lo de dentro, solo abierto. Lo del libro lo trae `useSearch`; lo de la app (acciones, pantallas, ajustes, espacios, tema, bloquear) sale del registro en `palette.ts`. `searchView.ts` junta los dos y decide qué se ve y en qué orden, y `searchPlace.ts`, dónde se abre: del botón con `data-search` que esté a la vista. Los tres son puros. En el teléfono abrirlo deja en el historial una entrada idéntica (`searchBack.ts`) para que Atrás cierre sin que el router navegue.
 - **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `l` Libros, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
 
 **Volver.** Cada entrada del historial guarda qué pantalla queda debajo de la hoja y cuántos pasos se han dado dentro. ‹ y el Atrás del sistema vuelven un paso; × los deshace todos. Al volver, la lista recupera su dirección con el filtro, su desplazamiento y el foco en la fila de la que se salió. Sin historial (enlace directo), detrás va `behind` o la portada del destino.

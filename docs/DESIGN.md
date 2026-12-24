@@ -35,7 +35,7 @@ Cada fondo tiene su color de texto: `--c-X` lleva `--c-on-X`, y `--c-X-container
 | Aviso / error | `--c-warn-container`, `--c-error-container` | su `on-` |
 
 - `--c-in`, `--c-out`, `--c-transfer` y `--c-warn` son para texto, iconos y gráficas sobre página o tarjeta.
-- `--c-highlight` es **solo relleno**: nunca texto, nunca borde, nunca gráfica.
+- `--c-highlight` es **solo relleno**: nunca texto, nunca borde, nunca gráfica. En Buscar es el trazo bajo lo que coincide (`<mark>`), y ahí no hay otro lima.
 - Bordes: `--c-outline` en campos; `--c-outline-variant` en separadores dentro de una tabla. Nada más lleva borde.
 - `--tint-1…8` (y `-container`) distinguen espacios y opciones de lista. No significan nada más.
 - El tema sale de `light-dark()`: no escribas reglas para el oscuro.
@@ -204,6 +204,16 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 
 **Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Un monto o una fecha escritos al buscar salen cada uno en su ficha, que se quita sola; una fecha de fuera del periodo lo pone en «Todo», a la vista, y al quitarla vuelve. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
+**Buscar.** Llega a cualquier cosa del libro, y lo que sale se reconoce sin leerlo: cada resultado se pinta con las piezas de su pantalla.
+
+- **Nace de su botón**, con la lupa en el mismo punto. El alto no cambia mientras se escribe, y hasta que llega lo nuevo se queda lo anterior.
+- **Sin escribir:** «Lo último» y «Lo que más mueves». Libro nuevo: las maneras de anotar. Sin espacio abierto: los espacios.
+- **Al escribir:** primero lo que se llama justo así, luego tres de cada clase y «Ver los 352». Lo de la app va detrás, con icono sin tinta; lo que coincide solo por otra palabra dice por cuál.
+- **Desde 1024**, al lado de la lista va la ficha de lo marcado: arriba qué es; abajo, siempre en el mismo sitio, cuánto y qué se hace. Más estrecho, esa pieza la lleva solo lo que se llama justo así. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
+- **Lo marcado** (donde está Enter) lleva un tono neutro, no el verde de lo elegido. Solo hay algo marcado si hay teclado.
+- **En el teléfono** ocupa la pantalla y las fichas para quedarse con una clase van al pie, junto al pulgar. Salen solo si algo se queda sin enseñar. Atrás cierra.
+- **Nada encontrado** no es un callejón: lo mismo sin el trozo que sobra, anotarlo, y lo que más se mueve.
+
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
 
 **Marcar.** Con ratón, la casilla sale al pasar por encima, donde estaba el distintivo; con el dedo, al mantener pulsado; con teclado, `X`. Desde ahí tocar la fila marca. `SelectionBar` ocupa el sitio de «Anotar». Con todo lo cargado marcado y más en el filtro, ofrece el resto en una línea: `selection.target(filter)` da entonces el filtro y no una lista de ids. Esc o Atrás sueltan la selección antes de salir de la pantalla.
@@ -297,7 +307,7 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 - Desde 600: riel con icono y nombre, Ajustes al pie. Desde 1024 se abre y se cierra, y se recuerda.
 - **Insignia:** un número sobre el destino cuando algo espera ahí hoy (un fijo sin registrar, una cuenta en negativo). Lo que puede esperar sale en Inicio, sin número: uno que nunca baja a cero se deja de mirar. «Más» suma los suyos.
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
-- Buscar (`Ctrl K`, `/` o la lupa) llega a todo.
+- Buscar (`Ctrl K`, `/` o su botón) llega a todo. En el riel va bajo «Anotar», con forma de campo; en el teléfono es la lupa de arriba.
 
 **Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente.
 
