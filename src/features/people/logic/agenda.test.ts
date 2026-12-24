@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactSummary, NextInstallment } from '../../../core';
+import { DUE_WHEN, type ContactSummary, type DueWhen, type NextInstallment } from '../../../core';
 import { outlookOf, type OpenCharge } from '../../../core/people';
 import { t } from '../../../i18n';
 import { peopleRows, peopleSheet } from '../components/PeopleTable';
@@ -32,7 +32,7 @@ describe('la lista de Personas', () => {
     const view = peopleView(items, outlook, NONE);
     expect(shape(view)).toEqual([
       ['overdue', [['Beto', 'owe', 900], ['Ana', 'owed', 500]]],
-      ['undated', [['Nevera', 'owe', 2000]]],
+      ['later', [['Nevera', 'owe', 2000]]],
     ]);
     // Lo del otro lado se dice en su misma fila.
     expect(view.sections[0]!.rows[0]).toMatchObject({ otherMinor: 100 });
@@ -40,11 +40,11 @@ describe('la lista de Personas', () => {
   });
 
   it('con un lado o una parte, las filas suman justo la cifra tocada', () => {
-    const sum = (side: 'owed' | 'owe', when: 'overdue' | 'soon' | 'later' | 'undated' | null) => peopleView(items, outlook, { side, when }).sections.flatMap((s) => s.rows).reduce((n, r) => n + r.minor, 0);
+    const sum = (side: 'owed' | 'owe', when: DueWhen | null) => peopleView(items, outlook, { side, when }).sections.flatMap((s) => s.rows).reduce((n, r) => n + r.minor, 0);
     for (const side of ['owed', 'owe'] as const) {
       expect(sum(side, null)).toBe(outlook[side].totalMinor);
       expect(peopleView(items, outlook, { side, when: null }).clear).toEqual([]);
-      for (const when of ['overdue', 'soon', 'later', 'undated'] as const) expect(sum(side, when)).toBe(outlook[side].when[when]);
+      for (const when of DUE_WHEN) expect(sum(side, when)).toBe(outlook[side].when[when]);
     }
   });
 
@@ -56,13 +56,13 @@ describe('la lista de Personas', () => {
   it('al buscar, manda lo que encontró el núcleo; la deuda suelta, por su nombre', () => {
     // El núcleo encontró a Ana por su teléfono: su nombre no lleva lo escrito.
     expect(shape(peopleView([items[0]!], outlook, NONE, '809'))).toEqual([['overdue', [['Ana', 'owed', 500]]]]);
-    expect(shape(peopleView([], outlook, NONE, 'never'))).toEqual([['undated', [['Nevera', 'owe', 2000]]]]);
+    expect(shape(peopleView([], outlook, NONE, 'never'))).toEqual([['later', [['Nevera', 'owe', 2000]]]]);
     expect(peopleView([], outlook, NONE, 'zzz').sections).toEqual([]);
   });
 
-  it('dice la fecha o, si no tiene, su próxima cuota', () => {
+  it('dice la fecha o, a plazos, la cuota y las que van después', () => {
     expect(partText(outlook.owed.parts[0]!, TODAY, money, t)).toBe('Venció hace 3 días');
-    expect(partText(outlook.owe.parts.at(-1)!, TODAY, money, t)).toContain('RD$80');
+    expect(outlook.owe.parts.slice(-2).map((p) => partText(p, TODAY, money, t))).toEqual(['Cuota de RD$80 el 5 ene', 'Cuotas de RD$80 después del 5 ene']);
   });
 });
 

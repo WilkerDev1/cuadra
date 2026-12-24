@@ -1,14 +1,16 @@
 // ajustes/vistas: las guardadas en Movimientos, Resumen e Informes. Al tocar una se abre lo suyo; del asa se ordenan.
-import { Bookmark, Copy, ExternalLink, FileText, PieChart, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Bookmark, ChartColumnBig, Copy, ExternalLink, FileText, Filter, PieChart, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { describeFilter, type Account, type Currency, type Field, type Id, type SavedView, type TxFilter, type Warning } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useAccounts, useFields, useSetting, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
+import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { Start, type StartItem } from '../../../app/registry/start';
 import { AutoText, FoldRow, SettingGroup, SettingsPage, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Button, EmptyState, FieldGroup } from '../../../ui';
+import { Button, FEW, FieldGroup } from '../../../ui';
 import { Gate } from '../components/Load';
 import { labelKey } from '../lib/fieldRules';
 import '../settings.css';
@@ -29,20 +31,27 @@ export function Component() {
   const accounts = useAccounts({ includeArchived: true });
   const currency = useWorkspace().data?.currency;
   const [locale] = useSetting('locale');
-  const empty = [filters, summaries, reports].every((q) => q.data?.length === 0);
+  const ws = useWorkspaceId();
+  // Lo que aún no tiene ninguna, por si se quiere una: se guarda en su pantalla.
+  const places: Array<{ kind: Kind; views: unknown[] | undefined; item: StartItem }> = [
+    { kind: 'filter', views: filters.data, item: { id: 'filter', label: t('views.kind.filter'), icon: Filter, tint: 6, to: resolveTo('workspace', 'movimientos', ws) } },
+    { kind: 'summary', views: summaries.data, item: { id: 'summary', label: t('views.kind.summary'), icon: ChartColumnBig, tint: 3, to: resolveTo('workspace', 'resumen', ws) } },
+    { kind: 'report', views: reports.data, item: { id: 'report', label: t('views.kind.report'), icon: FileText, tint: 5, to: resolveTo('workspace', 'informes', ws) } },
+  ];
+  const total = places.reduce((sum, p) => sum + (p.views?.length ?? 0), 0);
+  const missing = places.filter((p) => p.views?.length === 0).map((p) => p.item);
   const ctx = { fields: fields.data ?? [], accounts: accounts.data ?? [], ...(currency === undefined ? {} : { currency }), ...(locale === undefined ? {} : { locale }) };
   return (
     <SettingsPage section="views">
       <Gate queries={[filters, summaries, reports, fields, accounts]}>
-        {empty ? (
-          <EmptyState message={t('views.empty')} />
-        ) : (
-          <>
-            <ViewsOf kind="filter" views={toRows(filters.data)} ctx={ctx} />
-            <ViewsOf kind="summary" views={toRows(summaries.data)} ctx={ctx} />
-            <ViewsOf kind="report" views={toRows(reports.data)} ctx={ctx} />
-          </>
-        )}
+        <ViewsOf kind="filter" views={toRows(filters.data)} ctx={ctx} />
+        <ViewsOf kind="summary" views={toRows(summaries.data)} ctx={ctx} />
+        <ViewsOf kind="report" views={toRows(reports.data)} ctx={ctx} />
+        {total === 0 ? (
+          <Start ask={t('views.start')} said={t('views.none')} items={missing} />
+        ) : total <= FEW && missing.length > 0 ? (
+          <Start ask={t('views.more')} items={missing} more />
+        ) : null}
       </Gate>
     </SettingsPage>
   );

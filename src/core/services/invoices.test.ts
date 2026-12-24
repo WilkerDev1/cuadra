@@ -5,7 +5,7 @@ import { computeLine, type InvoiceLineInput } from '../invoice-math';
 import { paperOf } from '../invoice-paper';
 import { insertSql, recordValues } from '../sql/rows';
 import type { Id, Tax } from '../types';
-import type { InvoiceContent, InvoiceDetail, InvoicePaymentInput } from './invoices';
+import type { InvoiceContent, InvoiceDetail, InvoiceFilter, InvoicePaymentInput } from './invoices';
 import { prng } from './ledger.fixture';
 import { seedAccount, seedField, seedWorkspace, type SeededField } from './movements.testkit';
 
@@ -497,6 +497,34 @@ describe('listas, antigüedad y papel', () => {
     expect(await list({ limit: 1, offset: 1 })).toEqual([luis.id]);
     expect(await I().list(ws, { limit: 1 })).toMatchObject({ count: 4, totals: { billedMinor: 24_600, pendingMinor: 12_800, overdueMinor: 1_000 } });
     expect((await I().list(ws, { states: ['overdue'] })).items[0]).toMatchObject({ daysLate: 9, contact: { name: 'Ana' }, description: 'Instalación eléctrica', lineCount: 1 });
+  });
+
+  it('lo que espera y lo cobrado: cada cifra es la de la lista que abre, y los días salen de cuándo se dio y se cobró', async () => {
+    await issued({ issueDate: '2026-04-01', dueDate: '2026-05-01', lines: [item(1_000)] });
+    const half = await issued({ issueDate: '2026-06-05', dueDate: '2026-07-05', lines: [item(4_000)] });
+    await I().collect(half.id, { accountId: caja, amountMinor: 1_500 });
+    for (const [issueDate, date] of [['2026-01-10', '2026-01-20'], ['2026-02-01', '2026-03-03']] as const) {
+      const { id } = await issued({ issueDate, contactId: who.options['Luis']!, lines: [item(700)] });
+      // En dos veces: cuenta el día en que se terminó.
+      await I().collect(id, { accountId: caja, amountMinor: 100, date: issueDate });
+      await I().collect(id, { accountId: caja, date });
+    }
+    const noted = await issued({ issueDate: '2026-05-01', lines: [item(300)] });
+    await I().issue((await I().creditNote(noted.id)).value.id);
+    // De hace más de un año: ni se cuenta ni sale.
+    await issued({ issueDate: '2025-05-01', lines: [item(9_000)] }, { accountId: caja, date: '2025-05-02' });
+
+    const o = await I().outlook(ws);
+    expect(o).toMatchObject({ pendingMinor: 3_500, overdueMinor: 1_000, onTimeMinor: 2_500, paid: { since: '2025-07-01', count: 3, totalMinor: 1_700, days: [10, 30], typicalDays: 10 } });
+    expect(o.waiting.map((w) => [w.days, w.overdue, w.pendingMinor])).toEqual([[75, true, 1_000], [10, false, 2_500]]);
+    const list = async (filter: InvoiceFilter) => (await I().list(ws, { kinds: ['invoice'], ...filter })).totals;
+    expect((await list({ states: ['overdue'] })).pendingMinor).toBe(o.overdueMinor);
+    expect((await list({ states: ['open', 'partial'] })).pendingMinor).toBe(o.onTimeMinor);
+    expect((await list({ states: ['paid'], from: o.paid.since })).billedMinor).toBe(o.paid.totalMinor);
+    expect(await I().outlook(ws, { contactId: who.options['Luis']! })).toMatchObject({ pendingMinor: 0, waiting: [], paid: { count: 2, typicalDays: 10 } });
+    // En una sola no hay costumbre.
+    expect((await I().outlook(ws, { contactId: ana() })).paid.typicalDays).toBeNull();
+    expect((await I().get(noted.id)).paidDate).toBeNull();
   });
 
   it('la antigüedad suma lo mismo que «Te deben», con los fiados dentro', async () => {

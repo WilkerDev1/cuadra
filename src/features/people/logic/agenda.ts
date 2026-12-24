@@ -73,13 +73,13 @@ export function peopleView(items: readonly ContactSummary[], outlook: PeopleOutl
   };
 }
 
-/** Cuándo toca: su fecha o, si no tiene, la próxima cuota. */
+/** Cuándo toca: su fecha; a plazos, la cuota y su día; y de las cuotas de más adelante, tras cuál van. */
 export function partText(p: DuePart, today: IsoDate, money: (minor: Minor) => string, t: TFunction): string | null {
-  if (p.dueDate !== null) return dueText(p.dueDate, today, t);
-  return p.installment === null ? null : t('contacts.quota', { amount: money(p.installment.amountMinor), date: formatShortDate(p.installment.date, today) });
+  if (p.installment === null) return dueText(p.dueDate, today, t);
+  return t(p.when === 'quotas' ? 'contacts.quota.after' : 'contacts.quota', { amount: money(p.installment.amountMinor), date: formatShortDate(p.installment.date, today) });
 }
 
-const TONE: Record<DueWhen, SumTone> = { overdue: 'late', soon: 'now', later: 'next', undated: 'open' };
+const TONE: Record<DueWhen, SumTone> = { overdue: 'late', soon: 'now', later: 'next', quotas: 'plan', undated: 'open' };
 /** Un trozo más fino que esto no se distingue: una raya por cada quien es un código de barras. */
 const SLICE = 30;
 
@@ -104,7 +104,7 @@ export interface AgendaItem {
   part: DuePart;
   side: DebtSide;
   date: IsoDate;
-  /** Lo que toca ese día: la cuota, si es a plazos. */
+  /** Lo que toca desde ese día en su tramo: la cuota, si es a plazos. */
   minor: Minor;
   when: DueWhen;
 }
@@ -113,8 +113,8 @@ export function agendaOf(outlook: PeopleOutlook): AgendaItem[] {
   return (['owed', 'owe'] as const)
     .flatMap((side) =>
       outlook[side].parts.flatMap((part): AgendaItem[] => {
-        const date = part.dueDate ?? part.installment?.date;
-        return date === undefined ? [] : [{ part, side, date, minor: part.dueDate === null ? part.installment!.amountMinor : part.amountMinor, when: dueWhen(date, outlook.date) }];
+        const { dueDate } = part;
+        return dueDate === null ? [] : [{ part, side, date: dueDate, minor: part.amountMinor, when: dueWhen(dueDate, outlook.date) }];
       }),
     )
     .sort((a, b) => a.date.localeCompare(b.date) || b.minor - a.minor);

@@ -102,6 +102,8 @@
 .ui-leaf__what { display: grid; align-content: center; padding-block: var(--s-1); padding-inline-end: var(--s-3); min-inline-size: 0; overflow-wrap: anywhere; hyphens: auto; }
 .ui-leaf__what small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .ui-leaf__sum { display: grid; align-items: center; justify-items: end; padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--leaf-rule); }
+/* El hueco encoge con su columna antes que salirse */
+.ui-leaf__sum:has(.ui-hole) { grid-template-columns: minmax(0, auto); }
 .ui-leaf--marks .ui-leaf__what::before { content: ""; inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 1px solid var(--leaf-rule); }
 @container leafrows (width < 12rem) { .ui-leaf__row { grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); } }
 /* Con la letra al doble no hay sitio para dos columnas: la cifra va debajo de lo suyo */
@@ -163,6 +165,9 @@ button.ui-hole:active { border-radius: var(--shape-xl); }
 /* Su papel, sobre su color */
 .ui-piece__page { --room: calc(100cqi - 4 * var(--s-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0 var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: color-mix(in srgb, var(--card) 72%, transparent); }
 .ui-piece__draw { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+/* La hoja va rayada hasta abajo: con una sola línea escrita no queda un hueco */
+.ui-piece__draw > .ui-piece__page:has(> .ui-leaf:only-child) { grid-template-rows: auto minmax(0, 1fr); }
+.ui-piece__draw > .ui-piece__page:has(> .ui-leaf:only-child)::after { content: ""; background: repeating-linear-gradient(transparent 0 calc(3rem - 1px), color-mix(in srgb, currentColor 26%, transparent) 0 3rem); }
 @container piece (width < 18rem) {
   .ui-piece { padding: var(--s-3); }
   .ui-piece__head { flex-direction: column; align-items: stretch; }
@@ -183,6 +188,6 @@ button.ui-hole:active { border-radius: var(--shape-xl); }
   .ui-piece--drawn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-8); align-items: stretch; }
   .ui-piece--drawn .ui-piece__main { gap: var(--s-6); }
   /* Una sola mide lo que medía la pantalla en blanco: se escribe en el mismo sitio */
-  .ui-pieces__cell:only-child > .ui-piece--drawn { min-block-size: min(100dvh - 15rem, 22rem); }
+  .ui-pieces__cell:only-child > .ui-piece--drawn { min-block-size: min(100dvh - 11rem, 34rem); }
 }
 @container page (width >= 64rem) { .ui-pieces { gap: var(--s-3); } }

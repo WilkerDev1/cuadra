@@ -7,13 +7,13 @@ import type { DebtSide, Id, IsoDate, Minor } from './types';
 
 // ── Cuándo y de quién ────────────────────────────────────────────────────────────────
 
-/** Vencido, en los próximos días, más adelante y sin fecha. */
-export const DUE_WHEN = ['overdue', 'soon', 'later', 'undated'] as const;
+/** Vencido, en los próximos días, más adelante, las cuotas que siguen a la próxima y lo que no tiene fecha ninguna. */
+export const DUE_WHEN = ['overdue', 'soon', 'later', 'quotas', 'undated'] as const;
 export type DueWhen = (typeof DUE_WHEN)[number];
 /** «Esta semana»: hoy y los siete días que siguen. */
 export const SOON_DAYS = 7;
 
-export function dueWhen(dueDate: IsoDate | null, today: IsoDate): DueWhen {
+export function dueWhen(dueDate: IsoDate | null, today: IsoDate): Exclude<DueWhen, 'quotas'> {
   if (dueDate === null) return 'undated';
   if (dueDate < today) return 'overdue';
   return dueDate <= addDays(today, SOON_DAYS) ? 'soon' : 'later';
@@ -44,8 +44,9 @@ export interface DuePart {
   name: string;
   when: DueWhen;
   amountMinor: Minor;
-  /** Lo que vence antes. */
+  /** Lo que vence antes; de lo que va a plazos, el día de la próxima cuota. En `quotas`, ninguno. */
   dueDate: IsoDate | null;
+  /** La cuota que toca ese día. En `quotas`, la que va antes que ellas. */
   installment: NextInstallment | null;
 }
 /** Todo lo de una persona de un lado, junto. */
@@ -70,31 +71,44 @@ export interface PeopleOutlook {
   owe: SideOutlook;
 }
 
-const blankSide = (): SideOutlook => ({ totalMinor: 0, when: { overdue: 0, soon: 0, later: 0, undated: 0 }, parts: [], people: [], most: null });
+const blankSide = (): SideOutlook => ({ totalMinor: 0, when: { overdue: 0, soon: 0, later: 0, quotas: 0, undated: 0 }, parts: [], people: [], most: null });
 
+/**
+ * Lo que no tiene fecha pero va a plazos se parte en dos: la próxima cuota, en el tramo de su día, y el resto, en `quotas`.
+ * Una fecha propia manda sobre el plan.
+ */
 export function outlookOf(charges: readonly OpenCharge[], installments: readonly NextInstallment[], today: IsoDate): PeopleOutlook {
   const out: PeopleOutlook = { date: today, owed: blankSide(), owe: blankSide() };
   const parts = new Map<string, DuePart>();
-  const quotas = new Map(installments.map((i) => [i.debtId, i]));
-  for (const c of charges) {
-    if (c.amountMinor <= 0) continue;
+  const add = (c: OpenCharge, when: DueWhen, amountMinor: Minor, dueDate: IsoDate | null, installment: NextInstallment | null) => {
+    if (amountMinor <= 0) return;
     const side = out[c.side];
-    const when = dueWhen(c.dueDate, today);
-    side.totalMinor = Money.add(side.totalMinor, c.amountMinor);
-    side.when[when] = Money.add(side.when[when], c.amountMinor);
+    side.totalMinor = Money.add(side.totalMinor, amountMinor);
+    side.when[when] = Money.add(side.when[when], amountMinor);
     const who = c.contactId ?? c.debtId;
     const key = `${c.side}:${when}:${who}`;
     let part = parts.get(key);
     if (part === undefined) {
-      part = { who, contactId: c.contactId, debtId: c.debtId, name: c.name, when, amountMinor: 0, dueDate: c.dueDate, installment: null };
+      part = { who, contactId: c.contactId, debtId: c.debtId, name: c.name, when, amountMinor: 0, dueDate, installment };
       parts.set(key, part);
       side.parts.push(part);
     }
-    part.amountMinor = Money.add(part.amountMinor, c.amountMinor);
-    if (c.dueDate !== null && (part.dueDate === null || c.dueDate < part.dueDate)) part.dueDate = c.dueDate;
-    // Con fecha propia manda la fecha; la cuota es lo que hay que saber de lo que no la tiene.
+    part.amountMinor = Money.add(part.amountMinor, amountMinor);
+    if (dueDate !== null && (part.dueDate === null || dueDate < part.dueDate)) Object.assign(part, { dueDate, installment });
+    else if (dueDate === null && installment !== null && (part.installment === null || installment.date < part.installment.date)) part.installment = installment;
+  };
+  const quotas = new Map(installments.map((i) => [i.debtId, i]));
+  // De cada cuota, lo que aún no se ha cubierto con los cargos ya vistos: una deuda puede llevar varios.
+  const left = new Map(installments.map((i) => [i.debtId, i.amountMinor]));
+  for (const c of charges) {
     const quota = c.dueDate === null ? quotas.get(c.debtId) : undefined;
-    if (quota !== undefined && (part.installment === null || quota.date < part.installment.date)) part.installment = quota;
+    if (quota === undefined) add(c, dueWhen(c.dueDate, today), c.amountMinor, c.dueDate, null);
+    else {
+      const next = Math.min(Math.max(c.amountMinor, 0), left.get(c.debtId)!);
+      left.set(c.debtId, Money.sub(left.get(c.debtId)!, next));
+      add(c, dueWhen(quota.date, today), next, quota.date, quota);
+      add(c, 'quotas', Money.sub(c.amountMinor, next), null, quota);
+    }
   }
   const order = (p: DuePart): string => `${DUE_WHEN.indexOf(p.when)}${p.dueDate ?? p.installment?.date ?? '~'}`;
   for (const side of [out.owed, out.owe]) {

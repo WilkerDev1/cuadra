@@ -6,8 +6,8 @@ import type { Currency, Minor } from '../../core/types';
 import { cx } from '../lib';
 import { AmountText } from './AmountText';
 
-/** Cuánto urge la parte. El color dice eso; de quién es lo dice la marca. */
-export type SumTone = 'late' | 'now' | 'next' | 'open';
+/** Cuánto urge la parte (`plan`: lo repartido en cuotas de más adelante). El color dice eso; de quién es lo dice la marca. */
+export type SumTone = 'late' | 'now' | 'next' | 'plan' | 'open';
 
 export interface SumPiece {
   id: string;
@@ -21,7 +21,7 @@ export interface SumPart {
   label: string;
   minor: Minor;
   tone: SumTone;
-  /** De más a menos urgente. Unas diez como mucho; el resto, juntas en una sin marca. */
+  /** De más a menos urgente. Unas diez como mucho; el resto, juntas en una sin marca. Sin ninguna en ninguna parte, no hay banda: el dibujo es otro (`SumBands drawing`). */
   pieces: readonly SumPiece[];
 }
 export interface SumBandProps {
@@ -58,7 +58,7 @@ export function SumBand({ label, minor, currency, way, parts, note, pressed = nu
         {note === undefined ? null : <p className="ui-sum__note">{note}</p>}
       </div>
       {/* El dibujo repite lo que dicen los botones de debajo: con el ratón también se toca, el lector se lo salta. */}
-      <div className="ui-sum__band" aria-hidden="true" data-press={onPress !== undefined || undefined}>
+      {parts.every((p) => p.pieces.length === 0) ? null : <div className="ui-sum__band" aria-hidden="true" data-press={onPress !== undefined || undefined}>
         {parts.map((p) => (
           <span key={p.id} className="ui-sum__part" data-tone={p.tone} data-off={(pressed !== null && pressed !== 'all' && pressed !== p.id) || undefined} style={{ flexGrow: p.minor } as CSSProperties} onClick={() => onPress?.(p.id)}>
             {p.pieces.map((x) => (
@@ -68,8 +68,8 @@ export function SumBand({ label, minor, currency, way, parts, note, pressed = nu
             ))}
           </span>
         ))}
-      </div>
-      <div className="ui-sum__parts" role="group" aria-label={label}>
+      </div>}
+      {parts.length === 0 ? null : <div className="ui-sum__parts" role="group" aria-label={label}>
         {parts.map((p) => {
           const body = (
             <>
@@ -87,17 +87,24 @@ export function SumBand({ label, minor, currency, way, parts, note, pressed = nu
             </button>
           );
         })}
-      </div>
+      </div>}
     </section>
   );
 }
 
-/** Una o dos `SumBand` a la par. En estrecho, las partes salen al tocar su cifra: la lista no espera. */
-export function SumBands({ children, className }: { children: ReactNode; className?: string }) {
+/**
+ * Una o dos `SumBand` a la par. En estrecho, las partes salen al tocar su cifra: la lista no espera. `drawing`: un dibujo
+ * propio de la zona en lugar de las bandas, a todo el ancho; entonces las partes se ven siempre. Repite lo que ya dicen las
+ * cifras o la lista: el lector se lo salta.
+ */
+export function SumBands({ children, drawing, className }: { children: ReactNode; drawing?: ReactNode; className?: string }) {
   const count = Children.toArray(children).length;
   return (
     <div className={cx('ui-sums', className)}>
-      <div className="ui-sums__grid" data-count={count}>{children}</div>
+      <div className="ui-sums__grid" data-count={count} data-drawn={drawing !== undefined || undefined}>
+        {children}
+        {drawing === undefined ? null : <div className="ui-sums__drawing" aria-hidden="true">{drawing}</div>}
+      </div>
     </div>
   );
 }

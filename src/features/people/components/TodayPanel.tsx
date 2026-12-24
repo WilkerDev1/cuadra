@@ -7,7 +7,7 @@ import { RestPanel } from '../../../app/registry/inspector';
 import type { ContactSummary, PeopleOutlook } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Button, LeafRows, tap } from '../../../ui';
+import { Agenda, AmountText, Button, LeafRows, tap } from '../../../ui';
 import { agendaOf, type AgendaItem } from '../logic/agenda';
 import { dueText, remindedText, statementLabel } from '../logic/people';
 import { sideWord, usePlace, useRemind } from '../use';
@@ -18,6 +18,8 @@ const NEXT = 6;
 
 export function TodayPanel({ outlook, items }: { outlook: PeopleOutlook; items: readonly ContactSummary[] }) {
   const t = useT();
+  const currency = useCurrency();
+  const { open } = usePlace();
   const agenda = agendaOf(outlook);
   const first = agenda.find((a) => a.when === 'overdue' || a.when === 'soon');
   const next = agenda.filter((a) => a !== first).slice(0, NEXT);
@@ -28,7 +30,18 @@ export function TodayPanel({ outlook, items }: { outlook: PeopleOutlook; items: 
         {next.length === 0 ? null : (
           <section aria-labelledby="ppl-next">
             <h3 id="ppl-next">{t('contacts.today.next')}</h3>
-            <ol className="ppl-agenda">{next.map((a) => <Next key={`${a.side}${a.part.when}${a.part.who}`} item={a} today={outlook.date} />)}</ol>
+            <Agenda
+              items={next.map((a) => ({
+                id: `${a.side}${a.part.when}${a.part.who}`,
+                day: formatShortDate(a.date, outlook.date),
+                date: a.date,
+                late: a.when === 'overdue',
+                title: a.part.name,
+                meta: sideWord(a.side),
+                amount: <AmountText minor={a.minor} currency={currency} neutral />,
+                ...open(pathOf(a)),
+              }))}
+            />
           </section>
         )}
       </div>
@@ -73,21 +86,5 @@ function First({ item, contact, today }: { item: AgendaItem; contact: ContactSum
         <Button variant="filled" icon={BellRing} onClick={() => remind({ id: contact.id, name: contact.name, phone: contact.phone, owedMinor: contact.owedMinor })}>{t('contacts.remind')}</Button>
       )}
     </div>
-  );
-}
-
-function Next({ item, today }: { item: AgendaItem; today: string }) {
-  const currency = useCurrency();
-  const { open } = usePlace();
-  const { href, onOpen } = open(pathOf(item));
-  const [day, ...month] = formatShortDate(item.date, today).split(' ');
-  return (
-    <li>
-      <a className="ui-state" href={href} onClick={tap(onOpen)}>
-        <time dateTime={item.date} data-late={item.when === 'overdue' || undefined}><strong>{day}</strong> {month.join(' ')}</time>
-        <span className="ppl-agenda__who">{item.part.name}<small>{sideWord(item.side)}</small></span>
-        <AmountText minor={item.minor} currency={currency} neutral />
-      </a>
-    </li>
   );
 }

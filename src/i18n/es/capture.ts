@@ -86,7 +86,6 @@ export default {
 
   'capture.state.error': 'No pudimos abrir este espacio. Tus datos siguen en el dispositivo.',
   'capture.state.retry': 'Reintentar',
-  'capture.state.noAccounts': 'Para anotar hace falta una cuenta activa.',
   'capture.state.needTwo': 'Para transferir hacen falta dos cuentas activas.',
   'capture.state.goAccounts': 'Ir a Cuentas',
   'capture.state.voided': 'Este movimiento está anulado. Restáuralo para editarlo.',

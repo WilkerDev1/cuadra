@@ -277,10 +277,12 @@ describe('planes de consulta y viajes al motor', () => {
     const person = await watch(() => cuadra.contacts.get(field.options[0]!.id));
     const statement = await watch(() => cuadra.contacts.statement(field.options[0]!.id));
     const outlook = await watch(() => cuadra.contacts.outlook(ws));
+    const waiting = await watch(() => cuadra.invoices.outlook(ws));
     const habits = await watch(() => cuadra.contacts.habits(field.options[0]!.id));
     expect(outlook.trips).toBeLessThanOrEqual(6);
     expect(habits.trips).toBeLessThanOrEqual(6);
     expect(list.trips).toBeLessThanOrEqual(4); // BEGIN, documentos, sus deudas, COMMIT
+    expect(waiting.trips).toBeLessThanOrEqual(4);
     expect(aging.trips).toBeLessThanOrEqual(3);
     expect(detail.trips).toBeLessThanOrEqual(7);
     expect(people.trips).toBeLessThanOrEqual(4);
@@ -288,7 +290,7 @@ describe('planes de consulta y viajes al motor', () => {
     expect(statement.trips).toBeLessThanOrEqual(8);
     expect(issued.trips).toBeLessThanOrEqual(28);
     expect(collected.trips).toBeLessThanOrEqual(34);
-    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans, ...outlook.plans, ...habits.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans, ...outlook.plans, ...habits.plans, ...waiting.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 
   it('el mes fiscal cuesta lo mismo con una compra que con cuarenta, y no recorre el libro', async () => {

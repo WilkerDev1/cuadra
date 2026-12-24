@@ -19,7 +19,7 @@ import { formatShortDate, getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Menu, Meter, PersonMark, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { AccountLines } from '../components/AccountLines';
 import { Habit } from '../components/Habit';
-import { InvoiceList } from '../components/InvoiceList';
+import { InvoiceRow } from '../components/InvoiceRow';
 import { MoveList } from '../components/MoveList';
 import { creditTexts, dueText, limitState, positionOf, remindedText } from '../logic/people';
 import { sideWord, usePlace, useRemind, useRetire } from '../use';
@@ -114,7 +114,7 @@ function Person({ c }: { c: ContactDetail }) {
       )}
       {c.invoices.count === 0 ? null : (
         <DetailSection title={t('invoices.title')} {...(c.invoices.count > INVOICES ? { action: <Button size="sm" variant="ghost" onClick={() => go(`facturas?persona=${c.id}`)}>{t('contacts.seeAll', { n: c.invoices.count })}</Button> } : {})}>
-          <InvoiceList items={c.invoices.items.slice(0, INVOICES)} currency={currency} label={t('invoices.title')} withPerson={false} />
+          <List label={t('invoices.title')}>{c.invoices.items.slice(0, INVOICES).map((i) => <InvoiceRow key={i.id} i={i} withPerson={false} />)}</List>
         </DetailSection>
       )}
       <Habit id={c.id} />

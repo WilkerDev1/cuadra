@@ -83,6 +83,8 @@ export type { AmountTextProps, AmountSize } from './domain/AmountText';
 export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
+export { Agenda } from './domain/Agenda';
+export type { AgendaItem } from './domain/Agenda';
 export { DayStrip } from './domain/DayStrip';
 export type { DayStripProps, StripDay } from './domain/DayStrip';
 export { SumBand, SumBands } from './domain/SumBand';

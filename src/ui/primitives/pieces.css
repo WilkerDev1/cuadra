@@ -115,14 +115,14 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 /* De alguien: su cara, su nombre al lado y la cifra debajo. */
 .ui-detail__head[data-face] { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s-4); }
 .ui-detail__head[data-face] > * { grid-column: 1 / -1; }
-.ui-detail__head[data-face] > .ui-person { grid-area: 1 / 1 / 3 / 2; align-self: center; }
+.ui-detail__head[data-face] > :is(.ui-person, .ui-tint) { grid-area: 1 / 1 / 3 / 2; align-self: center; --size: 3.5rem; }
 .ui-detail__head[data-face] > .ui-detail__title { grid-area: 1 / 2; align-self: end; font: var(--type-title-lg-em); }
 .ui-detail__head[data-face] > .ui-detail__kind { grid-area: 2 / 2; margin: 0; }
 .ui-detail__head[data-face] > .ui-detail__amount { margin-block-start: var(--s-3); }
 /* Letra grande: la cara arriba y el nombre con la línea entera. */
 @container detail (width < 17rem) {
   .ui-detail__head[data-face] > * { grid-area: auto; grid-column: 1 / -1; order: 3; }
-  .ui-detail__head[data-face] > .ui-person { grid-area: auto; order: 0; }
+  .ui-detail__head[data-face] > :is(.ui-person, .ui-tint) { grid-area: auto; order: 0; }
   .ui-detail__head[data-face] > .ui-detail__title { grid-area: auto; grid-column: 1 / -1; order: 1; }
   .ui-detail__head[data-face] > .ui-detail__kind { grid-area: auto; grid-column: 1 / -1; order: 2; }
 }

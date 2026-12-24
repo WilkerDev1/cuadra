@@ -1,6 +1,6 @@
 // Personas: cuánto te deben y cuánto debes, para cuándo y quién. Primero lo que urge; en ancho, con su ficha al lado o, sin
 // nadie elegido, lo que toca hoy. La tabla del contador es la misma lista vista de otra forma (`?vista=tabla`).
-import { useDeferredValue, useId, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { HandCoins, List as ListIcon, Search, ShoppingBasket, Table2, UserPlus } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -14,9 +14,10 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import { DUE_WHEN, type ContactSummary, type DueWhen } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, EmptyState, FEW, IconButton, Input, LongList, PageHeader, PersonMark, Pieces, Skeleton, SplitButton, WideRow, type ListItemProps } from '../../../ui';
+import { AmountText, Banner, Button, EmptyState, FEW, IconButton, Input, PageHeader, PersonMark, Pieces, Skeleton, SplitButton, WideRow, type ListItemProps } from '../../../ui';
 import { peopleView, partText, type PeopleFilter, type PersonRow } from '../logic/agenda';
 import { creditTexts, crowdOf, positionOf, remindedText } from '../logic/people';
+import { Group } from '../components/Group';
 import { PeopleHead } from '../components/PeopleHead';
 import { PeopleExport, PeopleTable } from '../components/PeopleTable';
 import { PersonPiece } from '../components/PersonPiece';
@@ -87,8 +88,8 @@ export function Component() {
   );
   const last = (c: ContactSummary | null) => (c === null || c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) }));
   const owing = (r: PersonRow, place?: ListItemProps['place']) => {
-    // Con parte vencida y parte no, se dice cuánto es lo que urge.
-    const some = r.part.amountMinor === r.minor ? null : t(`contacts.part.${r.part.when as DueWhen}`, { amount: money(r.part.amountMinor) });
+    // Con parte vencida y parte no, se dice cuánto es lo que urge. Una cuota ya lo dice ella.
+    const some = r.part.amountMinor === r.minor || r.part.installment?.amountMinor === r.part.amountMinor ? null : t(`contacts.part.${r.part.when as DueWhen}`, { amount: money(r.part.amountMinor) });
     const other = r.otherMinor === 0 ? null : t(r.side === 'owed' ? 'contacts.also' : 'contacts.alsoOwes', { amount: money(r.otherMinor) });
     const more = [some, r.side === 'owed' ? remindedText(reminded?.[r.who], today, t) : null, other].filter((x) => x !== null).join(' · ');
     return (
@@ -174,20 +175,6 @@ export function Component() {
       </div>
       {table ? null : <TodayPanel outlook={outlook.data} items={all.items} />}
     </div>
-  );
-}
-
-/** Un trozo de la lista con su nombre arriba, que se queda a la vista al bajar. `tiles`: con sitio, varios por renglón. */
-function Group<T extends { id: string }>({ title, total, tiles = false, items, render }: { title: string; total?: ReactNode; tiles?: boolean; items: readonly T[]; render: (item: T, place?: ListItemProps['place']) => ReactNode }) {
-  const id = useId();
-  return (
-    <section className="ui-listgroup ppl-group" data-tiles={tiles || undefined} aria-labelledby={id}>
-      <div className="ui-listgroup__head">
-        <h2 id={id}>{title}</h2>
-        {total === undefined ? null : <span className="ui-listgroup__total">{total}</span>}
-      </div>
-      <LongList items={items} keyOf={(x) => x.id} label={title} estimate={76}>{render}</LongList>
-    </section>
   );
 }
 
