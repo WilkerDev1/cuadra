@@ -7,14 +7,18 @@
 
 /* Capa de estado para todo lo que se toca. */
 .ui-btn, .ui-iconbtn, button.ui-chip, .ui-chip__main, .ui-chip__remove, .ui-group__opt, .ui-menu__item, .ui-fab, .ui-key,
-.ui-row__main:is(button, a), .ui-row-swipe__action, .ui-toast__action, .ui-toast__close, .ui-infotip__btn, .ui-filters__add,
+.ui-row-swipe__action, .ui-toast__action, .ui-toast__close, .ui-infotip__btn, .ui-filters__add,
 .ui-acct--card, .ui-combobox__list [role="option"], .ui-choice {
   background-image: linear-gradient(color-mix(in srgb, currentColor var(--state, 0%), transparent) 0 0);
 }
 @media (hover: hover) {
-  :is(.ui-btn, .ui-iconbtn, button.ui-chip, .ui-chip__main, .ui-chip__remove, .ui-group__opt, .ui-menu__item, .ui-fab, .ui-key, .ui-row__main:is(button, a), .ui-row-swipe__action, .ui-toast__action, .ui-toast__close, .ui-infotip__btn, .ui-filters__add, .ui-acct--card, .ui-combobox__list [role="option"], .ui-choice):hover:not(:disabled, [aria-disabled="true"], :has(:disabled)) { --state: var(--state-hover); }
+  :is(.ui-btn, .ui-iconbtn, button.ui-chip, .ui-chip__main, .ui-chip__remove, .ui-group__opt, .ui-menu__item, .ui-fab, .ui-key, .ui-row-swipe__action, .ui-toast__action, .ui-toast__close, .ui-infotip__btn, .ui-filters__add, .ui-acct--card, .ui-combobox__list [role="option"], .ui-choice):hover:not(:disabled, [aria-disabled="true"], :has(:disabled)) { --state: var(--state-hover); }
 }
-:is(.ui-btn, .ui-iconbtn, button.ui-chip, .ui-chip__main, .ui-chip__remove, .ui-group__opt, .ui-menu__item, .ui-fab, .ui-key, .ui-row__main:is(button, a), .ui-row-swipe__action, .ui-toast__action, .ui-toast__close, .ui-infotip__btn, .ui-filters__add, .ui-acct--card):active:not(:disabled, [aria-disabled="true"]) { --state: var(--state-press); }
+:is(.ui-btn, .ui-iconbtn, button.ui-chip, .ui-chip__main, .ui-chip__remove, .ui-group__opt, .ui-menu__item, .ui-fab, .ui-key, .ui-row-swipe__action, .ui-toast__action, .ui-toast__close, .ui-infotip__btn, .ui-filters__add, .ui-acct--card):active:not(:disabled, [aria-disabled="true"]) { --state: var(--state-press); }
+/* La fila se ilumina entera, con su botón, su casilla y su ⋯ incluidos: pintarla solo en la zona que abre la deja en dos tonos. */
+.ui-row:has(> .ui-row__main:is(button, a)) { background-image: linear-gradient(color-mix(in srgb, currentColor var(--state, 0%), transparent) 0 0); }
+@media (hover: hover) { .ui-row:hover:has(> .ui-row__main:is(button, a)) { --state: var(--state-hover); } }
+.ui-row:has(> .ui-row__main:is(button, a):active) { --state: var(--state-press); }
 
 /* ---------- Pila ---------- */
 .ui-stack { display: flex; min-inline-size: 0; }
@@ -694,9 +698,9 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   scroll-snap-align: start; scroll-initial-target: nearest;
   display: flex; align-items: stretch;
   min-block-size: var(--row-h);
-  background: var(--card);
+  background-color: var(--card);
   border-radius: inherit;
-  transition: background-color var(--motion-effects), border-radius var(--motion-spatial-fast);
+  transition: background-color var(--motion-effects), border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
 }
 .ui-row-swipe[data-place] .ui-row { min-block-size: calc(var(--row-h) - var(--seg-gap)); }
 .ui-row__main {
@@ -705,7 +709,6 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   padding: var(--s-2) var(--s-4);
   border-radius: inherit;
   color: inherit; text-align: start; text-decoration: none;
-  transition: --state var(--motion-effects-fast);
 }
 .ui-row-swipe:has(:is(button, a).ui-row__main:active) { border-radius: var(--shape-lg); }
 .ui-row-swipe--actions .ui-row__main { padding-inline-end: 0; }
@@ -809,7 +812,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 [data-voided] .ui-row__title { color: var(--c-on-surface-variant); }
 [data-muted] :is(.ui-row__title, .ui-row__icon) { color: var(--c-on-surface-variant); }
 [data-selected] { --seg-t: var(--shape-lg); --seg-b: var(--shape-lg); }
-[data-selected] .ui-row { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+[data-selected] .ui-row { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
 .ui-row-swipe__panel { scroll-snap-align: end; display: flex; gap: var(--seg-gap); padding-inline-start: var(--seg-gap); }
 .ui-row-swipe__action {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem;
