@@ -1,0 +1,542 @@
+// Deshacer desde el historial. Cada acción ya dice qué cambió, con lo de antes: de ahí salen los pasos inversos, que son
+// los servicios de siempre. No hay otra lista que guardar ni que se pueda quedar vieja.
+//
+// Un grupo (lo que hizo el asistente de una vez) se deshace entero o nada, del último paso al primero y dentro de
+// `compose`. Si alguien cambió algo de eso después, no se toca y se dice.
+//
+// `INVERSES` tiene TODOS los mensajes del historial: uno nuevo sin inversa ni motivo no pasa las pruebas (undo.test.ts).
+import { createCompose, entriesOf } from './compose';
+import { DomainError } from './errors';
+import type { ComposedCuadra, Services } from './index';
+import type { SqlDriver } from './ports';
+import { diffTransaction, undoneGroups } from './services/audit';
+import type { VoucherTarget } from './services/voucher-store';
+import { VOUCHER_COLUMNS } from './services/vouchers';
+import type { Actor, AuditEntry, FieldValue, Id, IsoDate, Minor, Mutation, Transaction, Warning } from './types';
+import type { CoreDeps } from './uow';
+
+/** Lo que se deshizo y lo que se quedó como está, con su motivo (los de un cambio en bloque, o `changed_later`). */
+export interface UndoReport {
+  done: number;
+  kept: Array<{ reason: string; count: number }>;
+}
+
+/** Lo que no se puede borrar y queda a la vista: la cuenta archivada, la meta o el san cerrados, el fijo terminado, el arqueo. */
+export type UndoLeaves = 'archived' | 'closed' | 'ended' | 'count';
+/** `person`: habla con la DGII, cierra algo o es de ajustes, y lo hace la persona en su pantalla. `undo`: ya era una vuelta atrás. `missing`: no tiene. */
+export type NoUndo = 'person' | 'undo' | 'missing';
+/** Lo que pasará al deshacer, para decirlo antes. */
+export interface UndoOutlook {
+  can: boolean;
+  why: NoUndo | null;
+  leaves: UndoLeaves[];
+}
+
+export type GroupUndo = { status: 'undone'; group: Id; entries: AuditEntry[]; warnings: Warning[] } | { status: 'already'; group: Id };
+
+export interface UndoService {
+  /** Deshace lo que se hizo a varias cosas de una vez: un cambio en bloque, unos fijos, un reparto. Lo que se tocó después se respeta y se cuenta. */
+  action(actionId: Id): Promise<Mutation<UndoReport>>;
+  /**
+   * Deshace un grupo, entero o nada. `changed_later` si algo de lo suyo cambió desde entonces (`entityId`, `path` y el
+   * `message` de lo que lo cambió), `not_undoable` si un paso no tiene vuelta. Repetirlo no hace nada.
+   */
+  group(actor: Actor | null, workspaceId: Id, group: Id): Promise<GroupUndo>;
+}
+
+// ── Piezas ───────────────────────────────────────────────────────────────────────────
+
+type Line = AuditEntry['changes'][number];
+type Step = (c: ComposedCuadra, e: AuditEntry, driver: SqlDriver) => Promise<unknown>;
+type Inverse = { step: Step; leaves?: UndoLeaves } | { never: NoUndo };
+
+const stuck = (e: AuditEntry, why: NoUndo | 'differs') => new DomainError('not_undoable', { reason: why, message: e.message });
+const later = (e: AuditEntry) => new DomainError('changed_later', { entityId: e.entityId, message: e.message });
+
+const idsAt = (e: AuditEntry, path: string) => e.changes.flatMap((l) => (l.path === path && l.entityId != null ? [l.entityId] : []));
+const born = (e: AuditEntry) => e.changes.flatMap((l) => (l.path === '*' && l.old == null && l.entityId != null ? [l.entityId] : []));
+const own = (e: AuditEntry): Id => {
+  if (e.entityId === null) throw stuck(e, 'missing');
+  return e.entityId;
+};
+const after = (path: string, prefix: string) => path.slice(prefix.length);
+
+/** Lo de antes de cada columna, con el nombre que le da el servicio. Lo que no se conozca no se deshace a medias. */
+function olds(e: AuditEntry, names: Readonly<Record<string, string>>, skip: (l: Line) => boolean = () => false): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const l of e.changes) {
+    if (skip(l)) continue;
+    const name = names[l.path];
+    if (name === undefined) throw stuck(e, 'missing');
+    out[name] = l.old ?? null;
+  }
+  return out;
+}
+
+const active = async (driver: SqlDriver, table: 'transactions' | 'debts' | 'debt_entries', ids: readonly Id[]): Promise<Id[]> => {
+  if (ids.length === 0) return [];
+  const live = { transactions: "status = 'active'", debts: 'settled_at IS NULL', debt_entries: 'voided_at IS NULL' }[table];
+  return (await driver.all<{ id: Id }>(`SELECT id FROM ${table} WHERE id IN (SELECT value FROM json_each(?)) AND ${live} ORDER BY id`, [JSON.stringify(ids)])).map((r) => r.id);
+};
+
+/** Anula lo que nació en la acción: movimientos con lo que cuelga de ellos, líneas de deuda y deudas. */
+const voidBorn: Step = async (c, e, driver) => {
+  const ids = born(e);
+  // De uno en uno: al anular un lado de una transferencia o una parte de una compra cae la otra.
+  for (let [next] = await active(driver, 'transactions', ids); next !== undefined; [next] = await active(driver, 'transactions', ids)) await c.transactions.void(next);
+  const entries = e.changes.flatMap((l) => (l.path.startsWith('entry:') && l.old == null ? [after(l.path, 'entry:')] : []));
+  for (const id of await active(driver, 'debt_entries', entries)) {
+    // La de un movimiento anulado ya no cuenta, y no se anula aparte.
+    if ((await driver.get("SELECT 1 FROM debt_entries e JOIN transactions t ON t.id = e.transaction_id WHERE e.id = ? AND t.status = 'voided'", [id])) === undefined) await c.debts.voidEntry(id);
+  }
+  // Una libreta no se borra: vacía y cerrada, deja de salir.
+  for (const id of await active(driver, 'debts', ids)) await c.debts.settle(id, 'paid');
+};
+
+/** Cómo era un movimiento, según las líneas de lo que lo cambió (las rutas de `diffTransaction`). */
+function wasBefore(now: Transaction, lines: readonly Line[]): Transaction {
+  const was: Transaction = { ...now, values: { ...now.values }, taxes: [...now.taxes] };
+  const plain = { kind: 'kind', direction: 'direction', amount_minor: 'amountMinor', date: 'date', description: 'description', notes: 'notes', status: 'status', void_reason: 'voidReason' } as const;
+  for (const { path, old } of lines) {
+    if (path in plain) Object.assign(was, { [plain[path as keyof typeof plain]]: old });
+    else if (path.startsWith('field:')) {
+      if (old == null) delete was.values[after(path, 'field:')];
+      else was.values[after(path, 'field:')] = old as FieldValue;
+    } else if (path.startsWith('tax:')) {
+      const taxId = after(path, 'tax:');
+      was.taxes = [...was.taxes.filter((x) => x.taxId !== taxId), ...(old == null ? [] : [{ taxId, ...(old as { baseMinor: Minor; amountMinor: Minor }) }])];
+    }
+  }
+  if (was.kind !== 'transfer' && was.kind !== 'opening') was.direction = was.kind === 'income' ? 'in' : 'out';
+  return was;
+}
+
+/** Los valores de `was`, con null en lo que ahora tiene y antes no. */
+const valuesOf = (now: Transaction, was: Transaction): Record<Id, FieldValue | null> => ({ ...Object.fromEntries(Object.keys(now.values).map((f) => [f, null])), ...was.values });
+
+/** Las líneas de cada movimiento que la acción cambió sin crearlo. */
+async function edited(e: AuditEntry, driver: SqlDriver): Promise<Map<Id, Line[]>> {
+  const fresh = new Set(born(e));
+  const ids = [...new Set(e.changes.flatMap((l) => (l.entityId == null || fresh.has(l.entityId) ? [] : [l.entityId])))];
+  const known = new Set((await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])).map((r) => r.id));
+  return new Map(ids.filter((id) => known.has(id)).map((id) => [id, e.changes.filter((l) => l.entityId === id)]));
+}
+
+const differs = (now: Transaction, was: Transaction) => diffTransaction(now, was).some((l) => l.path !== 'void_reason');
+
+/** Devuelve a cada movimiento lo que tenía, y comprueba que quedó igual. */
+const restoreMovements: Step = async (c, e, driver) => {
+  const lines = await edited(e, driver);
+  for (const [id, own] of lines) {
+    const now = await c.transactions.get(id);
+    const was = wasBefore(now, own);
+    // El otro lado de una transferencia ya cambió con el primero.
+    if (!differs(now, was)) continue;
+    if (was.kind === 'opening') await c.transactions.setOpening(now.accountId, { amountMinor: was.amountMinor, direction: was.direction, date: was.date });
+    else {
+      const taxed = own.some((l) => l.path.startsWith('tax:') || l.path === 'amount_minor') && (now.taxes.length > 0 || was.taxes.length > 0);
+      await c.transactions.update(id, {
+        ...(was.kind === now.kind || was.kind === 'transfer' ? {} : { kind: was.kind }), ...(was.amountMinor === now.amountMinor ? {} : { amountMinor: was.amountMinor }),
+        date: was.date, description: was.description, notes: was.notes, values: valuesOf(now, was), ...(taxed ? { taxes: was.taxes } : {}),
+      });
+    }
+  }
+  for (const [id, own] of lines) {
+    const now = await c.transactions.get(id);
+    if (differs(now, wasBefore(now, own))) throw stuck(e, 'differs');
+  }
+};
+
+/** Vuelve a repartir una compra como estaba. */
+const restoreSplit: Step = async (c, e, driver) => {
+  const lines = await edited(e, driver);
+  const fresh = new Set(born(e));
+  const any = [...lines.keys()][0] ?? born(e)[0];
+  if (any === undefined) throw stuck(e, 'missing');
+  const parts = (await c.transactions.splitOf(any))?.parts ?? [];
+  const members = new Map([...parts, ...(await Promise.all([...lines.keys()].map((id) => c.transactions.get(id))))].map((t) => [t.id, t]));
+  const before = [...members.values()].filter((t) => !fresh.has(t.id)).map((now) => ({ now, was: wasBefore(now, lines.get(now.id) ?? []) })).filter((p) => p.was.status === 'active').sort((a, b) => a.now.seq - b.now.seq);
+  if (before.length === 0) throw stuck(e, 'missing');
+  if (before.length === 1) {
+    await c.transactions.unsplit(before[0]!.now.id);
+    return restoreMovements(c, { ...e, changes: e.changes.filter((l) => l.entityId === before[0]!.now.id) }, driver);
+  }
+  const head = [...members.values()].find((t) => t.status === 'active')!;
+  await c.transactions.split(head.id, {
+    amountMinor: before.reduce((sum, p) => sum + p.was.amountMinor, 0),
+    parts: before.map(({ now, was }) => ({ id: now.id, amountMinor: was.amountMinor, notes: was.notes, values: valuesOf(now, was), taxes: was.taxes })),
+  });
+  for (const { now, was } of before) if (differs(await c.transactions.get(now.id), was)) throw stuck(e, 'differs');
+};
+
+/** Un movimiento anulado que vuelve, o al revés. */
+const toggleVoid = (to: 'active' | 'voided'): Step => async (c, e) => {
+  for (const id of idsAt(e, 'status')) {
+    const now = await c.transactions.get(id);
+    if (now.status === to) continue;
+    if (to === 'active') await c.transactions.restore(id);
+    else await c.transactions.void(id, (e.changes.find((l) => l.entityId === id && l.path === 'void_reason')?.old as string | null) ?? undefined);
+  }
+};
+
+const revertBulk: Step = async (c, e) => {
+  const { skipped, changed } = (await c.bulk.revert(e.id)).value;
+  if (skipped.length > 0) throw later(e);
+  if (changed === 0) throw stuck(e, 'differs');
+};
+const undoDates: Step = async (c, e) => {
+  if ((await c.schedules.undo(e.id)).value.failed.length > 0) throw later(e);
+};
+
+/** Lo vuelve a poner en marcha. Lo que venció mientras tanto se debe: reanudar lo omitiría, pero esto es como si no hubiera parado. */
+const restart = (go: (c: ComposedCuadra, id: Id) => Promise<Mutation<unknown>>): Step => async (c, e, driver) => {
+  const { auditActionId } = await go(c, own(e));
+  for (const { changes } of await entriesOf(driver, auditActionId === null ? [] : [auditActionId])) {
+    for (const l of changes) if (l.path.startsWith('occurrence:') && l.new === 'skipped') await c.schedules.unskip(own(e), after(l.path, 'occurrence:'));
+  }
+};
+
+const CONTACT = { label: 'name', kind: 'kind', legal_name: 'legalName', phone: 'phone', email: 'email', address: 'address', notes: 'notes', credit_days: 'creditDays', credit_limit_minor: 'creditLimitMinor' } as const;
+const contactNames = Object.fromEntries(Object.entries(CONTACT).map(([column, name]) => [column === 'label' ? column : `contact:${column}`, name]));
+
+const restoreContact: Step = async (c, e) => {
+  const id = own(e);
+  const isTax = (l: Line) => l.path === 'contact:tax_id' || l.path === 'contact:tax_id_kind';
+  // Las libretas que se llamaban como la persona se renombran con ella.
+  const patch = olds(e, contactNames, (l) => isTax(l) || (l.path === 'name' && l.entityId !== id));
+  if (e.changes.some(isTax)) {
+    const now = (await c.contacts.get(id)).taxId;
+    const was = (path: string, other: string | null) => (e.changes.find((l) => l.path === path) ?? { old: other }).old as string | null;
+    const [kind, value] = [was('contact:tax_id_kind', now?.kind ?? null), was('contact:tax_id', now?.value ?? null)];
+    Object.assign(patch, { taxId: kind === null || value === null ? null : { kind, value } });
+  }
+  await c.contacts.update(id, patch, { acceptTaxId: true });
+};
+
+/** Retira a la persona (o la opción) y el campo que nació o volvió con ella, si no quedó nadie más. */
+const retireOption: Step = async (c, e) => {
+  await c.fields.retireOption(own(e));
+  const fields = new Map((await c.fields.list(e.workspaceId!)).map((f) => [f.id, f]));
+  for (const id of [...born(e), ...idsAt(e, 'active')]) if (fields.get(id)?.options.every((o) => !o.active) === true) await c.fields.deactivate(id);
+};
+
+const restoreBudget: Step = async (c, e) => {
+  const month = e.params?.['month'];
+  const lines = e.changes.map((l) => ({ ...l, at: l.path.split(':') as [string, 'in' | 'out', string] }));
+  if (typeof month !== 'string' || lines.some((l) => l.at[2] !== month)) throw stuck(e, 'missing');
+  // Lo que aportaban las fusionadas ya va en el monto de la que quedó.
+  const merged = new Set((await c.fields.list(e.workspaceId!, { includeInactive: true })).flatMap((f) => f.options.filter((o) => o.mergedIntoId !== null).map((o) => o.id)));
+  await c.budgets.setMany(e.workspaceId!, { fromMonth: month, items: lines.filter((l) => !merged.has(l.entityId!)).map((l) => ({ optionId: l.entityId!, direction: l.at[1], amountMinor: (l.old as Minor | null) ?? 0 })) });
+};
+
+/** Lo apartado y lo sacado, al revés y con su fecha. */
+const reverseMoves: Step = async (c, e) => {
+  for (const l of e.changes) {
+    if (!l.path.startsWith('entry:') || l.entityId == null) continue;
+    const { amountMinor, date } = l.new as { amountMinor: Minor; date: IsoDate };
+    if (amountMinor > 0) await c.goals.take(l.entityId, { amountMinor, date });
+    else await c.goals.put(l.entityId, { amountMinor: -amountMinor, date });
+  }
+};
+
+const RULE = { kind: 'kind', account_id: 'accountId', to_account_id: 'toAccountId', amount_minor: 'amountMinor', amount_is_estimate: 'amountIsEstimate', description: 'description', notes: 'notes', debt_id: 'debtId', mode: 'mode', rule: 'rule' };
+const restoreSchedule: Step = async (c, e) => {
+  const id = own(e);
+  const values = Object.fromEntries(e.changes.filter((l) => l.path.startsWith('field:')).map((l) => [after(l.path, 'field:'), (l.old ?? null) as FieldValue | null]));
+  const patch = olds(e, RULE, (l) => l.path.startsWith('field:') || l.path.startsWith('occurrence:'));
+  // `toAccountId` en null sobra: lo quita el tipo.
+  if (patch['toAccountId'] === null) delete patch['toAccountId'];
+  await c.schedules.update(id, { ...patch, values });
+  for (const l of e.changes) if (l.path.startsWith('occurrence:') && l.new === 'skipped') await c.schedules.unskip(id, after(l.path, 'occurrence:'));
+  const now = await c.schedules.get(id);
+  if (patch['rule'] !== undefined && JSON.stringify(now.rule) !== JSON.stringify(patch['rule'])) throw stuck(e, 'differs');
+};
+
+const targetOf = (e: AuditEntry, l: Line): VoucherTarget => {
+  const id = after(l.path, 'link:');
+  const column = l.new ?? l.old;
+  if (column === 'transaction_id') return { transactionId: id };
+  if (column === 'debt_entry_id') return { debtEntryId: id };
+  if (column === 'invoice_id') return { invoiceId: id };
+  throw stuck(e, 'missing');
+};
+const VOUCHER = Object.fromEntries(Object.entries(VOUCHER_COLUMNS).map(([key, column]) => [column, key]));
+const restoreVoucher: Step = async (c, e) => {
+  const patch = olds(e, { ...VOUCHER, details: 'extra' });
+  const now = e.changes.find((l) => l.path === 'details');
+  if (now !== undefined) {
+    const [was, is] = [now.old, now.new].map((x) => JSON.parse((x as string | null) ?? '{}') as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>];
+    patch['extra'] = { ...Object.fromEntries(Object.keys(is).map((k) => [k, undefined])), ...was };
+  }
+  await c.vouchers.update(own(e), patch);
+};
+
+const DRAFT = { contact_option_id: 'contactId', issue_date: 'issueDate', due_date: 'dueDate', category_option_id: 'categoryOptionId', fiscal_number: 'fiscalNumber', notes: 'notes', lines: 'lines' };
+const restoreDraft: Step = async (c, e) => {
+  const now = await c.invoices.get(own(e));
+  // Sin decirlo, el vencimiento se movería con la fecha.
+  await c.invoices.update(own(e), { dueDate: now.dueDate, ...olds(e, DRAFT, (l) => l.path === 'total_minor') });
+};
+
+const applyPaymentBack: Step = async (c, e, driver) => {
+  const entry = (was: 'active' | null) => e.changes.find((l) => l.path.startsWith('entry:') && (l.old ?? null) === was);
+  const [gone, made] = [entry('active'), entry(null)];
+  if (gone === undefined || made === undefined) throw stuck(e, 'missing');
+  const links = await driver.all<{ invoiceId: Id; amountMinor: number }>('SELECT invoice_id AS invoiceId, amount_minor AS amountMinor FROM invoice_payments WHERE debt_entry_id = ? ORDER BY invoice_id', [after(gone.path, 'entry:')]);
+  await c.invoices.applyPayment(after(made.path, 'entry:'), links.map((l) => ({ invoiceId: l.invoiceId, amountMinor: Number(l.amountMinor) })));
+};
+
+/** El dinero con que nació una cuenta: no lleva línea propia en su historial. */
+const voidOpening = async (c: ComposedCuadra, driver: SqlDriver, accountId: Id) => {
+  const opening = await driver.get<{ id: Id }>("SELECT id FROM transactions WHERE account_id = ? AND kind = 'opening' AND status = 'active'", [accountId]);
+  if (opening !== undefined) await c.transactions.void(opening.id);
+};
+
+const restoreSan: Step = async (c, e) => {
+  const accounts = e.changes.filter((l) => l.path === 'account_id' || l.path === 'to_account_id');
+  const patch = olds(e, { name: 'name', holder_option_id: 'holderId', notes: 'notes' }, (l) => accounts.includes(l));
+  await c.sans.update(own(e), { ...patch, ...(accounts[0] === undefined ? {} : { accountId: accounts[0].old as Id }) });
+};
+const undoSanMove: Step = async (c, e) => {
+  const posted = e.changes.find((l) => l.path.startsWith('occurrence:'))?.new ?? born(e)[0];
+  if (typeof posted !== 'string') throw stuck(e, 'missing');
+  await c.sans.undoMove(own(e), posted);
+};
+const sanCell = (l: Line | undefined) => (l === undefined ? [] : l.path.split(':').slice(1).map(Number)) as [number, number];
+
+const back = (step: Step, leaves?: UndoLeaves): Inverse => (leaves === undefined ? { step } : { step, leaves });
+const never = (why: NoUndo): Inverse => ({ never: why });
+/** La misma respuesta para varios mensajes de un tipo. */
+const all = (type: string, verbs: string, inverse: Inverse): Record<string, Inverse> => Object.fromEntries(verbs.split(' ').map((verb) => [`audit.${type}.${verb}`, inverse]));
+
+const oldOf = (e: AuditEntry, path: string): unknown => e.changes.find((l) => l.path === path)?.old ?? null;
+
+export const INVERSES: Readonly<Record<string, Inverse>> = {
+  // ── Movimientos ──
+  ...['tx', 'transfer', 'opening', 'split'].reduce<Record<string, Inverse>>((out, type) => ({
+    ...out, ...all(type, 'create', back(voidBorn)), ...all(type, 'edit', back(restoreMovements)), ...all(type, 'void', back(toggleVoid('active'))), ...all(type, 'restore', back(toggleVoid('voided'))),
+  }), {}),
+  ...all('split', 'split change join', back(restoreSplit)),
+  'audit.transferTax': back(voidBorn),
+  ...all('share', 'mine theirs', back(voidBorn)),
+  'audit.tx.void_reason': back((c, e) => c.transactions.setVoidReason(idsAt(e, 'void_reason')[0] ?? own(e), (oldOf(e, 'void_reason') as string | null) ?? '')),
+  'audit.tx.move': back((c, e) => c.transactions.moveToAccount(e.params?.['toTransactionId'] as Id, e.accountId!)),
+  ...all('bulk', 'reclassify account date taxes void', back(revertBulk)),
+  'audit.bulk.revert': never('undo'),
+  ...all('batch', 'capture restore', back((c, e) => c.batches.void(e.batchId!))),
+  'audit.import.commit': back((c, e) => c.batches.void(e.batchId!)),
+  'audit.batch.import': back((c, e) => c.batches.void(e.batchId!)),
+  'audit.batch.void': back((c, e) => c.batches.restore(e.batchId!)),
+  ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
+  'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
+  ...all('voucher', 'add none', back((c, e) => c.vouchers.void(own(e), { reason: 'Se deshizo' }))),
+  'audit.voucher.edit': back(restoreVoucher),
+  'audit.voucher.link': back((c, e) => c.vouchers.unlink(own(e), targetOf(e, e.changes[0]!))),
+  'audit.voucher.unlink': back((c, e) => c.vouchers.link(own(e), targetOf(e, e.changes[0]!))),
+  'audit.voucher.void': never('person'),
+
+  // ── Personas, campos, cuentas y vistas ──
+  ...all('contact', 'create', back(retireOption)),
+  'audit.contact.edit': back(restoreContact),
+  'audit.contact.retire': never('undo'),
+  'audit.contact.unmerge': never('person'),
+  'audit.option.create': back(retireOption),
+  ...all('option', 'edit rename', back((c, e) => c.fields.updateOption(own(e), olds(e, { label: 'label', color: 'color', appliesTo: 'appliesTo' })))),
+  'audit.option.deactivate': back((c, e) => c.fields.reactivateOption(own(e))),
+  'audit.option.reactivate': back((c, e) => c.fields.deactivateOption(own(e))),
+  ...all('option', 'delete merge', never('person')),
+  ...all('field', 'create reactivate', back((c, e) => c.fields.deactivate(own(e)))),
+  ...all('field', 'edit rename', back((c, e) => c.fields.update(own(e), olds(e, { label: 'label', role: 'role', appliesTo: 'appliesTo', showInList: 'showInList' })))),
+  'audit.field.deactivate': back((c, e) => c.fields.reactivate(own(e))),
+  'audit.field.delete': never('person'),
+  'audit.account.create': back(async (c, e, driver) => {
+    await voidOpening(c, driver, own(e));
+    await c.accounts.archive(own(e));
+  }, 'archived'),
+  ...all('account', 'edit rename', back((c, e) => c.accounts.update(own(e), olds(e, { name: 'name', type: 'type', color: 'color', icon: 'icon' })))),
+  'audit.account.archive': back((c, e) => c.accounts.unarchive(own(e))),
+  'audit.account.unarchive': back((c, e) => c.accounts.archive(own(e))),
+  ...all('view', 'create duplicate restore', back((c, e) => c.views.remove(own(e)))),
+  'audit.view.edit': back((c, e) => c.views.update(own(e), olds(e, { name: 'name', recipe: 'recipe', pinned: 'pinned' }))),
+  'audit.view.remove': back((c, e) => c.views.restore(own(e))),
+
+  // ── Deudas, sanes y facturas ──
+  ...all('debt', 'create charge payment link_charge link_payment', back(voidBorn)),
+  'audit.debt.edit': back((c, e) => c.debts.update(own(e), olds(e, { name: 'name', notes: 'notes', due_date: 'dueDate', contact_option_id: 'contactId' }))),
+  ...all('debt', 'paid forgiven', back((c, e) => c.debts.reopen(own(e)))),
+  'audit.debt.reopen': back((c, e) => c.debts.settle(own(e), oldOf(e, 'settled_as') as 'paid' | 'forgiven')),
+  'audit.debt.apply_payment': back(applyPaymentBack),
+  ...all('debt', 'void_charge void_payment', never('missing')),
+  'audit.invoice.collect': back(voidBorn),
+  ...['invoice', 'quote', 'credit'].reduce<Record<string, Inverse>>((out, type) => ({
+    ...out, ...all(type, 'create undiscard', back((c, e) => c.invoices.discard(own(e)))), ...all(type, 'edit', back(restoreDraft)), ...all(type, 'discard issue void', never('person')),
+  }), {}),
+  'audit.san.create': back(async (c, e, driver) => {
+    const { accountId } = e.changes.find((l) => l.path === '*' && l.entityId === e.entityId)!.new as { accountId: Id | null };
+    if (accountId !== null) await voidOpening(c, driver, accountId);
+    await c.sans.close(own(e));
+  }, 'closed'),
+  'audit.san.edit': back(restoreSan),
+  'audit.san.member': back((c, e) => c.sans.setMember(own(e), { number: sanCell(e.changes[0])[0], name: (e.changes[0]!.old as string | null) ?? '' })),
+  ...all('san', 'paid unpaid', back((c, e) => {
+    const [round, number] = sanCell(e.changes[0]);
+    const on = e.changes[0]!.old as IsoDate | null;
+    return c.sans.setPaid(own(e), { round, number, paid: on !== null, ...(on === null ? {} : { on }) });
+  })),
+  ...all('san', 'put receive', back(undoSanMove)),
+  'audit.san.close': back((c, e) => c.sans.reopen(own(e))),
+  // Al abrirlo volvió a contar lo que se dio por perdido.
+  'audit.san.reopen': back((c, e) => c.sans.close(own(e), { writeOff: e.changes.some((l) => l.path === 'status') }), 'closed'),
+  'audit.san.write_off': back((c, e) => c.sans.reopen(own(e))),
+  ...all('san', 'put_undo receive_undo', never('undo')),
+
+  // ── Fijos y plan ──
+  ...all('schedule', 'create', back(undoDates, 'ended')),
+  ...all('subscription', 'create', back(undoDates, 'ended')),
+  ...all('schedule', 'post auto post_many link skip skip_many resume reopen', back(undoDates)),
+  'audit.subscription.resume': back(undoDates),
+  'audit.schedule.edit': back(restoreSchedule),
+  'audit.schedule.pause': back(restart((c, id) => c.schedules.resume(id))),
+  'audit.schedule.end': back(restart((c, id) => c.schedules.reopen(id))),
+  'audit.schedule.unskip': back((c, e) => c.schedules.skip(own(e), after(e.changes[0]!.path, 'occurrence:'))),
+  ...all('schedule', 'undo undo_create undo_reopen undo_resume', never('undo')),
+  'audit.subscription.mark': back((c, e) => c.subscriptions.unmark(own(e))),
+  'audit.subscription.unmark': back((c, e) => c.subscriptions.mark(own(e))),
+  'audit.subscription.trial': back((c, e) => c.subscriptions.setTrial(own(e), oldOf(e, 'trial_ends_on') as IsoDate | null)),
+  'audit.subscription.cancel': back(restart((c, id) => c.subscriptions.resume(id))),
+  ...all('budget', 'set clear set_goal clear_goal set_many', back(restoreBudget)),
+  ...all('goal', 'put take put_many', back(reverseMoves)),
+  'audit.goal.create': back(async (c, e, driver) => {
+    await reverseMoves(c, e, driver);
+    await c.goals.close(own(e));
+  }, 'closed'),
+  'audit.goal.edit': back((c, e) => c.goals.update(own(e), olds(e, { name: 'name', color: 'color', target_minor: 'targetMinor', target_date: 'targetDate', account_id: 'accountId' }))),
+  'audit.goal.close': back((c, e) => c.goals.reopen(own(e))),
+  'audit.goal.reopen': back((c, e) => c.goals.close(own(e)), 'closed'),
+  'audit.allocation.apply': back((c, e) => c.allocation.undo(e.id)),
+  'audit.allocation.undo': never('undo'),
+  ...all('card', 'terms clear', back((c, e) => {
+    const [closingDay, dueDay] = [oldOf(e, 'closing_day'), oldOf(e, 'due_day')] as [number | null, number | null];
+    return c.cards.setTerms(own(e), closingDay === null || dueDay === null ? null : { closingDay, dueDay });
+  })),
+
+  // ── Caja, banco y preguntas ──
+  // El arqueo dice lo que había ese día y así se queda; se anulan los movimientos que anotó.
+  ...all('cash', 'adjusted sold count match', back(voidBorn, 'count')),
+  // Al anular lo anotado, su línea del extracto vuelve a estar pendiente.
+  'audit.statement.record': back(async (c, e, driver) => {
+    if (e.changes.some((l) => l.path.startsWith('occurrence:'))) await undoDates(c, e, driver);
+    await voidBorn(c, e, driver);
+  }),
+  'audit.statement.start': back((c, e) => c.reconciliation.discard(own(e))),
+  'audit.statement.ignore': back((c, e) => c.reconciliation.unignore(own(e), idsAt(e, 'line'))),
+  'audit.statement.group': back((c, e) => c.reconciliation.unmatch(own(e), idsAt(e, 'line'))),
+  ...all('statement', 'done reopen discard', never('person')),
+  'audit.question.ask': back((c, e) => c.questions.close([own(e)])),
+  'audit.question.close': back(async (c, e) => { for (const id of idsAt(e, 'closed_at')) await c.questions.reopen(id); }),
+  'audit.question.reopen': back((c, e) => c.questions.close([own(e)])),
+  'audit.question.answer': never('missing'),
+  ...all('signal', 'review review_note unreview', never('person')),
+
+  // ── Lo que hace la persona en su pantalla ──
+  ...all('books', 'archive create edit entry link unarchive void', never('person')),
+  ...all('closing', 'close reopen', never('person')),
+  ...all('filing', 'file void', never('person')),
+  ...all('fiscal', 'category profile profile_from sequence sequence_close unused', never('person')),
+  ...all('tax', 'clear_default create deactivate edit enable rate reactivate set_default', never('person')),
+  ...all('review', 'apply open reapply renew', never('person')),
+  ...all('workspace', 'archive create edit import import_paused periods purge rename signals unarchive', never('person')),
+  ...all('backup', 'restore', never('person')),
+  ...all('code', 'issue', never('person')),
+  ...all('demo', 'seed', never('person')),
+  ...all('integrity', 'start', never('person')),
+  ...all('profile', 'change', never('person')),
+  ...all('template', 'apply', never('person')),
+  'audit.settings': never('person'),
+};
+
+/** Qué hará deshacer estas acciones. Puro: sirve también con las de un ensayo, para decirlo antes de aceptar. */
+export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 'undoes'>>): UndoOutlook {
+  const leaves = new Set<UndoLeaves>();
+  let why: NoUndo | null = entries.length === 0 ? 'missing' : null;
+  for (const e of entries) {
+    const inverse = INVERSES[e.message];
+    if (e.undoes !== undefined) why ??= 'undo';
+    else if (inverse === undefined) why ??= 'missing';
+    else if ('never' in inverse) why ??= inverse.never;
+    else if (inverse.leaves !== undefined) leaves.add(inverse.leaves);
+  }
+  return { can: why === null, why, leaves: [...leaves] };
+}
+
+// ── Lo que cambió después ────────────────────────────────────────────────────────────
+
+/** Si algo de lo que tocó el grupo ya no está como lo dejó. De lo que nació con él, cualquier cosa cuenta. */
+async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: readonly AuditEntry[], last: number): Promise<void> {
+  const batches = entries.flatMap((e) => (e.message === 'audit.batch.capture' || e.message === 'audit.import.commit' ? (e.batchId ?? []) : []));
+  const rows = batches.length === 0 ? [] : await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id IN (SELECT value FROM json_each(?))', [JSON.stringify(batches)]);
+  const fresh = new Set([...entries.flatMap(born), ...rows.map((r) => r.id)]);
+  const paths = new Set(entries.flatMap((e) => e.changes.map((l) => `${l.entityId ?? ''} ${l.path}`)));
+  const ids = new Set([...fresh, ...entries.flatMap((e) => e.changes.flatMap((l) => l.entityId ?? []))]);
+  const since = await driver.all<{ entity_id: Id; path: string; old_value: string | null; new_value: string | null; message: string }>(
+    `SELECT l.entity_id, l.path, l.old_value, l.new_value, a.message
+     FROM audit_chain k CROSS JOIN audit_log a ON a.id = k.action_id CROSS JOIN audit_log_changes l ON l.action_id = a.id
+     WHERE k.scope = ? AND k.pos > ? AND l.entity_id IN (SELECT value FROM json_each(?)) ORDER BY k.pos, l.ord`,
+    [workspaceId, last, JSON.stringify([...ids])],
+  );
+  // Lo que cambió y volvió a como estaba no estorba.
+  const moved = new Map<string, { first: string | null; last: (typeof since)[number] }>();
+  for (const l of since) {
+    if (!fresh.has(l.entity_id) && !paths.has(`${l.entity_id} ${l.path}`)) continue;
+    const key = `${l.entity_id} ${l.path}`;
+    moved.set(key, { first: moved.has(key) ? moved.get(key)!.first : l.old_value, last: l });
+  }
+  for (const { first, last: l } of moved.values()) if (first !== l.new_value) throw new DomainError('changed_later', { entityId: l.entity_id, path: l.path, message: l.message });
+}
+
+// ── Servicio ─────────────────────────────────────────────────────────────────────────
+
+export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Services): UndoService {
+  const own = services(deps);
+  return {
+    async action(actionId) {
+      const row = await deps.driver.get<{ message: string }>('SELECT message FROM audit_log WHERE id = ?', [actionId]);
+      const kind = row?.message.split('.')[1];
+      if (kind === 'bulk') {
+        const m = await own.bulk.revert(actionId);
+        return { ...m, value: { done: m.value.changed, kept: m.value.skipped.map(({ reason, count }) => ({ reason, count })) } };
+      }
+      if (kind === 'allocation') {
+        const m = await own.allocation.undo(actionId);
+        return { ...m, value: { done: m.auditActionId === null ? 0 : 1, kept: [] } };
+      }
+      const m = await own.schedules.undo(actionId);
+      const kept = m.value.failed.length;
+      return { ...m, value: { done: m.value.done.length, kept: kept === 0 ? [] : [{ reason: 'changed_later', count: kept }] } };
+    },
+
+    async group(actor, workspaceId, group) {
+      const compose = createCompose(deps, (core) => ({ cuadra: services(core), driver: core.driver }), { undoes: group });
+      const run = await compose(
+        actor,
+        async ({ cuadra, driver }) => {
+          const rows = await driver.all<{ id: Id; pos: number }>(
+            "SELECT a.id, k.pos FROM audit_log a JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.meta ->> '$.grupo' = ? ORDER BY k.pos",
+            [workspaceId, group],
+          );
+          if (rows.length === 0) throw new DomainError('not_found', { entity: 'group', id: group });
+          if ((await undoneGroups(driver, workspaceId, [group])).has(group)) return 'already' as const;
+          const entries = await entriesOf(driver, rows.map((r) => r.id));
+          const { why } = undoOutlook(entries);
+          if (why !== null) throw new DomainError('not_undoable', { reason: why, message: entries.find((e) => undoOutlook([e]).why !== null)!.message });
+          await assertUntouched(driver, workspaceId, entries, Number(rows.at(-1)!.pos));
+          for (const e of entries.reverse()) await (INVERSES[e.message] as { step: Step }).step(cuadra as ComposedCuadra, e, driver);
+          return 'undone' as const;
+        },
+        { workspaceId, mode: 'commit', expect: null },
+      );
+      if (run.status !== 'committed') throw new Error(run.status);
+      return run.value === 'already' ? { status: 'already', group } : { status: 'undone', group, entries: run.entries, warnings: run.warnings };
+    },
+  };
+}

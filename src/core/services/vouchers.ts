@@ -30,7 +30,8 @@ export interface VouchersService {
   void(id: Id, input: { reason: string; code?: number }): Promise<Mutation<Voucher>>;
 }
 
-const COLUMN_OF = {
+/** Lo que se puede corregir de un comprobante y su columna, que es como lo dice el historial. */
+export const VOUCHER_COLUMNS = {
   docDate: 'doc_date',
   reportMonth: 'report_month',
   contactId: 'contact_option_id',
@@ -274,9 +275,9 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
         const next = { ...details };
         // El mes sigue a la fecha mientras nadie lo haya puesto aparte.
         if (next.docDate !== undefined && next.reportMonth === undefined && v.reportMonth === v.docDate.slice(0, 7)) next.reportMonth = next.docDate.slice(0, 7);
-        const changes: Array<{ key: string; column: string; old: string | number | null; new: string | number | null }> = (Object.keys(COLUMN_OF) as Array<keyof typeof COLUMN_OF>)
+        const changes: Array<{ key: string; column: string; old: string | number | null; new: string | number | null }> = (Object.keys(VOUCHER_COLUMNS) as Array<keyof typeof VOUCHER_COLUMNS>)
           .filter((k) => next[k] !== undefined && next[k] !== v[k])
-          .map((k) => ({ key: k, column: COLUMN_OF[k], old: v[k], new: next[k]! as string | number | null }));
+          .map((k) => ({ key: k, column: VOUCHER_COLUMNS[k], old: v[k], new: next[k]! as string | number | null }));
         if (next.extra !== undefined) {
           const [old, now] = [extraJson(v.extra), extraJson({ ...v.extra, ...next.extra })];
           if (old !== now) changes.push({ key: 'extra', column: 'details', old, new: now });

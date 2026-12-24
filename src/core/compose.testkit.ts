@@ -76,18 +76,24 @@ export async function dump(driver: SqlDriver): Promise<Record<string, unknown[]>
   return out;
 }
 
+/** Lo que no es dinero y queda dicho para siempre: la hora, cuántos anulados hay, y lo archivado o retirado. */
+const TRACES = new Set(['generatedAt', 'updatedAt', 'recordedAt', 'voidedCount']);
+const gone = (x: unknown): boolean => typeof x === 'object' && x !== null && ((x as { active?: boolean }).active === false || ((x as { archivedAt?: string | null }).archivedAt ?? null) !== null);
+const withoutTraces = (value: unknown): unknown =>
+  JSON.parse(JSON.stringify(value, (key, v: unknown) => (TRACES.has(key) ? undefined : Array.isArray(v) ? v.filter((x) => !gone(x)) : v)));
+
 /** Lo que la persona ve de su dinero: saldos, deudas, informe, libros e impuestos del mes. */
 export async function money(k: ComposeKit): Promise<unknown> {
   const c = k.cuadra;
   const range = { from: '2026-06-01', to: '2026-06-30' };
-  const report = await c.reports.build(k.ws, c.reports.preset('detailed', range));
-  return {
-    accounts: await c.queries.balances(k.ws),
+  return withoutTraces({
+    accounts: (await c.accounts.list(k.ws)).map((a) => [a.name, a.balanceMinor]),
+    total: (await c.queries.balances(k.ws)).totalMinor,
     debts: (await c.debts.list(k.ws)).map((d) => [d.id, d.balanceMinor]),
     totals: await c.debts.totals(k.ws),
-    report: { ...report, generatedAt: null },
+    report: await c.reports.build(k.ws, c.reports.preset('detailed', range)),
     trial: await c.books.trialBalance(k.ws, range),
     taxes: await c.taxes.position(k.ws, '2026-06'),
     agenda: await c.schedules.agenda(k.ws, range),
-  };
+  });
 }

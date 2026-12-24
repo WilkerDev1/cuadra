@@ -1,6 +1,7 @@
 // Fachada del núcleo (ARCHITECTURE.md 3.1): la única entrada que usa la UI. Une los servicios sobre un
 // SqlDriver inyectado; no sabe qué adaptador hay debajo.
 import { createCompose, type Bound, type Compose } from './compose';
+import { createUndo, type UndoService } from './undo';
 import { systemClock } from './dates';
 import { createEventBus, type ChangeEvent } from './events';
 import { defaultIdGen } from './ids';
@@ -166,13 +167,15 @@ export interface Cuadra {
   readonly usage: UsageService;
   /** Varias operaciones como una sola, y ensayarla antes de guardar (compose.ts). */
   readonly compose: Compose<Services>;
+  /** Deshacer lo que dice el historial: un cambio a varias cosas, o entero lo que se aceptó junto (undo.ts). */
+  readonly undo: UndoService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
 }
 
 /** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, respaldos) y lo que siembra o sustituye uno entero. */
-export type Services = Omit<Cuadra, 'auth' | 'backup' | 'reviews' | 'demo' | 'compose' | 'subscribe' | 'info'>;
+export type Services = Omit<Cuadra, 'auth' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
 export type ComposedCuadra = Bound<Services>;
 
 /** Los servicios sobre un driver: el de verdad, o el atado a la transacción de `compose`. */
@@ -262,6 +265,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     demo: createDemoService(core),
     compose: createCompose(core, createServices),
+    undo: createUndo(core, createServices),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -273,6 +277,7 @@ export type * from './types';
 export type { Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
 export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
+export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
 export { err, ok, type Result } from './result';
 export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type MoneyParseOptions } from './money';
 export {

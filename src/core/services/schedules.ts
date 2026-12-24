@@ -250,7 +250,7 @@ const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> =
   'audit.schedule.reopen': { action: 'end', message: 'audit.schedule.undo_reopen' },
   'audit.subscription.resume': { action: 'end', message: 'audit.schedule.undo_reopen' },
 };
-const UNDOABLE = ['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`);
+const UNDOABLE = [...['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`), 'audit.statement.record'];
 /** Cambiar de cuenta sustituye el movimiento por otro: la fecha sigue cumplida por lo mismo. */
 const ACCOUNT_MOVES = ['audit.tx.move', 'audit.bulk.account', 'audit.bulk.revert'];
 const MAX_DISMISSED = 200;

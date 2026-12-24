@@ -136,6 +136,9 @@ export const ERROR_CODES = [
   'book_other_history', // mismo espacio, pero su historial no continúa el de la copia
   'book_without_chain', // el respaldo es anterior a la verificación: hay que guardarlo con la versión actual
   'question_closed',
+  // Deshacer (undo.ts).
+  'changed_later', // lo que se quiere deshacer cambió después: details.entityId, details.path, details.message
+  'not_undoable', // no tiene vuelta atrás: details.reason ('person' | 'undo' | 'missing' | 'differs'), details.message
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;
 

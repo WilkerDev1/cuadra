@@ -222,6 +222,8 @@ export default {
   'errors.book_other_history': 'Este libro no continúa el que ya tienes. Puede venir de otro respaldo.',
   'errors.book_without_chain': 'Este respaldo es de una versión antigua. Pide que lo guarden otra vez con la actual.',
   'errors.question_closed': 'Esa pregunta ya está cerrada.',
+  'errors.changed_later': 'No se deshizo nada: algo de esto cambió después. Míralo en el historial.',
+  'errors.not_undoable': 'Esto no se puede deshacer desde aquí.',
   'errors.text_too_long': 'El texto es demasiado largo.',
   'errors.text_too_long.description': 'La descripción admite hasta 200 caracteres.',
   'errors.text_too_long.notes': 'Las notas admiten hasta 2 000 caracteres.',
