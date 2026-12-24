@@ -94,7 +94,6 @@ export default {
   'capture.state.otherWorkspace': 'No encontramos este movimiento en este espacio. El enlace es de otro espacio: cambia de espacio para abrirlo.',
 
   'capture.batch.defaultLabel': 'Lote {date}, {time}',
-  'capture.batch.settings': 'Datos del lote',
   'capture.batch.label': 'Lote',
   'capture.batch.date': 'Fecha por defecto',
   'capture.batch.control': 'Total de control',
@@ -191,11 +190,9 @@ export default {
 
   'capture.review.title': 'Revisar antes de guardar',
   'capture.review.caption': 'Filas leídas del texto',
-  'capture.review.defaults': 'Para las filas que no lo dicen',
   'capture.review.kindIfMissing': 'Tipo si falta',
   'capture.review.accountIfMissing': 'Cuenta si falta',
   'capture.review.dateIfMissing': 'Fecha si falta',
-  'capture.review.chooseKind': 'Elegir',
   'capture.review.source': 'Texto: «{text}»',
   'capture.review.pickAmount': 'Usar {amount}',
   'capture.review.save': '{n, plural, =0 {Anotar} one {Anotar # movimiento} other {Anotar # movimientos}}',

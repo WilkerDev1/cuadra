@@ -350,6 +350,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       if (errs.includes('account')) {
         setPanel(null);
         setShelf('account');
+        requestAnimationFrame(() => focusPart(root.current, 'account'));
       } else if (missingOf(errs).size > 0) {
         const first = errs.find((e) => e.startsWith('field:')) as QuickPart;
         // La categoría ya está a la vista, en el estante; lo demás, en «Más datos».
@@ -364,6 +365,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       setTried(true);
       setPanel('split');
       setSaveError(tGlobal(`common.split.${problem}`, { amount: money(-restOf(amount, lines!)) }));
+      // A la parte que falla; si ninguna está marcada (se pasa del total), a la primera.
+      requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>('.cap-split [aria-invalid="true"]') ?? root.current?.querySelector<HTMLElement>('.cap-split input'))?.focus());
       return;
     }
     setSaveError(null);

@@ -77,14 +77,30 @@ export async function enablePassword(page: Page, password = PASSWORD): Promise<s
   return key;
 }
 
+/** El concepto: en el teléfono, un campo con lo de antes en el estante; en el panel y en el lote, un campo con su lista. */
+export function concept(form: Locator): Locator {
+  return form.getByRole('textbox', { name: 'Concepto', exact: true }).or(form.getByRole('combobox', { name: 'Concepto', exact: true }));
+}
+
+/** La cuenta, en el estante del teléfono o en la lista del panel. */
+export async function pickAccount(form: Locator, mobile: boolean, name: string): Promise<void> {
+  if (mobile) {
+    await form.getByRole('button', { name: /^Cuenta: / }).click();
+    await form.getByRole('group', { name: 'Cuenta' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  } else {
+    await form.getByRole('combobox', { name: 'Cuenta' }).click();
+    await form.page().getByRole('option', { name: new RegExp(`^${name}`) }).first().click();
+  }
+}
+
 /** Anota una salida en Caja (teclado propio en móvil, campo de monto en escritorio). */
-export async function quickExpense(page: Page, ws: string, mobile: boolean, amount: string, concept: string): Promise<void> {
+export async function quickExpense(page: Page, ws: string, mobile: boolean, amount: string, text: string): Promise<void> {
   await go(page, `/e/${ws}/nuevo?tipo=salida`);
   const form = sheet(page, mobile, 'Nuevo movimiento');
   if (mobile) await keypad(page, amount);
   else await form.getByRole('textbox', { name: 'Monto' }).fill(amount);
-  await form.getByRole('textbox', { name: 'Concepto' }).fill(concept);
-  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar' , exact: true }).click();
+  await concept(form).fill(text);
+  await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
   await expect(form).toBeHidden();
 }
 

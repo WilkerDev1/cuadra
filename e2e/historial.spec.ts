@@ -1,7 +1,7 @@
 // Editar, anular y restaurar un movimiento: cada paso queda en su historial y en el historial general.
 import type { Locator, Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { chooseItem, searchList } from './helpers';
+import { chooseItem, concept, searchList } from './helpers';
 
 function detail(page: Page, mobile: boolean) {
   return mobile ? page.getByRole('dialog').last() : page.getByRole('complementary', { name: 'Detalle' });
@@ -25,8 +25,8 @@ test('editar, anular y restaurar con historial', async ({ page, colmado, mobile 
   let panel = detail(page, mobile);
   await panel.getByRole('button', { name: 'Editar', exact: true }).click();
   const form = mobile ? page.getByRole('dialog', { name: 'Editar movimiento' }) : page.getByRole('region', { name: 'Editar movimiento' });
-  const concept = form.getByRole('textbox', { name: 'Concepto' });
-  await concept.fill('Concepto editado por E2E');
+  const field = concept(form);
+  await field.fill('Concepto editado por E2E');
   await form.getByRole('button', { name: /^(Guardar|Guardar cambios)$/ }).first().click();
   await expect(form).toBeHidden();
 

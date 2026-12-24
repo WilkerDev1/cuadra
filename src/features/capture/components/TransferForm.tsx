@@ -152,7 +152,12 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
     if (errs.length > 0 || pair.fromId === null || pair.toId === null) {
       setPanel(null);
       setShelf('accounts');
-      setActive(errs.includes('from') ? 'from' : 'to');
+      // El monto lo señala quien lo pide; aquí se lleva el foco a la cuenta que falta o sobra.
+      const side = errs.includes('from') ? 'account' : errs.includes('to') || errs.includes('same') ? 'to_account' : null;
+      if (side !== null) {
+        setActive(side === 'account' ? 'from' : 'to');
+        requestAnimationFrame(() => focusPart(root.current, side));
+      }
       return;
     }
     setSaveError(null);

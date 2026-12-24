@@ -45,7 +45,7 @@
 .ui-field:is(.ui-field--locked, :has([data-control]:disabled)) { --rule: transparent; background-color: color-mix(in srgb, var(--field-bg) 45%, transparent); }
 .ui-field--locked .ui-input__control, .ui-field--locked .ui-select__value { color: var(--c-on-surface-variant); }
 .ui-field--locked .ui-field__label::after, .ui-field:has([data-control]:disabled) .ui-field__label::after { cursor: default; }
-.ui-field--locked :is(.ui-select__chevron, .ui-input__tool) { display: none; }
+.ui-field:is(.ui-field--locked, :has([data-control]:disabled)) :is(.ui-select__chevron, .ui-input__tool) { display: none; }
 
 /* ---------- Bloque: campos de lo mismo, juntos por dentro y redondos por fuera ---------- */
 .ui-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-inline-size: 0; }

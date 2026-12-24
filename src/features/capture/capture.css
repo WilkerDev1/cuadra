@@ -351,6 +351,11 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 .cap-burst { --cap-key: var(--touch); }
 .cap-burst .ui-keypad__display { min-block-size: 4rem; }
 .cap-page:has(.cap-burst) { gap: var(--s-2); }
+/* Con el teclado del sistema abierto la pantalla se encoge: mientras se escribe el concepto, el pie se suelta y no lo tapa. */
+.cap-burst [data-part="description"] { scroll-margin-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--s-2)); }
+@media (height < 36rem) {
+  .cap-burst:has([data-part="description"]:focus-within) .ui-keypad__actions { position: static; }
+}
 /* «Añadir línea» pegado justo encima de la barra inferior: siempre al alcance, nunca debajo de ella */
 .cap-burst .ui-keypad__actions, .cap-review__list ~ .cap-review__actions {
   position: sticky; inset-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: var(--z-sticky);
@@ -382,6 +387,11 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 .cap-part { display: contents; }
 .cap-part--away { display: none; }
 .cap-review { display: grid; gap: var(--s-4); min-inline-size: 0; }
+/* En estrecho, el tipo va en su renglón y cuenta y fecha se reparten el siguiente: las filas se ven antes. */
+@container fields (inline-size < 30rem) {
+  .cap-review > .ui-fields--row > .ui-fields__box > * { flex-basis: 9rem; }
+  .cap-review > .ui-fields--row > .ui-fields__box > :first-child { flex-basis: 100%; }
+}
 .cap-review__list { display: grid; margin: 0; padding: 0; list-style: none; }
 .cap-review__list ~ .cap-review__actions > .cap-meta, .cap-review__list ~ .cap-review__actions > .cap-error { flex-basis: 100%; }
 .cap-review__list ~ .cap-review__actions > .ui-btn--primary { flex: 1; }

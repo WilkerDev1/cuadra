@@ -170,6 +170,8 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Una de pocas y fijas | `Select` | Con 8 o más trae buscador |
 | Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
 | Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
+| Las de siempre, a un toque | `Shelf` | Siete categorías con su icono, o tres cuentas con su saldo (`shape="row"`). La elegida se llena entera; la última pieza abre la lista completa |
+| Un día de esta semana | `DayShelf` | Los siete últimos, a un toque; el calendario, detrás de «Otro día» |
 | Una persona, cuando es la primera pregunta | `Combobox layout="inline" featured={4}` | Las de siempre en grande, con lo que deben. Elegida, `PersonLine` |
 | Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
 | Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
@@ -180,7 +182,7 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Cualquiera, en una fila de filtros | `Select` y `DateField` con `size="chip"` y `aria-label` | Sin `Field`. Elegido, se entinta |
 | Un campo propio del espacio | `FieldInput` | Elige la pieza por su tipo |
 
-Del `Field`: `lead`, el protagonista; `half`, media fila; `aside`, un dato breve junto al rótulo («opcional»); `help`, si sin ella se equivocarían; `error`, con qué hacer. El `id` va en el `Field`, no en el control, o el control se queda sin nombre.
+Del `Field`: `lead`, el protagonista; `half`, media fila; `aside`, un dato breve junto al rótulo («opcional») o la acción sobre el campo (`FieldAction`: «Dividir»); `help`, si sin ella se equivocarían; `error`, con qué hacer. El `id` va en el `Field`, no en el control, o el control se queda sin nombre. `FieldGroup row` pone en fila lo que vale para todo un lote.
 
 **Iconos:** Lucide, trazo por defecto, `--icon-row` en filas y botones, `--icon-nav` en la navegación. Un icono significa una sola cosa en toda la app.
 
