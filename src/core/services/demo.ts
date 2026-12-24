@@ -29,7 +29,7 @@ import { chainHash, chainHead, groupBy, sealOf, type SealedTax, type SealedValue
 import { Money } from '../money';
 import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import { COLUMNS, multiInsertSteps, recordValues, toJson, type AuditLogRecord } from '../sql/rows';
+import { COLUMNS, multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
 import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
@@ -39,7 +39,7 @@ import { captureAuditEntry, createBatchesService, parseCaptureInContext, type Ca
 import { createDebtsService } from './debts';
 import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
 import { fieldValue, lookup, taxOn, toValues, type Keys } from './demo-keys';
-import { createFieldsService } from './fields';
+import { createFieldsService, insertOptionsTx } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
 import { createReconciliationService } from './reconciliation';
 import { createSansService } from './sans';
@@ -382,12 +382,74 @@ export function createDemoService(deps: CoreDeps): DemoService {
           keys.options[`${f.key}.${o.key}`] = opt.id;
         }
       }
-      for (const [fieldKey, opts] of Object.entries(p.extraOptions)) {
-        const fieldId = lookup(keys.fields, fieldKey, 'field');
-        for (const o of opts) {
-          const created = await fields.addOption(fieldId, { label: o.label, ...(o.appliesTo === undefined ? {} : { appliesTo: o.appliesTo }) });
-          keys.options[`${fieldKey}.${o.key}`] = created.value.id;
-        }
+      const extraOptionEntries = Object.entries(p.extraOptions).filter(([, opts]) => opts.length > 0);
+      if (extraOptionEntries.length > 0) {
+        await deps.driver.transaction(async (tx) => {
+          const allFields = await tx.all<{ id: Id; label: string; type: string; role: string | null }>(
+            'SELECT id, label, type, role FROM fields WHERE workspace_id = ?',
+            [workspaceId],
+          );
+          const fieldById = new Map(allFields.map((f) => [f.id, f]));
+          let head = await chainHead(tx, workspaceId);
+          const auditLogRows: SqlValue[][] = [];
+          const auditChangeRows: SqlValue[][] = [];
+          const auditChainRows: SqlValue[][] = [];
+          const now = clock.now().toISOString();
+          for (const [fieldKey, opts] of extraOptionEntries) {
+            const fieldId = lookup(keys.fields, fieldKey, 'field');
+            const field = fieldById.get(fieldId);
+            if (field === undefined) throw new DomainError('not_found', { entity: 'field', id: fieldId });
+            if (field.type !== 'list') throw new DomainError('options_require_list_field', { fieldId, type: field.type });
+            const inserted = await insertOptionsTx(
+              { tx, clock, ids: deps.ids },
+              fieldId,
+              opts.map((o) => ({ label: o.label, ...(o.appliesTo === undefined ? {} : { appliesTo: o.appliesTo }) })),
+            );
+            for (let i = 0; i < opts.length; i++) {
+              const record = inserted[i]!;
+              keys.options[`${fieldKey}.${opts[i]!.key}`] = record.id;
+              const actionId = deps.ids.next();
+              const auditRecord: AuditLogRecord = {
+                id: actionId,
+                workspace_id: workspaceId,
+                at: now,
+                action: 'create',
+                entity_type: 'option',
+                entity_id: record.id,
+                account_id: null,
+                batch_id: null,
+                message: field.role === 'contact' ? 'audit.contact.create' : 'audit.option.create',
+                params: toJson(
+                  field.role === 'contact'
+                    ? { name: record.label }
+                    : { label: record.label, fieldId, fieldLabel: field.label },
+                ),
+                meta: null,
+              };
+              const changeRecord: AuditChangeRecord = {
+                action_id: actionId,
+                ord: 0,
+                entity_id: record.id,
+                path: '*',
+                old_value: null,
+                new_value: toJson({ fieldId, label: record.label, color: record.color, appliesTo: record.applies_to }),
+              };
+              auditLogRows.push(recordValues('audit_log', auditRecord));
+              auditChangeRows.push(recordValues('audit_log_changes', changeRecord));
+              const pos = (head?.pos ?? 0) + 1;
+              const prevHash = head?.hash ?? '';
+              const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, [changeRecord], []);
+              auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
+              head = { pos, hash };
+            }
+          }
+          await runSeries(tx, [
+            ...multiInsertSteps('audit_log', auditLogRows, 200),
+            ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
+            ...multiInsertSteps('audit_chain', auditChainRows, 200),
+          ]);
+        });
+        bus.emit({ tables: ['field_options', 'audit_log'] });
       }
       for (const f of await fields.list(workspaceId, { includeInactive: true })) keys.types[f.key] = f.type;
       const optionOf = (fieldKey: string, optionKey: string): Id => lookup(keys.options, `${fieldKey}.${optionKey}`, 'option');

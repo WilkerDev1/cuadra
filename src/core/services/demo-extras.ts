@@ -13,7 +13,8 @@ import { createAttentionService } from './attention';
 import { createBooksService } from './books';
 import { createCashService } from './cash';
 import { createClosingsService } from './closings';
-import { createContactsService } from './contacts';
+import { loadContact } from './contact-store';
+import { patchContact } from './contacts';
 import { lookup, taxOn, toValues, type Keys } from './demo-keys';
 import { createDebtsService } from './debts';
 import { createFieldsService } from './fields';
@@ -52,13 +53,73 @@ export const extraUnits = (p: DemoPlan): number =>
 /** Antes de anotar: impuestos, fichas de contacto y datos fiscales. Devuelve los impuestos del espacio. */
 export async function seedProfileData({ deps, clock, plan, keys, workspaceId }: ExtrasContext): Promise<Tax[]> {
   clock.at(plan.start, -3 * 60);
-  const contacts = createContactsService(deps, createQueriesService(deps));
-  for (const c of plan.contacts) {
-    await contacts.update(lookup(keys.options, `${c.field}.${c.key}`, 'option'), {
-      ...(c.taxId === undefined ? {} : { taxId: c.taxId }),
-      ...(c.creditDays === undefined ? {} : { creditDays: c.creditDays }),
-      ...(c.phone === undefined ? {} : { phone: c.phone }),
+  if (plan.contacts.length > 0) {
+    await deps.driver.transaction(async (tx) => {
+      let head = await chainHead(tx, workspaceId);
+      const now = deps.clock.now().toISOString();
+      const auditLogRows: SqlValue[][] = [];
+      const auditChangeRows: SqlValue[][] = [];
+      const auditChainRows: SqlValue[][] = [];
+      const noop = () => undefined;
+      const uowLike = {
+        tx,
+        clock: deps.clock,
+        ids: deps.ids,
+        audit: deps.audit,
+        setWorkspaceId: noop,
+        touch: noop,
+        warn: noop,
+        fact: noop,
+      };
+      for (const c of plan.contacts) {
+        const id = lookup(keys.options, `${c.field}.${c.key}`, 'option');
+        const current = await loadContact(tx, id);
+        if (current === null) throw new DomainError('not_found', { entity: 'contact', id });
+        const changes = await patchContact(uowLike, current, {
+          ...(c.taxId === undefined ? {} : { taxId: c.taxId }),
+          ...(c.creditDays === undefined ? {} : { creditDays: c.creditDays }),
+          ...(c.phone === undefined ? {} : { phone: c.phone }),
+        });
+        if (changes.length === 0) continue;
+        const actionId = deps.ids.next();
+        const auditRecord: AuditLogRecord = {
+          id: actionId,
+          workspace_id: workspaceId,
+          at: now,
+          action: 'edit',
+          entity_type: 'option',
+          entity_id: current.id,
+          account_id: null,
+          batch_id: null,
+          message: 'audit.contact.edit',
+          params: toJson({ name: current.name }),
+          meta: null,
+        };
+        const changeRecords: AuditChangeRecord[] = changes.map((ch, ord) => ({
+          action_id: actionId,
+          ord,
+          entity_id: ch.entityId ?? null,
+          path: ch.path,
+          old_value: ch.old === undefined ? null : toJson(ch.old),
+          new_value: ch.new === undefined ? null : toJson(ch.new),
+        }));
+        auditLogRows.push(recordValues('audit_log', auditRecord));
+        for (const cr of changeRecords) auditChangeRows.push(recordValues('audit_log_changes', cr));
+        const pos = (head?.pos ?? 0) + 1;
+        const prevHash = head?.hash ?? '';
+        const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, changeRecords, []);
+        auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
+        head = { pos, hash };
+      }
+      if (auditLogRows.length > 0) {
+        await runSeries(tx, [
+          ...multiInsertSteps('audit_log', auditLogRows, 200),
+          ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
+          ...multiInsertSteps('audit_chain', auditChainRows, 200),
+        ]);
+      }
     });
+    deps.events.emit({ workspaceId, tables: ['contacts', 'audit_log'], reason: 'contacts.update' });
   }
   const f = plan.fiscal;
   if (f === null) return [];

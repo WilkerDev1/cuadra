@@ -42,33 +42,53 @@ export type SealedValue = Omit<FieldValueRecord, 'transaction_id'>;
 export type SealedTax = readonly [taxId: Id, baseMinor: number, amountMinor: number];
 
 const byFirst = <T extends readonly [string, ...unknown[]]>(a: T, b: T): number => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+const byFieldId = (a: SealedValue, b: SealedValue): number => (a.field_id < b.field_id ? -1 : a.field_id > b.field_id ? 1 : 0);
+
+/** Serializa texto simple (ids, fechas, claves ASCII sin comillas ni barras) sin invocar JSON.stringify. */
+function jsonCleanOrEscape(s: string | null): string {
+  if (s === null) return 'null';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x22 || c === 0x5c) return JSON.stringify(s);
+  }
+  return `"${s}"`;
+}
 
 /**
  * Sello de un movimiento: 128 bits de SHA-256 de todo lo que lo define. `values` y `taxes`, en cualquier orden.
  * Sin impuestos, el contenido es el mismo que antes de que existieran: los sellos anteriores siguen valiendo.
  */
 export function sealOf(t: SealedMovement, values: readonly SealedValue[], taxes: readonly SealedTax[] = []): string {
-  const fields: Array<readonly [string, string | null, number | null, string | null, string | null, number | null]> =
-    values.length === 0 ? [] : new Array(values.length);
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i]!;
-    fields[i] = [v.field_id, v.value_text, v.value_number, v.value_date, v.value_option_id, v.value_bool];
+  let fieldsJson = '[]';
+  const vlen = values.length;
+  if (vlen === 1) {
+    const v = values[0]!;
+    fieldsJson = `[["${v.field_id}",${jsonCleanOrEscape(v.value_text)},${v.value_number === null ? 'null' : JSON.stringify(v.value_number)},${jsonCleanOrEscape(v.value_date)},${jsonCleanOrEscape(v.value_option_id)},${v.value_bool === null ? 'null' : v.value_bool}]]`;
+  } else if (vlen > 1) {
+    const sorted = values.slice().sort(byFieldId);
+    let parts = '[';
+    for (let i = 0; i < vlen; i++) {
+      const v = sorted[i]!;
+      if (i > 0) parts += ',';
+      parts += `["${v.field_id}",${jsonCleanOrEscape(v.value_text)},${v.value_number === null ? 'null' : JSON.stringify(v.value_number)},${jsonCleanOrEscape(v.value_date)},${jsonCleanOrEscape(v.value_option_id)},${v.value_bool === null ? 'null' : v.value_bool}]`;
+    }
+    fieldsJson = parts + ']';
   }
-  if (fields.length > 1) fields.sort(byFirst);
-  const payload =
-    taxes.length > 0
-      ? [
-          SEAL_VERSION, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date,
-          t.description, t.notes, t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id,
-          t.transfer_group_id, t.recorded_at, fields,
-          taxes.length > 1 ? [...taxes].sort(byFirst) : taxes,
-        ]
-      : [
-          SEAL_VERSION, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date,
-          t.description, t.notes, t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id,
-          t.transfer_group_id, t.recorded_at, fields,
-        ];
-  return sha256Hex(JSON.stringify(payload)).slice(0, 32);
+
+  let out = `[${SEAL_VERSION},"${t.id}","${t.workspace_id}","${t.account_id}",${t.seq},"${t.kind}","${t.direction}",${t.amount_minor},"${t.date}",${jsonCleanOrEscape(t.description)},${t.notes === '' ? '""' : jsonCleanOrEscape(t.notes)},"${t.status}",${jsonCleanOrEscape(t.void_reason)},${jsonCleanOrEscape(t.voided_at)},${t.voided_with_batch},${jsonCleanOrEscape(t.batch_id)},${jsonCleanOrEscape(t.transfer_group_id)},"${t.recorded_at}",${fieldsJson}`;
+
+  if (taxes.length > 0) {
+    const sortedTaxes = taxes.length > 1 ? taxes.slice().sort(byFirst) : taxes;
+    out += ',[';
+    for (let i = 0; i < sortedTaxes.length; i++) {
+      const x = sortedTaxes[i]!;
+      if (i > 0) out += ',';
+      out += `["${x[0]}",${x[1]},${x[2]}]`;
+    }
+    out += ']';
+  }
+  out += ']';
+  return sha256Hex(out).slice(0, 32);
 }
 
 /** Sello de la imagen que dejó el trigger en sys_unsealed.before (vista sys_movement_image). */

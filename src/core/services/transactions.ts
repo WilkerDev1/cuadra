@@ -279,8 +279,12 @@ export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   return buildLoaded(id, records);
 }
 
-/** Movimiento + contexto del espacio + volumen en UNA sola consulta (para editar, anular y restaurar). */
-async function loadOneWithWorkspace(ex: SqlExecutor, id: Id): Promise<{ loaded: Loaded; ws: WorkspaceContext }> {
+/** Movimiento + contexto del espacio (+ volumen opcional) en UNA sola consulta (para editar, anular y restaurar). */
+async function loadOneWithWorkspace(
+  ex: SqlExecutor,
+  id: Id,
+  withVolume = true,
+): Promise<{ loaded: Loaded; ws: WorkspaceContext }> {
   const row = await ex.get<WorkspaceContextRow & { rows: string }>(
     `WITH ws AS (SELECT workspace_id AS id FROM transactions WHERE id = :id)
      SELECT
@@ -291,7 +295,7 @@ async function loadOneWithWorkspace(ex: SqlExecutor, id: Id): Promise<{ loaded: 
          'mark', ${statementOfRowSql('t')},
          'field_values', (SELECT json_group_array(${LOAD_VALUE_JSON}) FROM transaction_field_values v WHERE v.transaction_id = t.id)
        )) FROM (SELECT ${TX_COLUMNS} FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq) t) AS rows,
-       ${workspaceContextColumnsSql('(SELECT id FROM ws)', true)}`,
+       ${workspaceContextColumnsSql('(SELECT id FROM ws)', withVolume)}`,
     { id },
   );
   if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'transaction', id });
@@ -1032,9 +1036,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     reason: string,
     verb: 'edit' | 'void' | 'restore',
     build: (l: Loaded, ws: WorkspaceContext, now: string) => { afters: Transaction[]; params?: Record<string, unknown> },
+    mayGrow = false,
   ): Promise<Mutation<Transaction>> {
     return mutate(deps, null, reason, async (ctx) => {
-      const { loaded, ws } = await loadOneWithWorkspace(ctx.tx, id);
+      const { loaded, ws } = await loadOneWithWorkspace(ctx.tx, id, mayGrow);
       const workspaceId = ws.workspace.id;
       ctx.setWorkspaceId(workspaceId);
       const now = ctx.clock.now().toISOString();
@@ -1136,7 +1141,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           updatedAt: now,
         };
         return { afters: [after], params: restored ? { restored: true } : {} };
-      });
+      }, true);
     },
 
     async update(id, patch) {
@@ -1198,7 +1203,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           return after;
         });
         return { afters };
-      });
+      }, patch.amountMinor !== undefined);
     },
 
     async void(id, reason) {

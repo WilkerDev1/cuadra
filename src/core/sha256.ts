@@ -19,12 +19,10 @@ const encoder = new TextEncoder();
 const W = new Int32Array(64);
 const SCRATCH_SIZE = 8192;
 const SCRATCH = new Uint8Array(SCRATCH_SIZE);
-const SCRATCH_VIEW = new DataView(SCRATCH.buffer);
 const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 
 export function sha256Hex(input: string | Uint8Array): string {
   let bytes: Uint8Array;
-  let view: DataView;
   let dataLen: number;
   let paddedLength: number;
 
@@ -43,36 +41,40 @@ export function sha256Hex(input: string | Uint8Array): string {
       dataLen = ascii ? strLen : encoder.encodeInto(input, SCRATCH).written;
       paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
       bytes = SCRATCH;
-      view = SCRATCH_VIEW;
       bytes.fill(0, dataLen + 1, paddedLength - 8);
     } else {
       const data = encoder.encode(input);
       dataLen = data.length;
-      paddedLength = Math.ceil((dataLen + 9) / 64) * 64;
+      paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
       bytes = new Uint8Array(paddedLength);
       bytes.set(data);
-      view = new DataView(bytes.buffer);
     }
   } else {
     dataLen = input.length;
-    paddedLength = Math.ceil((dataLen + 9) / 64) * 64;
+    paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
     if (paddedLength <= SCRATCH_SIZE) {
       bytes = SCRATCH;
-      view = SCRATCH_VIEW;
       bytes.set(input);
       bytes.fill(0, dataLen + 1, paddedLength - 8);
     } else {
       bytes = new Uint8Array(paddedLength);
       bytes.set(input);
-      view = new DataView(bytes.buffer);
     }
   }
 
   const bitLength = dataLen * 8;
   bytes[dataLen] = 0x80;
   // Longitud en bits como entero de 64 bits big-endian.
-  view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x100000000));
-  view.setUint32(paddedLength - 4, bitLength >>> 0);
+  const hi = Math.floor(bitLength / 0x100000000);
+  const lo = bitLength >>> 0;
+  bytes[paddedLength - 8] = (hi >>> 24) & 0xff;
+  bytes[paddedLength - 7] = (hi >>> 16) & 0xff;
+  bytes[paddedLength - 6] = (hi >>> 8) & 0xff;
+  bytes[paddedLength - 5] = hi & 0xff;
+  bytes[paddedLength - 4] = (lo >>> 24) & 0xff;
+  bytes[paddedLength - 3] = (lo >>> 16) & 0xff;
+  bytes[paddedLength - 2] = (lo >>> 8) & 0xff;
+  bytes[paddedLength - 1] = lo & 0xff;
 
   // Enteros de 32 bits con signo y rotaciones en línea: verificar un libro son cientos de miles de resúmenes.
   let h0 = 0x6a09e667 | 0;

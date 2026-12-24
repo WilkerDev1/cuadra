@@ -315,7 +315,7 @@ async function requireAccount(tx: Pick<SqlExecutor, 'get'>, id: Id): Promise<Acc
 }
 
 /** La conciliación con sus líneas y parejas. El estado de cada línea sale de lo guardado; no se apunta en ningún sitio. */
-async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
+async function loadCore(tx: SqlExecutor, id: Id, withItemDetails = true): Promise<Core> {
   // La cabecera y lo ya conciliado en las anteriores, en un viaje.
   const head = await tx.get<CoreRow>(
     `SELECT ${selectColumns('statements', 'x')}, a.name AS account_name, a.archived_at AS account_archived, w.archived_at AS workspace_archived,
@@ -328,11 +328,40 @@ async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
   if (head === undefined) throw new DomainError('not_found', { entity: 'statement', id });
   const { account_name, account_archived, workspace_archived, before_minor, ...row } = head;
   const lineRows = await tx.all<StatementLineRowRecord>(`SELECT ${selectColumns('statement_lines')} FROM statement_lines WHERE statement_id = ? ORDER BY ord`, [id]);
-  const items = await tx.all<MovementRow & { line_id: string | null; marked_at: string }>(
-    `SELECT ${MOVEMENT}, i.line_id, i.created_at AS marked_at FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
-     WHERE i.statement_id = ? ORDER BY t.date, t.seq`,
-    [id],
-  );
+  const own = new Map<Id, Array<StatementMovement & { markedAt: string }>>();
+  const marked: StatementMovement[] = [];
+  if (withItemDetails) {
+    const items = await tx.all<MovementRow & { line_id: string | null; marked_at: string }>(
+      `SELECT ${MOVEMENT}, i.line_id, i.created_at AS marked_at FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
+       WHERE i.statement_id = ? ORDER BY t.date, t.seq`,
+      [id],
+    );
+    for (const i of items) {
+      const m = toMovement(i);
+      if (i.line_id === null) marked.push(m);
+      else own.set(i.line_id, [...(own.get(i.line_id) ?? []), { ...m, markedAt: i.marked_at }]);
+    }
+  } else {
+    // Resumen y mutaciones solo usan id, estado, monto con signo y pareja (no ordenan ni decodifican descripciones).
+    const items = await tx.all<{ id: string; status: string; signed: number; line_id: string | null; marked_at: string }>(
+      `SELECT t.id, t.status, ${SIGNED} AS signed, i.line_id, i.created_at AS marked_at
+       FROM statement_items i JOIN transactions t ON t.id = i.transaction_id WHERE i.statement_id = ?`,
+      [id],
+    );
+    for (const i of items) {
+      const m: StatementMovement = {
+        id: i.id,
+        seq: 0,
+        date: '',
+        kind: 'expense',
+        description: '',
+        amountMinor: Number(i.signed),
+        voided: i.status === 'voided',
+      };
+      if (i.line_id === null) marked.push(m);
+      else own.set(i.line_id, [...(own.get(i.line_id) ?? []), { ...m, markedAt: i.marked_at }]);
+    }
+  }
   const notes = new Map<Id, LineNote>();
   if (lineRows.some((l) => l.ignored_at !== null)) {
     const found = await tx.all<{ line: string; note: string | null }>(
@@ -344,13 +373,6 @@ async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
       const note = fromJson<LineNote>(f.note);
       if (note !== null) notes.set(f.line, note);
     }
-  }
-  const own = new Map<Id, Array<StatementMovement & { markedAt: string }>>();
-  const marked: StatementMovement[] = [];
-  for (const i of items) {
-    const m = toMovement(i);
-    if (i.line_id === null) marked.push(m);
-    else own.set(i.line_id, [...(own.get(i.line_id) ?? []), { ...m, markedAt: i.marked_at }]);
   }
   // Varias líneas para un movimiento: la pareja cuelga de la primera y las demás la señalan desde el historial.
   const groups = new Map<Id, StatementLineRowRecord[]>();
@@ -909,8 +931,9 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
 
   /** Una escritura sobre una conciliación abierta. Con la cuenta archivada está en pausa: se lee y no se cambia. */
   async function change<T>(id: Id, reason: string, fn: (ctx: UowCtx, core: Core) => Promise<T>): Promise<Mutation<T>> {
-    return mutate(deps, await workspaceOf(id), reason, async (ctx) => {
-      const core = await loadCore(ctx.tx, id);
+    return mutate(deps, null, reason, async (ctx) => {
+      const core = await loadCore(ctx.tx, id, false);
+      ctx.setWorkspaceId(core.row.workspace_id);
       requireOpen(core);
       if (core.workspaceArchived) throw new DomainError('workspace_archived', { workspaceId: core.row.workspace_id });
       if (core.account.archived_at !== null) throw new DomainError('account_archived', { accountId: core.account.id });
@@ -918,8 +941,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
     });
   }
   /** Cómo queda tras el cambio; si con él pasa a cuadrar, lo dice el evento. */
-  async function answer(ctx: UowCtx, before: Core): Promise<StatementSummary> {
-    const after = summaryOf(await loadCore(ctx.tx, before.row.id));
+  async function answer(ctx: UowCtx, before: Core, updated?: Core): Promise<StatementSummary> {
+    const after = summaryOf(updated ?? (await loadCore(ctx.tx, before.row.id, false)));
     ctx.fact(statementBalanced({ id: before.row.id, accountId: before.account.id }, summaryOf(before).ready, after.ready));
     return after;
   }
@@ -1177,14 +1200,19 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
           if (v !== null && !Number.isSafeInteger(v)) throw new DomainError('invalid_amount', { field });
         }
         if (patch.throughDate !== undefined) await assertThrough(ctx.tx, core.account.id, next.through, core.lines.at(-1)?.date ?? core.row.from_date, ctx.clock.today());
-        await ctx.tx.run('UPDATE statements SET opening_minor = ?, closing_minor = ?, through_date = ?, updated_at = ? WHERE id = ?', [next.opening, next.closing, next.through, nowOf(ctx), id]);
+        const now = nowOf(ctx);
+        await ctx.tx.run('UPDATE statements SET opening_minor = ?, closing_minor = ?, through_date = ?, updated_at = ? WHERE id = ?', [next.opening, next.closing, next.through, now, id]);
         ctx.touch('statements');
         // Acortar la fecha suelta lo marcado sin línea que queda después: a esa fecha el banco aún no lo había pasado.
         if (next.through < core.row.through_date) {
           await ctx.tx.run('DELETE FROM statement_items WHERE statement_id = ? AND line_id IS NULL AND transaction_id IN (SELECT t.id FROM transactions t WHERE t.account_id = ? AND t.date > ?)', [id, core.account.id, next.through]);
           ctx.touch('statement_items');
+          return answer(ctx, core);
         }
-        return answer(ctx, core);
+        return answer(ctx, core, {
+          ...core,
+          row: { ...core.row, opening_minor: next.opening, closing_minor: next.closing, through_date: next.through, updated_at: now },
+        });
       }),
 
     finish: (id) =>
