@@ -50,6 +50,7 @@ span.rec-tile__face { cursor: default; }
 
 .rec-add { display: flex; flex-wrap: wrap; gap: var(--seg-gap); min-block-size: var(--ctl-h); }
 .rec-add > .ui-btn { flex: 1 1 auto; }
+.rec-add[data-chips]:not([data-over]) { display: contents; }
 .rec-add[data-over] { border-radius: var(--shape-lg); background: var(--c-primary-container); color: var(--c-on-primary-container); }
 .rec-add__drop { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s-2); font: var(--type-label-lg); pointer-events: none; }
 .rec-add__drop svg { inline-size: var(--icon-row); block-size: var(--icon-row); }

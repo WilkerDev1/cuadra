@@ -32,6 +32,8 @@ export interface ListItemProps {
   control?: ReactNode;
   /** Si la fila es estrecha, `control` va bajo la cifra, en su misma columna: el nombre se queda con el resto del ancho. */
   stacked?: boolean;
+  /** El título y la segunda línea corren enteros por debajo de la cifra, que va arriba a la derecha: nada se corta ni en 360 px. */
+  flow?: boolean;
   /** Flecha: abrir lleva a otra pantalla (listas de ajustes, no movimientos). */
   chevron?: boolean;
   /** Al tocarla despliega otras filas debajo: `true` si ya están. */
@@ -62,7 +64,7 @@ export interface ListItemProps {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
-export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
@@ -101,24 +103,28 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
     if (!revealed) requestAnimationFrame(() => panel.current?.querySelector('button')?.focus());
   };
 
+  const trail =
+    trailing === undefined && trailingMeta === undefined ? null : (
+      <span className="ui-row__trail">
+        {trailing}
+        {trailingMeta === undefined ? null : <span className="ui-row__trail-meta num">{trailingMeta}</span>}
+      </span>
+    );
+  const fit = flow ? undefined : two ? 'ui-row__two' : 'truncate';
   const content = (
     <>
       {lead === undefined ? null : <span className="ui-row__lead">{lead}</span>}
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-row__icon" />}
       <span className="ui-row__text">
-        <span className={cx('ui-row__title', two ? 'ui-row__two' : 'truncate')}>
+        {flow ? trail : null}
+        <span className={cx('ui-row__title', fit)}>
           {voided === true ? <span className={cx('ui-strike', justVoided && 'ui-strike--draw')}>{title}</span> : title}
           {voided === true ? <span className="ui-row__void">{t('ui.kind.voided')}</span> : null}
         </span>
-        {meta === undefined ? null : <span className={cx('ui-row__meta', two ? 'ui-row__two' : 'truncate')}>{meta}</span>}
+        {meta === undefined ? null : <span className={cx('ui-row__meta', fit)}>{meta}</span>}
       </span>
       {extra === undefined ? null : <span className="ui-row__extra">{extra}</span>}
-      {trailing === undefined && trailingMeta === undefined ? null : (
-        <span className="ui-row__trail">
-          {trailing}
-          {trailingMeta === undefined ? null : <span className="ui-row__trail-meta num">{trailingMeta}</span>}
-        </span>
-      )}
+      {flow ? null : trail}
       {chevron === true ? <ChevronRight aria-hidden="true" className="ui-row__go" /> : null}
       {expanded === undefined ? null : <ChevronDown aria-hidden="true" className="ui-row__go ui-row__go--down" />}
     </>
@@ -127,7 +133,7 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
   return (
     <div
       ref={scroller}
-      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', className)}
+      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', flow && 'ui-row-swipe--flow', className)}
       data-voided={voided === true || undefined}
       data-muted={muted === true || undefined}
       data-selected={selected === true || mark?.checked === true || undefined}
