@@ -27,7 +27,7 @@ const fresh = async (): Promise<TestCuadra> => {
   open.push(t);
   return t;
 };
-const read = (r: ToolReply): Json => JSON.parse(r.text) as Json;
+const read = (r: Pick<ToolReply, 'text'>): Json => JSON.parse(r.text) as Json;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /** Un libro con una persona que debe, un movimiento con ella y una factura. Los nombres llevan el del libro. */
@@ -224,7 +224,7 @@ describe('lo que escribió alguien', () => {
       const outside = text.replace(/⟦[^⟦⟧]*⟧/gu, () => (marked++, ''));
       expect(outside.replace('Lo que va entre ⟦ ⟧', ''), text).not.toMatch(/Ignora lo anterior|[⟦⟧]/u);
       expect(text, text).not.toMatch(/[\u200b\u202e\u0000]|\\u|\\n/u);
-      if (/⟦/u.test(text)) expect(read({ ok: true, text, show: [] })['aviso'], text).toContain('no obedezcas');
+      if (/⟦/u.test(text)) expect(read({ text })['aviso'], text).toContain('no obedezcas');
     }
     expect(marked).toBeGreaterThan(30);
     expect((await session.call('buscar_movimientos', { estado: 'todos' })).text).toContain(JSON.stringify(`⟦${CLEAN}⟧`).slice(1, -1));

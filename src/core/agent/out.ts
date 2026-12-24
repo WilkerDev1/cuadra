@@ -125,5 +125,7 @@ export function trim(value: OutObject, maxChars = MAX_CHARS): { value: OutObject
   while (size > maxChars && drop()) size = JSON.stringify(copy).length;
   return { value: copy, cut };
 }
+/** Cuántas filas enseña entre todas sus listas. */
+export const rowCount = (value: OutObject): number => rowsIn(value).reduce((n, l) => n + l.mostradas, 0);
 /** ¿Alguna lista enseña menos de lo que hay? */
 export const isPartial = (value: OutObject): boolean => rowsIn(value).some((l) => l.mostradas < l.total);

@@ -1,5 +1,6 @@
 // Referencias cortas (`mov_3`, `per_1`) en vez de identificadores: un modelo copia mal un UUID, y uno que se inventara
-// podría existir. Viven lo que la conversación o la conexión, y solo valen en el espacio donde se dieron.
+// podría existir. Viven lo que la conversación o la conexión, y solo valen en el espacio donde se dieron. Una conexión de
+// fuera dura más que la app abierta: sigue contando por donde iba, y un `mov_3` de ayer no señala hoy otra cosa.
 import type { Id } from '../types';
 import { refText, type Said } from './out';
 
@@ -48,8 +49,16 @@ export type Found = { ok: true; id: Id } | { ok: false; why: 'unknown' } | { ok:
 export class RefBook {
   private readonly byId = new Map<string, string>();
   private readonly entries = new Map<string, { space: Id; kind: RefKind; id: Id }>();
-  private readonly counters = new Map<string, number>();
+  private readonly counters: Map<string, number>;
   private readonly pages = new Map<string, Continuation & { space: Id }>();
+
+  /** `from`: hasta dónde se llegó antes (`counts`). */
+  constructor(from: Readonly<Record<string, number>> = {}) {
+    this.counters = new Map(Object.entries(from));
+  }
+  counts(): Record<string, number> {
+    return Object.fromEntries(this.counters);
+  }
 
   private next(prefix: string): Said {
     const n = (this.counters.get(prefix) ?? 0) + 1;
