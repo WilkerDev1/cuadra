@@ -445,6 +445,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { extraScale, payoffWith, type DebtOutlook, type DebtPlan, type DebtSideOutlook, type Payoff, type PlanGap } from './debt-path';
 export { paidSince, type InvoiceOutlook, type WaitingInvoice } from './invoice-outlook';
 export { paperOf, type PaperInput } from './invoice-paper';
 export { DUE_WHEN, SOON_DAYS, dueWhen, type ContactHabits, type DuePart, type DueWhen, type HabitMonth, type NextInstallment, type PeopleOutlook, type Rhythm, type SideOutlook, type UsualThing } from './people';

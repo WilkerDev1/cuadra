@@ -120,6 +120,11 @@ function* dueDatesFrom(rule: ScheduleRule, from: IsoDate): Generator<IsoDate> {
 
 const occurrenceOf = (rule: ScheduleRule, dueDate: IsoDate): RuleOccurrence => ({ dueDate, date: dateWithWeekendRule(dueDate, rule.weekend) });
 
+/** Todas, en orden y de una en una: para quien sabe cuándo parar. */
+export function* occurrencesOf(rule: ScheduleRule): Generator<RuleOccurrence> {
+  for (const due of dueDatesFrom(rule, rule.startDate)) yield occurrenceOf(rule, due);
+}
+
 /** Ocurrencias cuya fecha de registro cae entre `from` y `to` (incluidos), en orden. */
 export function occurrencesBetween(rule: ScheduleRule, from: IsoDate, to: IsoDate): RuleOccurrence[] {
   const out: RuleOccurrence[] = [];

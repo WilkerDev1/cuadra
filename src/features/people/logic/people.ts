@@ -32,14 +32,6 @@ export const creditTexts = (c: ContactBalance, money: (minor: Minor) => string, 
   ...(c.oweCreditMinor > 0 ? [creditText('owe', money(c.oweCreditMinor), t)] : []),
 ];
 
-/** Bajo «Te deben» y «Debes»: cuánto de eso ya venció. */
-export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, t: TFunction): { inMeta?: string; outMeta?: string } {
-  return {
-    ...(b.owedOverdueMinor > 0 ? { inMeta: t('contacts.overdue', { amount: money(b.owedOverdueMinor) }) } : {}),
-    ...(b.oweOverdueMinor > 0 ? { outMeta: t('contacts.overdue', { amount: money(b.oweOverdueMinor) }) } : {}),
-  };
-}
-
 /**
  * Cuánto hay en Personas: `blank`, nadie con cuenta ni con nada anotado (las fichas que trae la plantilla no cuentan);
  * `few`, tan pocos con algo pendiente que cada uno va en su pieza.
@@ -49,12 +41,6 @@ export function crowdOf(everyone: readonly ContactSummary[], unnamed: ContactBal
   const open = everyone.filter((c) => positionOf(c) !== null).length;
   if (open === 0) return !loose && everyone.every((c) => c.movementCount === 0 && c.owedCreditMinor === 0 && c.oweCreditMinor === 0) ? 'blank' : 'many';
   return !loose && open <= few ? 'few' : 'many';
-}
-
-/** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */
-export function dueCell(due: IsoDate | null, today: IsoDate, t: TFunction): string {
-  if (due === null) return '';
-  return due < today ? dueText(due, today, t)! : due === today ? t('ui.date.today') : formatShortDate(due, today);
 }
 
 /** Una línea de la cuenta. Lo que escribió la persona («Arroz y aceite») dice más que «Cargo». */
@@ -86,12 +72,6 @@ export function debtWhen(d: Pick<DebtStatus, 'side' | 'settledAt' | 'settledAs' 
 }
 /** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
 export const isRealDebt = (d: Pick<DebtStatus, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
-
-/** Lo vencido, lo pendiente, lo que ya está en cero y lo cerrado. Dentro, primero lo que vence antes. */
-export function groupDebts(items: readonly DebtStatus[]): { id: DebtGroupId; items: DebtStatus[] }[] {
-  const real = items.filter(isRealDebt);
-  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d) === id) })).filter((g) => g.items.length > 0);
-}
 
 export type PlanEvery = 'week' | 'fortnight' | 'month';
 export const MAX_INSTALLMENTS = 120;

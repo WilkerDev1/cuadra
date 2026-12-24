@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sanBoard, sanState, sanTurns, type SanTerms, type SanView } from '../../core';
-import { askOf, lineOf, newSanPath, nextMove, passedRounds, roundOf, roundsAhead, ruleOf } from './logic';
+import { askOf, lineOf, newSanPath, nextMove, passedRounds, roundOf, roundsAhead, ruleOf, shortNames, splitRounds } from './logic';
 
 const terms: SanTerms = { quotaMinor: 200_000, numbers: 4, mine: [2], freq: 'month', every: 1, days: null, startDate: '2026-01-10', priorRounds: 0 };
 const TODAY = '2026-03-01';
@@ -30,6 +30,28 @@ describe('san en una línea', () => {
     expect(roundOf(s)).toBe(3);
   });
   it('cerrado no ofrece nada', () => expect(nextMove(san(1, 0, { closedAt: '2026-02-01T00:00:00Z' }), TODAY)).toBeNull());
+});
+
+describe('las rondas, cobradas y por cobrar', () => {
+  const numbers = (s: SanView) => { const { collected, coming } = splitRounds(s, TODAY); return [collected, coming].map((l) => l.map((r) => r.number)); };
+  it('la mía es cobrada cuando anoto la mano, no cuando pasa su día', () => {
+    expect(numbers(san(2, 0))).toEqual([[1], [2, 3, 4]]);
+    expect(numbers(san(2, 1))).toEqual([[1, 2], [3, 4]]);
+  });
+  it('la de hoy todavía no, y con dos números míos se cobran en orden', () => {
+    expect(numbers(san(0, 0, {}, { ...terms, mine: [4], startDate: '2026-02-01' }))).toEqual([[1], [2, 3, 4]]);
+    expect(numbers(san(2, 1, {}, { ...terms, mine: [1, 2] }))).toEqual([[1], [2, 3, 4]]);
+  });
+});
+
+describe('nombres cortos en la rueda', () => {
+  it('el primero que distingue, sin quedarse en «Doña» ni en «El de»', () => {
+    expect(shortNames(['Doña Mercedes Peña', 'El de contabilidad', 'Wilfredo', null])).toEqual(['Doña Mercedes', 'El de contabilidad', 'Wilfredo', '']);
+  });
+  it('si dos chocan, siguen hasta que se distinguen; iguales del todo, enteros', () => {
+    expect(shortNames(['Juan Pérez', 'juan Gómez Díaz', 'Ana María', 'Ana María'])).toEqual(['Juan Pérez', 'juan Gómez', 'Ana María', 'Ana María']);
+    expect(shortNames(['Ana', 'Ana de la Cruz'])).toEqual(['Ana', 'Ana de la Cruz']);
+  });
 });
 
 describe('las rondas que vienen', () => {

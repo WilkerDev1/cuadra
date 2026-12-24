@@ -6,18 +6,19 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
+import { useOpenDetail } from '../../../app/registry/inspector';
 import { thingMark } from '../../../app/registry/marks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { sanPot, type SanView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Detail, DetailData, DetailSection, Dialog, List, ListItem, Skeleton, TintMark, type DetailRow } from '../../../ui';
+import { AmountText, Banner, Detail, DetailData, DetailSection, Dialog, FEW, List, ListItem, Meter, Skeleton, TintMark, type DetailRow } from '../../../ui';
 import { Givers } from '../components/Givers';
 import { useSanMoves } from '../components/moves';
 import { NumberMark, useSanLine, useTurnName } from '../components/parts';
 import { Wheel } from '../components/Wheel';
-import { nextMove, roundOf } from '../logic';
+import { nextMove, roundOf, splitRounds } from '../logic';
 import '../sans.css';
 
 export function Component() {
@@ -53,12 +54,15 @@ function San({ san }: { san: SanView }) {
   // Terminado, cerrarlo es lo que queda por hacer; antes, está tras ⋯.
   const done = nextMove(san, today) === 'close';
   const shut = { id: 'close', label: t('sans.close'), icon: Lock, onSelect: askClose };
+  // Con su pieza al lado, la rueda y quién ha puesto ya se ven allí: aquí va lo que ella no dice.
+  const beside = useOpenDetail() !== null;
+  const open = useCuadraQuery(queryDefs.sans(ws, { includeClosed: true })).data?.filter((s) => s.closedAt === null) ?? [];
+  const seen = beside && san.closedAt === null && open.length <= FEW;
+  const { collected, coming } = splitRounds(san, today);
   const facts: DetailRow[] = [
     { id: 'hand', label: t('sans.hand'), value: money(pot) },
     { id: 'quota', label: t('sans.fact.quota'), value: money(terms.quotaMinor) },
     ...(state === null ? [] : [
-      { id: 'put', label: t('sans.fact.put'), value: money(state.putMinor) },
-      ...(state.toPutMinor === 0 ? [] : [{ id: 'toPut', label: t('sans.fact.toPut'), value: money(state.toPutMinor) }]),
       ...(state.receivedMinor === 0 ? [] : [{ id: 'received', label: t('sans.fact.received'), value: money(state.receivedMinor) }]),
       ...(state.toReceiveMinor === 0 ? [] : [{ id: 'toReceive', label: t('sans.fact.toReceive'), value: money(state.toReceiveMinor) }]),
     ]),
@@ -78,9 +82,19 @@ function San({ san }: { san: SanView }) {
         { id: 'numbers', label: t('sans.numbers'), icon: Users, onSelect: () => go(`${base}/${id}/numeros`) },
         ...(san.closedAt !== null ? [{ id: 'reopen', label: t('sans.reopen'), icon: RotateCcw, onSelect: () => reopen.mutate(undefined) }] : done ? [] : [shut]),
       ]}
-      media={<Wheel san={san} />}
+      {...(seen ? {} : { media: <Wheel san={san} /> })}
     >
-      <Givers san={san} />
+      {seen && open.length === 1 ? null : <Givers san={san} />}
+
+      {state === null ? null : (
+        <div className="san-mine">
+          <dl>
+            <div><dt>{t('sans.fact.put')}</dt><dd>{money(state.putMinor)}</dd></div>
+            {state.toPutMinor === 0 ? null : <div><dt>{t('sans.fact.toPut')}</dt><dd>{money(state.toPutMinor)}</dd></div>}
+          </dl>
+          <Meter value={state.putMinor / (state.putMinor + state.toPutMinor)} />
+        </div>
+      )}
 
       {san.board === null || san.board.late.length === 0 ? null : (
         <DetailSection title={t('sans.late')}>
@@ -106,24 +120,29 @@ function San({ san }: { san: SanView }) {
 
       <DetailData rows={facts} label={name} />
 
-      <DetailSection title={t('sans.turns')}>
-        <List label={t('sans.turns')}>
-          {san.turns.map((r) => {
-            const round = san.board?.rounds[r.number - 1];
-            const to = `${base}/${id}/ronda/${r.number}`;
-            return (
-              <ListItem
-                key={r.number}
-                lead={<NumberMark n={r.number} mine={r.mine} past={r.date < today} />}
-                title={nameOf(r)}
-                meta={r.date === today ? t('sans.turn.today') : formatShortDate(r.date, today)}
-                {...(round !== undefined && round.state !== 'later' ? { trailing: <span className="num">{t('sans.turn.board', { n: terms.numbers - round.missing.length, total: terms.numbers })}</span> } : r.mine ? { trailing: <AmountText minor={pot} currency={currency} neutral /> } : {})}
-                {...(round === undefined ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
-              />
-            );
-          })}
-        </List>
-      </DetailSection>
+      {([['sans.collected', collected], ['sans.turns', coming]] as const).map(([title, turns]) =>
+        turns.length === 0 ? null : (
+          <DetailSection key={title} title={t(title)}>
+            <List label={t(title)}>
+              {turns.map((r) => {
+                const round = san.board?.rounds[r.number - 1];
+                const missing = title === 'sans.collected' ? (round?.missing.length ?? 0) : 0;
+                const to = `${base}/${id}/ronda/${r.number}`;
+                return (
+                  <ListItem
+                    key={r.number}
+                    lead={<NumberMark n={r.number} mine={r.mine} past={title === 'sans.collected'} />}
+                    title={nameOf(r)}
+                    meta={[r.date === today ? t('sans.turn.today') : formatShortDate(r.date, today), missing === 0 ? null : t('sans.collected.missing', { n: missing })].filter((x) => x !== null).join(' · ')}
+                    trailing={money(pot)}
+                    {...(round === undefined ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
+                  />
+                );
+              })}
+            </List>
+          </DetailSection>
+        ),
+      )}
 
       {san.moves.length === 0 ? null : (
         <DetailSection title={t('sans.moves')}>

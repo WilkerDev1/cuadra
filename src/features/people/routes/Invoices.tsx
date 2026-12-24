@@ -10,7 +10,7 @@ import { useOpenCard } from '../../../app/registry/open';
 import { useListKeys } from '../../../app/state/useListKeys';
 import type { InvoiceSummary, Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, ButtonGroup, Chip, EmptyState, FEW, IconButton, Input, PageHeader, Pieces, Skeleton, SplitButton } from '../../../ui';
+import { AmountText, Banner, Button, ButtonGroup, Chip, EmptyState, FEW, IconButton, Input, PageHeader, Pieces, Skeleton, type PageCreate } from '../../../ui';
 import { Group } from '../components/Group';
 import { InvoiceHead } from '../components/InvoiceHead';
 import { InvoicePiece, StartInvoices } from '../components/InvoicePiece';
@@ -36,6 +36,7 @@ export function Component() {
   const table = params.get('vista') === 'tabla';
   const [text, setText] = useState('');
   const query = useDeferredValue(text.trim());
+  const begin = useBegin(person, quotes);
   const own = person === null ? {} : { contactId: person };
   const outlook = useCuadraQuery(queryDefs.invoiceOutlook(ws, own));
   const since = outlook.data?.paid.since ?? null;
@@ -70,11 +71,10 @@ export function Component() {
     const papers = all.data.items;
     return (
       <div className="ppl">
-        <PageHeader title={t('invoices.title')} />
+        <PageHeader title={t('invoices.title')} create={begin} />
         {/* Con una sola, lo que falta es ella. */}
         {papers.length < 2 || outlook.data.pendingMinor === 0 ? null : <InvoiceHead outlook={outlook.data} />}
         <Pieces label={t('invoices.title')}>{papers.map((i) => <InvoicePiece key={i.id} i={i} alone={papers.length === 1} />)}</Pieces>
-        <Begin person={null} />
       </div>
     );
   }
@@ -86,14 +86,14 @@ export function Component() {
     <div className="ppl">
       <PageHeader
         title={t('invoices.title')}
+        create={begin}
         actions={<>{table ? <InvoiceExport items={items} quotes={quotes} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => set({ vista: table ? null : 'tabla' })} /></>}
       />
       {quotes || table || outlook.data.waiting.length + outlook.data.paid.count === 0 ? null : <InvoiceHead outlook={outlook.data} view={view} onView={look} />}
       <div className="ppl-bar ppl-bar--find">
         <ButtonGroup label={t('invoices.view')} value={quotes ? 'quotes' : 'all'} options={(['all', 'quotes'] as const).map((v) => ({ value: v, label: t(`invoices.view.${v}`) }))} onChange={look} />
         {person === null ? null : <Chip variant="filter" value={contact?.name ?? '…'} onRemove={() => set({ persona: null })}>{t('invoices.customer')}</Chip>}
-        {all.data.count < SEARCH_FROM ? null : <Input type="search" className="ppl-search" aria-label={t('invoices.search')} placeholder={t('invoices.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />}
-        <Begin person={person} quotes={quotes} />
+        {all.data.count < SEARCH_FROM ? null : <Input type="search" className="ppl-search" aria-label={t('invoices.search')} placeholder={t('invoices.search.short')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />}
       </div>
       <div ref={keys.ref}>
         {count === 0 ? (
@@ -112,16 +112,15 @@ export function Component() {
 }
 
 /** Hacer un papel, en un solo sitio: lo que se está mirando a la vista y lo otro en su flecha. */
-function Begin({ person, quotes = false }: { person: string | null; quotes?: boolean }) {
+function useBegin(person: string | null, quotes: boolean): PageCreate {
   const t = useT();
   const { go } = usePlace();
   const start = (quote: boolean) => {
     const q = new URLSearchParams({ ...(quote ? { tipo: 'cotizacion' } : {}), ...(person === null ? {} : { persona: person }) }).toString();
     go(`facturas/nueva${q === '' ? '' : `?${q}`}`);
   };
-  const [main, other] = [
-    { id: 'invoice', label: t('invoices.create'), icon: ReceiptText, onSelect: () => start(false) },
-    { id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => start(true) },
-  ].sort((a) => ((a.id === 'quote') === quotes ? -1 : 1)) as [{ id: string; label: string; icon: typeof FileText; onSelect: () => void }, { id: string; label: string; icon: typeof FileText; onSelect: () => void }];
-  return <SplitButton className="ppl-begin" icon={main.icon} menuLabel={t('invoices.new.more')} items={[other]} onClick={main.onSelect}>{main.label}</SplitButton>;
+  const invoice = { id: 'invoice', label: t('invoices.create'), icon: ReceiptText, onSelect: () => start(false) };
+  const quote = { id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => start(true) };
+  const [main, other] = quotes ? [quote, invoice] : [invoice, quote];
+  return { ...main, at: 'title', more: [other], moreLabel: t('invoices.new.more') };
 }
