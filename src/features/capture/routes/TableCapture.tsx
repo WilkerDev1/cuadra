@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Layers } from 'lucide-react';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
+import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
@@ -12,7 +13,7 @@ import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { CaptureDrafts, CaptureInput, Id, IsoDate } from '../../../core';
 import { hasKey, t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { Button, Dialog, Field, Input, PageHeader, Segmented, Select, formatExpression } from '../../../ui';
+import { Button, ButtonGroup, Dialog, Field, FieldGroup, InfoTip, Input, PageHeader, formatExpression } from '../../../ui';
 import { BurstCapture } from '../components/BurstCapture';
 import { CaptureGrid } from '../components/CaptureGrid';
 import { DateGroup } from '../components/DateGroup';
@@ -22,7 +23,7 @@ import { TextReview } from '../components/TextReview';
 import { useDrafts } from '../components/useDraft';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from '../components/useSaveBatch';
 import { captureDefs } from '../data';
-import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday } from '../hooks';
+import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { controlGate } from '../logic/burst';
@@ -123,7 +124,8 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
     () => buildColumns(schema.data?.fields ?? [], { date: t('grid.date'), description: t('grid.description'), amount: t('grid.amount') }),
     [schema.data, t],
   );
-  const ctx = { today, locale, minorDigits: currency.minorDigits, required: useRequiredFields() };
+  const { required, pending: requiredPending } = useRequiredFields();
+  const ctx = { today, locale, minorDigits: currency.minorDigits, required };
   const summary = evaluateGrid(rows, columns, ctx);
   const control = parseAmountText(controlText, locale, currency.minorDigits);
   const controlMinor = control.status === 'ok' ? control.minor : null;
@@ -181,6 +183,8 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
     }
     void doSave();
   };
+  // Sin los campos del espacio, sus columnas no están y el lote perdería lo de esas celdas: se guarda al llegar.
+  const later = useWhenReady(!schema.isPending && !requiredPending, attempt);
   const doSave = async () => {
     if (saving.current) return;
     saving.current = true;
@@ -215,20 +219,15 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
           {t('draft.resumed', { n: filled })}
         </p>
       ) : null}
-      <div className="cap-bar" role="group" aria-label={t('batch.settings')}>
-        <Field label={t('batch.label')} className="cap-bar__label">
+      <FieldGroup row>
+        <Field label={t('batch.label')}>
           <Input value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
         </Field>
         <Field label={t('account.label')}>
-          <Select
-            value={accountId}
-            onChange={(v) => setAccountId(v)}
-            options={accounts.filter((a) => isOpenAccount(a)).map((a) => ({ value: a.id, label: a.name }))}
-          />
+          <AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} />
         </Field>
-        <div className="cap-group">
-          <span className="cap-label">{t('kind.label')}</span>
-          <Segmented<EntryKind>
+        <Field label={t('kind.label')}>
+          <ButtonGroup<EntryKind>
             label={t('kind.label')}
             value={kind}
             onChange={setKind}
@@ -237,16 +236,16 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
               { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
             ]}
           />
-        </div>
+        </Field>
         <DateGroup label={t('batch.date')} value={date} onChange={(d) => d !== '' && setDate(d)} today={today} quick={false} />
-        <Field label={t('batch.control')} {...(control.status === 'invalid' ? { error: t('amount.invalid') } : {})}>
+        <Field label={t('batch.control')} aside={t('optional')} {...(control.status === 'invalid' ? { error: t('amount.invalid') } : {})}>
           <Input
             ref={controlRef}
             className="num"
             inputMode="decimal"
             autoComplete="off"
+            prefix={currency.symbol ?? currency.code}
             value={controlText}
-            placeholder={t('batch.controlPlaceholder')}
             onChange={(e) => {
               setControlText(e.currentTarget.value);
               setSaveError(null);
@@ -254,7 +253,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
             onBlur={() => control.status === 'ok' && setControlText(formatExpression(control.expr, locale))}
           />
         </Field>
-      </div>
+      </FieldGroup>
 
       <div className="cap-work">
         <div className="cap-work__grid">
@@ -273,15 +272,15 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
             ctx={ctx}
             defaultDate={isoToDmy(date)}
             makeId={makeId}
-            onSave={attempt}
+            onSave={later.ask}
             focusErrorSignal={focusError}
           />
-          <p className="cap-meta cap-work__keys">{t('grid.keys')}</p>
         </div>
         <Tape className="cap-work__tape" title={t('tape.title')} lines={tapeLines} sumMinor={summary.sumMinor} controlMinor={controlMinor} empty={t('tape.empty')} />
       </div>
 
       <div className="cap-actions">
+        <InfoTip>{t('grid.keys')}</InfoTip>
         {saveError === null ? null : (
           <p className="cap-error" role="alert">
             {saveError}
@@ -293,7 +292,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
             {t('grid.discard')}
           </Button>
         )}
-        <Button variant="primary" onClick={attempt} loading={save.isPending} aria-keyshortcuts="Control+Enter">
+        <Button variant="primary" onClick={later.ask} loading={save.isPending || later.waiting} aria-keyshortcuts="Control+Enter">
           {summary.validCount > 0 ? t('grid.saveN', { n: summary.validCount }) : t('grid.save')}
         </Button>
       </div>

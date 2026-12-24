@@ -7,7 +7,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
 import type { Direction, Minor, Transaction } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
-import { InfoTip, Segmented } from '../../../ui';
+import { ButtonGroup, Field, FieldGroup, InfoTip } from '../../../ui';
 import { useCurrency, useKeypadMode, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { AmountEntry } from './AmountEntry';
@@ -48,6 +48,24 @@ export function OpeningForm({ original }: { original: Transaction }) {
     }
   };
 
+  const rest = (
+    <>
+      <Field label={t('opening.direction')}>
+        <ButtonGroup<Direction>
+          label={t('opening.direction')}
+          options={[
+            { value: 'in', label: t('opening.in') },
+            { value: 'out', label: t('opening.out') },
+          ]}
+          value={direction}
+          onChange={setDirection}
+          fullWidth
+        />
+      </Field>
+      <DateGroup label={t('date.label')} value={date} onChange={(d) => d !== '' && setDate(d)} today={today} />
+    </>
+  );
+
   return (
     <div className={keypad ? 'cap-entry cap-entry--keypad' : 'cap-entry cap-entry--form'} data-kind="opening">
       <p className="cap-xfer__head">
@@ -55,16 +73,6 @@ export function OpeningForm({ original }: { original: Transaction }) {
         {t('opening.title', { account: account?.name ?? '' })}
         <InfoTip>{t('opening.info')}</InfoTip>
       </p>
-      <Segmented<Direction>
-        label={t('opening.direction')}
-        options={[
-          { value: 'in', label: t('opening.in') },
-          { value: 'out', label: t('opening.out') },
-        ]}
-        value={direction}
-        onChange={setDirection}
-        fullWidth
-      />
       <AmountEntry
         keypad={keypad}
         kind="opening"
@@ -78,8 +86,9 @@ export function OpeningForm({ original }: { original: Transaction }) {
         busy={save.isPending}
         error={saveError}
         autoFocus
+        {...(keypad ? {} : { fields: rest })}
       >
-        <DateGroup label={t('date.label')} value={date} onChange={(d) => d !== '' && setDate(d)} today={today} />
+        {keypad ? <FieldGroup>{rest}</FieldGroup> : null}
       </AmountEntry>
     </div>
   );

@@ -4,15 +4,16 @@ import { CircleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFields, useWorkspaceId } from '../../../app/data/hooks';
+import { AccountPicker } from '../../../app/data/pickers';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { CreateManyDraft, Id, IsoDate, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { AmountText, Button, Chip, Dialog, Field, KIND_ICON, ListRow, Select, formatExpression } from '../../../ui';
+import { AmountText, Button, ButtonGroup, Chip, Dialog, Field, FieldGroup, KIND_ICON, ListItem, formatExpression } from '../../../ui';
 import { captureDefs } from '../data';
-import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday } from '../hooks';
+import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday, useWhenReady } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DESCRIPTION, ensureTrailingRow, isRowBlank, keepUnsaved, setCell, type GridRow } from '../logic/grid';
@@ -80,12 +81,14 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
   const [editing, setEditing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<null | 'save' | 'discard'>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
 
+  const { required, pending: requiredPending } = useRequiredFields();
   const ctx = {
     today,
     locale,
     minorDigits: currency.minorDigits,
-    required: useRequiredFields(),
+    required,
     defaults,
     transferDescription: (from: string, to: string) => t('transfer.defaultDescription', { from, to }),
   };
@@ -142,10 +145,15 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
     setSaveError(null);
     if (validCount === 0) {
       setSaveError(errorCount > 0 ? t('review.fix') : t('grid.nothing'));
+      // La tabla lleva el foco a la celda; en la lista, a la fila que falla.
       setFocusError((n) => n + 1);
+      requestAnimationFrame(() => list.current?.querySelector('.cap-review__issue')?.closest('li')?.querySelector<HTMLElement>('button')?.focus());
     } else if (errorCount > 0) setConfirm('save');
     else void save();
   };
+
+  // Antes de saber qué exige el espacio y qué campos tiene, una fila podría guardarse a medias.
+  const later = useWhenReady(!requiredPending && currentFields !== undefined, attempt);
 
   const out = leftOut(reading.result);
   const notes = [
@@ -165,20 +173,23 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
 
   return (
     <section className="cap-review" aria-label={t('review.title')}>
-      <div className="cap-bar" role="group" aria-label={t('review.defaults')}>
+      <FieldGroup row>
         <Field label={t('review.kindIfMissing')}>
-          <Select
+          <ButtonGroup
+            label={t('review.kindIfMissing')}
             value={defaults.kind ?? ''}
-            placeholder={t('review.chooseKind')}
-            options={[{ value: 'income', label: labels.kinds.income }, { value: 'expense', label: labels.kinds.expense }]}
+            options={[
+              { value: 'income', label: labels.kinds.income, tone: 'var(--in)' },
+              { value: 'expense', label: labels.kinds.expense, tone: 'var(--out)' },
+            ]}
             onChange={(v) => setDefaults((d) => ({ ...d, kind: v === 'income' || v === 'expense' ? v : null }))}
           />
         </Field>
         <Field label={t('review.accountIfMissing')}>
-          <Select value={defaults.accountId} options={accounts.map((a) => ({ value: a.id, label: a.name }))} onChange={(accountId) => setDefaults((d) => ({ ...d, accountId }))} />
+          <AccountPicker accounts={accounts} value={defaults.accountId} create={false} onChange={(accountId) => setDefaults((d) => ({ ...d, accountId }))} />
         </Field>
         <DateGroup label={t('review.dateIfMissing')} value={defaults.date} onChange={(date: IsoDate) => date !== '' && setDefaults((d) => ({ ...d, date }))} today={today} quick={false} />
-      </div>
+      </FieldGroup>
       {notes.map((n) => (
         <p key={n} className="cap-quick__note" role="status">
           {n}
@@ -186,7 +197,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
       ))}
 
       {compact ? (
-        <ul className="cap-review__list" aria-label={t('review.list')}>
+        <ul ref={list} className="cap-review__list" aria-label={t('review.list')}>
           {rows.map((row, i) => {
             const r = results[i]!;
             if (r.blank) return null;
@@ -198,7 +209,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
             const date = r.draft === null ? null : formatDate(r.draft.date);
             return (
               <li key={row.id}>
-                <ListRow
+                <ListItem
                   title={title}
                   name={title}
                   {...(r.kind === null ? {} : { icon: KIND_ICON[r.kind] })}
@@ -232,7 +243,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
             ctx={ctx}
             defaultDate={isoToDmy(defaults.date)}
             makeId={makeId}
-            onSave={attempt}
+            onSave={later.ask}
             focusErrorSignal={focusError}
             onRowFocus={(i) => setFocused(rows[i]?.id ?? null)}
           />
@@ -261,7 +272,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
         <Button variant="ghost" onClick={() => (filled === 0 ? onDone() : setConfirm('discard'))}>
           {t('grid.discard')}
         </Button>
-        <Button variant="primary" onClick={attempt} loading={create.isPending} aria-keyshortcuts="Control+Enter">
+        <Button variant="primary" onClick={later.ask} loading={create.isPending || later.waiting} aria-keyshortcuts="Control+Enter">
           {t('review.save', { n: validCount })}
         </Button>
       </div>
@@ -272,6 +283,8 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
           index={editIndex}
           result={results[editIndex]!}
           columns={reviewColumns(fields, accounts, labels, defaults, true)}
+          accounts={accounts}
+          accountId={defaults.accountId}
           ctx={ctx}
           defaultDate={defaults.date}
           onCell={(key, value) => change(setCell(rows, editIndex, key, value))}

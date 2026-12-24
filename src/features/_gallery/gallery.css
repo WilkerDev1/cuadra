@@ -27,6 +27,7 @@
 .gal-shapes span { display: grid; place-items: center; inline-size: 6rem; block-size: 6rem; background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-label-md); }
 .gal-type { overflow-wrap: anywhere; }
 .gal-figures { font: var(--type-title-lg); font-weight: 400; white-space: pre; }
+.gal-cat { display: inline-flex; align-items: center; gap: var(--s-2); }
 .gal-rule { inline-size: 8rem; }
 
 /* La barra de lo marcado es fija en la app; aquí, en su sitio. Y la ficha, del ancho de un panel. */

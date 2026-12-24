@@ -1,14 +1,16 @@
 // La lista a lo ancho: una tabla densa con las columnas que caben (`logic/columns`) y el día pegado bajo sus cabeceras.
 import { useMemo, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router';
+import { categoryIn } from '../../../app/data/categories';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useChangeContext } from '../../../app/record/ChangeHistory';
+import type { FieldOption } from '../../../core';
 import { useOpenDetail } from '../../../app/registry/inspector';
 import { useToday } from '../../../app/state/day';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import { useT } from '../../../i18n';
 import { formatDayTitle } from '../../../i18n/format';
-import { AmountText, RowMark, cx } from '../../../ui';
+import { AmountText, CategoryMark, RowMark, cx } from '../../../ui';
 import { columnsFor, type Column } from '../logic/columns';
 import { padSeq, type LedgerItem } from '../logic/days';
 import type { FilterSection } from './FilterSheet';
@@ -58,7 +60,9 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
     const { row } = item;
     switch (c.key) {
       case 'field':
-        return c.field.role === 'category' && item.type === 'row' && item.parts !== undefined ? t('ledger.parts.count', { n: item.parts.length }) : fieldText(row, c.field, change);
+        if (c.field.role !== 'category') return fieldText(row, c.field, change);
+        if (item.type === 'row' && item.parts !== undefined) return t('ledger.parts.count', { n: item.parts.length });
+        return <Category option={categoryIn(row.values, [c.field])} />;
       case 'account':
         return text.accounts(row, ctx);
       case 'seq':
@@ -188,4 +192,14 @@ function openHere(e: MouseEvent, open: () => void) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   open();
+}
+
+/** La categoría en su columna, con su icono. */
+function Category({ option }: { option: FieldOption | null }) {
+  return option === null ? null : (
+    <span className="lg-t__cat">
+      <CategoryMark category={option} size="sm" />
+      <span className="truncate">{option.label}</span>
+    </span>
+  );
 }

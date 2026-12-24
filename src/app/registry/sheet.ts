@@ -25,6 +25,8 @@ export interface SheetApi {
   setDirty(dirty: boolean): void;
   /** Título ya traducido que sustituye al `titleKey` de la ruta (p. ej. «Editar movimiento»); `null` vuelve al de la ruta. */
   setTitle(title: string | null): void;
+  /** El hueco de la barra en el sitio del título. Se llena con `SheetBar`. */
+  slot: HTMLElement | null;
 }
 
 export const SheetContext = createContext<SheetApi>({
@@ -35,6 +37,7 @@ export const SheetContext = createContext<SheetApi>({
   leaveTo: () => undefined,
   setDirty: () => undefined,
   setTitle: () => undefined,
+  slot: null,
 });
 
 export function useSheet(): SheetApi {

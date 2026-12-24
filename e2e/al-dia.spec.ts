@@ -35,7 +35,7 @@ test('con «sin foto» puesto, el que recibe una foto sale de la lista', async (
   await go(page, list);
   const before = await atFirst(page);
   await mark(page);
-  const rows = mobile ? main(page).getByRole('listitem').getByRole('link', { name: /^(Entrada|Salida)/ }) : main(page).getByRole('table', { name: 'Movimientos' }).getByRole('link');
+  const rows = mobile ? main(page).getByRole('listitem').getByRole('link', { name: /pesos/ }) : main(page).getByRole('table', { name: 'Movimientos' }).getByRole('link');
   await rows.first().click();
   await page.locator('input[data-receipt="file"]').first().setInputFiles({ name: 'recibo.png', mimeType: 'image/png', buffer: PNG });
   await expect(sheet(page).getByRole('button', { name: /recibo/ }).first()).toBeVisible();

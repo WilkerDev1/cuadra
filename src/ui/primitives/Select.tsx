@@ -25,9 +25,11 @@ export interface SelectProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   invalid?: boolean;
   /** `chip`: en una fila de filtros, sin `Field` y con `aria-label`. Vacío enseña `placeholder`; elegido, se entinta. */
   size?: 'field' | 'chip';
+  /** La lista la pone quien lo usa (un panel aparte, que sabe más: saldos, crear): el campo solo la abre y la cierra. */
+  panel?: { open: boolean; toggle: () => void };
 }
 
-export function Select({ options, value, onChange, onCreate, placeholder, invalid, size = 'field', disabled = false, className, id, 'aria-describedby': describedBy, 'aria-label': name, ...rest }: SelectProps) {
+export function Select({ options, value, onChange, onCreate, placeholder, invalid, size = 'field', panel, disabled = false, className, id, 'aria-describedby': describedBy, 'aria-label': name, ...rest }: SelectProps) {
   const t = useT();
   const field = useFieldControl();
   const control = useControlProps(id, describedBy, invalid);
@@ -173,7 +175,7 @@ export function Select({ options, value, onChange, onCreate, placeholder, invali
         type="button"
         role="combobox"
         aria-haspopup="listbox"
-        aria-expanded={open !== null}
+        aria-expanded={panel === undefined ? open !== null : panel.open}
         aria-controls={open === null ? undefined : listId}
         aria-activedescendant={open === 'pop' && !searchable ? activeId : undefined}
         aria-label={name}
@@ -182,8 +184,13 @@ export function Select({ options, value, onChange, onCreate, placeholder, invali
         className="ui-select__control"
         {...control}
         {...rest}
-        onClick={() => (open === null ? show() : hide(true))}
-        onKeyDown={onKey}
+        onClick={() => {
+          if (panel !== undefined) {
+            if (!locked) panel.toggle();
+          } else if (open === null) show();
+          else hide(true);
+        }}
+        onKeyDown={panel === undefined ? onKey : rest.onKeyDown}
       >
         {selected === undefined ? null : <OptionMark option={selected} />}
         <span className="ui-select__value" data-empty={selected === undefined || undefined}>

@@ -33,9 +33,6 @@
 /* ───────── Opciones de una lista ───────── */
 .set-add { display: flex; gap: var(--s-2); }
 .set-add > .ui-input { flex: 1; min-inline-size: 0; }
-.set-dot { flex: none; display: grid; place-items: center; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
-.set-dot::before { content: ''; inline-size: 1.25rem; block-size: 1.25rem; border-radius: 50%; background: var(--set-tint); }
-.set-dot[data-none]::before { inline-size: .5rem; block-size: .5rem; background: var(--c-outline-variant); }
 .set-merged .ajrow__title { color: var(--c-on-surface-variant); }
 
 /* ───────── Selector de tinta ───────── */
