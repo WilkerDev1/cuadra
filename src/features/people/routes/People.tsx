@@ -87,8 +87,8 @@ export function Component() {
   );
   const last = (c: ContactSummary | null) => (c === null || c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) }));
   const owing = (r: PersonRow, place?: ListItemProps['place']) => {
-    // Con parte vencida y parte no, se dice cuánto es lo que urge.
-    const some = r.part.amountMinor === r.minor ? null : t(`contacts.part.${r.part.when as DueWhen}`, { amount: money(r.part.amountMinor) });
+    // Con parte vencida y parte no, se dice cuánto es lo que urge. Una cuota ya lo dice ella.
+    const some = r.part.amountMinor === r.minor || r.part.installment?.amountMinor === r.part.amountMinor ? null : t(`contacts.part.${r.part.when as DueWhen}`, { amount: money(r.part.amountMinor) });
     const other = r.otherMinor === 0 ? null : t(r.side === 'owed' ? 'contacts.also' : 'contacts.alsoOwes', { amount: money(r.otherMinor) });
     const more = [some, r.side === 'owed' ? remindedText(reminded?.[r.who], today, t) : null, other].filter((x) => x !== null).join(' · ');
     return (

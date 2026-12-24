@@ -352,7 +352,7 @@ describe('qué falta, cuándo y de quién', () => {
   it('una deuda de nadie sale con su nombre y su próxima cuota', async () => {
     const debt = (await t.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Nevera', initial: { amountMinor: 50_000, date: '2026-06-01' } })).value;
     await t.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: caja, amountMinor: 5_000, description: 'Cuota', debtId: debt.id, rule: { freq: 'month', every: 1, days: null, startDate: '2026-07-01', endDate: null, maxTimes: null, weekend: 'keep' } });
-    expect((await C().outlook(ws)).owe.parts).toMatchObject([{ who: debt.id, contactId: null, name: 'Nevera', when: 'undated', installment: { date: '2026-07-01', amountMinor: 5_000 } }]);
+    expect((await C().outlook(ws)).owe.parts).toMatchObject([{ who: debt.id, contactId: null, name: 'Nevera', when: 'later', amountMinor: 5_000, dueDate: '2026-07-01', installment: { amountMinor: 5_000 } }, { who: debt.id, when: 'quotas', amountMinor: 45_000, dueDate: null }]);
   });
 });
 

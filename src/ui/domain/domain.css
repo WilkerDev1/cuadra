@@ -342,6 +342,7 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 :is(.ui-sum__part, .ui-sum__key)[data-tone="late"] { --part: var(--band-late); }
 :is(.ui-sum__part, .ui-sum__key)[data-tone="now"] { --part: var(--band-now); }
 :is(.ui-sum__part, .ui-sum__key)[data-tone="next"] { --part: var(--band-next); }
+:is(.ui-sum__part, .ui-sum__key)[data-tone="plan"] { --part: repeating-linear-gradient(90deg, var(--band-next) 0 6px, var(--c-surface-container-high) 6px 8px); }
 :is(.ui-sum__part, .ui-sum__key)[data-tone="open"] { --part: repeating-linear-gradient(135deg, var(--band-open) 0 5px, var(--c-surface-container-high) 5px 10px); }
 .ui-sum { display: contents; }
 .ui-sum__head { grid-row: 1; display: grid; align-content: start; justify-items: start; container-type: inline-size; min-inline-size: 0; }

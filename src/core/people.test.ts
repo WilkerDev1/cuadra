@@ -13,15 +13,40 @@ describe('cuándo y de quién', () => {
   it('junta lo de cada quien por cuándo, lo ordena por fecha y suma el total', () => {
     const o = outlookOf([charge('Ana', 500, '2027-02-01'), charge('Ana', 300, '2026-12-01'), charge('Ana', 200, '2026-12-10'), charge('Luis', 900, '2026-12-28'), charge('Sin nada', 0, '2026-12-01'), charge('Nevera', 7000, null, { side: 'owe', contactId: null })], [], TODAY);
     expect(o.owed.parts.map((p) => [p.name, p.when, p.amountMinor, p.dueDate])).toEqual([['Ana', 'overdue', 500, '2026-12-01'], ['Luis', 'soon', 900, '2026-12-28'], ['Ana', 'later', 500, '2027-02-01']]);
-    expect(o.owed.when).toEqual({ overdue: 500, soon: 900, later: 500, undated: 0 });
+    expect(o.owed.when).toEqual({ overdue: 500, soon: 900, later: 500, quotas: 0, undated: 0 });
     expect(o.owed.totalMinor).toBe(1900);
     expect(o.owe.parts[0]).toMatchObject({ who: 'd-Nevera', contactId: null, installment: null });
   });
 
-  it('lo que no tiene fecha dice su próxima cuota; lo que la tiene, no', () => {
-    const quota = (debtId: string) => ({ debtId, scheduleId: 's', date: '2027-01-15', amountMinor: 450 });
-    const o = outlookOf([charge('Nevera', 7000, null), charge('Ana', 100, '2026-12-25')], [quota('d-Nevera'), quota('d-Ana')], TODAY);
-    expect(o.owed.parts.map((p) => p.installment?.date ?? null)).toEqual([null, '2027-01-15']);
+  describe('a plazos', () => {
+    const quota = (debtId: string, date = '2027-01-15', amountMinor = 450) => ({ debtId, scheduleId: 's', date, amountMinor });
+    const shape = (o: ReturnType<typeof outlookOf>) => o.owed.parts.map((p) => [p.name, p.when, p.amountMinor, p.dueDate]);
+
+    it('la próxima cuota va en el tramo de su día y el resto en el suyo: nada con fecha queda sin fecha', () => {
+      const o = outlookOf([charge('Nevera', 7000, null)], [quota('d-Nevera')], TODAY);
+      expect(shape(o)).toEqual([['Nevera', 'later', 450, '2027-01-15'], ['Nevera', 'quotas', 6550, null]]);
+      expect(o.owed.when).toEqual({ overdue: 0, soon: 0, later: 450, quotas: 6550, undated: 0 });
+      expect(o.owed.people).toMatchObject([{ name: 'Nevera', totalMinor: 7000 }]);
+      expect(o.owed.totalMinor).toBe(7000);
+    });
+
+    it('la última cuota, si es menor, es lo que falta', () => {
+      expect(shape(outlookOf([charge('Nevera', 300, null)], [quota('d-Nevera', '2026-12-26')], TODAY))).toEqual([['Nevera', 'soon', 300, '2026-12-26']]);
+    });
+
+    it('con varios cargos, la cuota sale una vez', () => {
+      expect(shape(outlookOf([charge('Nevera', 200, null), charge('Nevera', 1000, null)], [quota('d-Nevera')], TODAY))).toEqual([['Nevera', 'later', 450, '2027-01-15'], ['Nevera', 'quotas', 750, null]]);
+    });
+
+    it('una fecha propia manda sobre el plan', () => {
+      const o = outlookOf([charge('Ana', 1000, '2026-12-25')], [quota('d-Ana')], TODAY);
+      expect(o.owed.parts).toMatchObject([{ when: 'soon', amountMinor: 1000, installment: null }]);
+    });
+
+    it('si algo suyo toca antes que la cuota, se dice esa fecha y no la de la cuota', () => {
+      const o = outlookOf([charge('Ana', 1000, null), charge('Ana', 50, '2027-01-02', { debtId: 'otra' })], [quota('d-Ana')], TODAY);
+      expect(o.owed.parts[0]).toMatchObject({ when: 'later', amountMinor: 500, dueDate: '2027-01-02', installment: null });
+    });
   });
 });
 

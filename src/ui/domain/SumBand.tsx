@@ -6,8 +6,8 @@ import type { Currency, Minor } from '../../core/types';
 import { cx } from '../lib';
 import { AmountText } from './AmountText';
 
-/** Cuánto urge la parte. El color dice eso; de quién es lo dice la marca. */
-export type SumTone = 'late' | 'now' | 'next' | 'open';
+/** Cuánto urge la parte (`plan`: lo repartido en cuotas de más adelante). El color dice eso; de quién es lo dice la marca. */
+export type SumTone = 'late' | 'now' | 'next' | 'plan' | 'open';
 
 export interface SumPiece {
   id: string;
