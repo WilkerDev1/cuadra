@@ -638,6 +638,7 @@ export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, Sta
 export { fileInvalid, MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
 export { hasText, pdfTables, type PdfTable, type PdfText } from './statements/pdf';
+export { isEcfLink, MAX_INVOICE_PAGES, mightBeEcf, NO_FACTS, readPaperFacts, withPaper, type PaperFacts, type PaperReading, type PaperTax } from './fiscal/do/ecf/paper';
 export { pairGap, type PairGap, type PairProblem } from './statements/pair';
 export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
