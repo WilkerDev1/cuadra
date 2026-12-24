@@ -9,7 +9,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Button, Chip, DEFAULT_CURRENCY, Field, Textarea } from '../../../ui';
+import { AmountText, Button, Chip, ctrlEnterSaves, DEFAULT_CURRENCY, Field, FieldGroup, SheetSave, Textarea } from '../../../ui';
 import '../review.css';
 
 const READY = ['what', 'receipt', 'personal'] as const;
@@ -48,6 +48,7 @@ export function Component() {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (ask.isPending) return;
     if (text.trim() === '') {
       setMissing(true);
       return area.current?.focus();
@@ -60,22 +61,13 @@ export function Component() {
     });
   };
   return (
-    <form className="rev-form" onSubmit={submit} noValidate>
+    <form className="rev-form" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
       {ids.length > 1 ? <p className="rev-note">{t('review.movements', { n: ids.length })}</p> : <About id={ids[0] ?? ''} />}
-      <Field label={t('review.ask.label')} error={missing ? t('review.ask.missing') : undefined}>
-        <Textarea
-          ref={area}
-          rows={3}
-          value={text}
-          maxLength={MAX_QUESTION_LENGTH}
-          autoFocus
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => change(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e);
-          }}
-        />
-      </Field>
+      <FieldGroup>
+        <Field label={t('review.ask.label')} error={missing ? t('review.ask.missing') : undefined}>
+          <Textarea ref={area} rows={3} value={text} maxLength={MAX_QUESTION_LENGTH} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => change(e.currentTarget.value)} />
+        </Field>
+      </FieldGroup>
       <div className="rev-ask__chips" role="group" aria-label={t('review.ask.ready')}>
         {READY.map((k) => (
           <Chip key={k} selected={text === t(`review.ask.${k}`)} onClick={() => change(t(`review.ask.${k}`))}>
@@ -83,9 +75,11 @@ export function Component() {
           </Chip>
         ))}
       </div>
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={ask.isPending}>
-        {t('review.ask.send')}
-      </Button>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={ask.isPending}>
+          {t('review.ask.send')}
+        </Button>
+      </SheetSave>
     </form>
   );
 }

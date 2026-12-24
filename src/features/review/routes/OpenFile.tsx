@@ -11,7 +11,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { takeFile } from '../../../app/state/openedFile';
 import { useT } from '../../../i18n';
 import { formatDate, formatPeriod } from '../../../i18n/format';
-import { Banner, Button, DoneMark, EmptyState, Field, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { Banner, Button, DoneMark, EmptyState, Field, FieldGroup, List, ListItem, PageHeader, PasswordInput, Skeleton } from '../../../ui';
 import { ReviewAccept } from '../components/ReviewAccept';
 import { useLeftText } from '../components/useLeftText';
 import '../review.css';
@@ -103,7 +103,7 @@ export function Component() {
   const unlock = async (e: FormEvent) => {
     e.preventDefault();
     const value = password.current?.value ?? '';
-    if (secret.current === null) return;
+    if (secret.current === null || busy) return;
     if (value === '') {
       password.current?.focus();
       return setView({ kind: 'locked', error: t('review.open.passwordMissing') });
@@ -166,9 +166,21 @@ export function Component() {
             <Skeleton rows={4} label={t('review.open.reading')} />
           ) : view.kind === 'locked' ? (
             <form className="rev-form" onSubmit={(e) => void unlock(e)}>
-              <Field label={t('review.open.password')} error={view.error ?? undefined}>
-                <Input ref={password} type="password" name="file-password" autoComplete="off" autoFocus defaultValue="" />
-              </Field>
+              <FieldGroup>
+                <Field label={t('review.open.password')} error={view.error ?? undefined}>
+                  <PasswordInput
+                    ref={password}
+                    name="file-password"
+                    autoComplete="off"
+                    autoFocus
+                    enterKeyHint="go"
+                    defaultValue=""
+                    onInput={() => {
+                      if (view.error !== null) setView({ kind: 'locked', error: null });
+                    }}
+                  />
+                </Field>
+              </FieldGroup>
               <div className="rev-actions">
                 <Button type="submit" variant="filled" icon={KeyRound} loading={busy}>
                   {t('review.open.unlock')}

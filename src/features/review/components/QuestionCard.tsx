@@ -13,7 +13,7 @@ import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Button, Card, Chip, Combobox, Field as FormField, List, ListItem, Textarea } from '../../../ui';
+import { AmountText, Button, Card, Chip, Combobox, Field as FormField, FieldGroup, List, ListItem, Textarea } from '../../../ui';
 import type { Book } from '../data';
 
 const QUICK = 5;
@@ -73,14 +73,15 @@ export function QuestionCard({ question: q, book, currency, onDone }: { question
       setSending(false);
     }
   };
+  const busy = answer.isPending || sending;
   const onText = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const value = text.current?.value.trim() ?? '';
     setMissing(value === '');
     if (value === '') text.current?.focus();
     else reply({ text: value });
   };
-  const busy = answer.isPending || sending;
   const rest = q.movements.length - MOVEMENTS;
 
   return (
@@ -139,15 +140,33 @@ export function QuestionCard({ question: q, book, currency, onDone }: { question
         </Button>
       </div>
       {open === 'other' && field !== undefined ? (
-        <FormField label={field.label}>
-          <Combobox options={choices.map((o) => ({ value: o.id, label: o.label }))} value={null} onChange={(optionId) => reply({ fieldId: field.id, optionId })} />
-        </FormField>
+        <FieldGroup>
+          <FormField label={field.label}>
+            <Combobox options={choices.map((o) => ({ value: o.id, label: o.label }))} value={null} onChange={(optionId) => reply({ fieldId: field.id, optionId })} />
+          </FormField>
+        </FieldGroup>
       ) : null}
       {open === 'text' ? (
         <form className="rev-form" onSubmit={onText} noValidate>
-          <FormField label={t('review.questions.answer')} error={missing ? t('review.questions.answerMissing') : undefined}>
-            <Textarea ref={text} rows={2} maxLength={MAX_ANSWER_LENGTH} defaultValue={q.answer ?? ''} autoFocus enterKeyHint="send" />
-          </FormField>
+          <FieldGroup>
+            <FormField label={t('review.questions.answer')} error={missing ? t('review.questions.answerMissing') : undefined}>
+              <Textarea
+                ref={text}
+                rows={2}
+                maxLength={MAX_ANSWER_LENGTH}
+                defaultValue={q.answer ?? ''}
+                autoFocus
+                enterKeyHint="send"
+                onChange={() => setMissing(false)}
+                // Enter manda, como dice el teclado; con Mayús baja de línea.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }}
+              />
+            </FormField>
+          </FieldGroup>
           <Button type="submit" variant="filled" loading={busy}>
             {t('review.questions.send')}
           </Button>
