@@ -22,4 +22,3 @@
 .cls-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); }
 .cls-done { display: grid; justify-items: start; gap: var(--s-3); }
 .cls-done__code { font: var(--type-title-lg); font-variant-numeric: var(--num); letter-spacing: 0.04em; }
-.cls-form { display: grid; gap: var(--s-4); }

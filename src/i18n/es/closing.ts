@@ -28,7 +28,6 @@ export default {
   'closing.named.schedules': 'Sin anotar: {names}',
   'closing.close': 'Cerrar {name}',
   'closing.closeWith': '{n, plural, one {Cerrar con # pendiente} other {Cerrar con # pendientes}}',
-  'closing.otherDate': 'Otra fecha',
   'closing.date': 'Cerrar hasta el día',
   'closing.confirm': '¿Cerrar {name}?',
   'closing.confirmBody': 'Hasta el {date} no se podrá anotar, cambiar ni anular nada, salvo que lo reabras.',
