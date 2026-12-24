@@ -205,6 +205,16 @@ export function findViolations(files: string[]): string[] {
   return violations;
 }
 
+const CLAUSE_RE = /(?:import|export)\s+(?:type\s+)?(\*(?:\s+as\s+\w+)?|\{[^}]*\})\s+from\s+['"](\.[^'"]*)['"]/g;
+
+/**
+ * Las herramientas del asistente (core/agent) solo reciben el `cuadra` que les da `compose`: con el de fuera, lo que
+ * pidieran sin esperarlo se guardaría sin haberse enseñado (ARCHITECTURE.md 3.18).
+ */
+export function takesOutsideCuadra(file: string, code: string): boolean {
+  return [...stripComments(code).matchAll(CLAUSE_RE)].some(([, clause, spec]) => resolveTarget(file, spec!) === join('core', 'index') && /\*|\b(createCuadra|Cuadra)\b/.test(clause!));
+}
+
 /**
  * Navegar desde una feature es `useGo` (transición, relevo de la fila). `onboarding` está en obras en otra rama: su
  * nombre sale de aquí cuando termine.
@@ -245,6 +255,13 @@ describe('navegación', () => {
 describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
   it('el árbol actual no viola ninguna regla', () => {
     expect(findViolations(walk(SRC))).toEqual([]);
+  });
+
+  it('las herramientas del asistente no toman el cuadra de fuera', () => {
+    expect(walk(join(SRC, 'core', 'agent')).filter((f) => classify(relative(SRC, f)).layer !== 'test' && takesOutsideCuadra(f, readFileSync(f, 'utf8')))).toEqual([]);
+    const tool = join(SRC, 'core', 'agent', 'tools.ts');
+    for (const bad of ["import { createCuadra } from '..';", "import type { Cuadra, Services } from '../index';", "import * as core from '..';"]) expect(takesOutsideCuadra(tool, bad)).toBe(true);
+    expect(takesOutsideCuadra(tool, "import type { ComposedCuadra } from '..';\nimport { x } from './cuadra';")).toBe(false);
   });
 
   describe('las reglas detectan violaciones (para que la prueba no sea vacía)', () => {

@@ -24,6 +24,10 @@ export interface CoreDeps {
   locale: string;
   /** Solo dentro de `compose`: los avisos de todo lo que se hizo, los mire o no quien compone. */
   onWarn?: (w: Warning) => void;
+  /** Solo dentro de `compose` (deshacer no): lo que no se podría enseñar ni deshacer se rechaza. */
+  composing?: boolean;
+  /** `compose` se quedó colgado: lo pedido por fuera que aún espera turno no se hace (gate.ts). */
+  onStuck?: () => void;
 }
 
 export interface UowCtx {

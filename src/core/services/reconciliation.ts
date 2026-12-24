@@ -571,6 +571,12 @@ async function release(ctx: UowCtx, lines: readonly LineCore[]): Promise<void> {
   ctx.touch('statement_items', 'statement_lines');
 }
 
+/** Dentro de compose no se suelta lo que la persona ya había resuelto: no saldría en el ensayo ni se podría deshacer. */
+function keepSettled(composing: boolean | undefined, lines: readonly LineCore[], states: ReadonlyArray<LineCore['state']>): void {
+  const settled = composing === true ? lines.find((l) => states.includes(l.state)) : undefined;
+  if (settled !== undefined) throw new DomainError('statement_line_settled', { lineId: settled.id });
+}
+
 /** Los movimientos que se quieren marcar: activos, de esta cuenta y libres (o marcados en esta misma). */
 async function requireMarkable(tx: SqlExecutor, core: Core, ids: readonly Id[]): Promise<Map<Id, StatementMovement>> {
   const out = new Map<Id, StatementMovement>();
@@ -933,6 +939,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (twice !== undefined) throw new DomainError('statement_unbalanced', { reason: 'repeated', id: twice });
         // Emparejar de nuevo suelta lo que hubiera, también la pareja que ese movimiento tuviera con otra línea.
         const taken = core.lines.filter((l) => l.movements.some((m) => found.has(m.id)));
+        keepSettled(deps.composing, [...taken, ...links.flatMap((l) => linesOf(core, l.lineIds))], ['matched', 'differs', 'ignored']);
         await release(ctx, taken);
         const changes = await link(ctx, core, links);
         if (changes.length > 0) await ctx.audit.record(ctx.tx, auditOf(core, { action: 'edit', message: 'audit.statement.group', params: { count: changes.length + 1 }, changes }));
@@ -981,6 +988,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         assertMaxLength(why, MAX_REASON_LENGTH, 'notes');
         const lines = linesOf(core, lineIds);
         if (lines.length === 0) return summaryOf(core);
+        keepSettled(deps.composing, lines, ['matched', 'differs']);
         await release(ctx, lines.filter((l) => l.state !== 'ignored'));
         const changes = await setIgnored(ctx, lines, why);
         await ctx.audit.record(ctx.tx, auditOf(core, { action: 'edit', message: 'audit.statement.ignore', params: { count: lines.length, reason: why }, changes }));

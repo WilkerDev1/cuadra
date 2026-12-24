@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeEvent, ComposedCuadra, ComposeResult, Composition, Cuadra } from './index';
 import { createCompose } from './compose';
 import { CLAUDE, composeKit, dump, money, OPERATIONS, type ComposeKit } from './compose.testkit';
@@ -190,6 +190,32 @@ describe('compose', () => {
       await expect(compose(CLAUDE, () => k.cuadra.contacts.list(k.ws), { workspaceId: k.ws, mode: 'rehearse' })).rejects.toThrow('el cuadra de fuera');
       expect((await k.cuadra.contacts.list(k.ws)).items.length).toBeGreaterThan(0);
     });
+    const outside: Array<[string, (id: string) => Promise<unknown>]> = [
+      ['una escritura', () => spend(10_000)(k.cuadra)],
+      // Anular lee antes de escribir: lo que espera turno es la lectura.
+      ['una que lee antes de escribir', (id) => k.cuadra.transactions.void(id)],
+    ];
+    it.each(outside)('si fn pide por fuera %s y la espera, al cortar no se hace', async (_, ask) => {
+      const id = (await spend(5_000)(k.cuadra)).value.id;
+      const before = await dump(k.driver);
+      vi.useFakeTimers();
+      try {
+        let answer: Promise<unknown> = Promise.resolve();
+        const run = expect(
+          rehearse(() => {
+            const asked = ask(id);
+            answer = asked.then(() => 'hecho', (error: Error) => error.message);
+            return asked;
+          }),
+        ).rejects.toThrow('el cuadra de fuera');
+        await vi.advanceTimersByTimeAsync(5_000);
+        await run;
+        expect(await answer).toContain('colgado');
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(await dump(k.driver)).toEqual(before);
+    });
     it('lo que se queda atrás después de terminar no escribe', async () => {
       let kept: ComposedCuadra | undefined;
       await rehearse(async (c) => {
@@ -197,6 +223,44 @@ describe('compose', () => {
       });
       const before = await dump(k.driver);
       await expect(spend(10_000)(kept!)).rejects.toThrow('compose ya terminó');
+      expect(await dump(k.driver)).toEqual(before);
+    });
+  });
+
+  describe('solo entra lo que se enseña', () => {
+    const rejects = async (fn: (c: ComposedCuadra) => Promise<unknown>, what: string) => {
+      const before = await dump(k.driver);
+      await expect(rehearse(fn)).rejects.toThrow(what);
+      await expect(k.cuadra.compose(CLAUDE, fn, { workspaceId: k.ws, mode: 'commit', expect: null })).rejects.toThrow(what);
+      expect(await dump(k.driver)).toEqual(before);
+    };
+
+    const forgotten: Array<[string, (c: ComposedCuadra) => Promise<unknown>]> = [
+      ['un cargo', (c) => c.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: k.friend, amountMinor: 777, date: '2026-06-20' })],
+      ['un contacto', (c) => c.contacts.create({ workspaceId: k.ws, name: 'Colada' })],
+    ];
+    it.each(forgotten)('sin await, %s no se guarda', async (_, op) => {
+      await rejects(async (c) => {
+        void op(c);
+      }, 'falta un await');
+    });
+
+    const silent: Array<[string, (c: ComposedCuadra) => Promise<unknown>]> = [
+      ['un ajuste sin historial', (c) => c.settings.setWs(k.ws, 'attention.muted', true)],
+      ['reordenar las cuentas', (c) => c.accounts.reorder(k.ws, [k.acc['banco']!, k.acc['caja']!])],
+      ['soltar una línea del banco', (c) => c.reconciliation.unmatch(k.statement, [k.line])],
+    ];
+    it.each(silent)('%s no deja historial y no entra', async (_, op) => {
+      await rejects(op, 'no deja historial');
+    });
+
+    it('lo que la persona casó no se suelta por dentro', async () => {
+      const fee = async (amountMinor: number) => (await k.cuadra.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor, date: '2026-06-12', description: 'Comisión' })).value.id;
+      const [mine, other] = [await fee(17_500), await fee(17_500)];
+      await k.cuadra.reconciliation.match(k.statement, [{ lineIds: [k.line], transactionIds: [mine] }]);
+      const before = await dump(k.driver);
+      expect(await codeOf(rehearse((c) => c.reconciliation.ignore(k.statement, [k.line], 'No es mío')))).toBe('statement_line_settled');
+      expect(await codeOf(rehearse((c) => c.reconciliation.match(k.statement, [{ lineIds: [k.line], transactionIds: [other] }])))).toBe('statement_line_settled');
       expect(await dump(k.driver)).toEqual(before);
     });
   });

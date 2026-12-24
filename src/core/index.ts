@@ -4,6 +4,7 @@ import { createCompose, type Bound, type Compose } from './compose';
 import { createUndo, type UndoService } from './undo';
 import { systemClock } from './dates';
 import { createEventBus, type ChangeEvent } from './events';
+import { gateDriver } from './gate';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
@@ -243,8 +244,10 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const clock = deps.clock ?? systemClock;
   const ids = deps.ids ?? defaultIdGen;
   const events = createEventBus();
+  const driver = gateDriver(deps.driver);
   const core: CoreDeps = {
-    driver: deps.driver,
+    driver,
+    onStuck: () => driver.dropWaiting(),
     clock,
     ids,
     events,

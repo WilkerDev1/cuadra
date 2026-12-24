@@ -3,7 +3,11 @@
 //
 // `fn` recibe los servicios de siempre sobre un driver atado a esa transacción, donde cada `transaction` es un
 // SAVEPOINT. El `cuadra` de fuera no sirve ahí dentro: esperaría el cerrojo que tiene `compose`. El tipo no deja pasarlo,
-// y si se cuela por un cierre, el vigilante corta en vez de dejar el libro parado.
+// y si se cuela por un cierre y `fn` lo espera, el vigilante corta y lo que esperaba turno no se hace. Lo que se pida
+// por fuera sin esperarlo no se distingue de lo que anota la persona a la vez, y se guarda: por eso las herramientas
+// solo pueden recibir el de dentro (architecture.test.ts).
+//
+// Solo entra lo que se puede enseñar: cada paso deja su acción en el historial, y todo se espera antes de volver.
 //
 // Al aceptar se repite todo y se compara con la huella del ensayo, que no lleva lo que cambia siempre: ids y horas. Si
 // algo salió distinto no se guarda, y se devuelve lo que saldría ahora.
@@ -240,13 +244,17 @@ function bindDriver(tx: SqlExecutor, info: SqlDriver['info'], onBusy: (busy: boo
 }
 
 /** Corta si `fn` pasa demasiado sin tocar la base: tiene parado el libro entero. */
-function watchIdle(ms: number): { busy(on: boolean): void; race<T>(work: Promise<T>): Promise<T> } {
+function watchIdle(ms: number, onStuck: () => void): { busy(on: boolean): void; race<T>(work: Promise<T>): Promise<T> } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let fail: (error: Error) => void;
   const idle = new Promise<never>((_, reject) => (fail = reject));
   const busy = (on: boolean) => {
     clearTimeout(timer);
-    if (!on) timer = setTimeout(() => fail(new UowError('compose esperó algo que no llega: ¿se usó dentro el cuadra de fuera?')), ms);
+    if (!on)
+      timer = setTimeout(() => {
+        onStuck();
+        fail(new UowError('compose esperó algo que no llega: ¿se usó dentro el cuadra de fuera?'));
+      }, ms);
   };
   return {
     busy,
@@ -259,6 +267,23 @@ function watchIdle(ms: number): { busy(on: boolean): void; race<T>(work: Promise
       }
     },
   };
+}
+
+/** Los servicios de dentro, contando las llamadas que aún no han vuelto. */
+function counted<T>(value: T, count: (by: number) => void, owner?: unknown): T {
+  if (typeof value === 'function') {
+    return ((...args: unknown[]) => {
+      const out: unknown = (value as (...a: unknown[]) => unknown).apply(owner, args);
+      if (out instanceof Promise) {
+        count(1);
+        const done = () => count(-1);
+        out.then(done, done);
+      }
+      return out;
+    }) as T;
+  }
+  if (value === null || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, counted(v, count, value)])) as T;
 }
 
 // ── compose ──────────────────────────────────────────────────────────────────────────
@@ -314,21 +339,28 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
           events.push({ ...e, action: e.action ?? null, facts: e.facts ?? [] });
         },
       };
-      const watch = watchIdle(setup.idleMs ?? IDLE_MS);
+      const watch = watchIdle(setup.idleMs ?? IDLE_MS, () => deps.onStuck?.());
       const bound = bindDriver(tx, deps.driver.info, watch.busy);
       const core: CoreDeps = {
         driver: bound.driver, clock, ids, events: bus, locale: deps.locale,
         audit: createAuditWriter({ clock, ids, meta: writeMeta({ actor, group, ...(setup.undoes === undefined ? {} : { undoes: setup.undoes }) }) }),
         onWarn: (w) => warnings.push(w),
+        composing: setup.undoes === undefined,
       };
       let value: T;
+      let pending = 0;
       try {
-        value = await watch.race(fn(services(core) as Bound<S>));
+        value = await watch.race(fn(counted(services(core), (by) => (pending += by)) as Bound<S>));
+        // Lo que sigue en marcha no saldría en lo que se enseña ni en la huella.
+        if (pending > 0) throw new UowError('falta un await dentro de compose: algo seguía en marcha al terminar');
       } finally {
         await bound.close();
       }
       // Lo que se enseña es de un espacio: lo de otro, o de la instalación, pasaría sin verse.
       if (foreign) throw new DomainError('workspace_mismatch', { workspaceId });
+      // Deshacer sí repone marcas que no llevan historial, como estaban.
+      const silent = setup.undoes === undefined ? events.find((e) => e.action === null) : undefined;
+      if (silent !== undefined) throw new UowError(`«${silent.reason}» no deja historial: no se puede enseñar ni deshacer, así que no va dentro de compose`);
 
       const order = events.flatMap((e) => e.action?.id ?? []);
       const entries = await entriesOf(tx, order);
