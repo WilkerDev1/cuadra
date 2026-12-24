@@ -1,15 +1,7 @@
-// Textos de fecha del libro: «Hoy», «Ayer», «Martes 24 nov», con año si no es el actual.
+// Textos de fecha del libro: «Martes 24 nov 2026», la marca con hora y el día local de una marca.
 import { formatDate, formatLongDay, getLocale } from '../../../i18n/format';
 
 const capital = (s: string) => s.charAt(0).toLocaleUpperCase(getLocale()) + s.slice(1);
-
-export function dayHeader(iso: string, today: string, t: (k: string) => string): string {
-  if (iso === today) return t('ledger.day.today');
-  const y = new Date(`${today}T12:00:00Z`);
-  y.setUTCDate(y.getUTCDate() - 1);
-  if (iso === y.toISOString().slice(0, 10)) return t('ledger.day.yesterday');
-  return capital(formatLongDay(iso, { year: iso.slice(0, 4) !== today.slice(0, 4) }));
-}
 
 /** «Martes 24 nov 2026». */
 export function longDate(iso: string): string {

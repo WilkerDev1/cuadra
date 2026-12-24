@@ -3,6 +3,9 @@
 import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtStatus, type IsoDate, type Minor, type ScheduleRule, type SideBalance } from '../../../core';
 import type { TFunction } from '../../../i18n';
 import { dayDiff, formatRelativeDay, formatShortDate } from '../../../i18n/format';
+import { dueText } from '../../../app/data/dueText';
+
+export { dueText };
 
 export type Standing = 'overdue' | 'pending' | 'clear';
 
@@ -50,16 +53,6 @@ export interface PeopleGroup {
 /** En el orden que trae el núcleo (vencido, monto, última vez), partido en grupos. Los vacíos no salen. */
 export function groupPeople(items: readonly ContactSummary[]): PeopleGroup[] {
   return (['overdue', 'pending', 'clear'] as const).map((id) => ({ id, items: items.filter((c) => standingOf(c) === id) })).filter((g) => g.items.length > 0);
-}
-
-/** Cuándo vence, dicho como se dice: «Venció hace 3 días», «Vence hoy», «Vence el 29 dic». */
-export function dueText(due: IsoDate | null, today: IsoDate, t: TFunction): string | null {
-  if (due === null) return null;
-  const days = dayDiff(due, today);
-  if (days < 0) return days >= -30 ? t('contacts.due.late', { n: -days }) : t('contacts.due.was', { date: formatShortDate(due, today) });
-  if (days === 0) return t('contacts.due.today');
-  if (days === 1) return t('contacts.due.tomorrow');
-  return t('contacts.due.on', { date: formatShortDate(due, today) });
 }
 
 /** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */

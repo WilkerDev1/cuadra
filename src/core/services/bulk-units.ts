@@ -171,6 +171,22 @@ export function tally(matched: number): { count(u: Unit, outcome: 'changed' | 'u
   };
 }
 
+/** Lo que una vuelta atrás anterior de la misma acción ya devolvió: no se toca otra vez ni cuenta como cambiado después. */
+export async function revertedOf(tx: SqlExecutor, workspaceId: Id, actionId: Id): Promise<Set<Id>> {
+  const rows = await tx.all<{ entity_id: Id }>(
+    `SELECT DISTINCT c.entity_id FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.workspace_id = ? AND a.message = 'audit.bulk.revert' AND a.params ->> '$.reverts' = ? AND c.entity_id IS NOT NULL`,
+    [workspaceId, actionId],
+  );
+  return new Set(rows.map((r) => r.entity_id));
+}
+
+/** Lo que una vuelta atrás tuvo que dejar como está: va en sus parámetros, solo si hay algo. */
+export function leftBy(result: BulkChangeResult): { left?: number } {
+  const left = result.skipped.reduce((n, s) => n + s.count, 0);
+  return left > 0 ? { left } : {};
+}
+
 /** Un bloque es una sola acción del historial, sin una ficha a la que apuntar. */
 export async function recordBulk(ctx: UowCtx, workspaceId: Id, input: Pick<AuditRecordInput, 'action' | 'message' | 'changes'> & { result: BulkChangeResult; params: Record<string, unknown> }): Promise<void> {
   await ctx.audit.record(ctx.tx, {

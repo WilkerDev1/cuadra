@@ -279,6 +279,11 @@
 @container page (width >= 64rem) { .ui-card { padding: var(--s-6); } }
 .ui-card--plain { background: var(--card); --hl-bg: var(--card); --field-bg: light-dark(var(--c-surface-container), var(--c-surface-container-highest)); }
 .ui-card--forest { background: var(--c-forest); color: var(--c-on-forest); }
+/* Sobre bosque, el botón principal se invierte: el bosque de siempre no se vería. */
+.ui-card--forest .ui-btn--filled { background-color: var(--c-on-forest); color: var(--c-forest); }
+.ui-card--forest .ui-iconbtn--ghost { color: var(--c-on-forest); }
+/* El anillo de foco de siempre es casi del color del bosque. */
+.ui-card--forest :focus-visible { outline-color: var(--c-on-forest); }
 .ui-card--sunken { background: var(--c-surface-container-high); }
 .ui-card .ui-card { /* prohibido anidar: se aplana */ background: transparent; border-radius: 0; padding: 0; }
 
@@ -627,6 +632,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   margin: 0 auto; padding: 0; border: 0; background: transparent;
   inline-size: calc(100% - 2 * var(--gutter)); max-inline-size: var(--toast-max-w);
   overflow: visible;
+  view-transition-name: ui-toasts; /* Si lo de detrás cambia de sitio, el aviso sigue encima. */
 }
 .ui-toasts__list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; }
 .ui-toast {
@@ -726,6 +732,17 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-row__trail { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; font: var(--type-body-lg); }
 .ui-row__trail-meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .ui-row__go { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); flex-shrink: 0; }
+.ui-row__go--down { transition: rotate var(--motion-spatial-fast); }
+[aria-expanded="true"] > .ui-row__go--down { rotate: 180deg; }
+/* Lo que se añade bajo el texto, en su columna; con sitio de sobra, al lado, y así se lee de arriba abajo. */
+.ui-row__main:has(> .ui-row__extra) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--s-1); }
+.ui-row__extra { grid-area: 2 / 2 / 3 / -1; min-inline-size: 0; }
+.ui-row__extra ~ .ui-row__trail { grid-area: 1 / 3; }
+@container (width >= 48rem) {
+  .ui-row__main:has(> .ui-row__extra) { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(8rem, auto); }
+  .ui-row__extra { grid-area: 1 / 3; }
+  .ui-row__extra ~ .ui-row__trail { grid-area: 1 / 4; }
+}
 .ui-row__control { align-self: center; padding-inline-end: var(--s-3); display: flex; align-items: center; gap: var(--s-1); }
 .ui-row__void { margin-inline-start: var(--s-2); padding: 0.0625rem 0.375rem; border-radius: var(--shape-xs); background: var(--c-error-container); color: var(--c-on-error-container); font: var(--type-label-sm-em); text-decoration: none; display: inline-block; vertical-align: 0.1em; }
 .ui-row__more { align-self: center; flex-shrink: 0; margin-inline: 0 var(--s-1); }
@@ -735,12 +752,28 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 @container (width < 15rem) {
   .ui-row__main { flex-wrap: wrap; row-gap: 0; }
   .ui-row__text { flex: 1 1 0; }
-  .ui-row__title, .ui-row__meta { white-space: normal; overflow-wrap: anywhere; }
+  .ui-row__title, .ui-row__meta { white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   .ui-row__trail { order: 1; flex: 1 0 100%; align-items: flex-start; }
+  .ui-row__main:has(> .ui-row__extra) { grid-template-columns: auto minmax(0, 1fr); }
+  .ui-row__lead { align-self: start; }
+  .ui-row__extra, .ui-row__extra ~ .ui-row__trail { grid-column: 1 / -1; }
+  .ui-row__extra ~ .ui-row__trail { grid-row: 3; }
   /* El botón propio de la fila baja a su renglón: al lado aplasta el texto y se sale de la pantalla. */
   .ui-row:has(> .ui-row__control) { flex-wrap: wrap; }
   .ui-row:has(> .ui-row__control) > .ui-row__main { flex-basis: 100%; }
   .ui-row > .ui-row__control { margin-inline-start: auto; padding-block-end: var(--s-2); }
+}
+/* La cifra arriba y su botón debajo, en una columna; el enlace ocupa toda la fila por detrás del botón. Depende del ancho
+   de la propia fila: en el teléfono y también en una columna estrecha de escritorio. */
+@container (15rem <= width < 28rem) {
+  .ui-row-swipe--stacked > .ui-row { display: grid; grid-template: auto auto / auto minmax(0, 1fr) auto; }
+  .ui-row-swipe--stacked .ui-row__main { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; column-gap: var(--s-3); padding-block: var(--s-3); }
+  .ui-row-swipe--stacked .ui-row__lead { grid-area: 1 / 1 / -1 / 2; }
+  .ui-row-swipe--stacked .ui-row__text { grid-area: 1 / 1 / -1 / 3; align-self: center; }
+  .ui-row-swipe--stacked .ui-row__lead ~ .ui-row__text { grid-column-start: 2; }
+  .ui-row-swipe--stacked .ui-row__trail { grid-area: 1 / 3 / 2 / 4; align-self: end; }
+  .ui-row-swipe--stacked .ui-row__control { grid-area: 2 / 3 / 3 / 4; position: relative; justify-self: end; padding-block-end: var(--s-2); }
+  .ui-row-swipe--stacked .ui-row__main:not(:has(> .ui-row__trail)) + .ui-row__control { grid-row-start: 1; padding-block: 0; }
 }
 [data-voided] .ui-row__title { color: var(--c-on-surface-variant); }
 [data-muted] :is(.ui-row__title, .ui-row__icon) { color: var(--c-on-surface-variant); }

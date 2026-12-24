@@ -416,7 +416,7 @@
   .home-bd__share { display: none; }
 }
 
-/* Pendientes: la tarjeta y la hoja. El tono lo pone cada fila: solo lo atrasado va en tinta de aviso. */
+/* Pendientes: la tarjeta de Inicio y su pantalla. Solo lo atrasado va en tinta de aviso. */
 .pend { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
 .pend__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); }
 .pend__head h2 { display: flex; align-items: center; gap: var(--s-2); }
@@ -432,20 +432,81 @@
   font: var(--type-label-md);
 }
 .pend__none { display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--card); font: var(--type-body-lg); }
-.pend-meta[data-late] { color: var(--c-warn); }
-.pend-meta[data-broken] { color: var(--c-error); }
-/* El monto y la fecha se leen enteros: si no caben juntos, bajan, y el punto que quedaría al principio del renglón se
-   recorta con el borde. */
-.pend-row .ui-row__meta { white-space: normal; }
-.pend-meta { display: flex; flex-wrap: wrap; margin-inline-start: -0.75rem; }
-.pend-meta > span { display: flex; }
-.pend-meta > span::before { content: '\00b7'; flex: none; inline-size: 0.75rem; text-align: center; }
-.pend-meta .ui-amount { font: inherit; }
-.pend-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+
+.pend-row [data-late] { color: var(--c-warn); font-weight: var(--w-medium); }
+/* El icono ocupa lo mismo que una marca: los nombres empiezan a la misma altura en todas las listas. */
+.pend-icon { display: grid; place-items: center; inline-size: 2.5rem; color: var(--c-on-surface-variant); }
+.pend-icon svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+/* Lo que se hace al abrir la fila, dentro de ella: no es otro botón al mismo sitio. */
+.pend-go { font: var(--type-title-sm); color: var(--c-primary); }
+.pend-row--done .ui-row__meta { color: var(--c-in); font-weight: var(--w-medium); }
+/* En ancho los botones no miden lo mismo: con su sitio reservado, las cifras quedan en columna. */
+@container (width >= 28rem) { .pend-row.ui-row-swipe--stacked .ui-row__control { min-inline-size: 9.5rem; justify-content: flex-end; } }
+.pend-row .ui-row__meta .ui-amount { font: inherit; color: inherit; }
+/* El nombre de lo pendiente se lee entero: nunca se corta, y no se parte con guion mientras quepa la palabra. */
+.pend-row .ui-row__two { -webkit-line-clamp: none; line-clamp: none; }
+@container (width >= 15rem) { .pend-row .ui-row__two { hyphens: manual; } }
+/* Sin sitio para dos columnas (teléfono estrecho o letra grande), la cifra y su botón bajan bajo el nombre. */
+@container (15rem <= width < 22rem) {
+  .pend-row.ui-row-swipe--stacked > .ui-row { grid-template: auto auto auto / auto minmax(0, 1fr) auto; }
+  .pend-row.ui-row-swipe--stacked .ui-row__lead { align-self: start; }
+  .pend-row.ui-row-swipe--stacked .ui-row__text { grid-area: 1 / 2 / 2 / -1; }
+  .pend-row.ui-row-swipe--stacked .ui-row__trail { grid-area: 2 / 2 / 3 / -1; align-items: flex-start; align-self: start; }
+  .pend-row.ui-row-swipe--stacked .ui-row__control,
+  .pend-row.ui-row-swipe--stacked .ui-row__main:not(:has(> .ui-row__trail)) + .ui-row__control { grid-area: 3 / 2 / 4 / -1; padding-block: 0 var(--s-2); }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.up-amount) { flex-wrap: wrap; row-gap: var(--s-1); }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.up-amount) .ui-row__text { flex: 1 1 0; }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.up-amount) .ui-row__trail { order: 1; flex: 1 0 100%; flex-direction: row; justify-content: space-between; align-items: baseline; padding-inline-start: calc(2.5rem + var(--s-3)); }
+}
+/* Con la letra agrandada, la palabra («Respaldar», «Ver») y los tres puntos bajan juntos: al lado partían el nombre. */
+@container (width < 20rem) {
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(.pend-go) { position: relative; }
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(.pend-go) > .ui-row__control { position: absolute; inset: auto 0 var(--s-2) auto; }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.pend-go) { flex-basis: 100%; flex-wrap: wrap; row-gap: var(--s-1); }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.pend-go) .ui-row__text { flex: 1 1 0; }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.pend-go) .ui-row__trail { order: 1; flex: 1 0 100%; justify-content: center; align-items: flex-start; min-block-size: var(--touch); padding-inline: calc(2.5rem + var(--s-3)) var(--touch); }
+}
+/* Letra al 200 %: también la cifra comparte renglón con los tres puntos, y la cuenta de otro espacio va junto a su flecha. */
+@container (width < 15rem) {
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(> .ui-row__control) { position: relative; }
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row > .ui-row__control { position: absolute; inset: auto 0 var(--s-2) auto; }
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(> .ui-row__control) .ui-row__trail { justify-content: center; min-block-size: var(--touch); padding-inline: 0 var(--touch); }
+  .pend-space .ui-row__trail { order: 0; flex: none; }
+}
+
+.pend-page { container: pend / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.pend-two, .pend-main, .pend-aside { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-content: start; }
 .pend-groups { gap: 0; }
-/* En la hoja el fondo no es el de la página: la cabecera no se queda pegada ni pinta el suyo. */
-.pend-sheet .ui-listgroup { grid-template-columns: minmax(0, 1fr); }
-.pend-sheet .ui-listgroup__head { position: static; flex-wrap: wrap; background: none; }
+/* Filtrando lo que se cobra, lo demás no viene al caso. */
+.pend-two--side > .pend-aside { display: none; }
+/* Con el panel abierto al lado, o a 1024, una sola columna: dos dejarían los nombres en tres letras. */
+@container pend (width >= 62rem) {
+  .pend-two:has(> .pend-aside > *) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-8); }
+  .pend-two--side > .pend-aside { display: grid; }
+}
+
+/* Lo primero */
+.pend-first { container-type: inline-size; }
+.pend-first__what { display: flex; align-items: center; gap: var(--s-4); }
+.pend-first__text { flex: 1 1 0; display: grid; min-inline-size: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+a.pend-first__text:hover .pend-first__title { text-decoration: underline; text-underline-offset: 0.15em; }
+.pend-first__title { font: var(--type-title-lg); }
+.pend-first__detail { font: var(--type-body-md); color: var(--c-on-forest-variant); }
+.pend-first__later { align-self: start; margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 calc(-1 * var(--s-3)); }
+.pend-first__do { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-3); margin-block-start: var(--s-4); }
+.pend-first__amount .t-meta { color: var(--c-on-forest-variant); }
+/* «aprox.» se apoya en la misma línea que la cifra. */
+.pend-first__amount .up-amount { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); }
+.pend-first__amount { flex: 1 1 10rem; min-inline-size: 0; container-type: inline-size; }
+.pend-first__do .ui-btn { min-inline-size: 7rem; margin-inline-start: auto; }
+/* Letra al 200 %: el nombre baja a todo el ancho; al lado de la marca quedaba en una letra por renglón. */
+@container (width < 15rem) {
+  .pend-first__what { display: grid; grid-template-columns: 1fr auto; }
+  .pend-first__text { grid-row: 2; grid-column: 1 / -1; }
+}
+
+.pend-alldone { display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-8) var(--s-4); border-radius: var(--shape-xl); background: var(--card); text-align: center; }
+.pend-alldone p { margin: 0; }
 
 /* Cuentas */
 .home-acc { display: grid; gap: var(--s-2); }

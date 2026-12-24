@@ -133,6 +133,15 @@ export function formatDayHeader(iso: IsoDate, today: IsoDate, locale: string = a
   return dateFormatter(locale, 'day', { weekday: 'long', day: 'numeric' }).format(utcNoon(iso)).replace(',', '');
 }
 
+/** La cabecera de un día en una lista: `Hoy`, `Ayer` o `Jueves 26 nov`, con su año si no es este. */
+export function formatDayTitle(iso: IsoDate, today: IsoDate, locale: string = activeLocale): string {
+  const diff = dayDiff(iso, today);
+  if (diff === 0) return 'Hoy';
+  if (diff === -1) return 'Ayer';
+  const text = formatLongDay(iso, { year: iso.slice(0, 4) !== today.slice(0, 4) }, locale);
+  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+}
+
 /** `hoy`, `ayer`, `hace 3 días`, `en 2 días`. */
 export function formatRelativeDay(iso: IsoDate, today: IsoDate, locale: string = activeLocale): string {
   const formatter = cached(`r|${locale}`, () => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }));

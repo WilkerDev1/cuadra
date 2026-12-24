@@ -1,6 +1,8 @@
 // Lista de libro aplanada para el virtualizador: cabeceras de día con subtotal + filas.
 import { Money, type Id, type IsoDate, type Minor, type TransactionRow } from '../../../core';
 
+export { activeDayIndex, placeOf } from '../../../app/state/dayList';
+
 export interface DayItem {
   type: 'day';
   key: string;
@@ -58,13 +60,6 @@ export function withParts(items: readonly LedgerItem[], open: ReadonlySet<Id>): 
   );
 }
 
-/** Qué sitio ocupa una fila en su grupo, para sus esquinas: la lista está virtualizada y el CSS no lo sabe. */
-export function placeOf(items: readonly LedgerItem[], i: number): 'first' | 'middle' | 'last' | 'only' {
-  const first = i === 0 || items[i - 1]?.type === 'day';
-  const last = i === items.length - 1 || items[i + 1]?.type === 'day';
-  return first ? (last ? 'only' : 'first') : last ? 'last' : 'middle';
-}
-
 /**
  * Una transferencia es UNA fila en la vista de espacio (DESIGN §10.7): se oculta el lado de entrada cuando el de
  * salida también entra en el listado (sin filtro de cuenta, o con su cuenta en el filtro).
@@ -108,16 +103,6 @@ export function groupByDay(rows: readonly TransactionRow[], opts: { hasMore: boo
     out.push(d.head, ...d.rows);
   }
   return out;
-}
-
-/** Índice de la cabecera de día que debe quedar pegada arriba cuando el primer elemento visible es `start`. */
-export function activeDayIndex(items: readonly LedgerItem[], dayIndexes: readonly number[], start: number): number | null {
-  let found: number | null = null;
-  for (const i of dayIndexes) {
-    if (i > start) break;
-    found = i;
-  }
-  return items.length === 0 ? null : found;
 }
 
 /** N.º de movimiento con ceros a la izquierda (DESIGN §10.5: «n.º 0142»). */
