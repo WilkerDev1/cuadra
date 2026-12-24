@@ -356,3 +356,190 @@ describe('unir y separar', () => {
     expect([left.tipMinor, left.extra.proportionalMinor]).toEqual([0, undefined]);
   });
 });
+
+describe('anular algo de un papel unido', () => {
+  // El mismo papel pagado en dos veces, cada mitad anotada con lo suyo antes de unirlas.
+  const halves = async (o: { parts?: number } = {}) => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const tips = [30_000, 50_000, 7_000].slice(0, o.parts ?? 2);
+    const pays: Id[] = [];
+    for (const [i, tipMinor] of tips.entries()) {
+      pays.push(await k.buy(500_000, { who, voucher: ncf('B01', 1), date: `2026-06-1${i}` }));
+      await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: pays[i]! })).id, { tipMinor, goodsMinor: 500_000, extra: { proportionalMinor: tipMinor / 10 } });
+    }
+    const id = (await voucherOf(k, { transactionId: pays[0]! })).id;
+    await k.cuadra.vouchers.link(id, pays.slice(1).map((transactionId) => ({ transactionId })));
+    const paper = async (voucherId = id) => {
+      const v = await k.cuadra.vouchers.get(voucherId);
+      return [v.tipMinor, v.goodsMinor, v.extra.proportionalMinor ?? 0];
+    };
+    const pack = async () => (await k.cuadra.fiscal.pack(k.ws, '2026-06')).purchases.map((p) => ({ tip: p.tipMinor, net: p.goodsMinor + p.servicesMinor, vat: p.vatMinor }));
+    const clean = async () => expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+    return { k, who, pays, id, paper, pack, clean };
+  };
+
+  it('el papel se queda con lo del que sigue vivo, en la misma acción, y al restaurar vuelve igual', async () => {
+    for (const [out, left] of [[1, [30_000, 500_000, 3_000]], [0, [50_000, 500_000, 5_000]]] as const) {
+      const { k, pays, id, paper, pack, clean } = await halves();
+      const before = [await paper(), await pack()];
+      expect(before[0]).toEqual([80_000, 1_000_000, 8_000]);
+      await k.cuadra.transactions.void(pays[out]!, 'Prueba');
+      expect(await paper()).toEqual(left);
+      expect(await pack()).toMatchObject([{ tip: left[0], net: 500_000 - left[0], vat: 90_000 }]);
+      const [last] = (await k.cuadra.audit.list(k.ws, { limit: 1 })).items;
+      expect(last).toMatchObject({ action: 'void' });
+      expect(last!.changes).toContainEqual(expect.objectContaining({ entityId: id, path: 'tip_minor', old: 80_000, new: left[0] }));
+      expect(last!.changes).toContainEqual(expect.objectContaining({ entityId: id, path: 'proportional_minor', old: 8_000, new: left[2] }));
+      await clean();
+      await k.cuadra.transactions.restore(pays[out]!);
+      expect([await paper(), await pack()]).toEqual(before);
+      await clean();
+    }
+  });
+
+  it('anulados los dos no queda nada, y cada uno trae lo suyo al volver', async () => {
+    const { k, pays, paper, clean } = await halves();
+    for (const t of pays) await k.cuadra.transactions.void(t, 'Prueba');
+    expect(await paper()).toEqual([0, 0, 0]);
+    await k.cuadra.transactions.restore(pays[1]!);
+    expect(await paper()).toEqual([50_000, 500_000, 5_000]);
+    await k.cuadra.transactions.restore(pays[0]!);
+    expect(await paper()).toEqual([80_000, 1_000_000, 8_000]);
+    await clean();
+  });
+
+  it('en lote y deshaciendo el lote pasa lo mismo', async () => {
+    const { k, pays, paper, clean } = await halves();
+    const m = await k.cuadra.bulk.move({ workspaceId: k.ws, select: { ids: [pays[1]!] }, change: { op: 'void' }, dryRun: false });
+    expect(await paper()).toEqual([30_000, 500_000, 3_000]);
+    await k.cuadra.bulk.revert(m.auditActionId!);
+    expect(await paper()).toEqual([80_000, 1_000_000, 8_000]);
+    await clean();
+  });
+
+  it('anular y restaurar una captura entera también lo mueve', async () => {
+    const { k, who, id, paper, clean } = await halves();
+    const captured = await k.cuadra.batches.capture({
+      workspaceId: k.ws, accountId: k.acc['banco']!, kind: 'expense', date: '2026-06-20',
+      rows: [{ amount: 118_000, description: 'Resto de ejemplo', values: { [k.field.reference]: { type: 'text', value: ncf('B01', 1) }, [k.field.contact]: { type: 'list', optionId: who } } }],
+    });
+    if (captured.status !== 'saved') throw new Error(captured.status);
+    const [row] = await k.driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id = ?', [captured.batchId]);
+    await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: row!.id })).id, { tipMinor: 9_000 });
+    await k.cuadra.vouchers.link(id, { transactionId: row!.id });
+    expect((await paper())[0]).toBe(89_000);
+    await k.cuadra.batches.void(captured.batchId, 'Prueba');
+    expect((await paper())[0]).toBe(80_000);
+    await k.cuadra.batches.restore(captured.batchId);
+    expect((await paper())[0]).toBe(89_000);
+    await clean();
+  });
+
+  it('cambiar de cuenta no le quita nada, y anular después el nuevo sí', async () => {
+    const { k, pays, paper, clean } = await halves();
+    const moved = (await k.cuadra.transactions.moveToAccount(pays[1]!, k.acc['caja']!)).value;
+    expect(await paper()).toEqual([80_000, 1_000_000, 8_000]);
+    await k.cuadra.transactions.void(moved.id, 'Prueba');
+    expect(await paper()).toEqual([30_000, 500_000, 3_000]);
+    await clean();
+  });
+
+  it('lo que se corrija mientras tanto se queda, y lo anulado vuelve encima', async () => {
+    const { k, pays, id, paper } = await halves();
+    await k.cuadra.transactions.void(pays[1]!, 'Prueba');
+    await k.cuadra.vouchers.update(id, { tipMinor: 31_000 });
+    await k.cuadra.transactions.restore(pays[1]!);
+    expect((await paper())[0]).toBe(81_000);
+  });
+
+  it('separar lo anulado no lo resta dos veces, y al volver trae lo suyo', async () => {
+    const { k, pays, id, paper, clean } = await halves();
+    await k.cuadra.transactions.void(pays[1]!, 'Prueba');
+    await k.cuadra.vouchers.unlink(id, { transactionId: pays[1]! });
+    expect(await paper()).toEqual([30_000, 500_000, 3_000]);
+    await k.cuadra.transactions.restore(pays[1]!);
+    expect(await paper((await voucherOf(k, { transactionId: pays[1]! })).id)).toEqual([50_000, 500_000, 5_000]);
+    await clean();
+  });
+
+  it('unir otra cosa con algo anulado dentro no lo devuelve ni lo pierde', async () => {
+    const { k, who, pays, id, paper, clean } = await halves();
+    await k.cuadra.transactions.void(pays[1]!, 'Prueba');
+    const third = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-18' });
+    await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: third })).id, { tipMinor: 7_000 });
+    await k.cuadra.vouchers.link(id, { transactionId: third });
+    expect((await paper())[0]).toBe(37_000);
+    await k.cuadra.transactions.restore(pays[1]!);
+    expect((await paper())[0]).toBe(87_000);
+    await clean();
+  });
+
+  it('una unión hecha sobre otra se reparte igual por dentro', async () => {
+    const { k, who, pays, id, paper, clean } = await halves();
+    // Lo ya unido (30 000 + 50 000) entra entero en un tercero que tenía su copia.
+    const other = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-18' });
+    const top = (await voucherOf(k, { transactionId: other })).id;
+    await k.cuadra.vouchers.update(top, { tipMinor: 7_000 });
+    await k.cuadra.vouchers.link(top, { transactionId: pays[0]! });
+    expect((await paper(top))[0]).toBe(87_000);
+    expect(id).not.toBe(top);
+    await k.cuadra.transactions.void(pays[1]!, 'Prueba');
+    expect((await paper(top))[0]).toBe(37_000);
+    await k.cuadra.transactions.void(pays[0]!, 'Prueba');
+    expect((await paper(top))[0]).toBe(7_000);
+    await k.cuadra.transactions.restore(pays[1]!);
+    expect((await paper(top))[0]).toBe(57_000);
+    await k.cuadra.transactions.restore(pays[0]!);
+    expect((await paper(top))[0]).toBe(87_000);
+    await clean();
+  });
+
+  it('separar el primero de tres le da lo suyo y deja lo de los otros dos', async () => {
+    const { k, pays, id, paper, clean } = await halves({ parts: 3 });
+    expect(await paper()).toEqual([87_000, 1_500_000, 8_700]);
+    await k.cuadra.vouchers.unlink(id, { transactionId: pays[0]! });
+    expect(await paper()).toEqual([57_000, 1_000_000, 5_700]);
+    expect(await paper((await voucherOf(k, { transactionId: pays[0]! })).id)).toEqual([30_000, 500_000, 3_000]);
+    await k.cuadra.transactions.void(pays[2]!, 'Prueba');
+    expect(await paper()).toEqual([50_000, 500_000, 5_000]);
+    await clean();
+  });
+
+  it('cambiarle el número a una mitad saca del papel lo que puso', async () => {
+    const { k, pays, paper, clean } = await halves();
+    await k.cuadra.transactions.update(pays[1]!, { values: { [k.field.reference]: { type: 'text', value: ncf('B01', 2) } } });
+    expect(await paper()).toEqual([30_000, 500_000, 3_000]);
+    await clean();
+  });
+
+  it('un cargo anulado sale del papel que comparte con un pago de contado', async () => {
+    const k = await fiscalKit();
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const { value } = await k.cuadra.debts.chargeContact({ workspaceId: k.ws, side: 'owe', contactId: who, amountMinor: 118_000, date: '2026-06-10', categoryOptionId: k.cat['mercancia']!, voucher: ncf('B01', 1) });
+    const cash = await k.buy(200_000, { who, voucher: ncf('B01', 1), date: '2026-06-11' });
+    await k.cuadra.vouchers.update((await voucherOf(k, { debtEntryId: value.entry.id })).id, { tipMinor: 5_000 });
+    await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: cash })).id, { tipMinor: 2_000 });
+    const id = (await voucherOf(k, { transactionId: cash })).id;
+    await k.cuadra.vouchers.link(id, { debtEntryId: value.entry.id });
+    await k.cuadra.debts.voidEntry(value.entry.id);
+    expect((await k.cuadra.vouchers.get(id)).tipMinor).toBe(2_000);
+    expect((await k.cuadra.integrity.verify(k.ws)).problems).toEqual([]);
+  });
+
+  it('con el mes del papel cerrado no se puede: lo declarado no cambia', async () => {
+    const k = await fiscalKit({ today: '2026-07-20' });
+    const who = await k.contact('Almacén Ficticio', '999000012');
+    const a = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-06-10' });
+    const b = await k.buy(500_000, { who, voucher: ncf('B01', 1), date: '2026-07-02' });
+    await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: a })).id, { tipMinor: 30_000 });
+    await k.cuadra.vouchers.update((await voucherOf(k, { transactionId: b })).id, { tipMinor: 50_000 });
+    const id = (await voucherOf(k, { transactionId: a })).id;
+    await k.cuadra.vouchers.link(id, { transactionId: b });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-06-30' });
+    await expect(k.cuadra.transactions.void(b, 'Prueba')).rejects.toSatisfy((e) => isDomainError(e) && e.code === 'period_closed');
+    const dry = await k.cuadra.bulk.move({ workspaceId: k.ws, select: { ids: [b] }, change: { op: 'void' }, dryRun: true });
+    expect(dry.value).toMatchObject({ changed: 0, skipped: [{ reason: 'period_closed', count: 1 }] });
+    expect((await k.cuadra.vouchers.get(id)).tipMinor).toBe(80_000);
+  });
+});

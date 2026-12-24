@@ -8,10 +8,13 @@
 // Lo que se puede deducir no se copia: el contacto y el tipo de gasto salen de lo enlazado mientras nadie los cambie.
 import { DomainError } from '../errors';
 import { isCreditNote, parseVoucher } from '../fiscal/voucher';
+import { monthRange } from '../dates';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Transaction, Voucher, VoucherExtra } from '../types';
 import type { UowCtx } from '../uow';
+import type { AuditRecordInput } from './audit';
 import { advanceSequences } from './fiscal-sequences';
 import type { WorkspaceContext } from './validation';
 
@@ -136,8 +139,11 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
   return ids;
 }
 
-/** Se deshizo lo que respaldaban: el papel que no respalda nada más se anula y su número queda libre. */
-export async function releaseVouchers(ctx: Uow, target: VoucherTarget, void_: { code?: number | null; reason?: string | null } = {}): Promise<void> {
+/**
+ * Se deshizo lo que respaldaban: el papel que no respalda nada más se anula y su número queda libre, y el que comparte con
+ * otras cosas se queda con lo de ellas. Devuelve las líneas del historial.
+ */
+export async function releaseVouchers(ctx: Uow, target: VoucherTarget, void_: { code?: number | null; reason?: string | null } = {}): Promise<AuditRecordInput['changes']> {
   const [column, id] = 'transactionId' in target ? ['transaction_id', target.transactionId] : 'debtEntryId' in target ? ['debt_entry_id', target.debtEntryId] : ['invoice_id', target.invoiceId];
   const now = ctx.clock.now().toISOString();
   const { changes } = await ctx.tx.run(
@@ -147,6 +153,263 @@ export async function releaseVouchers(ctx: Uow, target: VoucherTarget, void_: { 
     [now, void_.code ?? null, void_.reason ?? null, now, id, id],
   );
   if (changes > 0) ctx.touch('vouchers');
+  return settleTargets(ctx, [id]);
+}
+
+// ── Un papel unido cuando algo de él está anulado ────────────────────────────────────
+//
+// Al unir, los importes de cada copia se suman en el papel que se queda, y la copia, anulada, conserva sus enlaces y los
+// suyos: con eso se sabe qué puso cada cosa. Lo de algo anulado se aparta (`extra.aside`) y vuelve al restaurarlo. Es la
+// misma cuenta que separar, sin deshacer la unión. Lo que enseña el papel es siempre lo de lo que sigue vivo.
+
+const AMOUNT_COLUMNS = {
+  goodsMinor: 'goods_minor',
+  servicesMinor: 'services_minor',
+  selectiveMinor: 'selective_minor',
+  otherTaxesMinor: 'other_taxes_minor',
+  tipMinor: 'tip_minor',
+  vatToCostMinor: 'vat_to_cost_minor',
+  // Este va en `details`; en el historial, con su nombre: el bloque entero no se puede decir en palabras.
+  proportionalMinor: 'proportional_minor',
+} as const;
+type AmountKey = keyof typeof AMOUNT_COLUMNS;
+export type VoucherAmounts = Record<AmountKey, Minor>;
+const AMOUNTS = Object.keys(AMOUNT_COLUMNS) as AmountKey[];
+
+const amounts = (of: (k: AmountKey) => Minor): VoucherAmounts => Object.fromEntries(AMOUNTS.map((k) => [k, of(k)])) as VoucherAmounts;
+/** Los importes propios de un comprobante ya leído. */
+export const amountsOf = (v: Pick<Voucher, Exclude<AmountKey, 'proportionalMinor'> | 'extra'>): VoucherAmounts =>
+  amounts((k) => (k === 'proportionalMinor' ? (v.extra.proportionalMinor ?? 0) : v[k]));
+/** Qué cambió en ellos, para el historial. */
+export function amountLines(before: Voucher, after: Voucher): AuditRecordInput['changes'] {
+  const [a, b] = [amountsOf(before), amountsOf(after)];
+  return AMOUNTS.filter((k) => a[k] !== b[k]).map((k) => ({ entityId: after.id, path: AMOUNT_COLUMNS[k], old: a[k], new: b[k] }));
+}
+
+/** El día con el que un comprobante entra en lo cerrado, como lo mira la base (005, closed_voucher_*). */
+export const paperDate = (docDate: IsoDate, reportMonth: string): IsoDate => (docDate.slice(0, 7) === reportMonth ? docDate : monthRange(reportMonth).to);
+
+interface Paper {
+  id: Id;
+  workspaceId: Id;
+  side: string;
+  number: string;
+  docDate: IsoDate;
+  reportMonth: string;
+  /** Lo que enseña. */
+  shown: VoucherAmounts;
+  /** Lo apartado por anulado. */
+  aside: VoucherAmounts;
+  extra: VoucherExtra;
+  voidedAt: string | null;
+  links: Array<{ target: Id; alive: boolean }>;
+}
+
+async function papers(tx: Pick<SqlExecutor, 'all'>, where: string, params: ReadonlyArray<string | null>): Promise<Paper[]> {
+  const rows = await tx.all<VoucherRecord & { links: string }>(
+    `SELECT v.id, v.workspace_id, v.side, v.number, v.doc_date, v.report_month, v.goods_minor, v.services_minor, v.selective_minor,
+       v.other_taxes_minor, v.tip_minor, v.vat_to_cost_minor, v.details, v.voided_at,
+       (SELECT json_group_array(json_object('target', COALESCE(l.transaction_id, l.debt_entry_id, l.invoice_id), 'alive',
+          CASE WHEN l.transaction_id IS NOT NULL THEN EXISTS (SELECT 1 FROM transactions t WHERE t.id = l.transaction_id AND t.status = 'active')
+               WHEN l.debt_entry_id IS NOT NULL THEN EXISTS (SELECT 1 FROM debt_entries e WHERE e.id = l.debt_entry_id AND e.voided_at IS NULL)
+               ELSE EXISTS (SELECT 1 FROM invoices i WHERE i.id = l.invoice_id AND i.status = 'issued') END))
+        FROM voucher_links l WHERE l.voucher_id = v.id) AS links
+     FROM vouchers v WHERE ${where}`,
+    [...params],
+  );
+  return rows.map((r) => {
+    const { aside = {}, ...extra } = JSON.parse(r.details) as VoucherExtra;
+    return {
+      id: r.id, workspaceId: r.workspace_id, side: r.side, number: r.number!, docDate: r.doc_date, reportMonth: r.report_month, voidedAt: r.voided_at, extra,
+      shown: amounts((k) => Number(k === 'proportionalMinor' ? (extra.proportionalMinor ?? 0) : r[AMOUNT_COLUMNS[k]])),
+      aside: amounts((k) => aside[k] ?? 0),
+      links: (JSON.parse(r.links) as Array<{ target: Id; alive: 0 | 1 }>).map((l) => ({ target: l.target, alive: l.alive === 1 })),
+    };
+  });
+}
+
+/** Las copias que soltó lo que se unió a este papel. */
+const copiesOf = (tx: Pick<SqlExecutor, 'all'>, v: Paper): Promise<Paper[]> =>
+  papers(tx, 'v.workspace_id = ? AND v.number = ? AND v.side = ? AND v.id <> ? AND v.voided_at IS NOT NULL AND v.void_code IS NULL AND v.void_reason IS NULL',
+    [v.workspaceId, v.number, v.side, v.id]);
+
+const full = (v: Paper): VoucherAmounts => amounts((k) => v.shown[k] + v.aside[k]);
+
+/**
+ * Cómo se reparte un papel entre las copias que lleva dentro (las más grandes: una copia puede llevar otras) y lo que era
+ * suyo de antes de unir nada.
+ */
+function sharesOf(v: Paper, copies: readonly Paper[], inner: boolean): { top: Paper[]; own: Paper['links']; ownMinor: VoucherAmounts } {
+  const mine = new Set(v.links.map((l) => l.target));
+  const covers = (a: Paper, b: Paper) => b.links.every((l) => a.links.some((x) => x.target === l.target));
+  const top: Paper[] = [];
+  const within = copies.filter((c) => c.links.length > 0 && c.links.every((l) => mine.has(l.target)) && (!inner || c.links.length < v.links.length));
+  for (const c of within.toSorted((a, b) => b.links.length - a.links.length || b.voidedAt!.localeCompare(a.voidedAt!))) {
+    if (!top.some((t) => covers(t, c))) top.push(c);
+  }
+  const own = v.links.filter((l) => !top.some((c) => c.links.some((x) => x.target === l.target)));
+  const whole = full(v);
+  return { top, own, ownMinor: amounts((k) => Math.max(0, whole[k] - top.reduce((n, c) => n + full(c)[k], 0))) };
+}
+
+/** Lo de este papel que es de algo anulado. Sin nada unido no se aparta nada: es el papel de una sola cosa. */
+function deadOf(v: Paper, copies: readonly Paper[], inner = false): VoucherAmounts {
+  const { top, own, ownMinor } = sharesOf(v, copies, inner);
+  if (!inner && top.length === 0) return amounts(() => 0);
+  const dead = top.map((c) => deadOf(c, copies, true));
+  const ownGone = own.length > 0 && own.every((l) => !l.alive);
+  const whole = full(v);
+  return amounts((k) => Math.min(whole[k], dead.reduce((n, d) => n + d[k], ownGone ? ownMinor[k] : 0)));
+}
+
+/** Escribe lo que enseña un papel y lo que se le aparta. Devuelve sus líneas del historial; con su mes cerrado, no. */
+async function writePaper(ctx: Uow, v: Paper, shown: VoucherAmounts, aside: VoucherAmounts): Promise<AuditRecordInput['changes']> {
+  if (AMOUNTS.every((k) => shown[k] === v.shown[k] && aside[k] === v.aside[k])) return [];
+  assertOpenDates(await closedThrough(ctx.tx, v.workspaceId), [paperDate(v.docDate, v.reportMonth)], { voucherId: v.id });
+  const { proportionalMinor: _was, ...rest } = v.extra;
+  const set = Object.fromEntries(AMOUNTS.filter((k) => aside[k] !== 0).map((k) => [k, aside[k]]));
+  const details = extraJson({ ...rest, proportionalMinor: shown.proportionalMinor || undefined, aside: Object.keys(set).length === 0 ? undefined : set });
+  const columns = AMOUNTS.filter((k) => k !== 'proportionalMinor');
+  await ctx.tx.run(
+    `UPDATE vouchers SET ${columns.map((k) => `${AMOUNT_COLUMNS[k]} = ?`).join(', ')}, details = ?, updated_at = ? WHERE id = ?`,
+    [...columns.map((k) => shown[k]), details, ctx.clock.now().toISOString(), v.id],
+  );
+  ctx.touch('vouchers');
+  return AMOUNTS.filter((k) => shown[k] !== v.shown[k]).map((k) => ({ entityId: v.id, path: AMOUNT_COLUMNS[k], old: v.shown[k], new: shown[k] }));
+}
+
+const vigentes = (tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Paper[]> =>
+  papers(tx, 'v.id IN (SELECT value FROM json_each(?)) AND v.voided_at IS NULL AND v.number IS NOT NULL', [JSON.stringify(ids)]);
+
+/** Pone cada papel como toca según lo que de él sigue vivo. Se puede repetir: sale lo mismo. */
+export async function settleVouchers(ctx: Uow, ids: readonly Id[]): Promise<AuditRecordInput['changes']> {
+  if (ids.length === 0) return [];
+  const changes: AuditRecordInput['changes'] = [];
+  for (const v of await vigentes(ctx.tx, ids)) {
+    const dead = deadOf(v, await copiesOf(ctx.tx, v));
+    const whole = full(v);
+    changes.push(...(await writePaper(ctx, v, amounts((k) => whole[k] - dead[k]), dead)));
+  }
+  return changes;
+}
+
+/** Lo mismo, dicho por lo que respaldan. */
+export async function settleTargets(ctx: Uow, targets: readonly Id[]): Promise<AuditRecordInput['changes']> {
+  if (targets.length === 0) return [];
+  const rows = await ctx.tx.all<{ id: Id }>(
+    `SELECT DISTINCT l.voucher_id AS id FROM json_each(?) j CROSS JOIN voucher_links l
+       ON l.transaction_id = j.value OR l.debt_entry_id = j.value OR l.invoice_id = j.value`,
+    [JSON.stringify(targets)],
+  );
+  return settleVouchers(ctx, rows.map((r) => r.id));
+}
+
+/** Antes de unir o separar: el papel vuelve a enseñar todo, lo anulado también. Luego se llama a `settleVouchers`. */
+export async function wholeVouchers(ctx: Uow, ids: readonly Id[]): Promise<void> {
+  for (const v of await vigentes(ctx.tx, ids)) await writePaper(ctx, v, full(v), amounts(() => 0));
+}
+
+/** Entran en un papel los importes de una copia (`sign` 1) o salen de él (-1), sin bajar de cero. */
+export async function shiftAmounts(ctx: Uow, voucherId: Id, delta: VoucherAmounts, sign: 1 | -1): Promise<void> {
+  const [v] = await vigentes(ctx.tx, [voucherId]);
+  if (v !== undefined) await writePaper(ctx, v, amounts((k) => Math.max(0, v.shown[k] + sign * delta[k])), v.aside);
+}
+
+// ── Separar ──────────────────────────────────────────────────────────────────────────
+
+const COLUMN = (t: VoucherTarget): readonly [column: 'transaction_id' | 'debt_entry_id' | 'invoice_id', id: Id] =>
+  'transactionId' in t ? ['transaction_id', t.transactionId] : 'debtEntryId' in t ? ['debt_entry_id', t.debtEntryId] : ['invoice_id', t.invoiceId];
+
+const linkedTo = async (tx: Pick<SqlExecutor, 'all'>, voucherId: Id): Promise<VoucherTarget[]> =>
+  (await tx.all<{ t: Id | null; e: Id | null; i: Id | null }>('SELECT transaction_id AS t, debt_entry_id AS e, invoice_id AS i FROM voucher_links WHERE voucher_id = ? ORDER BY created_at, id', [voucherId])).map(
+    (l) => (l.t !== null ? { transactionId: l.t } : l.e !== null ? { debtEntryId: l.e } : { invoiceId: l.i! }),
+  );
+
+const unlinkRow = async (ctx: Uow, voucherId: Id, target: VoucherTarget): Promise<number> => {
+  const [column, id] = COLUMN(target);
+  return (await ctx.tx.run(`DELETE FROM voucher_links WHERE voucher_id = ? AND ${column} = ?`, [voucherId, id])).changes;
+};
+
+/** La copia propia que algo soltó al unirse a `v`: la última, si hubo varias. */
+async function copyFor(tx: Pick<SqlExecutor, 'all'>, v: Paper, target: VoucherTarget): Promise<Paper | null> {
+  const [, id] = COLUMN(target);
+  const found = (await copiesOf(tx, v)).filter((c) => c.links.some((l) => l.target === id));
+  return found.toSorted((a, b) => b.voidedAt!.localeCompare(a.voidedAt!))[0] ?? null;
+}
+
+/** La copia vuelve a ser un papel aparte, con lo que respaldaba y sus importes. */
+async function revive(ctx: Uow, voucherId: Id, copy: Paper): Promise<void> {
+  await ctx.tx.run('UPDATE vouchers SET voided_at = NULL, updated_at = ? WHERE id = ?', [ctx.clock.now().toISOString(), copy.id]);
+  // Lo que entró junto se va junto.
+  for (const t of await linkedTo(ctx.tx, copy.id)) await unlinkRow(ctx, voucherId, t);
+  await shiftAmounts(ctx, voucherId, full(copy), -1);
+}
+
+/** El día de lo que se separa, esté anulado o no. */
+async function dateOf(tx: Pick<SqlExecutor, 'get'>, target: VoucherTarget): Promise<IsoDate> {
+  const [column, id] = COLUMN(target);
+  const table = column === 'transaction_id' ? 'transactions' : column === 'debt_entry_id' ? 'debt_entries' : 'invoices';
+  return (await tx.get<{ d: IsoDate }>(`SELECT ${column === 'invoice_id' ? 'issue_date' : 'date'} AS d FROM ${table} WHERE id = ?`, [id]))!.d;
+}
+
+/**
+ * Saca algo de un papel. Lo que se separa no se queda sin su número: recupera su copia o, si el papel era suyo, los demás
+ * recuperan la de ellos. `written`: ya se sabe que lo llevaba escrito. false: no lo respaldaba. Con el papel entero
+ * (`wholeVouchers`) y antes de `settleVouchers`.
+ */
+export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, written = false): Promise<boolean> {
+  const [v] = await vigentes(ctx.tx, [voucherId]);
+  if ((await unlinkRow(ctx, voucherId, target)) === 0) return false;
+  if (v === undefined) return true; // dijo que no tiene: no hay número ni importes que devolver
+  const [column, id] = COLUMN(target);
+  const holds = await ctx.tx.get(`SELECT 1 FROM voucher_links l JOIN vouchers o ON o.id = l.voucher_id AND o.voided_at IS NULL WHERE l.${column} = ?`, [id]);
+  if (holds !== undefined) return true;
+  const own = await copyFor(ctx.tx, v, target);
+  if (own !== null) {
+    await revive(ctx, v.id, own);
+    return true;
+  }
+  const rest = await linkedTo(ctx.tx, v.id);
+  if (rest.length === 0) return true;
+  const theirs = await copyFor(ctx.tx, v, rest[0]!);
+  const covered = new Set(theirs?.links.map((l) => l.target));
+  if (theirs !== null && rest.every((r) => covered.has(COLUMN(r)[1]))) {
+    await revive(ctx, v.id, theirs);
+    await ctx.tx.run(insertSql('voucher_links'), recordValues('voucher_links', linkRecord(ctx, v.id, target, ctx.clock.now().toISOString())));
+    return true;
+  }
+  // Sin copia a la que volver: la tiene quien lleva el número escrito, y un cargo, que no tiene dónde más guardarlo.
+  if (column === 'invoice_id') return true;
+  if (!written && column === 'transaction_id' && !(await ctx.tx.get("SELECT 1 FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'reference' WHERE x.transaction_id = ? AND x.value_text = ?", [id, v.number]))) return true;
+  // Si cada uno de los que quedan tiene lo suyo en su copia, lo demás era del que se va. Si no, no se sabe y se queda.
+  const [left] = await vigentes(ctx.tx, [v.id]);
+  const shares = sharesOf(left!, await copiesOf(ctx.tx, left!), false);
+  const mine = shares.top.length > 0 && shares.own.length === 0 ? shares.ownMinor : null;
+  const [made] = await insertVouchers(ctx, v.workspaceId, [{ side: v.side as Voucher['side'], number: v.number, docDate: await dateOf(ctx.tx, target), target }], { shared: false });
+  if (mine !== null) {
+    await shiftAmounts(ctx, v.id, mine, -1);
+    await shiftAmounts(ctx, made!, mine, 1);
+  }
+  return true;
+}
+
+/**
+ * A lo que está por cambiar de número (o por quedarse sin él) y comparte un papel unido se le separa primero: se lleva
+ * lo suyo, como al separar a mano. Devuelve si hubo que hacerlo.
+ */
+async function leaveJoined(ctx: Uow, linked: readonly LinkedVoucher[], keeps: (id: Id, v: LinkedVoucher) => boolean): Promise<boolean> {
+  let done = false;
+  for (const v of linked) {
+    const leaving = [...v.members].filter((id) => !keeps(id, v));
+    if (leaving.length === 0) continue;
+    const [paper] = await vigentes(ctx.tx, [v.id]);
+    if (paper === undefined || sharesOf(paper, await copiesOf(ctx.tx, paper), false).top.length === 0) continue;
+    await wholeVouchers(ctx, [v.id]);
+    for (const id of leaving) done = (await detach(ctx, v.id, { transactionId: id }, true)) || done;
+    await settleVouchers(ctx, [v.id]);
+    await settleTargets(ctx, leaving);
+  }
+  return done;
 }
 
 // ── El campo «Comprobante» de un movimiento ──────────────────────────────────────────
@@ -239,7 +502,13 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
   if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return;
 
   const now = ctx.clock.now().toISOString();
-  const linked = (await linkedVouchers(ctx.tx, ids)).filter((v) => v.number !== null && olds.has(v.number));
+  const held = async () => (await linkedVouchers(ctx.tx, ids)).filter((v) => v.number !== null && olds.has(v.number));
+  let linked = await held();
+  const keeps = (id: Id, v: LinkedVoucher) => next.get(id) === v.number && !turned;
+  if (await leaveJoined(ctx, linked, keeps)) {
+    ctx.touch('vouchers', 'voucher_links');
+    linked = await held();
+  }
   // El papel solo de este recibo cambia con él. El que respalda más cosas (o es de una factura) se queda como está.
   const mine = (v: LinkedVoucher) => v.links === v.members.size && v.source !== 'invoice';
   const write = async (v: LinkedVoucher, number: string) => {

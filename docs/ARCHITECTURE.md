@@ -2324,7 +2324,9 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 **Numeración.** Un rango por tipo (`addSequence`). La factura toma B01 si el cliente tiene RNC y B02 si no; la nota de crédito, B04, solo si la factura llevaba comprobante de papel. Escribir un número a mano también mueve el rango. Sin rangos se factura como siempre. Si los hay y ninguno sirve, `fiscal_sequence_unavailable`. Los números perdidos se anulan con `voidUnused` y van al 608; los que ya están en una factura se saltan y se devuelven, con la factura de cada uno.
 
-**Un comprobante, varios movimientos.** `loadTaxDocuments` reparte el ITBIS al costo entre todo lo que respalda (`TaxDocument.toCost`), también lo que cae fuera de lo pedido, con el mismo orden que los libros. Unir suma los importes propios del que se anula y separar los resta, sin bajar de cero; queda en el historial.
+**Un comprobante, varios movimientos.** `loadTaxDocuments` reparte el ITBIS al costo entre todo lo que respalda (`TaxDocument.toCost`), también lo que cae fuera de lo pedido, con el mismo orden que los libros. Unir suma los importes propios del que se anula y separar los resta, sin bajar de cero; queda en el historial. La copia anulada conserva sus enlaces y sus importes: con eso se sabe qué puso cada cosa.
+
+**Lo anulado de un papel unido.** El papel enseña solo lo de lo que sigue vivo, la misma cuenta que separar. Al anular algo de él (movimiento, cargo o factura), lo suyo se aparta en `details.aside` dentro de la misma acción de historial, y al restaurarlo o deshacerlo vuelve igual. Los movimientos pasan todos por la guarda de vínculos (`movement-guard.ts`); los cargos y las facturas, por `releaseVouchers`. Con el mes del papel cerrado no se puede anular ni restaurar (`period_closed`): lo declarado cambiaría. Separar, unir y cambiarle el número a una mitad parten del papel entero (`wholeVouchers`) y lo vuelven a repartir (`settleVouchers`).
 
 **Lo que tiene que cuadrar siempre.** `fiscal-invariants.test.ts` arma libros al azar y comprueba, mes a mes, que lo retenido, el ISR, el costo, el saldo a favor y lo pendiente son la misma cifra en todas partes, y que lo cerrado no se mueve. Cada libro empieza con los casos que ya han fallado, para no depender de que el azar los traiga. Quien añada una cifra que ya sale en otro sitio la suma ahí, y un caso que falle, al principio. En la batería van unos pocos libros; para muchos:
 
@@ -2335,7 +2337,6 @@ SEMILLAS=20 DESDE=1000 pnpm exec vitest run --project unit fiscal-invariants
 **Límites.**
 
 - Las categorías nacen sin tipo de gasto. Hasta que se elijan con `setCategory`, el 606 no sale y dice por qué.
-- Anular uno de los movimientos de un comprobante unido no saca del papel sus importes propios (bienes y servicios, propina, selectivo, otros, al costo, proporcional): lo que queda los declara sumados. Separarlo (`vouchers.unlink`), antes o después de anularlo, lo arregla.
 - Con todo el ITBIS retenido a alguien con RNC no se sabe la casilla (vigilancia, RST u ONG): se pregunta en `extra.withholdingBox` y vale para los siguientes comprobantes de ese contacto.
 - Los datos del comprobante solo se editan desde un movimiento, no desde una factura ni desde un apunte de deuda.
 - La nota de crédito de un proveedor anotada como abono sin dinero no lleva ITBIS. Hay que anotarla como movimiento.
