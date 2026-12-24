@@ -251,6 +251,9 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
 
 // ── Herencia ─────────────────────────────────────────────────────────────────────────
 
+/** Las acciones que cambian de cuenta: pasan los vínculos al sustituto y los dejan dichos en su historial. */
+export const ACCOUNT_MOVES: readonly string[] = ['audit.tx.move', 'audit.bulk.account', 'audit.bulk.revert'];
+
 /**
  * Pasa los vínculos de un movimiento ya anulado al que lo sustituye (moveToAccount): impuestos, fecha del fijo, línea de
  * la deuda con lo que pagaba de cada factura, fotos, comprobante y preguntas abiertas del contador. La marca de una

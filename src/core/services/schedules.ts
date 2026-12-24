@@ -71,6 +71,7 @@ import {
   resolveForeignAccounts,
   type WorkspaceContext,
 } from './validation';
+import { ACCOUNT_MOVES } from './movement-guard';
 import { readWsSetting, writeWsSetting } from './settings';
 import { pastAction, voidMovements, type PastAction } from './undo';
 import { requireWorkspace } from './workspaces';
@@ -251,8 +252,6 @@ const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> =
   'audit.subscription.resume': { action: 'end', message: 'audit.schedule.undo_reopen' },
 };
 const UNDOABLE = [...['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`), 'audit.statement.record'];
-/** Cambiar de cuenta sustituye el movimiento por otro: la fecha sigue cumplida por lo mismo. */
-const ACCOUNT_MOVES = ['audit.tx.move', 'audit.bulk.account', 'audit.bulk.revert'];
 const MAX_DISMISSED = 200;
 /** Más atrás no se busca si algo atrasado ya se anotó. */
 const NOTED_DAYS = 120;
