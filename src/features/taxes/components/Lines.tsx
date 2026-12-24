@@ -106,6 +106,8 @@ function Totals({ p }: { p: FiscalFilePreview }) {
   );
 }
 
+/** Lo que suma cada factura: entre todos dan su total. */
+const SUMMED = ['baseMinor', 'vatMinor', 'selectiveMinor', 'otherTaxesMinor', 'tipMinor'] as const satisfies ReadonlyArray<keyof ConsumerSummary>;
 const HOW = ['cash', 'transfer', 'card', 'credit', 'gift', 'barter', 'other'] as const satisfies ReadonlyArray<keyof ConsumerSummary['collected']>;
 /** Las facturas de consumo no van en el archivo: se escriben a mano en la Oficina Virtual. */
 export function Consumers({ month }: { month: string }) {
@@ -114,9 +116,7 @@ export function Consumers({ month }: { month: string }) {
   const c = useTax(taxDefs.consumers(ws, month)).data;
   if (c === undefined || c.count === 0) return null;
   const rows: Array<{ id: string; label: string; minor: Minor }> = [
-    { id: 'base', label: t('taxes.total.baseMinor'), minor: c.baseMinor },
-    { id: 'vat', label: t('taxes.total.vatMinor'), minor: c.vatMinor },
-    { id: 'tip', label: t('taxes.total.tipMinor'), minor: c.tipMinor },
+    ...SUMMED.map((k) => ({ id: k, label: t(`taxes.total.${k}`), minor: c[k] })),
     ...HOW.map((k) => ({ id: k, label: t(`taxes.how.${k}`), minor: c.collected[k] })),
   ];
   return (

@@ -133,8 +133,16 @@ test('presentado que cambia se marca otra vez desde el formulario, y un mes que 
   await month(page, ws);
   await go(page, `/e/${ws}/impuestos/it1`);
   await main(page).getByRole('button', { name: 'Marcar presentado' }).click();
+  // El libro da a pagar, pero lo declarado puede haber dejado saldo a favor: se anota, y es lo que arrastra el mes siguiente.
+  await sheet(page).getByRole('textbox', { name: 'Saldo a favor que declaraste' }).fill('250');
   await sheet(page).getByRole('button', { name: 'Marcar presentado' }).click();
   await expect(main(page).getByText(/^Presentado el /)).toBeVisible();
+  const today = new Date();
+  const from = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  await go(page, `/e/${ws}/impuestos/detras/saldo?periodo=${from}-01..${from}-${new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()}`);
+  await expect(sheet(page).getByText('250.00')).toBeVisible();
+  await sheet(page).getByRole('button', { name: /^Ver lo que anotaste/ }).click();
+  await expect(sheet(page).getByText('Saldo a favor que declaraste')).toBeVisible();
   // Anotar lo que retuvo la tarjeta cambia la cifra presentada.
   await go(page, `/e/${ws}/impuestos/tarjeta`);
   await sheet(page).getByRole('textbox', { name: /te retuvo la tarjeta/ }).fill('100');

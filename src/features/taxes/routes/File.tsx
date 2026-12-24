@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useReversible } from '../../../app/data/useReversible';
 import { useGo } from '../../../app/registry/navigation';
@@ -10,7 +10,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { OBLIGATION_KEYS, type FileInput, type Filing, type FiscalMonth, type Minor, type MonthObligation, type ObligationKey } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, DateField, DetailData, DoneMark, EmptyState, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Button, DateField, DetailData, DoneMark, EmptyState, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
 import { Failed, focusBad, useFocusWhenLost } from '../components/bits';
 import { taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
 import { firstOf, isEmpty, skipsMonth } from '../model';
@@ -72,8 +72,8 @@ function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period:
   const canSkip = o === undefined || o.figures === null || skipsMonth(o);
   const [date, setDate] = useState<string>(today);
   const [reference, setReference] = useState('');
-  // El mes siguiente arrastra lo que se declaró, que puede no ser lo que da el libro.
-  const asksCredit = obligation === 'it1' && m.vat.newCreditMinor > 0;
+  // El mes siguiente arrastra lo que se declaró, que puede no ser lo que da el libro: tampoco cuando el libro no da nada.
+  const asksCredit = obligation === 'it1';
   const [credit, setCredit] = useState<{ minor: Minor | null; ok: boolean }>({ minor: m.vat.newCreditMinor, ok: true });
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -143,14 +143,16 @@ function Done({ filing, redo }: { filing: Filing; redo: () => void }) {
   const act = useReversible();
   const [busy, setBusy] = useState(false);
   const skipped = filing.status === 'not_applicable';
+  const currency = useCurrency();
+  // El del IR-17 sale de su hoja; el del IT-1 es el que se declaró, y es el que arrastra el mes siguiente.
+  const credit = filing.obligation === 'it1' ? filing.figures?.['newCreditMinor'] : undefined;
   const remove = async () => {
     setBusy(true);
     const ok = await act(
       async () => {
         await cuadra.fiscal.unfile(filing.id, t('taxes.undo.reason'));
         const { obligation, period, status, filedAt, reference } = filing;
-        const credit = filing.figures?.['newCreditMinor'];
-        return () => cuadra.fiscal.file(ws, { obligation, period, status, filedAt, reference, ...(obligation === 'it1' && credit !== undefined ? { newCreditMinor: credit } : {}) });
+        return () => cuadra.fiscal.file(ws, { obligation, period, status, filedAt, reference, ...(credit === undefined ? {} : { newCreditMinor: credit }) });
       },
       { key: 'taxes.toast.unfiled', params: { name: words.name({ key: filing.obligation }) } },
     );
@@ -164,6 +166,7 @@ function Done({ filing, redo }: { filing: Filing; redo: () => void }) {
         rows={[
           { id: 'date', label: t('taxes.file.date'), value: words.fullDate(filing.filedAt) },
           ...(filing.reference === '' ? [] : [{ id: 'reference', label: t('taxes.file.reference'), value: <span className="num">{filing.reference}</span> }]),
+          ...(skipped || credit === undefined || credit === 0 ? [] : [{ id: 'credit', label: t('taxes.file.credit'), value: <AmountText minor={credit} currency={currency} neutral /> }]),
         ]}
       />
       <SheetSave>
