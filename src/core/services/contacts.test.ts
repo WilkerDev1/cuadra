@@ -144,6 +144,49 @@ describe('lo suyo', () => {
     expect((await failure(C().get('x')))?.code).toBe('not_found');
   });
 
+  it('retirar a quien se acaba de crear: ni se ofrece ni guarda su RNC, y se puede crear otra vez', async () => {
+    const ana = await add('Ana', { taxId: '131-24679-6', phone: '809' });
+    await t.cuadra.fields.retireOption(ana.id);
+    await t.cuadra.fields.retireOption(ana.id);
+    expect(await C().get(ana.id)).toMatchObject({ active: false, taxId: null, phone: '809' });
+    const [last, ...before] = (await t.cuadra.audit.list(ws, {})).items;
+    expect(last).toMatchObject({ message: 'audit.contact.retire', params: { name: 'Ana' } });
+    expect(last!.changes.map((c) => c.path)).toEqual(['active', 'contact:tax_id', 'contact:tax_id_kind']);
+    expect(before).toHaveLength(1);
+    const again = await add('Ana', { taxId: '131-24679-6' });
+    expect(again.id).not.toBe(ana.id);
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+  });
+
+  it('retirar a quien ya se usa no se puede hasta que lo suyo se anule', async () => {
+    const ana = await add('Ana');
+    const field = (await t.cuadra.fields.list(ws))[0]!.id;
+    const uses: Array<() => Promise<() => Promise<unknown>>> = [
+      async () => {
+        const { id } = (await t.cuadra.transactions.create({ accountId: caja, kind: 'expense', amountMinor: 100, date: '2026-06-10', description: 'x', values: { [field]: { type: 'list', optionId: ana.id } } })).value;
+        return () => t.cuadra.transactions.void(id);
+      },
+      async () => {
+        const { debt, entry } = (await fiar(ana.id, 500)).value;
+        return async () => {
+          await t.cuadra.debts.voidEntry(entry.id);
+          await t.cuadra.debts.settle(debt.id, 'paid');
+        };
+      },
+      async () => {
+        const { id } = (await t.cuadra.invoices.create({ workspaceId: ws, contactId: ana.id, lines: [{ description: 'Trabajo', unitPriceMinor: 100 }] })).value;
+        return () => t.cuadra.invoices.discard(id);
+      },
+    ];
+    for (const use of uses) {
+      const undo = await use();
+      expect(await failure(t.cuadra.fields.retireOption(ana.id))).toEqual({ code: 'option_in_use', optionId: ana.id, count: 1 });
+      await undo();
+    }
+    await t.cuadra.fields.retireOption(ana.id);
+    expect((await C().list(ws)).items).toEqual([]);
+  });
+
   it('desactivar a quien debe avisa, y sigue en la lista hasta que pague', async () => {
     const [ana, luis] = [await add('Ana'), await add('Luis')];
     await fiar(ana.id, 500);

@@ -354,10 +354,11 @@ async function dateOf(tx: Pick<SqlExecutor, 'get'>, target: VoucherTarget): Prom
 
 /**
  * Saca algo de un papel. Lo que se separa no se queda sin su número: recupera su copia o, si el papel era suyo, los demás
- * recuperan la de ellos. `written`: ya se sabe que lo llevaba escrito. false: no lo respaldaba. Con el papel entero
- * (`wholeVouchers`) y antes de `settleVouchers`.
+ * recuperan la de ellos. `written`: ya se sabe que lo llevaba escrito. `restore`: es la vuelta atrás de un enlace, así que
+ * recupera su copia si la tenía y no se inventa ninguna. false: no lo respaldaba. Con el papel entero (`wholeVouchers`) y
+ * antes de `settleVouchers`.
  */
-export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, written = false): Promise<boolean> {
+export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, opts: { written?: boolean; restore?: boolean } = {}): Promise<boolean> {
   const [v] = await vigentes(ctx.tx, [voucherId]);
   if ((await unlinkRow(ctx, voucherId, target)) === 0) return false;
   if (v === undefined) return true; // dijo que no tiene: no hay número ni importes que devolver
@@ -369,6 +370,7 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
     await revive(ctx, v.id, own);
     return true;
   }
+  if (opts.restore === true) return true;
   const rest = await linkedTo(ctx.tx, v.id);
   if (rest.length === 0) return true;
   // Un anulado sin copia no cuenta: es como estaba antes de cambiar de cuenta lo que ahora se separa.
@@ -384,7 +386,7 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
   }
   // Sin copia a la que volver: la tiene quien lleva el número escrito, y un cargo, que no tiene dónde más guardarlo.
   if (column === 'invoice_id') return true;
-  if (!written && column === 'transaction_id' && !(await ctx.tx.get("SELECT 1 FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'reference' WHERE x.transaction_id = ? AND x.value_text = ?", [id, v.number]))) return true;
+  if (opts.written !== true && column === 'transaction_id' && !(await ctx.tx.get("SELECT 1 FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'reference' WHERE x.transaction_id = ? AND x.value_text = ?", [id, v.number]))) return true;
   // Si cada uno de los que quedan tiene lo suyo en su copia, lo demás era del que se va. Si no, no se sabe y se queda.
   const [left] = await vigentes(ctx.tx, [v.id]);
   const shares = sharesOf(left!, await copiesOf(ctx.tx, left!), false);
@@ -409,7 +411,7 @@ async function leaveJoined(ctx: Uow, linked: readonly LinkedVoucher[], keeps: (i
     const [paper] = await vigentes(ctx.tx, [v.id]);
     if (paper === undefined || sharesOf(paper, await copiesOf(ctx.tx, paper), false).top.length === 0) continue;
     await wholeVouchers(ctx, [v.id]);
-    for (const id of leaving) done = (await detach(ctx, v.id, { transactionId: id }, true)) || done;
+    for (const id of leaving) done = (await detach(ctx, v.id, { transactionId: id }, { written: true })) || done;
     await settleVouchers(ctx, [v.id]);
     await settleTargets(ctx, leaving);
   }
@@ -485,6 +487,21 @@ async function linkedVouchers(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
   return [...out.values()];
 }
 
+/** Vuelve el comprobante que se anuló al juntar estas partes, si su número sigue libre. */
+async function reviveVoucher(ctx: Uow, workspaceId: Id, side: Voucher['side'], number: string, ids: readonly Id[], now: string): Promise<boolean> {
+  const { changes } = await ctx.tx.run(
+    `UPDATE vouchers SET voided_at = NULL, updated_at = ?1 WHERE id = (
+       SELECT v.id FROM vouchers v JOIN voucher_links l ON l.voucher_id = v.id
+       WHERE v.workspace_id = ?2 AND v.side = ?3 AND v.number = ?4 AND v.voided_at IS NOT NULL AND v.void_code IS NULL AND v.void_reason IS NULL
+         AND l.transaction_id IN (SELECT value FROM json_each(?5))
+         AND (v.side = 'received' OR NOT EXISTS (SELECT 1 FROM vouchers o WHERE o.workspace_id = ?2 AND o.side = 'issued' AND o.number = ?4 AND o.voided_at IS NULL))
+       ORDER BY v.voided_at DESC, v.id LIMIT 1)`,
+    [now, workspaceId, side, number, JSON.stringify(ids)],
+  );
+  if (changes > 0) ctx.touch('vouchers');
+  return changes > 0;
+}
+
 /**
  * Cambió un movimiento, o un recibo entero (sus partes comparten papel): el comprobante lo sigue. `befores` y `afters`
  * son los de antes y los de después; una parte puede haber nacido o haberse juntado. Sin NCF antes ni después no va a
@@ -542,7 +559,10 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
           ? await ctx.tx.get<{ id: string }>("SELECT id FROM vouchers WHERE workspace_id = ? AND side = 'issued' AND number = ? AND voided_at IS NULL", [after.workspaceId, number])
           : undefined;
       if (renamed === undefined || taken !== undefined) {
-        await insertVouchers(ctx, after.workspaceId, vouchersOf(ws, own), { shared: true });
+        // La parte que se juntó y vuelve a repartirse recupera su papel, con lo que se le había anotado.
+        if (!(await reviveVoucher(ctx, after.workspaceId, side, number, own.map((t) => t.id), now))) {
+          await insertVouchers(ctx, after.workspaceId, vouchersOf(ws, own), { shared: true });
+        }
         continue;
       }
       await write(renamed, number);
@@ -559,8 +579,12 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
     const stays = holders.get(v.id) ?? new Set<Id>();
     const gone = [...v.members].filter((id) => !stays.has(id));
     if (gone.length === 0) continue;
-    await ctx.tx.runMany('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', gone.map((id) => [v.id, id]));
-    if (stays.size === 0 && mine(v)) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
+    const voided = stays.size === 0 && mine(v);
+    // El papel que se anula porque su parte se juntó conserva el enlace, como la copia anulada de vouchers.ts: es como se
+    // encuentra si la parte vuelve. Lo que sigue a la vista se suelta, para que no parezca que aún tiene comprobante.
+    const unlinked = voided ? gone.filter((id) => next.has(id)) : gone;
+    await ctx.tx.runMany('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', unlinked.map((id) => [v.id, id]));
+    if (voided) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
     ctx.touch('vouchers', 'voucher_links');
   }
 }

@@ -70,6 +70,13 @@ describe('libro intacto', () => {
     expect(await verify()).toMatchObject({ ok: true, problemCount: 0 });
   });
 
+  it('cambiar de cuenta en bloque un movimiento con adjunto lleva el adjunto y no es una alteración', async () => {
+    const one = await sale();
+    await t.cuadra.attachments.add(one.id, [{ name: 'a.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]) }]);
+    await t.cuadra.bulk.move({ workspaceId: ws.id, select: { ids: [one.id] }, change: { op: 'account', accountId: banco.id } });
+    expect(await verify()).toMatchObject({ ok: true, problemCount: 0 });
+  });
+
   it('un valor numérico que no cabe en 15 cifras se puede editar sin que parezca alterado', async () => {
     const f = (await t.cuadra.fields.create({ workspaceId: ws.id, label: 'Peso', type: 'number' })).value;
     const tx = (await t.cuadra.transactions.create({ accountId: caja.id, kind: 'income', amountMinor: 5, date: '2026-05-01', description: 'x', values: { [f.id]: { type: 'number', value: 0.1 + 0.2 } } })).value;

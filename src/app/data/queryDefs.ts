@@ -252,7 +252,7 @@ export const queryDefs = {
     def(['views.list', ws, kind], tablesOf('saved_views', FIELD_TABLES, 'workspaces'), (c) => c.views.list(ws, kind)),
   audit: (
     ws: Id,
-    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
+    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; group?: Id; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
   /** null si el libro es de este equipo; si no, la marca de copia para revisar. */
   bookCopy: (ws: Id) => def(['reviews.copyOf', ws], ['settings', 'workspaces', 'audit_log'], (c) => c.reviews.copyOf(ws)),

@@ -5,7 +5,7 @@ import { toIsoDate, type AuditEntry, type Id } from '../../core';
 import { useT } from '../../i18n';
 import { formatDate } from '../../i18n/format';
 import { DetailHistory, Skeleton } from '../../ui';
-import { entryText, newsLines, oldestFirst, type ChangeContext } from '../data/changes';
+import { entryText, newsLines, oldestFirst, withWhom, type ChangeContext } from '../data/changes';
 import { errorMessage } from '../data/errorMessage';
 import { foldFixes } from '../data/fold';
 import { useAccounts, useFields, useMoneyFormat, useWorkspaceId } from '../data/hooks';
@@ -57,8 +57,7 @@ export function ChangeHistory({ entries, error }: { entries: readonly AuditEntry
       {foldFixes(oldestFirst(entries).reverse()).reverse().map(({ key, head: e, times }) => (
         <li key={key}>
           <p className="rec-history__what">
-            {entryText(e, ctx)}
-            {times > 1 && /\.(edit|change)$/.test(e.message) ? ` · ${t('times', { n: times })}` : ''}
+            {[entryText(e, ctx), times > 1 && /\.(edit|change)$/.test(e.message) ? t('times', { n: times }) : null, withWhom(e, tAll)].filter((x) => x !== null).join(' · ')}
           </p>
           <time className="rec-history__when num" dateTime={e.at}>
             {formatDate(toIsoDate(new Date(e.at)))}, {clockTime(e.at)}

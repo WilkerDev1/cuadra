@@ -1,6 +1,7 @@
 // Mapeo fila SQL ↔ tipo de dominio (ARCHITECTURE.md 2.2, 3.2). Las formas `*Record` reflejan las columnas
 // de las migraciones tal cual (snake_case, 0/1, JSON en texto); los servicios leen con ellas y convierten aquí.
 // Son `type` (no `interface`) para que cumplan `Row` y se puedan usar en `tx.all<WorkspaceRecord>(…)`.
+import { readMeta } from '../author';
 import { DomainError } from '../errors';
 import type { SqlValue } from '../ports';
 import { parseViewRecipe } from '../recipes';
@@ -1104,6 +1105,7 @@ export function toAuditEntry(r: AuditLogRecord, changes: readonly AuditChangeRec
         old: c.old_value === null ? undefined : fromJson(c.old_value),
         new: c.new_value === null ? undefined : fromJson(c.new_value),
       })),
+    ...(r.meta === null ? {} : readMeta(r.meta)),
   };
 }
 

@@ -42,10 +42,17 @@ export interface VouchersService {
   get(id: Id): Promise<Voucher>;
   /** Pone el comprobante de algo ya anotado. `number: null` dice que no tiene (solo en lo que recibo). */
   attach(target: VoucherTarget, input: { number: string | null } & VoucherDetails): Promise<Mutation<Voucher>>;
-  /** El mismo papel respalda otra cosa: la otra mitad del pago, la otra parte de una compra dividida. Varias, de una vez. */
-  link(id: Id, target: VoucherTarget | readonly VoucherTarget[]): Promise<Mutation<Voucher>>;
-  /** Lo separado recupera su propio comprobante. */
-  unlink(id: Id, target: VoucherTarget | readonly VoucherTarget[]): Promise<Mutation<Voucher>>;
+  /**
+   * El mismo papel respalda otra cosa: la otra mitad del pago, la otra parte de una compra dividida. Varias, de una vez, y
+   * los importes propios de sus copias pasan a este. `restore`: es la vuelta atrás de una separación; vale lo anulado,
+   * porque ya lo tenía.
+   */
+  link(id: Id, target: VoucherTarget | readonly VoucherTarget[], opts?: { restore?: boolean }): Promise<Mutation<Voucher>>;
+  /**
+   * Lo separado recupera su propio comprobante, con sus importes. `restore`: es la vuelta atrás de un enlace; cada cosa
+   * recupera su copia si la tenía, y no se inventa ninguna.
+   */
+  unlink(id: Id, target: VoucherTarget | readonly VoucherTarget[], opts?: { restore?: boolean }): Promise<Mutation<Voucher>>;
   /** Qué más respalda el comprobante recibido de un movimiento, fuera de las partes de su mismo recibo. null: nada. */
   companions(transactionId: Id): Promise<Companions | null>;
   /** Todo menos el número: el de un movimiento se corrige en su campo. */
@@ -54,7 +61,8 @@ export interface VouchersService {
   void(id: Id, input: { reason: string; code?: number }): Promise<Mutation<Voucher>>;
 }
 
-const COLUMN_OF = {
+/** Lo que se puede corregir de un comprobante y su columna, que es como lo dice el historial. */
+export const VOUCHER_COLUMNS = {
   docDate: 'doc_date',
   reportMonth: 'report_month',
   contactId: 'contact_option_id',
@@ -127,18 +135,18 @@ interface TargetRow {
 }
 
 /** Qué es lo que se respalda. Lo anulado, una transferencia o un cobro sin sentido claro no llevan comprobante. */
-async function requireTarget(tx: SqlExecutor, target: VoucherTarget): Promise<TargetRow> {
+async function requireTarget(tx: SqlExecutor, target: VoucherTarget, voidedToo = false): Promise<TargetRow> {
   const { column, id } = targetOf(target);
   const row =
     column === 'transaction_id'
       ? await tx.get<{ ws: string; out: number; date: string; ok: number }>(
-          "SELECT workspace_id AS ws, direction = 'out' AS out, date, status = 'active' AND kind IN ('income', 'expense') AS ok FROM transactions WHERE id = ?", [id])
+          `SELECT workspace_id AS ws, direction = 'out' AS out, date, ${voidedToo ? '1' : "status = 'active'"} AND kind IN ('income', 'expense') AS ok FROM transactions WHERE id = ?`, [id])
       : column === 'debt_entry_id'
         ? await tx.get<{ ws: string; out: number; date: string; ok: number }>(
-            `SELECT d.workspace_id AS ws, (d.side = 'owe') = (e.kind = 'charge') AS out, e.date, e.voided_at IS NULL AND e.transaction_id IS NULL AS ok
+            `SELECT d.workspace_id AS ws, (d.side = 'owe') = (e.kind = 'charge') AS out, e.date, ${voidedToo ? '1' : 'e.voided_at IS NULL'} AND e.transaction_id IS NULL AS ok
              FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.id = ?`, [id])
         : await tx.get<{ ws: string; out: number; date: string; ok: number }>(
-            "SELECT workspace_id AS ws, 0 AS out, issue_date AS date, status = 'issued' AND kind <> 'quote' AS ok FROM invoices WHERE id = ?", [id]);
+            `SELECT workspace_id AS ws, 0 AS out, issue_date AS date, ${voidedToo ? "status <> 'draft'" : "status = 'issued'"} AND kind <> 'quote' AS ok FROM invoices WHERE id = ?`, [id]);
   if (!row) throw new DomainError('not_found', { entity: column.slice(0, -3), id });
   if (Number(row.ok) !== 1) throw new DomainError('already_voided', { id });
   return { workspaceId: row.ws, direction: Number(row.out) === 1 ? 'out' : 'in', date: row.date };
@@ -226,14 +234,23 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
 
   const listOf = (t: VoucherTarget | readonly VoucherTarget[]): readonly VoucherTarget[] => (Array.isArray(t) ? t : [t as VoucherTarget]);
 
-  /** Devuelve sus líneas del historial, o ninguna si ya estaba. */
-  async function linkOne(ctx: UowCtx, id: Id, target: VoucherTarget, now: string): Promise<FieldChange[]> {
+  /** Las líneas del historial salen de lo que el comprobante tenía y tiene: también lo que entró o salió con lo pedido. */
+  const linkChanges = (before: Voucher, after: Voucher): FieldChange[] => {
+    const of = (v: Voucher) => new Map(v.links.map((l) => targetOf(targetFrom(l))).map((t) => [t.id, t.column]));
+    const [was, is] = [of(before), of(after)];
+    return [...new Set([...was.keys(), ...is.keys()])]
+      .filter((id) => was.has(id) !== is.has(id))
+      .map((id) => ({ entityId: before.id, path: `link:${id}`, old: was.get(id) ?? null, new: is.get(id) ?? null }));
+  };
+  const holds = (v: Voucher, target: VoucherTarget) => v.links.some((l) => targetOf(targetFrom(l)).id === targetOf(target).id);
+
+  async function linkOne(ctx: UowCtx, id: Id, target: VoucherTarget, now: string, restore: boolean): Promise<void> {
     const v = await requireVoucher(ctx.tx, id);
-    const t = await requireTarget(ctx.tx, target);
+    const t = await requireTarget(ctx.tx, target, restore);
     if (t.workspaceId !== v.workspaceId) throw new DomainError('workspace_mismatch', { id });
     if (sideOf(t.direction, v.number) !== v.side) throw new DomainError('debt_side_mismatch', { id });
     const current = await ofTarget(ctx.tx, target);
-    if (current.some((x) => x.id === id)) return [];
+    if (current.some((x) => x.id === id)) return;
     const holders = [target];
     // Lo que tenía su propia copia del mismo papel la suelta, con todo lo que respaldaba: ahora comparten uno. La copia
     // se anula pero conserva sus enlaces y sus importes, que ahora son del que se queda, y al separar vuelve tal como estaba.
@@ -252,8 +269,6 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       await addLink(ctx, id, holder, now);
     }
     ctx.touch('vouchers', 'voucher_links');
-    const { column, id: targetId } = targetOf(target);
-    return [{ entityId: id, path: `link:${targetId}`, old: null, new: column }];
   }
 
   const service: VouchersService = {
@@ -313,35 +328,35 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       });
     },
 
-    link: (id, targets) =>
-      change(id, 'vouchers.link', async (ctx, v, now) => {
-        const changes: FieldChange[] = [];
+    link: (id, targets, opts = {}) =>
+      change(id, 'vouchers.link', async (ctx, before, now) => {
+        const asked = listOf(targets);
+        // Sin nada que enlazar no se toca el papel: escribir sin dejar historial no cabe en `compose`.
+        if (asked.every((t) => holds(before, t))) return;
         await wholeVouchers(ctx, [id]);
-        for (const target of listOf(targets)) changes.push(...(await linkOne(ctx, id, target, now)));
+        for (const target of asked) await linkOne(ctx, id, target, now, opts.restore === true);
         await settleVouchers(ctx, [id]);
-        if (changes.length === 0) return;
-        changes.push(...amountLines(v, await requireVoucher(ctx.tx, id)));
-        await record(ctx, v, { action: 'edit', message: 'audit.voucher.link', params: labelOf(v), changes });
+        const after = await requireVoucher(ctx.tx, id);
+        const changes = [...linkChanges(before, after), ...amountLines(before, after)];
+        if (changes.length > 0) await record(ctx, before, { action: 'edit', message: 'audit.voucher.link', params: labelOf(before), changes });
       }),
 
-    unlink: (id, targets) =>
+    unlink: (id, targets, opts = {}) =>
       change(id, 'vouchers.unlink', async (ctx, before) => {
-        const changes: FieldChange[] = [];
-        const gone: Id[] = [];
+        const asked = listOf(targets);
+        if (before.source === 'invoice' && asked.some((t) => targetOf(t).column === 'invoice_id')) throw new DomainError('invoice_issued', { id });
+        if (!asked.some((t) => holds(before, t))) return;
+        const gone = new Set<Id>();
         await wholeVouchers(ctx, [id]);
-        for (const target of listOf(targets)) {
-          const { column, id: targetId } = targetOf(target);
-          if (before.source === 'invoice' && column === 'invoice_id') throw new DomainError('invoice_issued', { id });
-          if (!(await detach(ctx, id, target))) continue;
-          gone.push(targetId);
-          changes.push({ entityId: id, path: `link:${targetId}`, old: column, new: null });
-        }
+        for (const target of asked) if (await detach(ctx, id, target, { restore: opts.restore === true })) gone.add(targetOf(target).id);
         await settleVouchers(ctx, [id]);
-        await settleTargets(ctx, gone);
-        if (changes.length === 0) return;
-        changes.push(...amountLines(before, await requireVoucher(ctx.tx, id)));
         ctx.touch('vouchers', 'voucher_links');
-        await record(ctx, before, { action: 'edit', message: 'audit.voucher.unlink', params: labelOf(before), changes });
+        // Lo que salió con lo pedido (o en su lugar) también se vuelve a cuadrar en el papel al que fue.
+        for (const l of linkChanges(before, await requireVoucher(ctx.tx, id))) if (l.new === null) gone.add(l.path.slice('link:'.length));
+        await settleTargets(ctx, [...gone]);
+        const after = await requireVoucher(ctx.tx, id);
+        const changes = [...linkChanges(before, after), ...amountLines(before, after)];
+        if (changes.length > 0) await record(ctx, before, { action: 'edit', message: 'audit.voucher.unlink', params: labelOf(before), changes });
       }),
 
     companions: (transactionId) =>
@@ -380,9 +395,9 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
         const next = { ...details };
         // El mes sigue a la fecha mientras nadie lo haya puesto aparte.
         if (next.docDate !== undefined && next.reportMonth === undefined && v.reportMonth === v.docDate.slice(0, 7)) next.reportMonth = next.docDate.slice(0, 7);
-        const changes: Array<{ key: string; column: string; old: string | number | null; new: string | number | null }> = (Object.keys(COLUMN_OF) as Array<keyof typeof COLUMN_OF>)
+        const changes: Array<{ key: string; column: string; old: string | number | null; new: string | number | null }> = (Object.keys(VOUCHER_COLUMNS) as Array<keyof typeof VOUCHER_COLUMNS>)
           .filter((k) => next[k] !== undefined && next[k] !== v[k])
-          .map((k) => ({ key: k, column: COLUMN_OF[k], old: v[k], new: next[k]! as string | number | null }));
+          .map((k) => ({ key: k, column: VOUCHER_COLUMNS[k], old: v[k], new: next[k]! as string | number | null }));
         if (next.extra !== undefined) {
           const [old, now] = [extraJson(v.extra), extraJson({ ...v.extra, ...next.extra })];
           if (old !== now) changes.push({ key: 'extra', column: 'details', old, new: now });
