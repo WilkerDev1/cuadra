@@ -385,7 +385,7 @@ export default {
 
   // ── Ajustes ──
   'taxes.settings': 'Impuestos',
-  'taxes.settings.words': 'RNC, cédula, DGII, datos fiscales, RST, NCF, comprobantes, secuencias, ITBIS, 606, 607',
+  'taxes.settings.words': 'RNC, cédula, DGII, datos fiscales, RST, NCF, comprobantes, secuencias, ITBIS, 606, 607, cuánto es el ITBIS',
   'taxes.settings.none': 'Falta el RNC',
   'taxes.settings.empty': 'Di quién declara y sabrás qué te toca y cuándo',
   'taxes.settings.start': 'Empezar',

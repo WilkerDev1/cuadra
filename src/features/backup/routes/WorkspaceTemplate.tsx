@@ -16,7 +16,7 @@ export function Component() {
     <SettingsPage section="template">
       <TemplateExport key={wsId} workspaceId={wsId} />
       <List>
-        <ListItem icon={PackagePlus} title={t('backup.tpl.importTitle')} chevron href="#/plantillas" onOpen={() => go('/plantillas')} />
+        <ListItem icon={PackagePlus} title={t('backup.tpl.importTitle')} wrap chevron href="#/plantillas" onOpen={() => go('/plantillas')} />
       </List>
     </SettingsPage>
   );

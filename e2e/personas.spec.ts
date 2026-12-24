@@ -165,7 +165,7 @@ test('un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guar
   await rnc.fill('101000001');
   // Con Enter va sin guiones; el campo se los pone al salir de él, y sigue siendo el mismo documento.
   await rnc.press('Enter');
-  await expect(form.getByText('Si está bien escrito, guarda otra vez.')).toBeVisible();
+  await expect(form.getByText('Si está bien escrito, toca «Crear persona» otra vez.')).toBeVisible();
   await form.getByRole('button', { name: 'Crear persona' }).click();
   await expect(page).toHaveURL(/\/personas\/(?!nueva)[^/?]+$/);
 });
@@ -430,4 +430,14 @@ test('buscar el nombre de antes de dos fichas juntadas encuentra la que quedó y
   const found = main.getByRole('link', { name: /Distribuidora Sol Naciente/ });
   await expect(found.first()).toBeVisible();
   await expect(main.getByText('Antes «Distribuidora Sol Nasiente»')).toBeVisible();
+
+  // Elegir a quién también: sale la que quedó, dice por qué y no se ofrece crearla otra vez.
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owed`);
+  const debt = sheet(page, mobile, 'Nueva deuda');
+  await debt.getByRole('combobox', { name: 'Persona' }).fill('Distribuidora Sol Nasiente');
+  const option = page.getByRole('option', { name: /Distribuidora Sol Naciente.*Antes «Distribuidora Sol Nasiente»/ });
+  await expect(option).toBeVisible();
+  await expect(page.getByRole('option', { name: /^Crear/ })).toHaveCount(0);
+  await option.click();
+  await expect(debt.getByRole('combobox', { name: 'Persona' })).toHaveValue('Distribuidora Sol Naciente');
 });

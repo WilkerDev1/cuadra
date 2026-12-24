@@ -270,7 +270,7 @@ function TaxIdStep({ fix, skip, last, contactId }: StepProps & { contactId: Id |
     if (id === null) return setError(t('contacts.taxId.length'));
     if (id.problem === 'digit' && warned.current !== id.value) {
       warned.current = id.value;
-      return setError(t('contacts.taxId.digit'));
+      return setError(t('contacts.taxId.digit', { button: t(last ? 'taxes.fix.save' : 'taxes.fix.saveNext') }));
     }
     setBusy(true);
     await (contactId === null ? fixes.ownTaxId({ kind: id.kind, value: id.value }) : fixes.taxId(contactId, id.value, warned.current === id.value));
