@@ -127,6 +127,9 @@ describe('cuando no hay nada', () => {
     expect((await find('colmado', 'zzzz yyyy')).without).toBeNull();
     expect((await find('colmado', 'hielo 7777771')).without).toMatchObject({ piece: { type: 'amount' }, text: 'hielo' });
     expect((await find('colmado', 'zzzz')).without).toBeNull();
+    // Con tres: si sobra uno solo, sale; si sobran dos, ninguna prueba da nada.
+    expect((await find('colmado', 'hielo enero zzzz')).without).toMatchObject({ piece: { raw: 'zzzz' }, text: 'hielo enero' });
+    expect((await find('colmado', 'hielo zzzz yyyy')).without).toBeNull();
   });
 
   it('lo que se lee como un movimiento se puede anotar', async () => {
