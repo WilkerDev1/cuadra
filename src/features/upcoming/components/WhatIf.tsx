@@ -101,7 +101,8 @@ function Change({ s, trying, onTry, says, onDone }: { s: ScheduleView; trying: T
     setRule(nextRule);
     setText(nextText);
     const minor = amount.read(nextText);
-    if (minor === null || ruleErrors(nextRule, today).length > 0) return;
+    // A medio escribir no hay cambio que probar ni que guardar: lo de antes ya no es lo que se ve.
+    if (minor === null || ruleErrors(nextRule, today).length > 0) return onTry(null);
     const change = rulePatch(s.rule, initial, nextRule);
     const changed = Object.keys(change).length > 0;
     onTry(!changed && minor === s.amountMinor ? null : { scheduleId: s.id, ...(changed ? { rule: change } : {}), ...(minor === s.amountMinor ? {} : { amountMinor: minor }) });

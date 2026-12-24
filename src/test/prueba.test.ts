@@ -14,6 +14,7 @@ interface Journey {
   file: string;
   title: string;
   line: number;
+  hash: string;
   paths: Set<string>;
 }
 interface Picked {
@@ -70,6 +71,10 @@ describe('lo que está debajo de todas las pantallas', () => {
     expect(prueba.isForAll(app, `src/data/migrations/${sql}`)).toBe(true);
   });
 
+  it('lo que comparten los recorridos, también; un recorrido suelto, no', () => {
+    for (const f of readdirSync(join(ROOT, 'e2e'))) expect(prueba.isForAll(app, `e2e/${f}`), f).toBe(!f.endsWith('.spec.ts'));
+  });
+
   it('una pieza de una pantalla, una prueba y sus ayudas, no', () => {
     for (const file of ['src/features/upcoming/components/budgetPieces.tsx', 'src/core/money.test.ts', 'src/test/harness.ts', 'src/features/_gallery/routes/Gallery.tsx']) expect(prueba.isForAll(app, file), file).toBe(false);
   });
@@ -111,6 +116,15 @@ describe('elegir', () => {
     const said: Journey[] = prueba.testsIn('e2e/y.spec.ts', "// Pasa por: a/x, c/x\ntest('tocando', async () => {});");
     expect(prueba.pick({ tests: said, routes, touched: [routes[2]] }).chosen).toHaveLength(1);
     expect(prueba.pick({ tests: said, routes, touched: [routes[1]] }).chosen).toHaveLength(0);
+  });
+
+  it('cambia con las ayudas que usa, también las que usan ellas, y no con las de otro', () => {
+    const spec = (inner: string): string =>
+      [`const wait = (page) => page.${inner}();`, 'async function lock(page) {', '  await wait(page);', '}', "test('bloquea', async ({ page }) => {", '  await lock(page);', '});', "test('otra cosa', async () => {});"].join('\n');
+    const hashes = (inner: string): string[] => prueba.testsIn('e2e/z.spec.ts', spec(inner)).map((x: Journey) => x.hash);
+    const [was, now] = [hashes('reload'), hashes('close')];
+    expect(now[0]).not.toBe(was[0]);
+    expect(now[1]).toBe(was[1]);
   });
 
   it('un recorrido que cambió corre siempre', () => {

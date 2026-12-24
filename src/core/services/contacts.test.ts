@@ -397,6 +397,19 @@ describe('qué falta, cuándo y de quién', () => {
     await t.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: caja, amountMinor: 5_000, description: 'Cuota', debtId: debt.id, rule: { freq: 'month', every: 1, days: null, startDate: '2026-07-01', endDate: null, maxTimes: null, weekend: 'keep' } });
     expect((await C().outlook(ws)).owe.parts).toMatchObject([{ who: debt.id, contactId: null, name: 'Nevera', when: 'later', amountMinor: 5_000, dueDate: '2026-07-01', installment: { amountMinor: 5_000 } }, { who: debt.id, when: 'quotas', amountMinor: 45_000, dueDate: null }]);
   });
+
+  it('la cuota ya anotada no vuelve a salir: se espera la siguiente, aquí y en su ficha', async () => {
+    const ana = await add('Ana');
+    const today = t.clock.today();
+    const debtId = (await fiar(ana.id, 50_000, undefined, 'owe')).value.debt.id;
+    const plan = (await t.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: caja, amountMinor: 5_000, description: 'Cuota', debtId, rule: { freq: 'month', every: 1, days: null, startDate: today, endDate: null, maxTimes: null, weekend: 'keep' } })).value;
+    const next = async () => [(await C().outlook(ws)).owe.parts[0]!.dueDate, (await C().get(ana.id)).schedules[0]!.nextDate];
+    expect(await next()).toEqual([today, today]);
+    await t.cuadra.schedules.post(plan.id, today);
+    const [soon, card] = await next();
+    expect(soon! > today).toBe(true);
+    expect(card).toBe(soon);
+  });
 });
 
 describe('la costumbre de una persona', () => {
