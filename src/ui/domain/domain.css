@@ -291,13 +291,15 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 /* ---------- Filtros y periodo ---------- */
 .ui-filters {
   position: relative;
-  display: flex; gap: var(--s-2); align-items: center;
-  overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
-  padding-block: var(--s-2);
-  margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter);
-  scroll-padding-inline: var(--gutter);
+  display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center;
+  min-inline-size: 0; padding-block: var(--s-2);
 }
-.ui-filters > * { scroll-snap-align: start; }
+/* Una ficha más ancha que la pantalla corta su valor con «…», no la pantalla. */
+.ui-filters > .ui-chip--filter { flex-shrink: 1; min-inline-size: 0; max-inline-size: 100%; }
+.ui-filters .ui-chip__main { min-inline-size: 0; }
+.ui-filters .ui-chip__value { overflow: hidden; text-overflow: ellipsis; }
+.ui-filters__acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.ui-filters__acts:empty { display: none; }
 .ui-filters__add {
   position: relative; min-block-size: var(--ctl-h-sm); padding: 0 var(--s-3); border-radius: calc(var(--ctl-h-sm) / 2);
   color: var(--c-primary); font: var(--type-label-lg); white-space: nowrap; flex-shrink: 0;
