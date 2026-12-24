@@ -110,8 +110,8 @@ export default {
   'settings.sec.views.words': 'filtros guardados, renombrar vista, borrar vista, duplicar vista',
   'settings.sec.appearance': 'Apariencia',
   'settings.sec.appearance.words': 'aspecto, diseño, pantalla, colores, tema',
-  'settings.sec.formats': 'Idioma y formatos',
-  'settings.sec.formats.words': 'región, país, español, coma, punto, decimales',
+  'settings.sec.formats': 'Montos y fechas',
+  'settings.sec.formats.words': 'idioma, formatos, región, país, español, coma, punto, decimales',
   'settings.sec.shortcuts': 'Atajos de teclado',
   'settings.sec.shortcuts.words': 'teclas, teclado, ctrl k',
   'settings.sec.about': 'Acerca de Cuadra',
@@ -148,7 +148,7 @@ export default {
   'settings.haptics': 'Vibrar al guardar',
   'settings.haptics.words': 'vibración, háptica, tacto, que no vibre, vibrar',
 
-  // Idioma y formatos
+  // Montos y fechas
   'settings.amountStyle': 'Montos',
   'settings.amountStyle.comma': '1,234.50',
   'settings.amountStyle.dot': '1.234,50',
