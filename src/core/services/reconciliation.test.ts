@@ -327,6 +327,18 @@ describe('emparejar', () => {
     expect(back.differenceMinor).toBe(v.differenceMinor);
   });
 
+  it('a una pareja de varias líneas que dejó de cuadrar se le suma otra sin soltarla antes', async () => {
+    await opening(100_000);
+    const rent = await add('2026-06-10', -10_000, 'Alquiler');
+    const v = await start({ source: csv(100_000, [['2026-06-10', -6_000, 'TRANSF 1'], ['2026-06-10', -4_000, 'TRANSF 2'], ['2026-06-11', -1_000, 'TRANSF 3']]) });
+    const [one, two, three] = v.lines.map((l) => l.id) as [Id, Id, Id];
+    await R().match(v.statement.id, [{ lineIds: [one, two], transactionIds: [rent] }]);
+    await T().update(rent, { amountMinor: 11_000 });
+    expect((await R().get(v.statement.id)).lines.map((l) => [l.state, l.groupLineIds])).toEqual([['differs', [two]], ['differs', [one]], ['pending', []]]);
+    await R().match(v.statement.id, [{ lineIds: [one, two, three], transactionIds: [rent] }]);
+    expect((await R().get(v.statement.id)).lines.map((l) => [l.state, l.groupLineIds.length])).toEqual([['matched', 2], ['matched', 2], ['matched', 2]]);
+  });
+
   it('solo se une lo que suma igual, y nada se empareja dos veces', async () => {
     await opening(100_000);
     const a = await add('2026-06-10', 5_000, 'A');

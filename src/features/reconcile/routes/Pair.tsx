@@ -50,8 +50,8 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   /** Con lo que ya va esta línea: se ofrece aunque no esté libre. */
   const own = line.state === 'differs' ? line.movements.filter((m) => !m.voided) : [];
   const [chosen, setChosen] = useState<ReadonlyMap<Id, StatementMovement>>(() => new Map(own.map((m) => [m.id, m])));
-  /** Otras líneas del banco que van con el mismo movimiento. */
-  const [beside, setBeside] = useState<ReadonlySet<Id>>(new Set());
+  /** Otras líneas del banco que van con el mismo movimiento. Al corregir una pareja, las que ya iban. */
+  const [beside, setBeside] = useState<ReadonlySet<Id>>(() => new Set(line.state === 'differs' ? line.groupLineIds : []));
   const [besideShown, setBesideShown] = useState(BESIDE);
 
   const text = query.trim();
@@ -62,11 +62,11 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   // Lo elegido no desaparece al buscar otra cosa.
   const shown = [...own, ...free, ...picked.filter((m) => !listed.has(m.id))];
   const nothing = text === '' && found?.total === 0 && shown.length === 0;
-  const others = linesBeside(line, openLines(v).filter((l) => l.id !== line.id && l.state === 'pending'));
+  const others = linesBeside(line, openLines(v));
   const lines = [line, ...others.filter((l) => beside.has(l.id))];
   const gap = pairGap(lines, picked);
   // Un depósito que el banco partió en dos: con un solo movimiento elegido que se pasa, las otras líneas pueden completarlo.
-  const offerLines = beside.size > 0 || (picked.length === 1 && gap.differenceMinor !== 0 && Math.abs(picked[0]!.amountMinor) > Math.abs(line.amountMinor));
+  const offerLines = beside.size > 0 || line.groupLineIds.length > 0 || (picked.length === 1 && gap.differenceMinor !== 0 && Math.abs(picked[0]!.amountMinor) > Math.abs(line.amountMinor));
   const flip = (m: StatementMovement) =>
     setChosen((before) => {
       const next = new Map(before);

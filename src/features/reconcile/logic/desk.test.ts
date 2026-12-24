@@ -138,4 +138,14 @@ describe('las otras líneas del banco que van con el mismo movimiento', () => {
     expect(found.slice(0, 3)).toEqual(['mismo día', 'lejos 0', 'lejos 1']);
     expect(found).not.toContain('un depósito');
   });
+
+  it('al corregir una pareja de varias líneas, las que ya iban con ella salen primero; las de otra pareja, no', () => {
+    const lines = [
+      line('esta', { state: 'differs', groupLineIds: ['suya'] }),
+      line('cerca'),
+      line('suya', { state: 'differs', date: '2026-11-02', groupLineIds: ['esta'] }),
+      line('de otra', { state: 'differs', groupLineIds: ['y otra'] }),
+    ];
+    expect(linesBeside(lines[0]!, lines).map((l) => l.id)).toEqual(['suya', 'cerca']);
+  });
 });
