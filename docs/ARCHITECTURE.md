@@ -3407,7 +3407,7 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 ### ADR-10 · El sitio en la raíz, la app en `/app/`, y un service worker de relevo
 
 **Contexto.** Hasta la 0.1 la app se publicaba en la raíz de Pages, con un service worker que atendía toda la raíz. Había enlaces `…/cuadra/#/…` repartidos, instalaciones y libros guardados.
-**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia, así que OPFS, IndexedDB y `localStorage` son los mismos: no se copia ni se convierte ningún dato. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
+**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia y el navegador guarda por origen, no por carpeta. **La 0.2 es otro programa que la 0.1** (24 de diciembre): sus datos llevan nombres propios (`.cuadra-2`, `cuadra-2-db`, `cuadra-2`, `cuadra-2.ui`), así que ninguna de las dos ve ni toca el libro de la otra, y no se pasa nada de una a otra. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
 
 | Quién llega | Qué pasa |
 |---|---|
@@ -3416,4 +3416,4 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 | Navegador con el service worker viejo | Recibe en su misma dirección `sw.js` el de relevo (`scripts/pages/root-sw.js`) |
 
 El relevo guarda la app nueva entera **antes** de activarse. Si la app vieja está abierta espera a que se pulse «Actualizar» o se cierre, para no cortar una anotación. Si solo hay abiertas otras páginas (`docs/`, `app/`), que el viejo contesta mal, se activa enseguida y las reabre. Cuando la app nueva tiene su propio service worker lo avisa (`src/app/pwa.ts`) y el relevo suelta su copia.
-**Consecuencias.** El relevo se queda instalado, casi vacío, en quien venía de la 0.1: sin él, una instalación que aún apunte a la raíz no abriría sin conexión. No se puede borrar `sw.js` de la raíz ni cambiar el `id` del manifest. Con la app vieja abierta en una pestaña, otra pestaña en `/app/` sale en blanco hasta que la primera se actualice o se cierre. `e2e/mudanza.spec.ts` compila la última versión de la raíz y comprueba todo el recorrido.
+**Consecuencias.** El relevo se queda instalado, casi vacío, en quien venía de la 0.1: sin él, una instalación que aún apunte a la raíz no abriría sin conexión. No se puede borrar `sw.js` de la raíz ni cambiar el `id` del manifest. Con la app vieja abierta en una pestaña, otra pestaña en `/app/` sale en blanco hasta que la primera se actualice o se cierre. `e2e/publicado.spec.ts` comprueba la portada, los enlaces viejos y la instalación que abre la raíz; el paso desde el service worker de la 0.1 ya no tiene prueba.
