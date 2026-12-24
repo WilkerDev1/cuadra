@@ -56,6 +56,20 @@ El navegador y la app nativa son libros distintos, aunque estén en el mismo equ
 
 En Android, la copia de seguridad de Google no incluye el libro; el traspaso directo de un teléfono a otro, sí.
 
+## Dos ejecutables
+
+En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el ayudante que usan los programas de IA y la terminal ([ARCHITECTURE.md, 3.20](ARCHITECTURE.md)). Los dos van en la misma carpeta y uno sin el otro no conecta nada.
+
+| Sistema | Dónde queda `cuadra` | Estado |
+|---|---|---|
+| Linux, deb y rpm | `/usr/bin/cuadra`, ya en la ruta | Sin instalar aquí ningún paquete |
+| Linux, AppImage | Copia en `~/.local/share/app.cuadra.desktop/puente/bin/`, que se renueva al arrancar | Sin probar |
+| Windows | Copia en `%APPDATA%\app.cuadra.desktop\puente\bin\`. No se pone en el `PATH` | Solo se comprobaron los tipos |
+| macOS | Dentro de `Cuadra.app` | Solo se comprobaron los tipos. Antes de publicar el dmg universal hay que mirar que el ayudante lleve las dos arquitecturas (`lipo -info`) |
+
+- **`pnpm tauri dev` no compila el ayudante.** Para probar las conexiones en desarrollo, antes: `cargo build --bin cuadra` dentro de `src-tauri`.
+- **Con otro identificador** (`--config '{"identifier":"app.cuadra.pruebas"}'`) la app usa otra carpeta de datos y no toca el libro de siempre. La entrada que escribe en los programas lleva entonces `CUADRA_ENLACE` con la ruta de su enlace.
+
 ## Compilar
 
 Hace falta en todos los sistemas: Node 26, pnpm (la versión de `packageManager` en `package.json`; `corepack enable` la instala) y Rust 1.90 o posterior con [rustup](https://rustup.rs). La primera compilación tarda varios minutos y ocupa unos gigas en `src-tauri/target`.
