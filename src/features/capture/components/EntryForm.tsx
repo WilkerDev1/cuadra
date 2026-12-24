@@ -558,13 +558,13 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
               <Field
                 label={t('account.label')}
                 part="account"
-                half={moves === null}
+                half={moves === null ? 'wide' : false}
                 error={errors.includes('account') ? t('account.required') : undefined}
                 {...(moves === null ? {} : { help: moves })}
               >
                 <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
               </Field>
-              <DateGroup label={t('date.label')} part="date" half={moves === null} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
+              <DateGroup label={t('date.label')} part="date" half={moves === null ? 'wide' : false} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
               {categoryView}
             </>
           }
