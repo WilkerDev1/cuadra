@@ -43,6 +43,42 @@ async function openStatement(page: Page, ws: string, name: string, bytes: Uint8A
   return task;
 }
 const linesOf = (p: Paper): number => p.truth[0]!.lines.length;
+/** Los lectores de ese nombre tardan, como en un teléfono lento: lo que se les manda espera su turno. */
+async function slowWorker(page: Page, name: string, ms: number) {
+  await page.addInitScript(
+    ({ name, ms }) => {
+      window.Worker = new Proxy(window.Worker, {
+        construct(Real, args: [string | URL, WorkerOptions?]) {
+          const worker = new Real(...args);
+          if (String(args[0]).includes(name)) {
+            const post = worker.postMessage.bind(worker) as (message: unknown, transfer: Transferable[]) => void;
+            const gate = new Promise<void>((done) => setTimeout(done, ms));
+            worker.postMessage = ((message: unknown, transfer: Transferable[] = []) => void gate.then(() => post(message, transfer))) as Worker['postMessage'];
+          }
+          return worker;
+        },
+      });
+    },
+    { name, ms },
+  );
+  await page.reload();
+}
+/** Anota una salida de 5,900 a mano y abre su ficha. */
+async function noted(page: Page, ws: string, mobile: boolean, concept: string, reference?: string) {
+  await openNew(page, ws);
+  if (mobile) for (const key of ['cinco', 'nueve', 'cero', 'cero']) await page.getByRole('button', { name: key, exact: true }).click();
+  else await page.getByRole('textbox', { name: 'Monto' }).fill('5900');
+  await page.getByRole('textbox', { name: 'Concepto' }).fill(concept);
+  if (reference !== undefined) {
+    if (mobile) await page.getByRole('button', { name: /^Más campos/ }).click();
+    await page.getByRole('textbox', { name: /^Comprobante/ }).fill(reference);
+  }
+  await save(page, mobile).click();
+  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
+  await go(page, `/e/${ws}/movimientos?periodo=all&f=${textFilter(concept)}`);
+  await page.getByRole('main').locator('a[href*="/movimientos/"]', { hasText: concept }).first().click();
+  return page.getByRole('dialog').or(page.getByRole('complementary', { name: 'Detalle' }));
+}
 /** El último día del mes pasado: el mes que «Cerrar» cierra. */
 const endOfLastMonth = (): string => LOCAL.format(new Date(Date.now() - Number(LOCAL.format(new Date()).slice(0, 2)) * DAY)).replaceAll('/', '-');
 
@@ -63,6 +99,9 @@ test('sin conexión, una factura se anota desde su foto y queda con su comproban
     await expect(page.getByText('Factura E310000000451', { exact: true })).toBeVisible();
     if (mobile) {
       await expect(page.locator('.ui-keypad__display')).toContainText('11,800');
+      // Lo que vino del QR lo dice junto al monto y en su fecha.
+      await expect(page.locator('.ui-keypad__display')).toContainText('Del QR');
+      await expect(page.getByRole('button', { name: /^Fecha: .*Del QR$/ })).toBeVisible();
       // Lo que falta se toca y lleva a su campo.
       await page.getByRole('group', { name: 'No viene en el QR' }).getByRole('button', { name: 'Concepto', exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'Concepto' })).toBeFocused();
@@ -142,20 +181,7 @@ test('de un mes cerrado se dice antes de llenar nada: la fecha no se toca y lo d
 });
 
 test('anotado antes de que se lea el QR, la factura se le pone al acabar', async ({ page, colmado, mobile }) => {
-  // El lector tarda, como en un teléfono lento.
-  await page.addInitScript(() => {
-    window.Worker = new Proxy(window.Worker, {
-      construct(Real, args: [string | URL, WorkerOptions?]) {
-        const worker = new Real(...args);
-        if (String(args[0]).includes('qr.worker')) {
-          const post = worker.postMessage.bind(worker) as (message: unknown, transfer: Transferable[]) => void;
-          worker.postMessage = ((message: unknown, transfer: Transferable[]) => void setTimeout(() => post(message, transfer), 3_000)) as Worker['postMessage'];
-        }
-        return worker;
-      },
-    });
-  });
-  await page.reload();
+  await slowWorker(page, 'qr.worker', 3_000);
   await openNew(page, colmado);
   if (mobile) for (const key of ['cinco', 'nueve', 'cero', 'cero']) await page.getByRole('button', { name: key, exact: true }).click();
   else await page.getByRole('textbox', { name: 'Monto' }).fill('5900');
@@ -190,6 +216,16 @@ test('una foto se pega o se suelta sobre Nuevo, y al quitarla el foco no se pier
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('INPUT');
   expect(await give('drop')).toBe(true);
   await expect(title).toBeVisible();
+  // Con el foco en el monto, pegar una foto la pone y no borra lo escrito.
+  await page.getByRole('button', { name: 'Quitar la foto' }).click();
+  await page.keyboard.type('75');
+  await page.evaluate((base64) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'factura.png', { type: 'image/png' }));
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, base64);
+  await expect(title).toBeVisible();
+  await expect(page.getByText('El papel dice RD$590.00.')).toBeVisible();
 });
 
 test('con poca altura o poco ancho, la foto no tapa lo que falta ni se recorta', async ({ page, colmado, mobile }) => {
@@ -211,21 +247,55 @@ test('con poca altura o poco ancho, la foto no tapa lo que falta ni se recorta',
 });
 
 test('una foto puesta a lo ya anotado le pone su comprobante, y se deshace', async ({ page, colmado, mobile }) => {
-  await openNew(page, colmado);
-  if (mobile) for (const key of ['cinco', 'nueve', 'cero', 'cero']) await page.getByRole('button', { name: key, exact: true }).click();
-  else await page.getByRole('textbox', { name: 'Monto' }).fill('5900');
-  await page.getByRole('textbox', { name: 'Concepto' }).fill('Compra que ya estaba');
-  await save(page, mobile).click();
-  await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
-  await go(page, `/e/${colmado}/movimientos?periodo=all&f=${textFilter('Compra que ya estaba')}`);
-  await page.getByRole('main').locator('a[href*="/movimientos/"]', { hasText: 'Compra que ya estaba' }).first().click();
-  const detail = page.getByRole('dialog').or(page.getByRole('complementary', { name: 'Detalle' }));
+  const detail = await noted(page, colmado, mobile, 'Compra que ya estaba');
   await detail.locator('[data-receipt="file"]').setInputFiles({ name: 'factura.png', mimeType: 'image/png', buffer: await invoicePhoto(page.context(), { voucher: 'E310000000777', total: '5,900.00', date: ago(0) }) });
   await expect(page.getByText('Factura E310000000777 puesta de comprobante')).toBeVisible();
   await expect(detail.getByText('E310000000777', { exact: true })).toBeVisible();
   await page.locator('.ui-toast', { hasText: 'puesta de comprobante' }).getByRole('button', { name: 'Deshacer' }).first().click();
   await expect(detail.getByText('E310000000777', { exact: true })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: 'Ver factura.webp' })).toBeVisible();
+});
+
+test('una foto no pisa lo que ya dice el comprobante sin preguntar', async ({ page, colmado, mobile }) => {
+  const detail = await noted(page, colmado, mobile, 'Compra con cheque', 'Cheque 4411');
+  await detail.locator('[data-receipt="file"]').setInputFiles({ name: 'factura.png', mimeType: 'image/png', buffer: await invoicePhoto(page.context(), { voucher: 'E310000000778', total: '5,900.00', date: ago(0) }) });
+  await expect(page.getByText('La factura E310000000778 no se puso: el movimiento dice «Cheque 4411».')).toBeVisible();
+  await expect(detail.getByText('Cheque 4411', { exact: true })).toBeVisible();
+  await page.locator('.ui-toast').getByRole('button', { name: 'Ponerla igual' }).first().click();
+  await expect(detail.getByText('E310000000778', { exact: true })).toBeVisible();
+  await page.locator('.ui-toast', { hasText: 'puesta de comprobante' }).getByRole('button', { name: 'Deshacer' }).first().click();
+  await expect(detail.getByText('Cheque 4411', { exact: true })).toBeVisible();
+});
+
+test('el PDF de una tarjeta va a su cuenta, y a otra no se trae', async ({ page, colmado }) => {
+  const paper = PAPERS.find((p) => p.card === true)!;
+  const task = await openStatement(page, colmado, 'tarjeta.pdf', makePdf(paper.pages));
+  const account = task.getByRole('combobox', { name: 'Cuenta' });
+  await expect(account).toHaveValue('Tarjeta de crédito');
+  await expect(task.getByRole('button', { name: /^Traer \d+ movimientos$/ })).toBeVisible();
+  await account.click();
+  await page.getByRole('option', { name: /^Banco/ }).click();
+  await expect(task.getByText('Es de una tarjeta: elige su cuenta.')).toBeVisible();
+  await expect(task.getByRole('button', { name: /^Traer \d+ movimientos$/ })).toHaveCount(0);
+});
+
+test('una fecha que no ha llegado se dice, y cerrar Traer mientras se abre no vuelve a abrirlo', async ({ page, colmado }) => {
+  const cell = (text: string, x: number, y: number) => ({ text, x, y, size: 8 });
+  const ahead = [[cell('Fecha', 40, 40), cell('Descripción', 120, 40), cell('Monto', 400, 40), cell('01/12/2026', 40, 56), cell('UNO', 120, 56), cell('-10.00', 400, 56), cell('02/12/2031', 40, 72), cell('DOS', 120, 72), cell('-20.00', 400, 72)]];
+  let task = await openStatement(page, colmado, 'adelantado.pdf', makePdf(ahead));
+  await task.getByRole('button', { name: '1 con una fecha que no ha llegado' }).click();
+  await expect(task.getByText('Con fecha futura')).toBeVisible();
+
+  await go(page, `/e/${colmado}`);
+  await slowWorker(page, 'pdf.worker', 2_000);
+  task = await openStatement(page, colmado, 'largo.pdf', makePdf(PAPERS[0]!.pages));
+  await page.keyboard.press('Escape');
+  await expect(task).toHaveCount(0);
+  const before = page.url();
+  // Lo que tarda en leerse, y de sobra.
+  await page.waitForTimeout(5_000);
+  expect(page.url()).toBe(before);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('el PDF del banco: su contraseña, sus líneas y dónde deja de cuadrar', async ({ page, colmado }) => {
@@ -237,7 +307,13 @@ test('el PDF del banco: su contraseña, sus líneas y dónde deja de cuadrar', a
   await password.fill('no-es-esta');
   await password.press('Enter');
   await expect(task.getByText('No es esa contraseña.')).toBeVisible();
-  await password.fill('clave-de-ejemplo');
+  // La que no era queda marcada: se escribe encima. Y se puede ver lo que se escribe.
+  await expect(password).toBeFocused();
+  await page.keyboard.type('clave-de-ejemplo');
+  await expect(password).toHaveValue('clave-de-ejemplo');
+  await expect(password).toHaveAttribute('type', 'password');
+  await task.getByRole('button', { name: 'Mostrar contraseña' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
   await password.press('Enter');
   await expect(task.getByText('Cuadra con los saldos del papel')).toBeVisible();
   await task.getByRole('button', { name: `Traer ${linesOf(paper)} movimientos` }).click();
@@ -250,12 +326,23 @@ test('el PDF del banco: su contraseña, sus líneas y dónde deja de cuadrar', a
   await expect(task.getByText('El papel no cuadra por RD$1,500.00')).toBeVisible();
   await expect(task.getByText(`Empieza en la página ${paper.truth[0]!.lines[at]!.page}`)).toBeVisible();
   await expect(task.getByText('Cuadra con los saldos del papel')).toHaveCount(0);
+  await task.getByRole('button', { name: `Ver la página ${paper.truth[0]!.lines[at]!.page}` }).click();
+  // La lista solo pinta lo que se ve: se baja hasta la línea marcada.
+  const frame = (await task.boundingBox())!;
+  await page.mouse.move(frame.x + frame.width / 3, frame.y + frame.height / 2);
+  await expect
+    .poll(async () => {
+      await page.mouse.wheel(0, 500);
+      return task.getByText(/Aquí deja de cuadrar/).count();
+    })
+    .toBe(1);
   expect(outside(seen)).toEqual([]);
 });
 
 test('un PDF roto, una foto disfrazada y un papel escaneado dicen lo que pasa', async ({ page, colmado, mobile }) => {
   let task = await openStatement(page, colmado, 'roto.pdf', Buffer.from('%PDF-1.7\nesto no sigue'));
   await expect(task.getByText('El archivo está incompleto. Descárgalo otra vez.')).toBeVisible();
+  await expect(task.getByRole('button', { name: 'Elegir archivo' })).toBeFocused();
 
   const photo = await invoicePhoto(page.context(), { voucher: 'E310000000888', total: '2,360.00', date: ago(1) });
   task = await openStatement(page, colmado, 'estado.pdf', photo);
@@ -267,6 +354,7 @@ test('un PDF roto, una foto disfrazada y un papel escaneado dicen lo que pasa', 
 
   task = await openStatement(page, colmado, 'escaneado.pdf', makePdf([[], []], { scanned: true }));
   await expect(task.getByText('Ese PDF es la foto de un papel: no trae texto que leer.')).toBeVisible();
+  await expect(task.getByRole('button', { name: 'Anotar con la foto' })).toBeFocused();
   // La salida: anotarlo a mano con el papel ya puesto.
   await task.getByRole('button', { name: 'Anotar con la foto' }).click();
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toBeVisible();
