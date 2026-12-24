@@ -194,11 +194,12 @@ describe('compileFilter', () => {
 
   it('usa parámetros con nombre, alias y prefijo configurables, y valida el alias', () => {
     const c = compileFilter({ accountIds: [CAJA], text: "x' OR 1=1 --" }, { workspaceId: WS, clock: h.clock, alias: 'tx', paramPrefix: 'q' });
-    expect(c.where.startsWith("tx.workspace_id = :q0 AND tx.status = :q1 AND tx.account_id IN (:q2) AND (tx.search_text LIKE :q3 ESCAPE '\\' OR ")).toBe(true);
+    expect(c.where.startsWith('tx.workspace_id = :q0 AND tx.status = :q1 AND tx.account_id IN (:q2) AND (')).toBe(true);
     // Nada de lo escrito entra en el SQL: todo va en parámetros con el prefijo, y el alias es el pedido.
     expect(c.where).not.toMatch(/x'|1=1|--|(?<![a-z])t\./);
     expect(Object.keys(c.params).every((k) => k.startsWith('q'))).toBe(true);
-    expect(c.params).toMatchObject({ q0: WS, q1: 'active', q2: CAJA, q3: '%x%' });
+    expect(c.params).toMatchObject({ q0: WS, q1: 'active', q2: CAJA });
+    expect(Object.values(c.params)).toEqual(expect.arrayContaining(['%x%', '%or%']));
     expect(() => compileFilter({}, { workspaceId: WS, clock: h.clock, alias: 't; DROP TABLE x' })).toThrow(RangeError);
   });
 });

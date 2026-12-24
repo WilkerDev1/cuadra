@@ -94,6 +94,8 @@ export interface SearchService {
 }
 
 export const SEARCH_LIMIT = 8;
+/** Hasta tantas coincidencias, los movimientos se traen de una pasada. */
+const FEW = 1_000;
 export const SEARCH_LIMIT_ONE = 50;
 
 /** El filtro de la lista que enseña los movimientos de una búsqueda. */
@@ -154,13 +156,23 @@ export function createSearchService(deps: CoreDeps): SearchService {
     txKind: r.kind, direction: r.direction, account: r.account, counterAccount: r.other, category: r.category,
   });
 
+  const NEWEST = 'ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT :lim';
+
   async function transactions(tx: SqlExecutor, scope: Scope, text: string, status: 'active' | 'voided', limit: number): Promise<{ total: number; hits: SearchHit[] }> {
     const { where, params } = compileFilter({ ...searchFilter(text), status }, { workspaceId: scope.workspaceId, clock });
-    const total = Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions t WHERE ${where}`, params))?.n ?? 0);
+    // Lo escrito se mira fila por fila: recorrer la tabla entera cuesta la mitad que ir saltando por un índice. Con pocas
+    // coincidencias, esa pasada ya las trae todas; con muchas, se cuentan aparte y las primeras salen por el de fechas,
+    // que se detiene en cuanto las tiene.
+    const found = await tx.all<{ id: Id }>(`SELECT t.id FROM transactions t NOT INDEXED WHERE ${where} LIMIT :lim`, { ...params, lim: FEW + 1 });
+    const few = found.length <= FEW;
+    const total = few ? found.length : Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions t NOT INDEXED WHERE ${where}`, params))!.n);
     if (total === 0 || limit === 0) return { total, hits: [] };
+    const first = few
+      ? `SELECT t.id FROM transactions t WHERE t.id IN (SELECT value FROM json_each(:ids)) ${NEWEST}`
+      : `SELECT t.id FROM transactions t INDEXED BY tx_ws_date WHERE ${where} ${NEWEST}`;
     const rows = await tx.all<TxRow>(
-      `SELECT ${TX_COLUMNS} FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE ${where} ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT :lim`,
-      { ...params, lim: limit * 2 },
+      `SELECT ${TX_COLUMNS} FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id IN (${first}) ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC`,
+      { ...(few ? { ids: JSON.stringify(found.map((r) => r.id)) } : params), lim: limit * 2 },
     );
     // Una transferencia es una fila: la entrada se calla si su salida también sale.
     const out = new Set(rows.filter((r) => r.kind === 'transfer' && r.direction === 'out').map((r) => r.transfer_group_id));
