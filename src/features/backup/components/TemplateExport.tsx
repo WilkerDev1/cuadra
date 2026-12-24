@@ -8,7 +8,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
-import { Banner, Button, ctrlEnterSaves, Field, FieldGroup, FieldNote, InfoTip, Input, Switch, Textarea } from '../../../ui';
+import { Banner, Button, ctrlEnterSaves, Field, FieldGroup, FieldNote, InfoTip, Input, Checkbox, Textarea } from '../../../ui';
 import { backupDefs } from '../data';
 import { includeCount, normalizeInclude, pruneTemplate, viewsAvailable, type TemplateInclude } from '../logic';
 import { LoadError } from './LoadError';
@@ -79,9 +79,9 @@ export function TemplateExport({ workspaceId }: { workspaceId: string }) {
           </Field>
         </FieldGroup>
         <FieldGroup title={t('backup.tpl.include')} aside={<InfoTip>{t('backup.tpl.exportTip')}</InfoTip>}>
-          <Switch ref={first} label={`${t('backup.tpl.accounts')} · ${base.accounts.length}`} checked={include.accounts} onChange={set('accounts')} />
-          <Switch label={`${t('backup.tpl.fields')} · ${base.fields.length}`} checked={include.fields} onChange={set('fields')} />
-          <Switch
+          <Checkbox ref={first} label={`${t('backup.tpl.accounts')} · ${base.accounts.length}`} checked={include.accounts} onChange={set('accounts')} />
+          <Checkbox label={`${t('backup.tpl.fields')} · ${base.fields.length}`} checked={include.fields} onChange={set('fields')} />
+          <Checkbox
             label={`${t('backup.tpl.views')} · ${base.views.length}`}
             checked={inc.views}
             disabled={!viewsAvailable(include)}
