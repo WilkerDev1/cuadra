@@ -364,6 +364,55 @@ test('espacio nuevo: cada pantalla trae lo que la llena, y el primer tope se pon
   await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Alquiler');
 });
 
+test('presupuesto en el teléfono: «Poner tope» no se mete en la cara de su categoría', async ({ page, mobile, colmado: _ }) => {
+  test.skip(!mobile, 'en ancho va en la misma línea');
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  await page.getByRole('button', { name: 'Usar estos topes' }).click();
+  await expect(page.getByRole('button', { name: /^Tope de / }).first()).toBeVisible();
+  const rows = page.locator('.up-under:not(:has(.up-gauge))');
+  await expect(rows.first()).toBeVisible();
+  const covered = await rows.evaluateAll((all) =>
+    all.filter((row) => {
+      const face = row.querySelector('.ui-row__lead')?.getBoundingClientRect();
+      const cap = row.querySelector('.ui-edit__value')?.getBoundingClientRect();
+      return face !== undefined && cap !== undefined && cap.top < face.bottom && cap.left < face.right;
+    }).length,
+  );
+  expect(covered).toBe(0);
+});
+
+test('apartados en el teléfono: con el vaso estrecho, el aviso no llega a la columna de las marcas', async ({ page, mobile, colmado: _ }) => {
+  test.skip(!mobile, 'en ancho el vaso no es estrecho');
+  await page.setViewportSize({ width: 360, height: 780 });
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/apartados/nuevo`);
+  const soon = new Date(Date.now() + 180 * 864e5);
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Inicial de la casa');
+  await page.getByRole('textbox', { name: /^Meta/ }).fill('1250000');
+  await page.getByRole('textbox', { name: /^Para cuándo/ }).fill(`${soon.getDate()}/${soon.getMonth() + 1}/${soon.getFullYear()}`);
+  await page.getByRole('textbox', { name: /^Para cuándo/ }).press('Tab');
+  // Con algo dentro ya hay paso, y la fecha que no se alcanza se avisa.
+  await page.getByRole('textbox', { name: /^Ya tengo/ }).fill('38500');
+  const saved = async () => {
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Nombre' })).toBeHidden();
+  };
+  await saved();
+  // Con cinco vasos van de dos en dos y solo el último a lo ancho.
+  for (const name of ['Carro', 'Salud']) {
+    await go(page, `/e/${ws}/por-venir/apartados/nuevo`);
+    await page.getByRole('textbox', { name: 'Nombre' }).fill(name);
+    await saved();
+  }
+  await expect(page.locator('.up-jar')).toHaveCount(5);
+  const jars = page.locator('.up-jar', { has: page.locator('.up-jar__warn') });
+  await expect(jars.filter({ hasText: 'Inicial de la casa' })).toBeVisible();
+  // La columna de las marcas pide 36 px desde el borde: lo que ocupan «2027» o «sept» con su raya.
+  const room = await jars.evaluateAll((all) => all.map((j) => j.getBoundingClientRect().right - j.querySelector('.up-jar__warn')!.getBoundingClientRect().right));
+  for (const r of room) expect(r).toBeGreaterThanOrEqual(36);
+});
+
 test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/repartir`);
