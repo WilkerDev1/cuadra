@@ -218,8 +218,13 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
     const changes: FieldChange[] = MONEY.filter((k) => moved(v[k], twin[k]) !== v[k]).map((k) => ({ entityId: id, path: COLUMN_OF[k], old: v[k], new: moved(v[k], twin[k]) }));
     const { proportionalMinor = 0, ...extra } = v.extra;
     const proportional = moved(proportionalMinor, twin.extra.proportionalMinor ?? 0);
-    if (proportional !== proportionalMinor) changes.push({ entityId: id, path: 'details', old: extraJson(v.extra), new: extraJson(proportional === 0 ? extra : { ...extra, proportionalMinor: proportional }) });
-    if (changes.length > 0) await ctx.tx.run(`UPDATE vouchers SET ${changes.map((c) => `${c.path} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...changes.map((c) => c.new as string | number), now, id]);
+    const set: Array<[column: string, value: string | number]> = changes.map((c) => [c.path, c.new as number]);
+    if (proportional !== proportionalMinor) {
+      // En la fila va dentro de `details`; en el historial, con su nombre: el bloque entero no se puede decir en palabras.
+      set.push(['details', extraJson(proportional === 0 ? extra : { ...extra, proportionalMinor: proportional })]);
+      changes.push({ entityId: id, path: 'proportional_minor', old: proportionalMinor, new: proportional });
+    }
+    if (set.length > 0) await ctx.tx.run(`UPDATE vouchers SET ${set.map(([column]) => `${column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...set.map(([, value]) => value), now, id]);
     return changes;
   }
   const revive = async (ctx: UowCtx, v: Voucher, twin: Voucher, now: string): Promise<FieldChange[]> => {

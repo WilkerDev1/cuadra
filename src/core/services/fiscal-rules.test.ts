@@ -297,6 +297,8 @@ describe('unir y separar', () => {
     expect(purchases).toMatchObject([{ tipMinor: 100_000, vatToCostMinor: 18_000 }]);
     const [last] = (await k.cuadra.audit.list(k.ws, { entityType: 'voucher', limit: 1 })).items;
     expect(last!.changes).toContainEqual(expect.objectContaining({ entityId: va.id, path: 'tip_minor', old: 50_000, new: 100_000 }));
+    // La proporcionalidad va en `details`: en el historial, con su nombre y su monto, no el bloque entero.
+    expect(last!.changes).toContainEqual(expect.objectContaining({ entityId: va.id, path: 'proportional_minor', old: 700, new: 1_400 }));
   });
 
   it('separar deja los dos como estaban, sea cual sea el que se separa', async () => {
