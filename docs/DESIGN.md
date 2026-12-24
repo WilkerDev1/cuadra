@@ -186,7 +186,7 @@ Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se es
 | Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
 | Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
 | Varios textos | `TextList` | Enter añade, pegar varias líneas también |
-| Varias filas con lo mismo | `EditableRows` con `blank` | El renglón en blanco sustituye al botón «Añadir» |
+| Varias filas con lo mismo | `EditableRows` con `blank` | El renglón en blanco sustituye al botón «Añadir». `keep`, la fila que no se quita |
 | Lo que no se puede cambiar | `Field lock="Mes cerrado hasta el 30 nov"` | El porqué, siempre |
 | Lo que calcula la app | Texto o `AmountText`, fuera de un `Field` | Nunca un campo de solo lectura |
 | Cualquiera, en una fila de filtros | `Select` y `DateField` con `size="chip"` y `aria-label` | Sin `Field`. Elegido, se entinta |
@@ -258,6 +258,9 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 6. **Lo de casi siempre se ve sin desplazarse** a 390 × 844, y el botón principal no sale nunca de la vista: `SheetSave` en una hoja, el pie de `TaskFrame` en una tarea. Dice lo que hace: «Emitir n.º 12».
 7. **Un botón suelto no gasta una fila.** Va dentro de lo que cambia («Poner descuento», en el renglón de conceptos) o en ⋯.
 8. **No deshabilites el botón principal**: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+9. **El título de la hoja repite lo que se hace**: «Nueva suscripción», «Revertir asiento». Al crear, el foco empieza en el primer campo.
+10. **Lo que falta se dice igual en todas partes**: en su campo, «Escribe un nombre.» o «Escribe un monto.». Lo que no es de un solo campo, en un `FieldNote` junto a lo que lo causa, nunca en un párrafo propio.
+11. **Nada se guarda dos veces ni a medias**: un segundo Enter no repite, una fecha borrada no deja el saldo sin guardar y lo pegado entra entero o no entra. Lo que solo se prueba (Proyección) no es un `<form>`: un Enter suelto no guarda.
 
 *¿Una columna o dos?* Una, siempre, en hoja y en panel; las parejas no son columnas. Dos solo en página o tarea, y la segunda no lleva más campos de lo mismo: lleva el papel que se está rellenando, o lo que no sale en él. Si lo que se rellena acaba siendo un documento, se escribe sobre el documento (la factura) o se ve cambiar a su lado (Datos del negocio). No las dos cosas a la vez.
 
@@ -454,7 +457,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 
 | Feature | Qué |
 |---|---|
-| `auth`, `capture`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
+| `capture` | La casilla de sí o no de la rejilla está hecha a mano → `Checkbox` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
 | `insights`, `reports`, `settings`, `backup` | Cabeceras propias → `PageHeader`; listas propias → `List` |
