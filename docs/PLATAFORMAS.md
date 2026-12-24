@@ -67,6 +67,7 @@ En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el a
 | Windows | Copia en `%APPDATA%\app.cuadra.desktop\puente\bin\`. No se pone en el `PATH` | Solo se comprobaron los tipos |
 | macOS | Dentro de `Cuadra.app` | Solo se comprobaron los tipos. Antes de publicar el dmg universal hay que mirar que el ayudante lleve las dos arquitecturas (`lipo -info`) |
 
+- **Windows, antes de publicar.** El ayudante no comprueba de quién es la tubería antes de mandar la clave (en Linux y macOS sí se comprueba el usuario del socket): otro programa que la creara antes, con Cuadra cerrada, la recibiría.
 - **`pnpm tauri dev` no compila el ayudante.** Para probar las conexiones en desarrollo, antes: `cargo build --bin cuadra` dentro de `src-tauri`.
 - **Con otro identificador** (`--config '{"identifier":"app.cuadra.pruebas"}'`) la app usa otra carpeta de datos y no toca el libro de siempre. La entrada que escribe en los programas lleva entonces `CUADRA_ENLACE` con la ruta de su enlace.
 
