@@ -11,7 +11,7 @@ import { AmountText, Chip, EmptyState, Field, Skeleton } from '../../../ui';
 import { asOfText, booksDefs, rangeText, useBook, useLedger, wholeLedger } from '../data';
 import { ledgerHref, type LedgerView } from '../open';
 import { AccountPicker } from './AccountPicker';
-import { Failed, Frame, More, useBookSource } from './Frame';
+import { BookExport, Failed, More, useBookSource } from './Frame';
 import { LedgerList, LedgerTable } from './Ledger';
 
 const NAMED = 3;
@@ -40,8 +40,8 @@ export function LedgerPane({ view }: { view: LedgerView }) {
   const title = names.length > NAMED ? t('books.ledger.many', { names: names.slice(0, NAMED - 1).join(', '), n: names.length - NAMED + 1 }) : names.join(', ');
   const source = useBookSource(t('books.ledger.of', { name: title }), view);
 
-  if (query.isError) return <Frame book="ledger"><Failed retry={() => void query.refetch()} /></Frame>;
-  if (book === undefined) return <Frame book="ledger"><Skeleton rows={8} /></Frame>;
+  if (query.isError) return <Failed retry={() => void query.refetch()} />;
+  if (book === undefined) return <Skeleton rows={8} />;
   const lines = pages.flatMap((p) => p.lines);
   const whole = () => wholeLedger(cuadra, ws, view);
   const only = view.cashOnly ? (view.loans ? 'loans' : 'cash') : view.loans ? 'debts' : null;
@@ -49,7 +49,8 @@ export function LedgerPane({ view }: { view: LedgerView }) {
   // Ventas o gastos se preguntan por periodo, y es la cifra del estado desde la que se llega. Lo demás, por su saldo.
   const byPeriod = only === null && book.accounts.every((a) => PERIOD_CLASSES.includes(a.class));
   return (
-    <Frame book="ledger" source={lines.length === 0 ? null : file}>
+    <>
+      {lines.length === 0 ? null : <BookExport source={file} />}
       <div className="lb-account">
         {others.length === 0 ? (
           <Field label={t('books.col.account')}>
@@ -77,6 +78,6 @@ export function LedgerPane({ view }: { view: LedgerView }) {
         <LedgerTable book={book} lines={lines} />
       )}
       <More query={query} />
-    </Frame>
+    </>
   );
 }

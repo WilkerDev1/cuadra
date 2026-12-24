@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
@@ -10,7 +9,7 @@ import { useT } from '../../../i18n';
 import { Button, cx, Skeleton } from '../../../ui';
 import { booksDefs, useBook } from '../data';
 import { chartGroups, TINT, type ChartRow } from '../model';
-import { Frame } from './Frame';
+import { BookCreate } from './Frame';
 import { BookRows } from './Rows';
 
 /** El catálogo, por clases. Se enseña lo que se usa; el resto, con «Ver sin usar». */
@@ -25,12 +24,8 @@ export function Chart() {
   const catalog = useBook(booksDefs.catalog(ws)).data;
   const links = useBook(booksDefs.links(ws)).data;
   const trial = useBook(booksDefs.trial(ws, { from: null, to })).data;
-  const add = (
-    <Button variant="filled" icon={Plus} onClick={() => go(resolveTo('workspace', 'libros/cuentas/nueva', ws))}>
-      {t('books.chart.new')}
-    </Button>
-  );
-  if (catalog === undefined || links === undefined || trial === undefined) return <Frame book="chart" action={add}><Skeleton rows={8} /></Frame>;
+  const add = <BookCreate create={{ label: t('books.chart.new'), short: t('books.chart.newShort'), onSelect: () => go(resolveTo('workspace', 'libros/cuentas/nueva', ws)) }} />;
+  if (catalog === undefined || links === undefined || trial === undefined) return <>{add}<Skeleton rows={8} /></>;
   const groups = chartGroups(catalog, links, new Set(trial.rows.map((r) => r.accountId)), all);
   const hidden = groups.reduce((n, g) => n + g.hidden, 0);
   const shown = groups.filter((g) => g.rows.length > 0);
@@ -38,7 +33,8 @@ export function Chart() {
   // Una cuenta de dinero se llama igual en los dos sitios: repetir el nombre no dice nada.
   const from = ({ account, sources }: ChartRow) => sources.filter((s) => s.label !== account.name).map((s) => s.label).join(', ');
   return (
-    <Frame book="chart" action={add}>
+    <>
+      {add}
       {compact ? (
         <BookRows
           label={t('books.name.chart')}
@@ -81,6 +77,6 @@ export function Chart() {
           </table>
       )}
       {all || hidden === 0 ? null : <Button className="lb-more" onClick={() => setAll(true)}>{t('books.chart.all', { n: hidden })}</Button>}
-    </Frame>
+    </>
   );
 }

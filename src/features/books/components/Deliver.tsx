@@ -11,7 +11,7 @@ import { AmountText, Skeleton, Stamp } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
 import { fixesOf, heroLabel } from '../model';
 import { bookHref, GROUPS } from '../open';
-import { Failed, Frame, Nothing } from './Frame';
+import { Failed, Nothing } from './Frame';
 import { BookPapers } from './Paper';
 
 /** Lo que lleva el paquete, en su orden: los libros que se miran. */
@@ -32,8 +32,8 @@ export function Deliver({ range }: { range: Range }) {
   const cash = useBook(booksDefs.cash(ws, range, 'none')).data;
   const kind = useBook(booksDefs.catalog(ws)).data?.kind;
   const issued = useBook(booksDefs.issued(ws)).data;
-  if (check.isError) return <Frame book="deliver"><Failed retry={() => void check.refetch()} /></Frame>;
-  if (check.data === undefined || trial === undefined) return <Frame book="deliver"><Skeleton rows={4} /></Frame>;
+  if (check.isError) return <Failed retry={() => void check.refetch()} />;
+  if (check.data === undefined || trial === undefined) return <Skeleton rows={4} />;
   if (trial.rows.length === 0) return <Nothing book="deliver" titles={PACK.map((b) => `books.name.${b}`)} />;
 
   // El paquete cuenta hasta hoy: se nombra por lo que trae.
@@ -81,7 +81,7 @@ export function Deliver({ range }: { range: Range }) {
     },
   };
   return (
-    <Frame book="deliver">
+    <>
       <article className="lb-cover">
         <div className="lb-cover__title">
           <h3><small>{space}</small>{period}</h3>
@@ -114,6 +114,6 @@ export function Deliver({ range }: { range: Range }) {
           </ul>
         </section>
       )}
-    </Frame>
+    </>
   );
 }

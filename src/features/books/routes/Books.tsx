@@ -15,7 +15,7 @@ import { AmountText, MoneyNotes, Skeleton, TwoSides, type SidePart } from '../..
 import { Adjustments } from '../components/Adjustments';
 import { Chart } from '../components/Chart';
 import { Deliver } from '../components/Deliver';
-import { Failed, Frame, More, Nothing, useBookSource } from '../components/Frame';
+import { BookExport, Failed, Frame, More, Nothing, useBookSource } from '../components/Frame';
 import { JournalList, JournalTable } from '../components/Journal';
 import { LedgerPane } from '../components/LedgerPane';
 import { Links } from '../components/Links';
@@ -25,7 +25,7 @@ import { StatementList, StatementTable } from '../components/Statement';
 import { AccountList, TrialSides, TrialTable } from '../components/Trial';
 import { asOfText, booksDefs, rangeText, useBook, useJournal, wholeJournal, type Range } from '../data';
 import { balanceBlocks, cashBlocks, halvesOf, hasFigures, heroLabel, incomeBlocks, lineTitle, moverOf, showsBefore, TINT, type Half, type StatementBlock } from '../model';
-import { openHref, parseBook, parseCompare, type Compare } from '../open';
+import { openHref, parseBook, parseCompare, type BookId, type Compare } from '../open';
 
 export function Component() {
   const [search] = useSearchParams();
@@ -33,6 +33,10 @@ export function Component() {
   const range: Range = { from, to, open: 'preset' in period && period.preset === 'all' };
   const book = parseBook(search.get('libro')) ?? 'income';
   const chosen = parseCompare(search.get('comparar'));
+  return <Frame book={book}>{bookOf(book, range, chosen)}</Frame>;
+}
+
+function bookOf(book: BookId, range: Range, chosen: Compare | null) {
   switch (book) {
     case 'income':
       return <Income range={range} chosen={chosen} />;
@@ -148,8 +152,8 @@ function Statement({ book, range, chosen, query, doc }: StatementOf & { book: 'i
   const compact = useBreakpoint() === 'compact';
   const name = t(`books.name.${book}`);
   const source = useBookSource(name, range);
-  if (query.isError) return <Frame book={book}><Failed retry={() => void query.refetch()} /></Frame>;
-  if (doc === null) return <Frame book={book}><Skeleton rows={8} /></Frame>;
+  if (query.isError) return <Failed retry={() => void query.refetch()} />;
+  if (doc === null) return <Skeleton rows={8} />;
   const { blocks, currency, now, hero } = doc;
   if (!hasFigures(blocks) && doc.later === 0) return <Nothing book={book} titles={blocks.map((b) => b.title)} />;
   const before = doc.before !== null && showsBefore(blocks, chosen) ? doc.before : null;
@@ -161,11 +165,12 @@ function Statement({ book, range, chosen, query, doc }: StatementOf & { book: 'i
   };
   const [left, right] = halvesOf(blocks);
   return (
-    <Frame book={book} source={source(async () => [doc.sheet], async () => doc.paper)}>
+    <>
+      <BookExport source={source(async () => [doc.sheet], async () => doc.paper)} />
       <Result label={t(doc.label)} figure={hero} before={before} counted={doc.counted} asked={range.to} later={doc.later} currency={currency} mover={before === null ? null : moverOf(hero.changeMinor, blocks)} />
       <TwoSides label={name} sides={[left.map(part), right.map(part)]} onOpen={(href) => go(href.replace(/^#/, ''))} />
       {compact ? <StatementList caption={name} blocks={shown} currency={currency} before={before} /> : <StatementTable caption={name} blocks={shown} currency={currency} now={now} before={before} />}
-    </Frame>
+    </>
   );
 }
 
@@ -202,15 +207,16 @@ function Trial({ range }: { range: Range }) {
   const compact = useBreakpoint() === 'compact';
   const query = useBook(booksDefs.trial(ws, range));
   const source = useBookSource(t('books.name.trial'), range);
-  if (query.isError) return <Frame book="trial"><Failed retry={() => void query.refetch()} /></Frame>;
+  if (query.isError) return <Failed retry={() => void query.refetch()} />;
   const book = query.data;
-  if (book === undefined) return <Frame book="trial"><Skeleton rows={8} /></Frame>;
+  if (book === undefined) return <Skeleton rows={8} />;
   if (book.rows.length === 0) return <Nothing book="trial" />;
   return (
-    <Frame book="trial" source={source(async () => [trialBalanceToSheet(book, { t: exportTranslate(t) })], async () => ({ trialBalance: book }), book)}>
+    <>
+      <BookExport source={source(async () => [trialBalanceToSheet(book, { t: exportTranslate(t) })], async () => ({ trialBalance: book }), book)} />
       <TrialSides book={book} />
       {compact ? <AccountList book={book} /> : <TrialTable book={book} />}
-    </Frame>
+    </>
   );
 }
 
@@ -221,18 +227,19 @@ function Journal({ range }: { range: Range }) {
   const compact = useBreakpoint() === 'compact';
   const query = useJournal(range);
   const source = useBookSource(t('books.name.journal'), range);
-  if (query.isError) return <Frame book="journal"><Failed retry={() => void query.refetch()} /></Frame>;
+  if (query.isError) return <Failed retry={() => void query.refetch()} />;
   const pages = query.data?.pages ?? [];
   const first = pages[0];
-  if (first === undefined) return <Frame book="journal"><Skeleton rows={8} /></Frame>;
+  if (first === undefined) return <Skeleton rows={8} />;
   const entries = pages.flatMap((p) => p.entries);
   if (entries.length === 0) return <Nothing book="journal" />;
   const whole = () => wholeJournal(cuadra, ws, range);
   return (
-    <Frame book="journal" source={source(async () => [journalToSheet(await whole(), { t: exportTranslate(t), date: formatDate })], async () => ({ journal: await whole() }))}>
+    <>
+      <BookExport source={source(async () => [journalToSheet(await whole(), { t: exportTranslate(t), date: formatDate })], async () => ({ journal: await whole() }))} />
       {compact ? <JournalList entries={entries} currency={first.currency} /> : <JournalTable entries={entries} currency={first.currency} range={range} />}
       <More query={query} />
-    </Frame>
+    </>
   );
 }
 
@@ -241,11 +248,11 @@ function Ledger({ range }: { range: Range }) {
   const ws = useWorkspaceId();
   const compact = useBreakpoint() === 'compact';
   const query = useBook(booksDefs.trial(ws, range));
-  if (query.isError) return <Frame book="ledger"><Failed retry={() => void query.refetch()} /></Frame>;
+  if (query.isError) return <Failed retry={() => void query.refetch()} />;
   const book = query.data;
-  if (book === undefined) return <Frame book="ledger"><Skeleton rows={8} /></Frame>;
+  if (book === undefined) return <Skeleton rows={8} />;
   const account = book.rows[0]?.accountId;
   if (account === undefined) return <Nothing book="ledger" />;
-  if (compact) return <Frame book="ledger"><AccountList book={book} /></Frame>;
+  if (compact) return <AccountList book={book} />;
   return <LedgerPane view={{ ...range, accountIds: [account], cashOnly: false, loans: false }} />;
 }

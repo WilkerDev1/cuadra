@@ -1,5 +1,5 @@
 // El marco de todos los libros: con qué se cambia de uno a otro y, debajo, la hoja con su nombre, su sello y de cuándo es.
-import type { ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { FileDown, ReceiptText } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -12,7 +12,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { cashEnd, type Sheet, type TrialBalance } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, cx, InfoTip, PageHeader, PeriodPicker, Select } from '../../../ui';
+import { Banner, Button, cx, InfoTip, PageHeader, PeriodPicker, Select, type PageCreate } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
 import { balanceBlocks, cashBlocks, fixesOf, hasFigures, incomeBlocks, reviewsOf } from '../model';
 import { COMPARES, groupOf, parseCompare, type BookId } from '../open';
@@ -30,18 +30,71 @@ const EXPLAINED: readonly BookId[] = ['income', 'balance', 'cash', 'trial', 'led
 /** Los que se leen sobre una hoja. Lo que se corrige y lo que se entrega son piezas sueltas. */
 const PAPER: readonly BookId[] = ['income', 'balance', 'cash', 'trial', 'ledger', 'journal', 'chart'];
 
-export interface FrameProps {
-  book: BookId;
-  /** Lo que se exporta. `null`: todavía no hay nada. */
-  source?: ExportSource | null;
-  /** En lugar de exportar: «Nuevo asiento», «Nueva cuenta». */
-  action?: ReactNode;
+/**
+ * Lo que el libro abierto pone en la cabecera. La cabecera y el cambio de libro son del marco y no se desmontan, ni al
+ * pasar de un libro a otro ni al llegar los datos: nada salta y el foco se queda donde estaba.
+ */
+interface Chrome {
+  /** Exportar, del libro abierto. */
+  actions?: ReactNode;
+  /** «Nuevo asiento», «Nueva cuenta». */
+  create?: PageCreate | undefined;
   /** Sin cifras no hay qué comparar ni hoja que llenar. */
   blank?: boolean;
-  children: ReactNode;
 }
 
-export function Frame({ book, source = null, action, blank = false, children }: FrameProps) {
+function createChrome() {
+  let now: Chrome = {};
+  const listeners = new Set<() => void>();
+  return {
+    put(patch: Chrome) {
+      now = { ...now, ...patch };
+      for (const l of [...listeners]) l();
+    },
+    get: () => now,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+const ChromeContext = createContext<ReturnType<typeof createChrome> | null>(null);
+
+function usePut(patch: Chrome, gone: Chrome) {
+  const chrome = useContext(ChromeContext)!;
+  useLayoutEffect(() => chrome.put(patch));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `gone` siempre es lo mismo: solo se retira al desmontarse
+  useLayoutEffect(() => () => chrome.put(gone), [chrome]);
+}
+
+/** Exportar el libro, en la cabecera: con su nombre en ancho y en su icono en estrecho. */
+export function BookExport({ source }: { source: ExportSource }) {
+  const wide = atLeast(useBreakpoint(), 'expanded');
+  usePut({ actions: <ExportButton source={source} bare={!wide} /> }, { actions: null });
+  return null;
+}
+
+export function BookCreate({ create }: { create: PageCreate }) {
+  usePut({ create }, { create: undefined });
+  return null;
+}
+
+function BookBlank() {
+  usePut({ blank: true }, { blank: false });
+  return null;
+}
+
+function Actions({ chrome }: { chrome: ReturnType<typeof createChrome> }) {
+  return useSyncExternalStore(chrome.subscribe, () => chrome.get().actions);
+}
+
+export function Frame({ book, children }: { book: BookId; children: ReactNode }) {
+  const [chrome] = useState(createChrome);
+  const blank = useSyncExternalStore(chrome.subscribe, () => chrome.get().blank === true);
+  const create = useSyncExternalStore(chrome.subscribe, () => chrome.get().create);
   const t = useT();
   const ws = useWorkspaceId();
   const [search, setSearch] = useSearchParams();
@@ -61,7 +114,6 @@ export function Frame({ book, source = null, action, blank = false, children }: 
     );
   // De cuándo es: en ancho, junto a lo que se hace con el libro; en estrecho, escrito en la propia hoja.
   const wide = atLeast(useBreakpoint(), 'expanded');
-  const actions = action ?? (source === null ? null : <ExportButton source={source} bare={!wide} />);
   const when = TIMELESS.includes(book) ? null : (
     <div className="lb-when">
       <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
@@ -79,7 +131,8 @@ export function Frame({ book, source = null, action, blank = false, children }: 
   const name = t(`books.name.${book}`);
   return (
     <div className="lb">
-      <PageHeader title={t('books.title')} {...(wide ? { tools: when } : {})} actions={actions} />
+      {/* Cada libro trae lo suyo: la clave evita que «exportando…» pase de uno a otro. */}
+      <PageHeader title={t('books.title')} {...(wide ? { tools: when } : {})} {...(create === undefined ? {} : { create })} actions={<Actions key={book} chrome={chrome} />} />
       <BookNav current={book} review={review} />
       {check?.balanced === false ? <Banner tone="error" title={t('books.verdict.no')}>{t('books.verdict.noHelp')}</Banner> : null}
       <section className={cx('lb-doc', PAPER.includes(book) && !blank && 'lb-doc--paper')} aria-label={name}>
@@ -88,7 +141,7 @@ export function Frame({ book, source = null, action, blank = false, children }: 
           {look && !blank && check?.balanced === true ? <Seal here={book === 'trial'} /> : null}
           {wide ? null : when}
         </header>
-        {children}
+        <ChromeContext value={chrome}>{children}</ChromeContext>
       </section>
     </div>
   );
@@ -154,7 +207,8 @@ export function Nothing({ book, titles = [] }: { book: BookId; titles?: readonly
   const { from, setPeriod } = useAnalysisPeriod();
   const elsewhere = useElsewhere(book, from);
   return (
-    <Frame book={book} blank>
+    <>
+      <BookBlank />
       {elsewhere === false ? (
         <Start
           ask={t('insights.start')}
@@ -175,7 +229,7 @@ export function Nothing({ book, titles = [] }: { book: BookId; titles?: readonly
           )}
         </>
       )}
-    </Frame>
+    </>
   );
 }
 

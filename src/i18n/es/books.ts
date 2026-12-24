@@ -204,6 +204,7 @@ export default {
 
   // ── Asientos de ajuste ──
   'books.adjust.new': 'Nuevo asiento',
+  'books.adjust.newShort': 'Asiento',
   'books.adjust.one': 'Asiento de ajuste',
   'books.adjust.empty': 'Ningún asiento de ajuste en este periodo.',
   'books.adjust.start': '¿Qué hay que ajustar?',
@@ -247,6 +248,7 @@ export default {
 
   // ── Catálogo ──
   'books.chart.new': 'Nueva cuenta',
+  'books.chart.newShort': 'Cuenta',
   'books.chart.one': 'Cuenta del catálogo',
   'books.chart.receives': 'Recibe',
   'books.chart.from': 'Recibe {names}',

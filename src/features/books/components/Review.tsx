@@ -11,7 +11,7 @@ import { booksDefs, useBook, type Range } from '../data';
 import { reviewsOf } from '../model';
 import { openHref } from '../open';
 import { Fixes } from './Fixes';
-import { Failed, Frame } from './Frame';
+import { Failed } from './Frame';
 
 const ICON: Partial<Record<CheckIssue['code'], LucideIcon>> = {
   contrary_balance: Scale, control_adjusted: Scale, card_in_favor: CreditCard, debt_overpaid: HandCoins, debt_settled_with_balance: HandCoins, invoice_without_charge: ReceiptText, class_mismatch: FolderTree,
@@ -27,11 +27,11 @@ export function Review({ range }: { range: Range }) {
   // Un libro donde no se ha anotado nada no está «listo para cerrar»: no tiene qué.
   const today = useToday();
   const ever = useBook(booksDefs.trial(ws, { from: null, to: today, open: true })).data;
-  if (query.isError) return <Frame book="review"><Failed retry={() => void query.refetch()} /></Frame>;
-  if (check === undefined || ever === undefined) return <Frame book="review"><Skeleton rows={4} /></Frame>;
+  if (query.isError) return <Failed retry={() => void query.refetch()} />;
+  if (check === undefined || ever === undefined) return <Skeleton rows={4} />;
   const reviews = reviewsOf(check);
   return (
-    <Frame book="review">
+    <>
       {!check.ready || reviews.length > 0 ? (
         <div className="lb-issues">
           <Fixes check={check} />
@@ -61,6 +61,6 @@ export function Review({ range }: { range: Range }) {
           </Button>
         </EmptyState>
       )}
-    </Frame>
+    </>
   );
 }
