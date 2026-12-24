@@ -54,19 +54,17 @@ export interface ConnectionsService {
   setSpaces(id: Id, spaces: readonly Id[]): Promise<void>;
   /** Corta en el acto: la siguiente llamada con esa clave ya no pasa. */
   remove(id: Id): Promise<void>;
-  /** De quién es una clave. null: de nadie. `refs`: por dónde iban sus referencias. */
-  resolve(key: string): Promise<{ connection: Connection; refs: RefCounters } | null>;
+  /** De quién es una clave, también si ya se quitó. null: de nadie. */
+  resolve(key: string): Promise<Connection | null>;
   /** Llamó, aunque no se llevara nada. */
   contact(id: Id, client: string | null): Promise<void>;
   /**
    * Apunta lo que está a punto de salir. Va antes de contestar: si no se puede apuntar, no sale. `false`: entre medias se
    * quitó la conexión o alguno de los espacios de los que habla (`spaces`), y tampoco sale.
    */
-  record(id: Id, out: Omit<Outgoing, 'at'>, how: { spaces: readonly Id[]; refs: RefCounters; client: string | null }): Promise<boolean>;
+  record(id: Id, out: Omit<Outgoing, 'at'>, how: { spaces: readonly Id[]; client: string | null }): Promise<boolean>;
   subscribe(listener: () => void): () => void;
 }
-/** Hasta qué número llegó cada referencia (`mov` → 12): al volver a abrir la app no se reparten otra vez. */
-export type RefCounters = Readonly<Record<string, number>>;
 
 export const MAX_OUTGOING = 300;
 const MAX_NAME = 60;
@@ -78,7 +76,6 @@ const CONTACT_MS = 60_000;
 
 interface Stored extends Connection {
   keyHash: string;
-  refs: Record<string, number>;
 }
 
 const KEY_SHAPE = /^cuadra_[A-Za-z0-9_-]{43}$/;
@@ -93,7 +90,6 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
 const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0);
 const textOr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const counters = (v: unknown): Record<string, number> => (isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, n]) => [k, count(n)])) : {});
 
 /** Lo que no se entiende no cuenta como conexión: en la duda, no pasa nadie. */
 function readStored(raw: unknown): Stored | null {
@@ -110,11 +106,10 @@ function readStored(raw: unknown): Stored | null {
     client: textOr(raw['client']),
     removedAt: textOr(raw['removedAt']),
     total: { calls: count(total['calls']), rows: count(total['rows']) },
-    refs: counters(raw['refs']),
   };
 }
 
-const publicOf = ({ keyHash: _hash, refs: _refs, ...connection }: Stored): Connection => connection;
+const publicOf = ({ keyHash: _hash, ...connection }: Stored): Connection => connection;
 
 async function readJson(ex: SqlExecutor, key: string): Promise<unknown> {
   const row = await ex.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = ?", [key]);
@@ -206,7 +201,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       await change('connections.add', async (list, tx) => {
         const stored: Stored = {
           id: deps.ids.next(), program, name: clean, grant, spaces: await checkSpaces(tx, spaces), createdAt: now().toISOString(),
-          seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, keyHash: sha256Hex(key), refs: {},
+          seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, keyHash: sha256Hex(key),
         };
         list.push(stored);
         connection = publicOf(stored);
@@ -234,7 +229,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       if (!KEY_SHAPE.test(key)) return null;
       const hash = sha256Hex(key);
       const found = (await readList(deps.driver)).find((c) => c.keyHash === hash);
-      return found === undefined ? null : { connection: publicOf(found), refs: found.refs };
+      return found === undefined ? null : publicOf(found);
     },
     async contact(id, client) {
       const at = now().getTime();
@@ -251,14 +246,13 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       });
       if (seen.value) publish();
     },
-    async record(id, out, { spaces, refs, client }) {
+    async record(id, out, { spaces, client }) {
       const done = await mutate(deps, null, 'connections.record', async ({ tx }) => {
         const list = await readList(tx);
         const c = list.find((x) => x.id === id && x.removedAt === null);
         if (c === undefined || !spaces.every((s) => c.spaces.includes(s))) return false;
         touchSeen(c, client);
         c.total = { calls: c.total.calls + 1, rows: c.total.rows + out.rows };
-        for (const [prefix, n] of Object.entries(refs)) c.refs[prefix] = Math.max(c.refs[prefix] ?? 0, n);
         await write(tx, LIST_KEY, list);
         await write(tx, outKey(id), [{ at: c.seenAt, ...out }, ...(await readOut(tx, id))].slice(0, MAX_OUTGOING));
         return true;

@@ -76,7 +76,7 @@ export const rate = (bp: number): Said => `${String(bp / 100)} %` as Said;
 /** Una palabra del programa por cada valor de una lista cerrada. */
 export const wordOf = <K extends string>(words: Readonly<Record<K, string>>, key: K): Said => (Object.hasOwn(words, key) ? words[key] : key) as Said;
 /** Las referencias (refs.ts) no llevan nada del libro. */
-export const refText = (prefix: string, n: number): Said => `${prefix}_${n}` as Said;
+export const refText = (prefix: string, mark: string, n: number): Said => `${prefix}_${mark}_${n}` as Said;
 
 /** Lo que se enseña de una lista, y cuánto hay de verdad. `filas` es lo único que el ejecutor puede acortar. */
 export interface Rows extends OutObject {

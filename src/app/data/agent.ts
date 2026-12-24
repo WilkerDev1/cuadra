@@ -2,6 +2,7 @@
 // las mismas funciones que usan las pantallas, así que dice lo mismo que ellas. No necesita React.
 import type { Clock, Cuadra } from '../../core';
 import { createGate, type Gate, type OpenScreen } from '../../core/agent/gateway';
+import { newMark } from '../../core/agent/refs';
 import type { Phrases } from '../../core/agent/tool';
 import { createAgentSession, type AgentHost, type AgentSession } from '../../core/agent/session';
 import { t } from '../../i18n';
@@ -26,8 +27,8 @@ export const agentPhrases: Phrases = {
   smallGroup: (key) => t(`insights.small.group.${key}`),
 };
 
-type Needs = Pick<AgentHost, 'cuadra' | 'spaces' | 'clock' | 'onFault' | 'refsFrom'>;
-/** Una por conversación o por conexión: guarda sus referencias (`mov_3`) mientras dure. */
+type Needs = Pick<AgentHost, 'cuadra' | 'spaces' | 'clock' | 'onFault' | 'mark'>;
+/** Una por conversación o por conexión: guarda sus referencias mientras dure, con su `mark` (`newMark()`). */
 export const agentSession = (host: Needs): AgentSession =>
   createAgentSession({
     ...host,
@@ -40,7 +41,7 @@ export const agentGate = ({ cuadra, clock, openScreen, onFault }: { cuadra: Cuad
   createGate({
     auth: cuadra.auth,
     connections: cuadra.connections,
-    openSession: (spaces, refsFrom) => agentSession({ cuadra, clock, spaces, refsFrom, ...(onFault === undefined ? {} : { onFault }) }),
+    openSession: (spaces) => agentSession({ cuadra, clock, spaces, mark: newMark(), ...(onFault === undefined ? {} : { onFault }) }),
     openScreen,
     ...(onFault === undefined ? {} : { onFault }),
   });

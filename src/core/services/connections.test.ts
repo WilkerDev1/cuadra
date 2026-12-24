@@ -16,7 +16,7 @@ afterEach(() => t.driver.close());
 
 const add = (spaces: Id[] = [casa]) => t.cuadra.connections.add({ program: 'claude', name: 'Claude', spaces });
 const out = { tool: 'x', space: null as Id | null, rows: 3, face: 'mcp' as const };
-const how = { spaces: [] as Id[], refs: {}, client: null };
+const how = { spaces: [] as Id[], client: null };
 const settings = () => t.driver.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key LIKE 'sys.connections%'");
 
 describe('conexiones', () => {
@@ -27,7 +27,7 @@ describe('conexiones', () => {
     const stored = JSON.stringify(await settings());
     expect(stored).not.toContain(key);
     expect(stored).not.toContain(key.slice(7));
-    expect((await t.cuadra.connections.resolve(key))?.connection.id).toBe(connection.id);
+    expect((await t.cuadra.connections.resolve(key))?.id).toBe(connection.id);
     // Lo que se le enseña a la pantalla tampoco lleva la huella.
     expect(JSON.stringify(await t.cuadra.connections.list())).not.toMatch(/[0-9a-f]{64}/);
   });
@@ -41,7 +41,7 @@ describe('conexiones', () => {
     const { connection, key } = await add();
     await t.cuadra.connections.remove(connection.id);
     expect(await t.cuadra.connections.list()).toEqual([]);
-    expect((await t.cuadra.connections.resolve(key))?.connection.removedAt).toBe('2026-06-15T12:00:00.000Z');
+    expect((await t.cuadra.connections.resolve(key))?.removedAt).toBe('2026-06-15T12:00:00.000Z');
     expect(await t.cuadra.connections.list({ removed: true })).toHaveLength(1);
     expect(await t.cuadra.connections.record(connection.id, out, how)).toBe(false);
     await expect(t.cuadra.connections.remove(connection.id)).rejects.toMatchObject({ code: 'not_found' });
@@ -71,13 +71,6 @@ describe('conexiones', () => {
     expect(await t.cuadra.connections.outgoing(connection.id)).toEqual([]);
   });
 
-  it('los números de las referencias solo suben', async () => {
-    const { connection, key } = await add();
-    await t.cuadra.connections.record(connection.id, out, { ...how, refs: { mov: 12, per: 2 } });
-    await t.cuadra.connections.record(connection.id, out, { ...how, refs: { mov: 9, cta: 1 } });
-    expect((await t.cuadra.connections.resolve(key))?.refs).toEqual({ mov: 12, per: 2, cta: 1 });
-  });
-
   it('dar y quitar queda en el historial del aparato; leer, no, y no despierta las consultas', async () => {
     const { connection } = await add();
     const events = vi.fn();
@@ -103,7 +96,7 @@ describe('conexiones', () => {
     const { key } = await add();
     expect(await (await t.cuadra.backup.export({ scope: 'all' })).blob.text()).not.toContain('sys.connections');
     await t.cuadra.backup.restoreAll(before.blob, { confirm: true });
-    expect((await t.cuadra.connections.resolve(key))?.connection.name).toBe('Claude');
+    expect((await t.cuadra.connections.resolve(key))?.name).toBe('Claude');
   });
 
   it('un ajuste roto no deja pasar a nadie', async () => {

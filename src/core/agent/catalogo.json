@@ -1,7 +1,7 @@
 {
   "espacio": {
     "type": "string",
-    "description": "De qué libro hablas: su nombre o su referencia (esp_1). contexto_del_libro sin espacio dice cuáles hay."
+    "description": "De qué libro hablas: su nombre o su referencia (esp_…). contexto_del_libro sin espacio dice cuáles hay."
   },
   "tools": [
     {
@@ -67,7 +67,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Nombre o referencia (cta_1)."
+              "description": "Nombre o referencia (cta_…)."
             },
             "description": "Solo estas cuentas de dinero: una caja, un banco, una tarjeta."
           },
@@ -75,7 +75,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Nombre o referencia (cat_1)."
+              "description": "Nombre o referencia (cat_…)."
             },
             "description": "Solo estas categorías."
           },
@@ -83,7 +83,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Nombre o referencia (per_1)."
+              "description": "Nombre o referencia (per_…)."
             },
             "description": "Solo estas personas o empresas."
           },
@@ -141,7 +141,7 @@
           },
           "de": {
             "type": "string",
-            "description": "Referencia de una deuda (deu_1), una factura (fac_1) o un fijo (fij_1): solo los movimientos que la pagaron, la cobraron o salieron de él."
+            "description": "Referencia de una deuda (deu_…), una factura (fac_…) o un fijo (fij_…): solo los movimientos que la pagaron, la cobraron o salieron de él."
           },
           "estado": {
             "type": "string",
@@ -158,7 +158,7 @@
           },
           "movimiento": {
             "type": "string",
-            "description": "Referencia de un solo movimiento (mov_1) para ver su detalle. Va sin nada más."
+            "description": "Referencia de un solo movimiento (mov_…) para ver su detalle. Va sin nada más."
           },
           "orden": {
             "type": "string",
@@ -177,7 +177,7 @@
           },
           "continuar": {
             "type": "string",
-            "description": "La referencia de siguiente_pagina (mas_1) de la respuesta anterior, para ver las filas que siguen. Va sin nada más, salvo limite."
+            "description": "La referencia de siguiente_pagina (mas_…) de la respuesta anterior, para ver las filas que siguen. Va sin nada más, salvo limite."
           }
         },
         "required": [],
@@ -258,7 +258,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Nombre o referencia (cta_1)."
+              "description": "Nombre o referencia (cta_…)."
             },
             "description": "Solo estas cuentas de dinero: una caja, un banco, una tarjeta."
           },
@@ -266,7 +266,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Nombre o referencia (cat_1)."
+              "description": "Nombre o referencia (cat_…)."
             },
             "description": "Solo estas categorías."
           },
@@ -274,7 +274,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Nombre o referencia (per_1)."
+              "description": "Nombre o referencia (per_…)."
             },
             "description": "Solo estas personas o empresas."
           },
@@ -332,7 +332,7 @@
           },
           "de": {
             "type": "string",
-            "description": "Referencia de una deuda (deu_1), una factura (fac_1) o un fijo (fij_1): solo los movimientos que la pagaron, la cobraron o salieron de él."
+            "description": "Referencia de una deuda (deu_…), una factura (fac_…) o un fijo (fij_…): solo los movimientos que la pagaron, la cobraron o salieron de él."
           },
           "estado": {
             "type": "string",
@@ -447,7 +447,7 @@
           },
           "persona": {
             "type": "string",
-            "description": "Nombre o referencia (per_1) de una persona o empresa."
+            "description": "Nombre o referencia (per_…) de una persona o empresa."
           },
           "buscar": {
             "type": "string",
@@ -592,7 +592,7 @@
           },
           "cuenta": {
             "type": "string",
-            "description": "Solo con mayor: código (1.1.1.01), nombre o referencia (con_1) de la cuenta contable."
+            "description": "Solo con mayor: código (1.1.1.01), nombre o referencia (con_…) de la cuenta contable."
           },
           "limite": {
             "type": "integer",
@@ -600,7 +600,7 @@
           },
           "continuar": {
             "type": "string",
-            "description": "Solo con mayor: la referencia de siguiente_pagina (mas_1) para ver las líneas que siguen. Va sin nada más, salvo limite."
+            "description": "Solo con mayor: la referencia de siguiente_pagina (mas_…) para ver las líneas que siguen. Va sin nada más, salvo limite."
           }
         },
         "required": [],
@@ -645,7 +645,7 @@
           },
           "de": {
             "type": "string",
-            "description": "Referencia de una sola cosa (mov_1, fac_1, deu_1, per_1) para ver todo lo que le pasó. Va sin nada más."
+            "description": "Referencia de una sola cosa (mov_…, fac_…, deu_…, per_…) para ver todo lo que le pasó. Va sin nada más."
           },
           "que_se_hizo": {
             "type": "array",
@@ -672,7 +672,7 @@
           },
           "continuar": {
             "type": "string",
-            "description": "La referencia de siguiente_pagina (mas_1) para ver los que siguen. Va sin nada más, salvo limite."
+            "description": "La referencia de siguiente_pagina (mas_…) para ver los que siguen. Va sin nada más, salvo limite."
           }
         },
         "required": [],

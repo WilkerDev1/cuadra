@@ -1,11 +1,14 @@
 // La puerta por la que entra una IA de fuera (ARCHITECTURE.md 3.20). Cada llamada pasa entera por aquí, venga del
-// protocolo o de la terminal: de quién es la clave, si Cuadra está abierta de verdad (ni bloqueada ni prestada), si la
-// conexión puede, y qué se apunta. Lo que no pasa no se lleva nada: ni un dato, ni el nombre de un espacio.
+// protocolo o de la terminal: de quién es la clave, si la conexión puede, y qué se apunta. Lo que no pasa no se lleva nada:
+// ni un dato, ni el nombre de un espacio.
 //
-// Orden que no se cambia: contestar por dentro → apuntarlo → volver a mirar el bloqueo → entregar. Si no se puede
-// apuntar, no sale. Sin temporizadores ni pantalla: con la ventana minimizada tiene que contestar igual.
+// Que con Cuadra bloqueada o prestada no conteste nada lo mira la sesión, en cada llamada. Aquí solo se dice con palabras
+// que la otra IA entienda, y se mira una vez más al final: apuntar tarda, y se pudo bloquear entre medias.
+//
+// Orden que no se cambia: contestar por dentro → apuntarlo → mirar el bloqueo → entregar. Si no se puede apuntar, no sale.
+// Sin temporizadores ni pantalla: con la ventana minimizada tiene que contestar igual.
 import type { AuthService } from '../services/auth';
-import type { Connection, ConnectionsService, Face, Grant, RefCounters } from '../services/connections';
+import type { Connection, ConnectionsService, Face, Grant } from '../services/connections';
 import type { Id } from '../types';
 import { OPEN, own, phrase, quote, type Said } from './out';
 import type { AgentSession, ToolReply } from './session';
@@ -18,7 +21,7 @@ import { TOOLS } from './tools';
  */
 export const EXIT = { done: 0, failed: 1, misspelt: 2, closed: 3, locked: 4, denied: 5, proposed: 6, missing: 7, changed: 8 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
-type GateCode = 'bloqueada' | 'conexion_quitada' | 'sin_conexion' | 'sin_permiso' | 'ocupada';
+type GateCode = 'conexion_quitada' | 'sin_conexion' | 'sin_permiso' | 'ocupada';
 const EXIT_OF: Record<FaultCode | GateCode, ExitCode> = {
   datos_invalidos: EXIT.misspelt,
   ambiguo: EXIT.misspelt,
@@ -58,9 +61,10 @@ export interface GateAnswer {
 export type OpenScreen = (space: Id, screen: string) => Promise<{ ok: true; name: string } | { ok: false; why: 'unknown'; names: readonly string[] } | { ok: false; why: 'busy' }>;
 
 export interface GateHost {
-  auth: Pick<AuthService, 'status' | 'snapshot'>;
+  auth: Pick<AuthService, 'snapshot'>;
   connections: ConnectionsService;
-  openSession: (spaces: () => readonly Id[], refsFrom: RefCounters) => AgentSession;
+  /** Una sesión nueva, con su marca: las referencias de una conexión no valen en otra, ni al volver a abrir la app. */
+  openSession: (spaces: () => readonly Id[]) => AgentSession;
   openScreen: OpenScreen;
   onFault?: (error: unknown, doing: string) => void;
 }
@@ -76,45 +80,46 @@ const REMOVED = say('conexion_quitada', own('Esta conexión se quitó en Cuadra.
 const FAILED = say('fallo', own('Cuadra no pudo contestar. No inventes la cifra: dile a la persona que esto falló.'));
 
 export function createGate(host: GateHost): Gate {
-  /** Una sesión por conexión mientras Cuadra esté abierta: así `mov_3` sigue siendo el mismo entre llamadas. */
+  /** Una sesión por conexión mientras Cuadra esté abierta: así una referencia sigue valiendo entre llamadas. */
   const sessions = new Map<Id, { session: AgentSession; spaces: readonly Id[] }>();
-  const sessionOf = (c: Connection, refs: RefCounters) => {
+  const sessionOf = (c: Connection) => {
     let mine = sessions.get(c.id);
     if (mine === undefined) {
-      const fresh: { session: AgentSession; spaces: readonly Id[] } = { spaces: c.spaces, session: host.openSession(() => fresh.spaces, refs) };
+      const fresh: { session: AgentSession; spaces: readonly Id[] } = { spaces: c.spaces, session: host.openSession(() => fresh.spaces) };
       sessions.set(c.id, (mine = fresh));
     }
     mine.spaces = c.spaces;
     return mine.session;
   };
-  const shut = (s: { locked: boolean; lent: unknown } | null): boolean => s === null || s.locked || s.lent !== null;
+  const shutNow = (): boolean => {
+    const s = host.auth.snapshot();
+    return s === null || s.locked || s.lent !== null;
+  };
 
   async function pass(request: GateRequest, again: boolean): Promise<GateAnswer> {
-    const found = await host.connections.resolve(request.key);
-    if (found === null) return NOBODY;
-    const { connection } = found;
+    const connection = await host.connections.resolve(request.key);
+    if (connection === null) return NOBODY;
     if (connection.removedAt !== null) {
       sessions.delete(connection.id);
       return REMOVED;
     }
-    // En cada llamada, no al conectar: los servicios del núcleo no miran el bloqueo por sí solos.
-    if (shut(await host.auth.status())) return LOCKED;
     const { ask, face, client } = request;
-    const session = sessionOf(connection, found.refs);
+    const session = sessionOf(connection);
     const risks = GRANT_RISKS[connection.grant];
 
     /** Lo que se lleva algo del libro sale por aquí y por ningún otro sitio. */
     const deliver = async (tool: string, reply: ToolReply, text = reply.text): Promise<GateAnswer> => {
+      if (reply.code === 'bloqueada') return LOCKED;
       const { space, rows } = reply.took;
       // Un error que no nombra nada del libro no se lleva nada: no hay qué apuntar.
       if (!reply.ok && !text.includes(OPEN)) {
         await host.connections.contact(connection.id, client);
-        return shut(host.auth.snapshot()) ? LOCKED : { code: EXIT_OF[reply.code ?? 'fallo'], text };
+        return shutNow() ? LOCKED : { code: EXIT_OF[reply.code ?? 'fallo'], text };
       }
-      const kept = await host.connections.record(connection.id, { tool, space, rows, face }, { spaces: space === null ? connection.spaces : [space], refs: session.refs(), client });
+      const kept = await host.connections.record(connection.id, { tool, space, rows, face }, { spaces: space === null ? connection.spaces : [space], client });
       // Le quitaron la conexión o el espacio mientras contestaba: se mira otra vez desde el principio.
       if (!kept) return again ? FAILED : pass(request, true);
-      if (shut(host.auth.snapshot())) return LOCKED;
+      if (shutNow()) return LOCKED;
       return { code: reply.ok ? EXIT.done : EXIT_OF[reply.code ?? 'fallo'], text };
     };
 
@@ -126,6 +131,7 @@ export function createGate(host: GateHost): Gate {
       }
       case 'tools': {
         const tools = (await session.tools()).filter((t) => risks.includes(t.risk)).map(({ input, ...t }) => ({ ...t, inputSchema: input }));
+        if (shutNow()) return LOCKED;
         await host.connections.contact(connection.id, client);
         return { code: EXIT.done, text: '{}', tools };
       }
@@ -140,7 +146,7 @@ export function createGate(host: GateHost): Gate {
         if ('reply' in book) return deliver('abrir', book.reply);
         const done = await host.openScreen(book.space.id, ask.screen);
         await host.connections.contact(connection.id, client);
-        if (shut(host.auth.snapshot())) return LOCKED;
+        if (shutNow()) return LOCKED;
         if (done.ok) return { code: EXIT.done, text: JSON.stringify({ abierta: done.name }) };
         if (done.why === 'busy') return say('ocupada', own('Hay algo a medio escribir en Cuadra. La persona decide si lo deja.'));
         return say('no_existe', phrase`No hay ninguna pantalla ${quote(ask.screen, 60)}.`, { opciones: done.names });

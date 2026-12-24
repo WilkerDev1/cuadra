@@ -48,14 +48,20 @@ const ask = (key: string, what: GateRequest['ask'], face: GateRequest['face'] = 
 const call = (key: string, tool: string, input: unknown = {}, face: GateRequest['face'] = 'mcp') => ask(key, { do: 'call', tool, input }, face);
 const read = (a: GateAnswer): Json => JSON.parse(a.text) as Json;
 const LOOK = buscar.name;
+/** La primera referencia de esa clase que trae una respuesta. */
+const refIn = (text: string, prefix: string): string => new RegExp(`${prefix}_[a-z2-9]{4}_\\d+`).exec(text)![0];
+const markOf = (ref: string): string => ref.split('_')[1]!;
+const UNKNOWN = { do: 'call', tool: 'no_existe', input: {} } as const;
 const EVERYTHING: GateRequest['ask'][] = [
   { do: 'status' }, { do: 'tools' }, { do: 'open', screen: 'movimientos' }, { do: 'open', screen: 'movimientos', space: 'Casa' },
-  ...READ_TOOLS.map((tool) => ({ do: 'call', tool, input: {} }) as const), { do: 'call', tool: 'no_existe', input: {} },
+  ...READ_TOOLS.map((tool) => ({ do: 'call', tool, input: {} }) as const), UNKNOWN,
 ];
 
 describe('bloqueada o prestada', () => {
   const nothing = async (key: string) => {
-    for (const what of EVERYTHING) {
+    // Una herramienta que no hay no la hay tampoco con Cuadra abierta: eso no es del libro.
+    expect((await ask(key, UNKNOWN)).text).not.toMatch(/⟦(?!no_existe)|Casa|Zafiro/);
+    for (const what of EVERYTHING.filter((x) => x !== UNKNOWN)) {
       const a = await ask(key, what);
       expect(a.code, JSON.stringify(what)).toBe(EXIT.locked);
       expect(a.tools).toBeUndefined();
@@ -133,11 +139,18 @@ describe('de quién es la clave', () => {
     expect(await t.cuadra.connections.outgoing(connection.id)).toHaveLength(1);
   });
 
-  it('cada una lleva su cuenta: la referencia de una no vale en la otra', async () => {
-    const one = await connect(casa);
-    const two = await connect(casa);
-    expect((await call(one.key, LOOK)).text).toContain('mov_1');
-    expect((await call(two.key, LOOK, { movimiento: 'mov_1' })).code).toBe(EXIT.missing);
+  it('dos a la vez: la referencia de una no vale en la otra, aunque las dos hayan dado ese número', async () => {
+    const [one, two] = [await connect(casa), await connect(casa)];
+    const [a, b] = [refIn((await call(one.key, LOOK)).text, 'mov'), refIn((await call(two.key, LOOK)).text, 'mov')];
+    expect([a, b].map((x) => x.split('_')[2])).toEqual(['1', '1']);
+    expect(a).not.toBe(b);
+    expect((await call(one.key, LOOK, { movimiento: a })).code).toBe(EXIT.done);
+    const crossed = await call(two.key, LOOK, { movimiento: a });
+    expect(crossed.code).toBe(EXIT.misspelt);
+    expect(read(crossed)['mensaje']).toContain('de otra conversación');
+    // La misma respuesta para una que nadie dio.
+    const never = `mov_${markOf(a)}_99`;
+    expect((await call(two.key, LOOK, { movimiento: never })).text.replace(never, 'X')).toBe(crossed.text.replace(a, 'X'));
   });
 });
 
@@ -150,7 +163,8 @@ describe('un espacio que no se le dio', () => {
       said.push(a.text, JSON.stringify(a.tools ?? ''));
     }
     expect(said.join()).not.toMatch(/Zafiro/);
-    for (const [name, other] of [['Zafiro', 'Zircón'], [secreto, '00000000-0000-7000-8000-000000000000'], ['esp_2', 'esp_9']]) {
+    const mine = markOf(refIn((await ask(key, { do: 'status' })).text, 'esp'));
+    for (const [name, other] of [['Zafiro', 'Zircón'], [secreto, '00000000-0000-7000-8000-000000000000'], [`esp_${mine}_2`, `esp_${mine}_9`]]) {
       for (const make of [(espacio: string) => ({ do: 'call', tool: LOOK, input: { espacio } }) as const, (space: string) => ({ do: 'open', screen: 'movimientos', space }) as const]) {
         const real = await ask(key, make(name!));
         const invented = await ask(key, make(other!));
@@ -211,22 +225,29 @@ describe('la misma pregunta', () => {
     const two = await connect(casa);
     const { strictSession } = await import('./session.testkit');
     const inside = strictSession(t, () => [casa]);
+    // Entre conexiones solo cambia la marca de las referencias.
+    const plain = (text: string) => text.replace(/\b([a-z]{3})_[a-z2-9]{4}_(\d+)/g, '$1_$2');
     for (const tool of READ_TOOLS) {
-      const app = (await inside.call(tool, {})).text;
-      expect((await call(one.key, tool, {}, 'mcp')).text, tool).toBe(app);
-      expect((await call(two.key, tool, {}, 'cli')).text, tool).toBe(app);
-      expect((await call(one.key, tool, {}, 'cli')).text, tool).toBe(app);
+      const app = plain((await inside.call(tool, {})).text);
+      const first = (await call(one.key, tool, {}, 'mcp')).text;
+      expect(plain(first), tool).toBe(app);
+      expect(plain((await call(two.key, tool, {}, 'cli')).text), tool).toBe(app);
+      expect((await call(one.key, tool, {}, 'cli')).text, tool).toBe(first);
     }
   });
 
   it('al volver a abrir Cuadra una referencia vieja no señala otra cosa', async () => {
     const { key } = await connect(casa);
-    expect((await call(key, LOOK)).text).toContain('mov_1');
+    const old = refIn((await call(key, LOOK)).text, 'mov');
     gate = newGate();
-    expect((await call(key, LOOK, { movimiento: 'mov_1' })).code).toBe(EXIT.missing);
-    const text = (await call(key, LOOK)).text;
-    expect(text).toContain('mov_2');
-    expect(text).not.toContain('mov_1"');
+    await t.cuadra.transactions.create({ accountId: (await t.cuadra.accounts.list(casa))[0]!.id, kind: 'expense', amountMinor: 500, date: '2026-06-12', description: 'Otra cosa', values: {} });
+    // El mismo número, y ahora es otro movimiento.
+    const now = refIn((await call(key, LOOK)).text, 'mov');
+    expect(now.split('_')[2]).toBe(old.split('_')[2]);
+    expect((await call(key, LOOK, { movimiento: now })).text).toContain('Otra cosa');
+    const gone = await call(key, LOOK, { movimiento: old });
+    expect(gone.code).toBe(EXIT.misspelt);
+    expect(gone.text).not.toMatch(/Otra cosa|Venta/);
   });
 });
 

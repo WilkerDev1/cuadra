@@ -22,8 +22,8 @@ export interface AgentHost {
   phrases: Phrases;
   /** Un fallo del programa. El modelo solo recibe que algo falló. */
   onFault?: (error: unknown, tool: string) => void;
-  /** Por dónde iban las referencias, si esta sesión sigue a otra (`AgentSession.refs`). */
-  refsFrom?: Readonly<Record<string, number>>;
+  /** La marca de sus referencias: `newMark()`, una nueva cada vez que se abre una sesión. */
+  mark: string;
 }
 export interface OfferedTool {
   name: string;
@@ -50,11 +50,10 @@ export interface AgentSession {
   books: () => Promise<ToolReply>;
   /** Cuál es un libro, por su nombre o su referencia (sin decirlo, el único que haya). `reply`: por qué no se sabe. */
   book: (espacio?: string) => Promise<{ space: Workspace } | { reply: ToolReply }>;
-  refs: () => Record<string, number>;
 }
 
 /** Lo que se añade a cada herramienta cuando hay más de un libro. */
-export const SPACE_PROPERTY: Property = text('De qué libro hablas: su nombre o su referencia (esp_1). contexto_del_libro sin espacio dice cuáles hay.');
+export const SPACE_PROPERTY: Property = text('De qué libro hablas: su nombre o su referencia (esp_…). contexto_del_libro sin espacio dice cuáles hay.');
 /** Sitio para lo que se añade después de recortar: el aviso y la nota. */
 const MARGIN = 500;
 
@@ -89,7 +88,7 @@ const faultValue = (f: ToolFault): OutObject => ({
 
 export function createAgentSession(host: AgentHost): AgentSession {
   const cuadra: ReadCuadra = readerOf(host.cuadra);
-  const refs = new RefBook(host.refsFrom);
+  const refs = new RefBook(host.mark);
 
   /** Los que se le dieron y siguen existiendo, en ese orden. */
   const allowed = async (): Promise<Workspace[]> => {
@@ -115,7 +114,7 @@ export function createAgentSession(host: AgentHost): AgentSession {
     return s.locked || s.lent !== null;
   };
   const open = async (): Promise<Workspace[]> => {
-    if (await shut()) throw new ToolFault('libro_no_disponible', own('Cuadra está bloqueada.'));
+    if (await shut()) throw new ToolFault('bloqueada', own('Cuadra está bloqueada.'));
     return allowed();
   };
 
@@ -213,6 +212,5 @@ export function createAgentSession(host: AgentHost): AgentSession {
         return { reply: failed(error, 'book', null) };
       }
     },
-    refs: () => refs.counts(),
   };
 }

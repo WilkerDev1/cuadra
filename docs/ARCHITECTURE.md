@@ -2437,7 +2437,8 @@ await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, sh
 - **Bloqueada o prestada no sale nada.** La sesión mira `auth.status()` en cada llamada, antes de tocar un libro; quien la monta no puede olvidarlo.
 - **`coverage.ts` decide cada método** de cada servicio: lo lee tal herramienta, lo escribirá tal otra, lo hace la persona en su pantalla, o queda fuera y por qué. Un método nuevo sin decidir no compila. De ahí sale `ReadCuadra`, que en ejecución tampoco tiene más que lo de leer.
 - **Lo que escribió una persona es un dato.** Sale entre `⟦ ⟧`, y la respuesta avisa de que no se obedece. No depende de acordarse: `out.ts` no deja compilar un texto ni un número sin procedencia. El dinero va como «1250.00 DOP», nunca en centavos.
-- **Referencias, no ids.** `mov_3` vale en su libro y en su sesión, y un id de verdad no existe. Cada sesión numera desde 1: una referencia traída de otra conversación no existe solo si esta aún no dio ese número, así que quien guarde un hilo ha de guardar también su sesión (pendiente antes de escribir). `spaces()` se pregunta en cada llamada: quitar un libro vale desde la siguiente.
+- **Referencias, no ids.** `mov_k7qm_3` vale en su libro y en su sesión, y un id de verdad no existe. Lo de en medio es la marca de la sesión. Todas numeran desde 1: sin marca, el 3 de otra conversación señalaría aquí otro movimiento. La da quien abre la sesión (`newMark()`), nueva cada vez, también al volver a abrir la app; las pruebas ponen una fija. Con otra marca, o sin ella, la respuesta es que es de otra conversación y que se busque otra vez: no se mira si existe ni se dice. Vale igual para las páginas (`mas_…`). Son cuatro letras o cifras que no se confunden al copiar, 614 656 marcas; con dos coincidiría una de cada 784. Un hilo guardado no necesita guardar nada más: al seguirlo, vuelve a buscar.
+- **`spaces()` se pregunta en cada llamada:** quitar un libro vale desde la siguiente.
 - **Topes.** De entrada, 200 letras por texto, 200 elementos por lista y fechas de 1900 a 2999 (antes o después, en un periodo, es «sin principio» o «sin fin»). De salida, 50 filas y 20 000 caracteres. Lo que no cabe se dice, con el total de todo lo encontrado; las listas largas siguen con `continuar`.
 - **Los errores se pueden corregir.** Dicen qué campo, qué se esperaba y qué hay. Un fallo del programa solo dice que falló y va a `onFault`.
 - **Archivado:** se lee y se dice. **Módulo apagado:** la herramienta no se ofrece y, si se pide, dice dónde se enciende.
@@ -2452,7 +2453,7 @@ await s.call('resumir_dinero', { periodo: 'mes_pasado' });     // { ok, text, sh
 Un programa de fuera (Claude, ChatGPT, Antigravity, Claude Code, T3 Code o un agente con terminal) pregunta por el libro abierto en la app de escritorio y recibe lo mismo que daría 3.19. Solo lee. En Android y en el navegador no existe: `hasAgentLink()` es falso y la sección de Ajustes no sale.
 
 ```
-programa de IA ─stdio─▶ cuadra mcp ┐                                   ┌ clave → conexión → bloqueo → permiso
+programa de IA ─stdio─▶ cuadra mcp ┐                                   ┌ clave → conexión → permiso
 terminal ─────────────▶ cuadra ver ┴─ enlace local ─▶ cuadra-app ─canal─▶ gateway.ts ─▶ sesión de 3.19 ─▶ apuntar ─▶ contestar
 ```
 
@@ -2461,11 +2462,12 @@ terminal ─────────────▶ cuadra ver ┴─ enlace loc
 | El ayudante `cuadra` | `src-tauri/puente` | Las dos caras. No abre el libro ni sabe de herramientas: pide el catálogo a la app y, si está cerrada, usa el `catalogo.json` con que se compiló |
 | El enlace | `puente/src/{client,server,place}.rs` | Una línea JSON de ida y una de vuelta. Socket Unix en `<datos>/puente/` (carpeta 0700, socket 0600, mismo usuario comprobado en los dos lados) o tubería de Windows que rechaza a otros equipos. Sin puerto TCP |
 | La cáscara | `src-tauri/src/bridge.rs` | Pasa la línea a la página, espera y escribe en los archivos de los programas |
-| La puerta | `core/agent/gateway.ts` | Decide todo: es la única que mira la clave, el bloqueo, el permiso y los espacios, y la única tabla de códigos de salida |
+| La puerta | `core/agent/gateway.ts` | Decide todo: es la única que mira la clave, el permiso y los espacios, y la única tabla de códigos de salida |
 | Las conexiones | `core/services/connections.ts` | Quién puede leer, qué espacios y qué salió |
 
 - **Nada sale sin apuntarse.** El orden no se cambia: contestar por dentro, apuntarlo, volver a mirar el bloqueo, entregar. Si no se puede apuntar, o entre medias se quitó la conexión o el espacio, no sale.
-- **El bloqueo se mira en cada llamada** (`auth.status()`), no al conectar. Bloqueada o prestada, la respuesta es la misma siempre y no lleva ni el nombre de un espacio. Un espacio que no está permitido no se distingue de uno que no existe.
+- **Una sesión por conexión** mientras la app está abierta: sus referencias valen de una llamada a otra y por las dos caras, y no en otra conexión ni al volver a abrir la app.
+- **El bloqueo lo mira la sesión en cada llamada** (3.19), no la puerta ni al conectar. La puerta lo dice con palabras que la otra IA entiende, siempre las mismas y sin el nombre de un espacio, y lo mira una vez más después de apuntar, por si se bloqueó mientras contestaba. Un espacio que no está permitido no se distingue de uno que no existe.
 - **Una clave por conexión.** Se enseña al conectar y después solo queda su huella (SHA-256). Quitarla la deja apuntada con su fecha: el programa recibe «se quitó» y no reintenta. Va en `settings` con `scope_id = ''` y claves `sys.connections*`: es del aparato, no viaja en un respaldo ni la toca una restauración.
 - **«Qué salió»** guarda la herramienta, el espacio, cuántas filas y cuándo, nunca lo que decía: las últimas 300 por conexión y el total de siempre.
 - **El permiso es un tipo** (`GRANTS`), y `GRANT_RISKS` dice qué riesgo de herramienta cabe en cada uno. Hoy solo hay `read`.

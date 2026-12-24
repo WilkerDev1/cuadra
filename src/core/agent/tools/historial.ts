@@ -1,11 +1,11 @@
 import type { AuditAction, AuditEntry, EntityRef } from '../../types';
 import type { AuditFilter } from '../../services/audit';
 import { clamp, PERIOD_PROPERTIES, rangeOf, readPeriod, sayRange, type PeriodInput } from '../filter';
-import { refFault, roleField } from '../names';
+import { pageOf, refFault, roleField } from '../names';
 import { count, day, moment, own, phrase, quote, rows, unquote, wordOf, type OutObject, type Said } from '../out';
 import { flag, integer, listOf, object, oneOf, text } from '../schema';
 import { REF_NAMES, type RefKind } from '../refs';
-import { badInput, defineTool, ToolFault, type Desk } from '../tool';
+import { badInput, defineTool, type Desk } from '../tool';
 import { entityRef, kindWord } from './movements';
 import { pageThatFits } from './page';
 
@@ -87,9 +87,9 @@ async function entryRows(desk: Desk, entries: readonly AuditEntry[]): Promise<Ou
 async function ofOne(desk: Desk, said: string): Promise<OutObject> {
   const text = unquote(said);
   const found = desk.refs.find(desk.ws, null, text);
-  if (!found.ok) throw refFault(own('de'), text, null, 'movimiento');
-  const entity = ENTITY[found.kind!];
-  if (entity === undefined) throw badInput(own('de'), phrase`De ${wordOf(REF_NAMES, found.kind!)} no hay historial aparte.`);
+  if (!found.ok) throw refFault(own('de'), text, found, 'movimiento');
+  const entity = ENTITY[found.kind];
+  if (entity === undefined) throw badInput(own('de'), phrase`De ${wordOf(REF_NAMES, found.kind)} no hay historial aparte.`);
   const { cuadra } = desk;
   const entries = entity === 'transaction' ? await cuadra.transactions.history(found.id) : await cuadra.audit.forEntity(entity, found.id);
   return { de: quote(text), cambios: rows(await entryRows(desk, entries.slice(0, 50)), entries.length) };
@@ -107,11 +107,11 @@ export const historial = defineTool({
     'Qué cambió en el libro y quién lo hizo: lo anotado, corregido y anulado, con el valor de antes y el de ahora, de lo último a lo primero. Úsala para «qué cambió ayer», «quién cambió este monto», «qué ha hecho la IA». Con de, la historia de una sola cosa. Sin periodo, los últimos 30 días. El periodo aquí es cuándo se hizo el cambio, no la fecha del movimiento. No deshace nada: eso lo hace la persona en Historial.',
   input: object({
     ...PERIOD_PROPERTIES,
-    de: text('Referencia de una sola cosa (mov_1, fac_1, deu_1, per_1) para ver todo lo que le pasó. Va sin nada más.'),
+    de: text('Referencia de una sola cosa (mov_…, fac_…, deu_…, per_…) para ver todo lo que le pasó. Va sin nada más.'),
     que_se_hizo: listOf(oneOf(ACTION_NAMES, 'Una clase de cambio.'), 'Solo estas clases de cambio. terminado: cerrar, saldar, contar la caja, conciliar, emitir.'),
     solo_ia: flag('true: solo lo que no hizo la persona dentro de la app: lo de un asistente, un programa conectado, la terminal o el teléfono.'),
     limite: integer('Cuántos cambios, de 1 a 50. Por defecto, 20.'),
-    continuar: text('La referencia de siguiente_pagina (mas_1) para ver los que siguen. Va sin nada más, salvo limite.'),
+    continuar: text('La referencia de siguiente_pagina (mas_…) para ver los que siguen. Va sin nada más, salvo limite.'),
   }),
   risk: 'read',
   async run(desk, input) {
@@ -125,8 +125,7 @@ export const historial = defineTool({
     let cursor: string | undefined;
     if (continuar !== undefined) {
       if (Object.keys(rest).length > 0) throw badInput(own('continuar'), own('Para seguir una lista, manda solo continuar: ya recuerda lo que se pidió.'));
-      const page = desk.refs.resume(ws, TOOL, continuar);
-      if (page === null) throw new ToolFault('no_existe', own('Esa página no es de este historial. Pídelo otra vez.'), { field: own('continuar') });
+      const page = pageOf(desk, TOOL, continuar, own('Esa página no es de este historial. Pídelo otra vez.'));
       asked = page.input;
       cursor = page.cursor;
     }
