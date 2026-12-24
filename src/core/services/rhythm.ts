@@ -33,8 +33,8 @@ export interface LedgerRhythm {
 export interface RhythmService {
   /** Lo que entró y salió en cada paso. La suma de los pasos es la de `listTransactions(…).cash`. */
   of(workspaceId: Id, filter: TxFilter): Promise<LedgerRhythm>;
-  /** En qué: lo mismo, repartido por una dimensión. Como `summarize`, sin sus totales: una sola pasada. */
-  split(workspaceId: Id, input: { filter: TxFilter; groupBy: GroupBy }): Promise<SummaryGroup[]>;
+  /** En qué: lo mismo, repartido por una dimensión, y cada grupo por otra si se pide. Como `summarize`, sin sus totales: una sola pasada. */
+  split(workspaceId: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }): Promise<SummaryGroup[]>;
 }
 
 /** Con qué paso se dibujan tantos días para que quepan en un teléfono. */
@@ -93,13 +93,14 @@ export function createRhythmService(deps: CoreDeps): RhythmService {
       return { unit, steps: [...steps.values()] };
     },
 
-    split: (workspaceId, { filter, groupBy }) =>
+    split: (workspaceId, { filter, groupBy, split }) =>
       readTx(deps, async (tx) => {
         const checked = checkFilter(filter);
         const ctx = await loadContext(tx, workspaceId);
         const own = withRules(clock, ctx.rules);
-        const first = buildDimension(groupBy, { accounts: ctx.accounts, fields: ctx.fields, range: resolvePeriod(checked.period, own), locale: deps.locale, rules: ctx.rules, ...(checked.kinds ? { kinds: checked.kinds } : {}) }, 'g1');
-        return queryGroups(tx, { workspaceId, filter: untilToday(checked, own), clock: own, first });
+        const dims = { accounts: ctx.accounts, fields: ctx.fields, range: resolvePeriod(checked.period, own), locale: deps.locale, rules: ctx.rules, ...(checked.kinds ? { kinds: checked.kinds } : {}) };
+        const first = buildDimension(groupBy, dims, 'g1');
+        return queryGroups(tx, { workspaceId, filter: untilToday(checked, own), clock: own, first, second: split === undefined ? undefined : buildDimension(split, dims, 'g2') });
       }),
   };
 }
