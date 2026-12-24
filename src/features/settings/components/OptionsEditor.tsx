@@ -1,7 +1,7 @@
 // Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
 import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
-import type { Cuadra, Field, FieldOption, Id, OptionUse } from '../../../core';
+import { MAX_LABEL_LENGTH, type Cuadra, type Field, type FieldOption, type Id, type OptionUse } from '../../../core';
 import { optionMark } from '../../../app/data/categories';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
@@ -22,12 +22,14 @@ type Act = (act: (c: Cuadra) => Promise<Undo>, toast?: Toast) => Promise<boolean
 
 export function OptionsEditor({ field }: { field: Field }) {
   const t = useT('settings');
+  const say = useT();
   const cuadra = useCuadra();
   const reversible = useReversible();
   const [text, setText] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [merging, setMerging] = useState<FieldOption | null>(null);
-  const [taken, setTaken] = useState(false);
+  /** Por qué no se añadió lo último. */
+  const [note, setNote] = useState<string | null>(null);
   const box = useRef<HTMLInputElement>(null);
   // Enter dos veces no añade dos.
   const adding = useRef(false);
@@ -70,7 +72,7 @@ export function OptionsEditor({ field }: { field: Field }) {
     e.preventDefault();
     const label = text.trim();
     if (label === '') return box.current?.focus();
-    if (found.exact) return setTaken(true);
+    if (found.exact) return setNote(t('options.exists'));
     if (await addAll([label])) setText('');
   };
   // Varias líneas pegadas son varias opciones; las que ya están no se repiten.
@@ -78,8 +80,13 @@ export function OptionsEditor({ field }: { field: Field }) {
     const lines = cleanList(e.clipboardData.getData('text').split(/\r?\n/));
     if (lines.length < 2) return;
     e.preventDefault();
+    // Se miran todas antes de añadir ninguna: con una que no cabe, lo pegado se queda en la casilla para arreglarlo.
+    if (lines.some((line) => [...line].length > MAX_LABEL_LENGTH)) {
+      setText(lines.join(', '));
+      return setNote(say('errors.text_too_long.label'));
+    }
     const fresh = lines.filter((line) => !findOptions(field.options, line).exact);
-    if (fresh.length === 0) return setTaken(true);
+    if (fresh.length === 0) return setNote(t('options.exists'));
     void addAll(fresh);
   };
 
@@ -130,7 +137,7 @@ export function OptionsEditor({ field }: { field: Field }) {
           value={text}
           onChange={(e) => {
             setText(e.currentTarget.value);
-            setTaken(false);
+            setNote(null);
           }}
           onPaste={paste}
           autoComplete="off"
@@ -140,7 +147,7 @@ export function OptionsEditor({ field }: { field: Field }) {
           {t('options.addAction')}
         </Button>
       </form>
-      {taken ? <FieldNote>{t('options.exists')}</FieldNote> : null}
+      {note === null ? null : <FieldNote>{note}</FieldNote>}
       {active.length === 0 ? null : <List label={t('options.title')}>{sort.items.map(({ option }) => row(option, movable ? sort.grip(option.id) : undefined))}</List>}
       {sort.status}
       {inactive.length === 0 ? null : (
