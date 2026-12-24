@@ -35,7 +35,7 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
   const account = row.accountName(head.accountId);
   // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
   const undo = undoOf(head);
-  const canUndo = !part && undo !== null && (head.reverted === undefined || (head.reverted === 'part' && undo === 'bulk'));
+  const canUndo = undo !== null && (head.reverted === undefined || (head.reverted === 'part' && undo === 'bulk'));
   const meta = [
     // Desplegada, la frase es la misma que la de arriba: solo se dice si trae su número.
     part && did !== null && !/\d/.test(did) ? null : did,
