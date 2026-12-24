@@ -10,8 +10,9 @@ import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { formatTaxId, isVatWithholding, printedTaxes, type Id, type Minor, type Tax, type Voucher } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatPeriod } from '../../../i18n/format';
 import { AmountText, Button, EmptyState, Field, FieldGroup, SheetSave, Skeleton } from '../../../ui';
-import { dots, paperOver } from '../model';
+import { dots, paperLock, paperOver } from '../model';
 import { useFixes, type PaperInput } from '../actions';
 import { Failed, focusBad } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
@@ -72,7 +73,9 @@ function Form({ tx, voucher, taxes, contact, closedThrough, others }: PaperData 
   const [touched, setTouched] = useState(false);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
-  const locked = closedThrough !== null && tx.date <= closedThrough;
+  const why = paperLock(tx.date, voucher, closedThrough);
+  const locked = why !== null;
+  const reason = why === 'paper' ? t('taxes.voucher.closedMonth', { month: formatPeriod(`${voucher.reportMonth}-01`, 'month') }) : t('taxes.voucher.closed');
   const bad = (a: Amount) => !a.ok || (a.minor ?? 0) < 0;
   const sum = (list: Amount[]) => list.reduce((s, a) => s + (a.minor ?? 0), 0);
   const over = paperOver({ amountMinor: tx.amountMinor, vatMinor: sum(Object.values(vat)) }, sum(Object.values(extra)), others);
@@ -105,7 +108,7 @@ function Form({ tx, voucher, taxes, contact, closedThrough, others }: PaperData 
     }
   };
   const money = (label: ReactNode, value: Amount, set: (a: Amount) => void, more: { lock?: boolean; error?: string } = {}) => (
-    <Field label={label} {...(more.lock === true ? { lock: t('taxes.voucher.closed') } : {})} {...(more.error === undefined ? {} : { error: more.error })}>
+    <Field label={label} {...(more.lock === true ? { lock: reason } : {})} {...(more.error === undefined ? {} : { error: more.error })}>
       <MoneyInput value={value.minor} readOnly={locked} onChange={(minor, ok) => change(() => set({ minor, ok }))} />
     </Field>
   );

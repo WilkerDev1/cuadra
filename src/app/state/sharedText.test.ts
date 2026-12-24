@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_TEXT } from '../../core/quicktext/limits';
-import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, MAX_SHARED_TEXT, peekSharedText, receiveSharedText, SHARED_CACHE, shareThrough, trimSharedText } from './sharedText';
+import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, MAX_SHARED_TEXT, sharedPath, peekSharedText, receiveSharedText, SHARED_CACHE, shareThrough, trimSharedText } from './sharedText';
 
 function fakeWindow(href: string, broken = false) {
   const data = new Map<string, string>();
@@ -220,6 +220,21 @@ describe('lo compartido por POST', () => {
     expect(await collectShared(win, caches)).toEqual({ failed: 'long' });
     expect(peekSharedText(win)).toBeNull();
     expect(await collectShared(win, caches)).toBeNull();
+  });
+});
+
+describe('a dónde va un archivo', () => {
+  it.each([
+    ['factura.jpg', 'image/jpeg', '/e/w/nuevo'],
+    ['IMG_0012.HEIC', '', '/e/w/nuevo'],
+    ['foto.png', 'application/octet-stream', '/e/w/nuevo'],
+    ['estado.pdf', 'application/pdf', '/e/w/importar'],
+    ['ventas.csv', 'text/csv', '/e/w/importar'],
+    ['banco.ofx', 'application/octet-stream', '/e/w/importar'],
+  ])('%s (%s)', (name, type, path) => expect(sharedPath('w', { name, type })).toBe(path));
+  it('sin ningún libro todavía', () => {
+    expect(sharedPath(null, { name: 'copia.cuadra', type: '' })).toBe('/respaldo');
+    expect(sharedPath(null, { name: 'factura.jpg', type: 'image/jpeg' })).toBe('/');
   });
 });
 

@@ -44,6 +44,10 @@ tokio = { version = "1", features = ["sync", "time"] }
 tauri-plugin-single-instance = "~2.5"
 tauri-plugin-window-state = "~2.5.0"
 
+# La que ya usa Tauri, para preguntarle a la vista si va acelerada.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"
+
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-fs = "~2.7"
 

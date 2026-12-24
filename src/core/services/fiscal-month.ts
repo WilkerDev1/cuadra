@@ -6,7 +6,7 @@
 // hasta el centavo.
 import { isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
-import { isFiled, obligationsOfMonth, pendingFilter, readFilers } from '../clients/pending';
+import { isFiled, obligationsOfMonth, pendingFilter, readFilers, withheldIn } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
 import { COLLECTION_METHODS, consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
@@ -825,7 +825,8 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
   const b = await loadMonthBook(tx, workspaceId, month, today);
   const { profile } = b;
   const abroadMonths = new Set(b.rows.foreign.length > 0 ? [month] : []);
-  const due = obligationsOfMonth({ profileAt: () => (profile === null ? null : { ...profile, abroadMonths }) }, month);
+  const withheldMonths = new Set(withheldIn(b.rows) ? [month] : []);
+  const due = obligationsOfMonth({ profileAt: () => (profile === null ? null : { ...profile, abroadMonths, withheldMonths }) }, month);
   const filings = await loadFilings(tx, workspaceId);
   const latest = (key: string, period: string) => filings.find((f) => f.obligation === key && f.period === period) ?? null;
   const marked = DELIVERABLES.flatMap((key) => latest(key, month) ?? []);

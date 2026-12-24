@@ -2,6 +2,7 @@
 //! aquí no hay reglas de negocio (ARCHITECTURE.md 7.3). Las funciones libres trabajan sobre `&Connection`
 //! para poder probarlas sin Tauri; `DbState` solo guarda la conexión detrás de un `Mutex`.
 
+use crate::image::Image;
 use rusqlite::config::DbConfig;
 use rusqlite::limits::Limit;
 use rusqlite::types::{Value as SqlValue, ValueRef};
@@ -54,6 +55,8 @@ impl From<std::io::Error> for DbError {
 pub struct DbInfo {
     pub sqlite_version: String,
     pub path: String,
+    /// El puente lleva cuerpos binarios. En Android no: allí Tauri los convierte en una lista JSON.
+    pub binary_ipc: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -67,6 +70,52 @@ pub type JsonRow = Map<String, Value>;
 pub struct OpenDb {
     pub conn: Connection,
     pub path: PathBuf,
+    /// La imagen que se está recibiendo o está adjunta. Va después de `conn`: se suelta con la conexión ya cerrada.
+    image: Option<Image>,
+}
+
+impl OpenDb {
+    pub fn new(conn: Connection, path: PathBuf) -> Self {
+        OpenDb { conn, path, image: None }
+    }
+
+    /// El webview se recargó: se deshace su transacción a medias y se suelta lo que hubiera adjuntado.
+    pub fn recover(&mut self) -> Result<(), DbError> {
+        reset(&self.conn)?;
+        self.image_drop()
+    }
+
+    pub fn image_begin(&mut self, dir: &Path) -> Result<(), DbError> {
+        self.image_drop()?;
+        self.image = Some(Image::create(&self.conn, dir)?);
+        Ok(())
+    }
+
+    pub fn image_write(&mut self, bytes: &[u8]) -> Result<(), DbError> {
+        self.image()?.write(bytes)
+    }
+
+    pub fn image_attach(&mut self, alias: &str, len: u64) -> Result<(), DbError> {
+        let image = self.image.as_mut().ok_or_else(no_image)?;
+        image.attach(&self.conn, alias, len)
+    }
+
+    /// Desadjunta y borra. Si SQLite no deja desadjuntar, la imagen se queda para intentarlo otra vez.
+    pub fn image_drop(&mut self) -> Result<(), DbError> {
+        if let Some(image) = self.image.as_mut() {
+            image.detach(&self.conn)?;
+        }
+        self.image = None;
+        Ok(())
+    }
+
+    fn image(&mut self) -> Result<&mut Image, DbError> {
+        self.image.as_mut().ok_or_else(no_image)
+    }
+}
+
+fn no_image() -> DbError {
+    DbError::msg("no hay ninguna imagen a medio recibir")
 }
 
 /// Conexión única, abierta de forma perezosa por `db_open`.
@@ -99,7 +148,7 @@ pub fn open_connection(path: &Path) -> Result<Connection, DbError> {
 
 /// El libro es dinero ajeno a los demás usuarios del equipo: solo lo lee su dueño.
 #[cfg(unix)]
-fn restrict(path: &Path, mode: u32) -> Result<(), DbError> {
+pub fn restrict(path: &Path, mode: u32) -> Result<(), DbError> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
     Ok(())
@@ -107,7 +156,7 @@ fn restrict(path: &Path, mode: u32) -> Result<(), DbError> {
 
 /// En Windows la carpeta de datos ya cuelga del perfil del usuario.
 #[cfg(not(unix))]
-fn restrict(_path: &Path, _mode: u32) -> Result<(), DbError> {
+pub fn restrict(_path: &Path, _mode: u32) -> Result<(), DbError> {
     Ok(())
 }
 
@@ -144,7 +193,7 @@ pub fn reset(conn: &Connection) -> Result<(), DbError> {
 
 pub fn info(conn: &Connection, path: &str) -> Result<DbInfo, DbError> {
     let sqlite_version: String = conn.query_row("SELECT sqlite_version()", [], |r| r.get(0))?;
-    Ok(DbInfo { sqlite_version, path: path.to_string() })
+    Ok(DbInfo { sqlite_version, path: path.to_string(), binary_ipc: !cfg!(target_os = "android") })
 }
 
 /// Un BLOB cruza el puente como `{ "$blob": "<base64>" }`. Como lista de números, serde_json gasta 32 bytes por
@@ -167,7 +216,7 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// Solo la forma que produce el núcleo: con relleno y sin espacios. Cualquier otra cosa es None.
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     const INVALID: u8 = 0xff;
     let mut value = [INVALID; 256];
     for (i, c) in BASE64.iter().enumerate() {
@@ -366,20 +415,23 @@ pub fn close_connection(conn: Connection) -> Result<(), DbError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use serde_json::json;
 
     /// Las migraciones de la web, en orden y desde su carpeta: las nuevas también pasan por esta conexión endurecida.
-    fn migrate(conn: &Connection) {
+    pub fn migrate(conn: &Connection) {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/migrations");
         let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
         files.retain(|p| p.extension().is_some_and(|x| x == "sql"));
         files.sort();
         assert!(files.len() >= 2, "no se encontraron las migraciones en {dir}");
-        for file in files {
+        // Las que ya estén puestas no se repiten; la versión queda escrita como la deja el runner de la web.
+        let done: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        for (version, file) in files.iter().enumerate().skip(done as usize) {
             exec(conn, "BEGIN IMMEDIATE").unwrap();
-            exec(conn, &std::fs::read_to_string(&file).unwrap()).unwrap_or_else(|e| panic!("{}: {}", file.display(), e.message));
+            exec(conn, &std::fs::read_to_string(file).unwrap()).unwrap_or_else(|e| panic!("{}: {}", file.display(), e.message));
+            exec(conn, &format!("PRAGMA user_version = {}", version + 1)).unwrap();
             exec(conn, "COMMIT").unwrap();
         }
     }
@@ -621,7 +673,7 @@ mod tests {
         let conn = open_connection(&path).unwrap();
         exec(&conn, "CREATE TABLE t (v); INSERT INTO t VALUES (7)").unwrap();
         assert!(dir.join("cuadra.sqlite3-wal").exists());
-        let state = DbState(Mutex::new(Some(OpenDb { conn, path: path.clone() })));
+        let state = DbState(Mutex::new(Some(OpenDb::new(conn, path.clone()))));
         state.close().unwrap();
         state.close().unwrap();
         assert!(!dir.join("cuadra.sqlite3-wal").exists());

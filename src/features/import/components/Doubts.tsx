@@ -1,17 +1,23 @@
 import type { ReactNode } from 'react';
-import { CircleAlert, Coins, CopyCheck, CircleHelp, EyeOff, Landmark, Sparkles, Tag, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Coins, CopyCheck, CircleHelp, EyeOff, Landmark, Scale, Sparkles, Tag, type LucideIcon } from 'lucide-react';
 import { useAccounts, useMoneyFormat } from '../../../app/data/hooks';
 import { AccountPicker } from '../../../app/data/pickers';
+import { useToday } from '../../../app/state/day';
 import { DOUBT_ISSUES, doubtsOf, newOptionsOf, type Decision, type Doubt, type Id, type ImportIssue, type ImportPreview, type Review } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, List, ListItem, Switch } from '../../../ui';
 import { outOf, taxedOf, type Showing } from '../logic';
+import type { Paper } from '../source';
 
 const ICON: Record<Doubt, LucideIcon> = { unread: CircleAlert, kind: CircleHelp, known: CopyCheck, twice: CopyCheck, date: CircleHelp, alike: Sparkles, other: CircleHelp };
 
 export interface DoubtsProps {
   preview: ImportPreview;
   review: Review;
+  /** Un PDF: sus saldos se comprueban contra lo que se leyó. */
+  paper: Paper | null;
+  /** La cuenta cuyo descuadre ya se dice arriba. */
+  shown: Paper['checks'][number] | undefined;
   /** Líneas ilegibles de las que no hay texto que enseñar: se cuentan. */
   unlisted: number;
   /** null: el espacio no lleva impuestos, no hay nada que preguntar. */
@@ -24,10 +30,11 @@ export interface DoubtsProps {
 }
 
 /** Lo que conviene mirar, junto por causa y con su respuesta al lado. Lo demás no se pregunta. */
-export function Doubts({ preview, review, unlisted, taxes, onTaxes, onShow, onDecide, onAccount }: DoubtsProps) {
+export function Doubts({ preview, review, paper, shown, unlisted, taxes, onTaxes, onShow, onDecide, onAccount }: DoubtsProps) {
   const t = useT();
   const money = useMoneyFormat();
   const accounts = useAccounts().data ?? [];
+  const today = useToday();
   const answers = (doubt: Doubt, rows: number[]): ReactNode => {
     const settle: Decision = { do: 'settle', rows, issues: DOUBT_ISSUES[doubt] ?? otherIssues(review, rows) };
     const say = (key: string, ...ds: Decision[]) => (
@@ -60,9 +67,22 @@ export function Doubts({ preview, review, unlisted, taxes, onTaxes, onShow, onDe
     const rows = d.doubt === 'unread' ? d.rows.filter((i) => !foreign.includes(i)) : d.rows;
     return rows.length === 0 ? [] : [{ doubt: d.doubt, rows }];
   });
-  if (doubts.length + options.length + preview.unknownAccounts.length + preview.wrongTotals.length + taxed + out.length + foreign.length === 0) return null;
+  const wrong = paper?.checks.filter((c) => c.check.differenceMinor !== 0 && c !== shown) ?? [];
+  // Un estado de cuenta no trae lo que aún no pasó: si lo dice, alguna fecha se leyó mal o el papel está mal fechado.
+  const ahead = paper === null ? [] : review.rows.flatMap((r) => (review.include.has(r.index) && r.draft !== null && r.draft.date > today ? [r.index] : []));
+  if (ahead.length + wrong.length + doubts.length + options.length + preview.unknownAccounts.length + preview.wrongTotals.length + taxed + out.length + foreign.length === 0) return null;
   return (
     <List label={t('import.doubts')} className="imp-doubts">
+      {wrong.map(({ account, check: { differenceMinor, page } }) => (
+        <ListItem
+          key={`c${account ?? ''}`}
+          icon={Scale}
+          title={t(account === null ? 'import.unbalanced' : 'import.unbalanced.of', { amount: money(Math.abs(differenceMinor)), account: account ?? '' })}
+          meta={page === null ? t('import.unbalanced.somewhere') : t('import.unbalanced.page', { page })}
+          {...(page === null ? {} : { onOpen: () => onShow({ rows: paper!.pages.flatMap((p, i) => (p === page ? [i] : [])), label: t('import.showing.page', { page }) }) })}
+        />
+      ))}
+      {ahead.length === 0 ? null : <ListItem icon={CircleHelp} title={t('import.ahead', { n: ahead.length })} onOpen={() => onShow({ rows: ahead, label: t('import.showing.ahead') })} />}
       {preview.unknownAccounts.map((a) => (
         <ListItem
           key={`a${a.name}`}

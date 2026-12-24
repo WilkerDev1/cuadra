@@ -121,7 +121,7 @@ Arch:
 sudo pacman -S --needed base-devel webkit2gtk-4.1 openssl librsvg patchelf
 ```
 
-Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra-app`.
+Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra-app`. Con esa variable, o sin composición acelerada por otra causa, las pantallas cambian sin animación, porque ahí WebKitGTK cierra la página al animar el cambio.
 
 ### macOS
 

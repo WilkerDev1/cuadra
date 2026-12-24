@@ -37,6 +37,7 @@ export function verbsOf(tx: Pick<Transaction, 'kind' | 'status'>, related: reado
 export interface Notice {
   code: string;
   ref: EntityRef | null;
+  paperMonth?: string;
   /** Se puede corregir algo (categoría, notas), aunque no el dinero ni la fecha. */
   partly: boolean;
 }
@@ -45,7 +46,7 @@ export interface Notice {
 export function noticesOf(locks: readonly Lock[]): Notice[] {
   return barriersOf(locks)
     .filter((b) => b.code !== 'split_mismatch' && (b.ops.includes('amount') || b.ops.includes('void') || b.ops.includes('restore')))
-    .map((b) => ({ code: b.code, ref: b.ref, partly: b.code !== 'period_closed' && !b.ops.includes('restore') }));
+    .map((b) => ({ code: b.code, ref: b.ref, ...(b.paperMonth === undefined ? {} : { paperMonth: b.paperMonth }), partly: b.code !== 'period_closed' && !b.ops.includes('restore') }));
 }
 
 /** Anularlo cambia algo que ya se dio por contado o por cobrado: se pregunta antes. Lo demás se deshace con un toque. */

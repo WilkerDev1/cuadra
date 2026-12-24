@@ -79,9 +79,8 @@ export async function boot(hooks: BootHooks): Promise<void> {
       // Versión de package.json (define de vite.config). En Vitest no existe y el núcleo usa la suya.
       ...(typeof import.meta.env.VITE_APP_VERSION === 'string' ? { appVersion: import.meta.env.VITE_APP_VERSION } : {}),
       ...(copies === undefined ? {} : { copies }),
-      // Los libros de ejemplo se arman en un worker aparte. La app nativa no lo admite (su política de contenido no deja
-      // workers ni wasm: tauri.conf.json) y allí se anotan como siempre.
-      ...(db.info.kind === 'tauri' ? {} : { demoBuilder: createDemoBuilder() }),
+      // Los libros de ejemplo se arman en un worker aparte y vuelven como imagen de SQLite, que la web y la app nativa adjuntan.
+      demoBuilder: createDemoBuilder(),
     });
     // En Tauri, las descargas van por el diálogo nativo «Guardar como».
     if (db.info.kind === 'tauri') {

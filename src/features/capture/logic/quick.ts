@@ -141,7 +141,8 @@ export function fillTransfer(state: TransferState, d: QuickDraft, minorDigits: n
 /** Quita lo que puso una lectura y no se ha tocado después: así releer un texto corregido no arrastra lo anterior. */
 export function unfill<S extends object>(current: S, before: S, after: S): S {
   const out: S = { ...current };
-  for (const k of Object.keys(before) as Array<keyof S & string>) {
+  // También lo que la lectura añadió y antes no estaba (los impuestos que dijo un papel).
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof S & string>) {
     if (k === 'values') continue;
     if (Object.is(current[k], after[k])) out[k] = before[k];
   }

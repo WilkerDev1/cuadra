@@ -37,7 +37,8 @@ export interface PhotoTools {
   encode(photo: DecodedPhoto, size: { width: number; height: number }, mime: 'image/webp' | 'image/jpeg'): Promise<Blob>;
 }
 
-async function decode(file: Blob): Promise<DecodedPhoto> {
+/** Abre la foto a su tamaño y ya derecha. También la usa el lector de QR (qr.ts), que la quiere sin encoger. */
+export async function decodePhoto(file: Blob): Promise<DecodedPhoto> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     return { width: bitmap.width, height: bitmap.height, source: bitmap, close: () => bitmap.close() };
@@ -73,7 +74,7 @@ async function encode(photo: DecodedPhoto, { width, height }: { width: number; h
   return blob;
 }
 
-const browserTools: PhotoTools = { decode, encode };
+const browserTools: PhotoTools = { decode: decodePhoto, encode };
 
 const bytesOf = async (blob: Blob): Promise<Uint8Array> => new Uint8Array(await blob.arrayBuffer());
 
