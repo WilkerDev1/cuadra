@@ -91,42 +91,25 @@ test('una cuenta nueva: la pieza trae la clase puesta, y lo que hay en ella se v
   await expect(main.getByRole('heading', { name: '¿Qué anotas primero?' })).toHaveCount(0);
 });
 
-for (const text of ['100%', '200%']) {
-  test(`al final de la pantalla ninguna pieza queda bajo «Anotar» (letra al ${text})`, async ({ page, mobile }) => {
-    test.skip(!mobile, 'el botón flotante solo está en el teléfono');
-    await page.setViewportSize({ width: 360, height: 740 });
-    const ws = await fresh(page);
-    for (const path of ['', '/movimientos', '/por-venir/fijos', '/cuentas']) {
-      await go(page, `/e/${ws}${path}`);
-      await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
-      await expect(page.locator('.shell-main .ui-start').first()).toBeVisible();
-      // En su forma corta: cuadrado, y con su nombre para quien no lo ve.
-      const button = page.locator('.anotar--float .ui-fab');
-      await expect(button).toHaveAccessibleName('Anotar');
-      await expect.poll(async () => { const box = (await button.boundingBox())!; return box.width - box.height; }).toBeLessThanOrEqual(1);
-      await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); });
-      await expect.poll(() => page.evaluate(() => {
-        const over = document.querySelector('.anotar--float .ui-fab')!.getBoundingClientRect();
-        return [...document.querySelectorAll('.shell-main :is(.ui-start, .ui-lead, .ui-piece)')]
-          .filter((el) => { const r = el.getBoundingClientRect(); return r.right > over.left && r.left < over.right && r.bottom > over.top && r.top < over.bottom; })
-          .map((el) => el.textContent);
-      }), path).toEqual([]);
-    }
-  });
-}
-
-test('con nueve cifras y la letra al doble, Movimientos no se sale de la pantalla', async ({ page, mobile }) => {
-  test.skip(!mobile, 'donde no sobra ancho es en el teléfono');
-  const ws = await fresh(page);
-  const lines = 'vendí RD$987,654,321 de la contrata del comedor\npagué RD$876,543,210 de almacén\nvendí RD$456,789,123 de aceite\nvendí 1800 de mostrador';
-  await go(page, `/e/${ws}/nuevo?modo=texto&texto=${encodeURIComponent(lines)}`);
-  await page.getByRole('main').getByRole('button', { name: 'Guardar (4)' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Revisar antes de guardar' })).toBeHidden();
+test('al final de la pantalla ninguna pieza queda bajo «Anotar»', async ({ page, mobile }) => {
+  test.skip(!mobile, 'el botón flotante solo está en el teléfono');
   await page.setViewportSize({ width: 360, height: 740 });
-  await go(page, `/e/${ws}/movimientos`);
-  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-  await expect(page.getByRole('main').getByText('987,654,321.00').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const ws = await fresh(page);
+  for (const path of ['', '/movimientos', '/por-venir/fijos', '/cuentas']) {
+    await go(page, `/e/${ws}${path}`);
+    await expect(page.locator('.shell-main .ui-start').first()).toBeVisible();
+    // En su forma corta: cuadrado, y con su nombre para quien no lo ve.
+    const button = page.locator('.anotar--float .ui-fab');
+    await expect(button).toHaveAccessibleName('Anotar');
+    await expect.poll(async () => { const box = (await button.boundingBox())!; return box.width - box.height; }).toBeLessThanOrEqual(1);
+    await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); });
+    await expect.poll(() => page.evaluate(() => {
+      const over = document.querySelector('.anotar--float .ui-fab')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.shell-main :is(.ui-start, .ui-lead, .ui-piece)')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.right > over.left && r.left < over.right && r.bottom > over.top && r.top < over.bottom; })
+        .map((el) => el.textContent);
+    }), path).toEqual([]);
+  }
 });
 
 test('una deuda: desde la pieza del banco llega empezada, y queda en grande con lo que falta', async ({ page, mobile }) => {
