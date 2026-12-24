@@ -8,8 +8,8 @@
 //   Si no hay ByteStore (IndexedDB bloqueado), ':memory:' puro con persistent=false.
 import type { Database, PreparedStatement, SAHPoolUtil, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { DomainError } from '../../core/errors';
-import type { Row, SqlParams, SqlValue } from '../../core/ports';
 import { assertSqliteVersion, DataError, SqlError } from '../errors';
+import { createWasmRunner, type WasmRunner } from './fastStmt';
 import { saveSnapshot, type ByteStore } from './idbStore';
 import {
   SAHPOOL_DIRECTORY,
@@ -61,17 +61,6 @@ export function serializeError(err: unknown): SerializedError {
   return { name: 'Error', message: String(err) };
 }
 
-function toSqlValue(value: unknown): SqlValue {
-  if (typeof value === 'bigint') {
-    if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
-      throw new SqlError(`integer_out_of_range: ${value.toString()}`);
-    }
-    return Number(value);
-  }
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  return value as SqlValue;
-}
-
 /** Una sola sentencia de control de transacción: no cambia datos por sí misma (lo escrito dentro ya contó). */
 const TX_CONTROL =
   /^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?|COMMIT(?:\s+TRANSACTION)?|END(?:\s+TRANSACTION)?|ROLLBACK(?:\s+TRANSACTION)?)\s*;?\s*$/i;
@@ -80,6 +69,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
   const persistDelayMs = options.persistDelayMs ?? 500;
   const memoryKey = options.memoryKey ?? 'db:main';
   let sqlite3: Sqlite3Static | null = null;
+  let runner: WasmRunner | null = null;
   let pool: SAHPoolUtil | null = null;
   let db: Database | null = null;
   let mode: Mode | null = null;
@@ -149,23 +139,6 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     }
   }
 
-  function bindParams(stmt: PreparedStatement, params: SqlParams | undefined): void {
-    if (params === undefined) return;
-    if (Array.isArray(params)) {
-      if (params.length > 0) stmt.bind(params as SqlValue[]);
-      return;
-    }
-    const record = params as Readonly<Record<string, SqlValue>>;
-    for (let i = 1; i <= stmt.parameterCount; i++) {
-      const name = sqlite3!.capi.sqlite3_bind_parameter_name(stmt.pointer!, i);
-      if (!name) throw new SqlError(`Parámetro ${i} sin nombre en una consulta con parámetros con nombre`);
-      const bare = name.slice(1);
-      const value = Object.hasOwn(record, bare) ? record[bare] : record[name];
-      if (value === undefined) throw new SqlError(`Falta el parámetro ${name}`);
-      stmt.bind(i, value);
-    }
-  }
-
   const cached = new Map<string, PreparedStatement>();
 
   function forgetStatements(): void {
@@ -173,11 +146,12 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     cached.clear();
   }
 
-  function withStatement<T>(sql: string, fn: (stmt: PreparedStatement) => T): T {
+  function withStatement<T>(sql: string, fn: (stmt: PreparedStatement, r: WasmRunner) => T): T {
+    const r = runner!;
     if (options.cacheStatements !== true) {
       const stmt = requireDb().prepare(sql);
       try {
-        return fn(stmt);
+        return fn(stmt, r);
       } finally {
         stmt.finalize();
       }
@@ -186,8 +160,8 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     if (stmt === undefined) cached.set(sql, (stmt = requireDb().prepare(sql)));
     let done = false;
     try {
-      const result = fn(stmt);
-      stmt.reset(true);
+      const result = fn(stmt, r);
+      r.reset(stmt);
       done = true;
       return result;
     } finally {
@@ -197,29 +171,6 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         stmt.finalize();
       }
     }
-  }
-
-  /** Los nombres de columna de cada sentencia, leídos una vez: `get({})` los volvía a pedir al wasm en cada fila. */
-  const columnNames = new WeakMap<PreparedStatement, string[]>();
-
-  function readRow(stmt: PreparedStatement): Row {
-    let names = columnNames.get(stmt);
-    if (names === undefined) columnNames.set(stmt, (names = stmt.getColumnNames()));
-    const values = stmt.get([]) as unknown[];
-    const row: Row = {};
-    for (let i = 0; i < names.length; i++) row[names[i]!] = toSqlValue(values[i]);
-    return row;
-  }
-
-  /** ¿Puede cambiar la base? SELECT, BEGIN/COMMIT/SAVEPOINT… son de solo lectura para SQLite. */
-  const mayWrite = (stmt: PreparedStatement): boolean => sqlite3!.capi.sqlite3_stmt_readonly(stmt.pointer!) === 0;
-
-  function runStatement(stmt: PreparedStatement, params: SqlParams | undefined): number {
-    bindParams(stmt, params);
-    while (stmt.step()) {
-      // consume RETURNING si lo hay
-    }
-    return sqlite3!.capi.sqlite3_changes(requireDb().pointer!);
   }
 
   function openImageDb(bytes: Uint8Array | undefined): Database {
@@ -367,6 +318,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
   async function open(body: Extract<WorkerRequestBody, { op: 'open' }>): Promise<OpenResult> {
     if (db) throw new Error('La base ya está abierta en este worker');
     sqlite3 ??= await options.loadSqlite();
+    runner ??= createWasmRunner(sqlite3, requireDb);
     const version = sqlite3.version.libVersion;
     assertSqliteVersion(version, options.minSqliteVersion);
 
@@ -418,6 +370,10 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
       db.close();
       db = null;
     }
+    if (runner) {
+      runner.dispose();
+      runner = null;
+    }
   }
 
   async function execute(body: WorkerRequestBody): Promise<{ result: unknown; transfer?: Transferable[] }> {
@@ -426,26 +382,18 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         return { result: await open(body) };
       case 'all':
         return {
-          result: withStatement(body.sql, (stmt) => {
-            bindParams(stmt, body.params);
-            const rows: Row[] = [];
-            while (stmt.step()) rows.push(readRow(stmt));
-            return rows;
-          }),
+          result: withStatement(body.sql, (stmt, r) => r.all(stmt, body.params)),
         };
       case 'get':
         return {
-          result: withStatement(body.sql, (stmt) => {
-            bindParams(stmt, body.params);
-            return stmt.step() ? readRow(stmt) : undefined;
-          }),
+          result: withStatement(body.sql, (stmt, r) => r.get(stmt, body.params)),
         };
       case 'run':
         return {
           result: {
-            changes: withStatement(body.sql, (stmt) => {
-              if (mayWrite(stmt)) writeCounter++;
-              return runStatement(stmt, body.params);
+            changes: withStatement(body.sql, (stmt, r) => {
+              if (r.mayWrite(stmt)) writeCounter++;
+              return r.run(stmt, body.params);
             }),
           },
         };
@@ -454,14 +402,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         const current = requireDb();
         current.exec('SAVEPOINT cuadra_run_many');
         try {
-          const changes = withStatement(body.sql, (stmt) => {
-            let total = 0;
-            for (const params of body.rows) {
-              stmt.reset(true);
-              total += runStatement(stmt, params);
-            }
-            return total;
-          });
+          const changes = withStatement(body.sql, (stmt, r) => r.runManyRows(stmt, body.rows));
           current.exec('RELEASE cuadra_run_many');
           return { result: { changes } };
         } catch (err) {
@@ -473,19 +414,20 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
       case 'runSeries': {
         writeCounter++;
         const current = requireDb();
+        const r = runner!;
         const prepared = new Map<string, PreparedStatement>();
         current.exec('SAVEPOINT cuadra_run_series');
         try {
           const changes: number[] = [];
           for (const step of body.steps) {
             if (options.cacheStatements === true) {
-              changes.push(withStatement(step.sql, (s) => runStatement(s, step.params)));
+              changes.push(withStatement(step.sql, (s, run) => run.run(s, step.params)));
               continue;
             }
             let stmt = prepared.get(step.sql);
             if (stmt === undefined) prepared.set(step.sql, (stmt = current.prepare(step.sql)));
-            else stmt.reset(true);
-            changes.push(runStatement(stmt, step.params));
+            else r.reset(stmt);
+            changes.push(r.run(stmt, step.params));
           }
           current.exec('RELEASE cuadra_run_series');
           return { result: { changes } };
