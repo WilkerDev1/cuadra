@@ -54,7 +54,7 @@ export async function paperItems(tx: Pick<SqlExecutor, 'all'>, batchIds: readonl
   if (batchIds.length === 0) return out;
   const rows = await tx.all<ItemRow>(
     `SELECT b.id AS batch_id, t.kind, t.direction, t.account_id, o.account_id AS other,
-       EXISTS (SELECT 1 FROM json_each(b.meta, '$.control.aside') a WHERE a.value = t.id) AS aside, SUM(t.amount_minor) AS amount
+       EXISTS (SELECT 1 FROM json_each(b.meta, '$.control.aside') apart WHERE apart.value = t.id) AS aside, SUM(t.amount_minor) AS amount
      FROM json_each(?) j
      JOIN batches b ON b.id = j.value
      JOIN transactions t ON t.id IN (${batchRowsSql('b.id')}) AND t.status = 'active' AND NOT (t.kind = 'transfer' AND t.direction = 'in')

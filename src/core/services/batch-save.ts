@@ -373,8 +373,9 @@ async function pruneDraft(ctx: UowCtx, input: BatchInput, batchId: Id, saved: re
   await writeWsSetting(ctx, input.workspaceId, 'capture.draft', next);
 }
 
-export async function saveBatch(deps: CoreDeps, input: BatchInput): Promise<Mutation<BatchSaveResult>> {
-  return mutate(deps, input.workspaceId, 'batches.save', async (ctx): Promise<BatchSaveResult> => {
+export async function saveBatch(deps: CoreDeps, input: BatchInput, as: 'capture' | 'save' = 'save'): Promise<Mutation<BatchSaveResult>> {
+  // Cada camino sale con su motivo: quien mira el evento distingue la captura de siempre.
+  return mutate(deps, input.workspaceId, as === 'capture' ? 'batches.capture' : 'batches.save', async (ctx): Promise<BatchSaveResult> => {
     const reading = await readRows(ctx.tx, deps, input);
     const { batch, appending, accountId, mode, rule, control, checks, ready } = reading;
     const rows = unsaved(checks);

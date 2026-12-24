@@ -240,7 +240,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
     preview: (input) => previewBatch(deps, input),
 
     async capture(input) {
-      const { value } = await saveBatch(deps, asBatch(input));
+      const { value } = await saveBatch(deps, asBatch(input), 'capture');
       if (value.status === 'saved') {
         const { status, batchId, savedRowIndexes, rowErrors, warnings } = value;
         return { status, batchId, savedRowIndexes, rowErrors, warnings };

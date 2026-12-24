@@ -88,7 +88,7 @@ type TxRow = { id: Id; kind: TxKind; account_id: Id; other: Id | null; amount_mi
 /** Los movimientos de un lote que se repiten: los vivos, una transferencia una vez y sin lo que no es del papel. */
 const repeatable = (batch: string, alias: string): string =>
   `${alias}.id IN (${batchRowsSql(batch)}) AND ${alias}.status = 'active' AND ${alias}.kind <> 'opening' AND NOT (${alias}.kind = 'transfer' AND ${alias}.direction = 'in')
-   AND NOT EXISTS (SELECT 1 FROM batches bb, json_each(bb.meta, '$.control.aside') a WHERE bb.id = ${batch} AND a.value = ${alias}.id)`;
+   AND NOT EXISTS (SELECT 1 FROM batches bb, json_each(bb.meta, '$.control.aside') apart WHERE bb.id = ${batch} AND apart.value = ${alias}.id)`;
 
 function valuesOf(ws: WorkspaceContext, kind: TxKind, records: readonly FieldValueRecord[], issues: RepeatIssue[]): FieldValues {
   const side = kind === 'income' ? 'in' : 'out';
@@ -201,7 +201,7 @@ export async function recurringBatches(deps: CoreDeps, workspaceId: Id, opts: { 
     const batches = await tx.all<{ id: Id; label: string; n: number; last: IsoDate }>(
       `SELECT b.id, b.label, COUNT(*) AS n, MAX(t.date) AS last
        FROM batches b JOIN transactions t ON t.batch_id = b.id AND t.status = 'active' AND t.kind <> 'opening' AND NOT (t.kind = 'transfer' AND t.direction = 'in')
-         AND NOT EXISTS (SELECT 1 FROM json_each(b.meta, '$.control.aside') a WHERE a.value = t.id)
+         AND NOT EXISTS (SELECT 1 FROM json_each(b.meta, '$.control.aside') apart WHERE apart.value = t.id)
        WHERE b.workspace_id = ? AND b.source = 'capture'
        GROUP BY b.id ORDER BY b.created_at DESC, b.id DESC`,
       [workspaceId],
