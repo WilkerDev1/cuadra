@@ -9,7 +9,7 @@ import { useUiStore } from '../../../app/state/uiStore';
 import type { DateRange, SavedView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Dialog, EmptyState, Menu, PageHeader, Skeleton } from '../../../ui';
+import { Banner, Button, Dialog, Menu, PageHeader } from '../../../ui';
 import { configToRecipe, defaultConfig, recipeToConfig, type ReportRecipe } from '../model';
 import { ReportShelf, ReportThumb } from '../ReportThumb';
 import '../reports.css';
@@ -60,41 +60,40 @@ export function Component() {
         ))}
       </ReportShelf>
 
-      <section className="rep-saved" aria-labelledby="rep-saved-title">
-        <h2 id="rep-saved-title" className="t-title">
-          {t('list.saved')}
-        </h2>
-        {views.isError ? (
-          <Banner
-            tone="warn"
-            action={
-              <Button variant="secondary" onClick={() => void views.refetch()}>
-                {t('list.retry')}
-              </Button>
-            }
-          >
-            {t('list.error')}
-          </Banner>
-        ) : views.data === undefined ? (
-          <Skeleton rows={3} />
-        ) : views.data.length === 0 ? (
-          <EmptyState message={t('list.savedEmpty')} />
-        ) : (
-          <ReportShelf label={t('list.saved')}>
-            {views.data.map((v) => {
-              const cfg = recipeToConfig(v.recipe);
-              return (
-                <Tile
-                  key={v.id} to={`${base}/${v.id}`} name={v.name} recipe={v.recipe}
-                  meta={t('list.meta', { form: t(`form.${cfg.form}`), period: periodText(cfg.period, tAll) })}
-                >
-                  <Menu label={t('list.actions', { name: v.name })} items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(v) }]} />
-                </Tile>
-              );
-            })}
-          </ReportShelf>
-        )}
-      </section>
+      {/* Sin ninguno guardado la sección no sale: se guarda desde un informe abierto. */}
+      {!views.isError && (views.data === undefined || views.data.length === 0) ? null : (
+        <section className="rep-saved" aria-labelledby="rep-saved-title">
+          <h2 id="rep-saved-title" className="t-title">
+            {t('list.saved')}
+          </h2>
+          {views.isError ? (
+            <Banner
+              tone="warn"
+              action={
+                <Button variant="secondary" onClick={() => void views.refetch()}>
+                  {t('list.retry')}
+                </Button>
+              }
+            >
+              {t('list.error')}
+            </Banner>
+          ) : (
+            <ReportShelf label={t('list.saved')}>
+              {views.data!.map((v) => {
+                const cfg = recipeToConfig(v.recipe);
+                return (
+                  <Tile
+                    key={v.id} to={`${base}/${v.id}`} name={v.name} recipe={v.recipe}
+                    meta={t('list.meta', { form: t(`form.${cfg.form}`), period: periodText(cfg.period, tAll) })}
+                  >
+                    <Menu label={t('list.actions', { name: v.name })} items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(v) }]} />
+                  </Tile>
+                );
+              })}
+            </ReportShelf>
+          )}
+        </section>
+      )}
 
       <Dialog
         open={removing !== null}

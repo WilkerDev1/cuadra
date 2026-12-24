@@ -229,3 +229,21 @@ test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gr�
   await expect(main.getByRole('link', { name: /Gasolina/ })).toContainText('350.00');
   await expect(main.getByRole('button', { name: 'Filtros' })).toHaveCount(0);
 });
+
+test('un informe de fechas sin movimientos es la hoja en blanco y lleva a las que sí tienen', async ({ page, colmado }) => {
+  const main = page.getByRole('main');
+  await go(page, `/e/${colmado}/informes/resumido?desde=2001-01-01&hasta=2001-01-31`);
+  // Con saldos que ya venían, el periodo sí tiene algo que contar; antes de abrirse las cuentas, no.
+  await expect(main.getByText('Sin movimientos')).toBeVisible();
+  await main.getByRole('button', { name: 'Ver todas las fechas' }).click();
+  await expect(main.getByText('Sin movimientos')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
+});
+
+test('sin ningún movimiento, el informe es la hoja en blanco y no ofrece otras fechas', async ({ page }) => {
+  const main = page.getByRole('main');
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/informes/resumido`);
+  await expect(main.getByText('Sin movimientos')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Ver todas las fechas' })).toHaveCount(0);
+});
