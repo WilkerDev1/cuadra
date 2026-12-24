@@ -1,6 +1,6 @@
 // `cuadra.fiscal` (ARCHITECTURE.md 3.16): el perfil, el mes, los archivos y las hojas, lo presentado, los e-CF y la
 // numeración propia. Une las reglas de fiscal/do con el libro; aquí no se calcula ningún impuesto.
-import { isIsoDate } from '../dates';
+import { isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { consumerSummary, type ConsumerSummary } from '../fiscal/do/exports/f607';
 import type { FilingFile, FilingForm, FilingProblem } from '../fiscal/do/exports/common';
@@ -11,6 +11,7 @@ import type { VoidedRow } from '../fiscal/do/exports/f608';
 import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
 import { purchasesFor } from '../fiscal/do/exports/f606';
 import type { SqlExecutor } from '../ports';
+import { closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import { receiptMissingSql } from '../sql/filter';
 import { COLUMNS, insertSql, recordValues, selectColumns, toCurrency, type FilingRecord } from '../sql/rows';
@@ -258,6 +259,10 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       return write(workspaceId, 'fiscal.setCardWithheld', async (ctx) => {
         const all = await readWsSetting(ctx.tx, workspaceId, 'taxes.cardWithheld');
         const before = all[month] ?? null;
+        // Mueve el IT-1 de ese mes y el saldo a favor de los que siguen.
+        const closed = await closedThrough(ctx.tx, workspaceId);
+        const { to } = monthRange(month);
+        if (before !== amountMinor && closed !== null && to <= closed) throw new DomainError('period_closed', { date: to, throughDate: closed });
         const next = { ...all };
         if (amountMinor === null) delete next[month];
         else next[month] = amountMinor;

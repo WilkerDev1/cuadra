@@ -237,6 +237,30 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await expect(card(page)).toContainText('Anulada');
 });
 
+test('con los montos escondidos, el papel que se ve en la pantalla tampoco los enseña', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/modulos`);
+  await page.getByRole('switch', { name: /^Facturas/ }).check();
+  await go(page, `/e/${colmado}/facturas/nueva?tipo=cotizacion`);
+  const task = page.getByRole('dialog');
+  await pick(task, 'Doña Carmen');
+  await describe(task).fill('Picadera para veinte');
+  await task.getByRole('textbox', { name: 'Precio' }).first().fill('4500');
+  await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
+  await expect(card(page).getByText('Cotización n.º 1', { exact: true }).first()).toBeVisible();
+  const at = page.url().split('#')[1]!;
+  const papers = page.locator('.paper');
+  await expect(papers.filter({ hasText: '4,500.00' })).not.toHaveCount(0);
+
+  await go(page, '/seguridad');
+  await page.getByRole('switch', { name: 'Esconder los montos' }).click();
+  // La cotización, su papel en grande, y la lista, que con una sola enseña el suyo.
+  for (const path of [at, `${at}/papel`, `/e/${colmado}/facturas`]) {
+    await go(page, path);
+    await expect(papers.filter({ hasText: 'Picadera para veinte' }).filter({ hasText: '••••' })).not.toHaveCount(0);
+    await expect(papers.filter({ hasText: '500.00' })).toHaveCount(0);
+  }
+});
+
 test('en ancho, el concepto con impuesto va en un solo renglón', async ({ page, colmado: _, mobile }) => {
   test.skip(mobile);
   // El que lleva ITBIS en el ejemplo es el estudio.

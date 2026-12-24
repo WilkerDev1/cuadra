@@ -12,7 +12,6 @@ import { checkTaxId, guessTaxId, normalizeTaxId, type TaxIdValue } from '../fisc
 import { Money } from '../money';
 import { HABIT_MONTHS, habitsOf, outlookOf, type ContactHabits, type HabitEvent, type NextInstallment, type OpenCharge, type PaidCharge, type PeopleOutlook } from '../people';
 import type { SqlExecutor } from '../ports';
-import { nextOccurrence } from '../schedule-rule';
 import { insertSql, recordValues, toCurrency, type ContactRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
 import type { Contact, ContactKind, Currency, DebtSide, Id, IsoDate, Minor, Mutation, Schedule, TransactionRow, TxFilter } from '../types';
@@ -25,7 +24,7 @@ import { insertFieldTx, insertOptionsTx, labelKey } from './fields';
 import { listInvoices, loadIssuer, type InvoicePage, type Issuer } from './invoices';
 import { splitOptionLinks } from './option-links';
 import type { QueriesService } from './queries';
-import { loadSchedules, localDay } from './schedule-store';
+import { loadOccurrences, loadSchedules, localDay, nextOpen, rowsOf } from './schedule-store';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -102,7 +101,8 @@ export interface ContactDetail extends ContactSummary {
   chargeTo: Record<DebtSide, Id | null>;
   invoices: InvoicePage;
   /** Fijos en marcha con él o que pagan sus deudas. */
-  schedules: Schedule[];
+  /** Sus fijos, con la próxima fecha que falta por resolver. */
+  schedules: Array<Schedule & { nextDate: IsoDate | null }>;
   /** Los últimos, y el filtro para verlos todos en Movimientos. */
   movements: { filter: TxFilter; latest: TransactionRow[] };
 }
@@ -397,7 +397,9 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
           (s) => (s.debtId !== null && debts.some((d) => d.id === s.debtId)) || Object.values(s.values).some((v) => v.type === 'list' && ids.has(v.optionId)),
         );
         const filter: TxFilter = { fields: [{ fieldId: same[0]!.field_id, op: 'any_of', optionIds: [...ids] }] };
-        return { ...summary, debts, chargeTo, invoices: await listInvoices(tx, workspaceId, { contactId: contact.id }, today()), schedules, filter };
+        const seen = schedules.length === 0 ? new Map() : await loadOccurrences(tx, { workspaceId });
+        const fixed = schedules.map((s) => ({ ...s, nextDate: nextOpen(s, rowsOf(seen, s.id), today())?.date ?? null }));
+        return { ...summary, debts, chargeTo, invoices: await listInvoices(tx, workspaceId, { contactId: contact.id }, today()), schedules: fixed, filter };
       });
       const { filter, ...detail } = found;
       const latest = await queries.listTransactions(detail.workspaceId, { filter, limit: 5 });
@@ -433,8 +435,10 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         const charges = ledgers.flatMap((l) => l.charges.map((c): OpenCharge => ({ side: l.side, contactId: l.contactId, debtId: l.debtId, name: l.name, dueDate: c.dueDate, amountMinor: l.settlement.pending.get(c.id) ?? 0 })));
         // Las cuotas solo hacen falta si algo de lo que falta no tiene fecha.
         const dateless = charges.some((c) => c.dueDate === null && c.amountMinor > 0);
-        const installments = (dateless ? await loadSchedules(tx, workspaceId, { includeEnded: false }) : []).flatMap((s): NextInstallment[] => {
-          const next = s.debtId === null || s.pausedAt !== null ? null : nextOccurrence(s.rule, day);
+        const plans = dateless ? (await loadSchedules(tx, workspaceId, { includeEnded: false })).filter((s) => s.debtId !== null) : [];
+        const resolved = plans.length === 0 ? new Map() : await loadOccurrences(tx, { workspaceId });
+        const installments = plans.flatMap((s): NextInstallment[] => {
+          const next = nextOpen(s, rowsOf(resolved, s.id), day);
           return next === null ? [] : [{ debtId: s.debtId!, scheduleId: s.id, date: next.date, amountMinor: s.amountMinor }];
         });
         const names = new Map((await tx.all<{ id: Id; label: string }>("SELECT o.id, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? AND f.role = 'contact'", [workspaceId])).map((o) => [o.id, o.label]));

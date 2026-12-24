@@ -352,6 +352,13 @@ export type EntityRef =
   /** El id de una señal es su clave. */
   | { type: 'signal'; id: string };
 
+/** Quien actúa en nombre de la persona y por dónde entró: el asistente de la app, un programa conectado, la terminal o el teléfono. */
+export interface Actor {
+  via: 'assistant' | 'mcp' | 'cli' | 'android';
+  /** El programa, tal como se presenta: «Claude». */
+  client: string;
+  model: string | null;
+}
 export interface AuditEntry {
   id: Id;
   workspaceId: Id | null;
@@ -364,6 +371,11 @@ export interface AuditEntry {
   message: string;
   params: Record<string, unknown> | null;
   changes: Array<{ entityId: Id | null; path: string; old: unknown; new: unknown }>;
+  /** Quién la hizo, si no fue la persona con sus manos. */
+  author?: Actor;
+  /** Lo que se aceptó junto (compose.ts) comparte grupo, y lo que lo deshace dice cuál. */
+  group?: Id;
+  undoes?: Id;
   /** Solo en el historial general: otra acción ya la deshizo, entera o en parte. */
   reverted?: 'all' | 'part';
 }

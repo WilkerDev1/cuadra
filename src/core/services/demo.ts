@@ -14,20 +14,29 @@
 // Todo corre con un reloj guionizado: cada acción queda fechada el día en que ocurre en el plan. Los
 // eventos de cambio se acumulan y salen UNO por espacio al terminar (la UI no recalcula a cada bloque);
 // el progreso se informa con onProgress. Si algo falla, el espacio se borra entero (workspaces.purge).
+//
+// Anotar así miles de movimientos tarda, sobre todo en un teléfono. Con un `demoBuilder` (un worker), cada libro se
+// arma con los mismos servicios en una base aparte y entra entero en una sola transacción, con sus ids, su cadena y
+// sus sellos (como al abrir la copia de un cliente). En cuanto entra el primero se puede usar; los que faltan quedan
+// anotados en `sys.demo.pending`, que se actualiza en la misma transacción: cerrar a medias no deja nada a medio
+// llenar, y al volver a abrir llegan (resume).
 import { addDays, FixedClock } from '../dates';
 import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type DemoProfileId, type DemoValue } from '../demo/plan';
 import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
-import type { ChangeListener, EventBus, TableName } from '../events';
+import { TABLE_NAMES, type ChangeListener, type EventBus, type TableName } from '../events';
 import { Money } from '../money';
-import type { Clock } from '../ports';
+import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Warning, Workspace } from '../types';
-import type { CoreDeps } from '../uow';
+import { COLUMNS } from '../sql/rows';
+import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
+import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter } from './audit';
-import { createBatchesService } from './batches';
+import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, LOCAL_ONLY_SQL, readTables, type BackupFile, type BackupTable } from './backup';
+import { createBatchesService, type CaptureInput } from './batches';
 import { createDebtsService } from './debts';
+import { saveInBulk } from './demo-bulk';
 import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
 import { fieldValue, lookup, taxOn, toValues, type Keys } from './demo-keys';
 import { createFieldsService } from './fields';
@@ -39,7 +48,7 @@ import { createSubscriptionsService } from './subscriptions';
 import { createCardsService } from './cards';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
-import { createTransactionsService, type CreateManyDraft } from './transactions';
+import { createTransactionsService, type CreateManyDraft, type CreateManyInput } from './transactions';
 import { createViewsService } from './views';
 import { createWorkspacesService } from './workspaces';
 
@@ -66,16 +75,47 @@ export interface DemoProgress {
   /** Unidades hechas y totales de ESTE perfil (movimientos + pasos de historia + vistas + fijos y deudas). */
   done: number;
   total: number;
-  /** 0–1 de toda la carga (en seedAll, los cuatro perfiles; en seed, el perfil). Nunca baja. */
+  /**
+   * 0–1 de lo que falta para poder entrar. Nunca baja. Sin constructor es toda la carga (en seedAll, los cuatro
+   * perfiles; en seed, el perfil); con él, el primer libro, que es lo único que se espera.
+   */
   fraction: number;
 }
 
 export interface DemoSeedOptions {
   seed?: number;
   months?: number;
+  /** El «hoy» del plan; por defecto, el del reloj. */
+  anchor?: IsoDate;
   /** Se llama tras cada guardado (bloque, lote, paso): sirve para una barra de progreso. */
   onProgress?: (p: DemoProgress) => void;
+  /** Cada libro, en cuanto está entero y se puede abrir; el primero, antes que ninguno. */
+  onBook?: (made: Mutation<DemoSeedResult>) => void;
 }
+
+/** Un libro de ejemplo ya armado en otra base: sus filas (o su imagen SQLite entera), listas para entrar de una vez. */
+export interface DemoBook {
+  result: Mutation<DemoSeedResult>;
+  tables: BackupFile['tables'];
+  /** Imagen SQLite lista para adjuntar con `withAttachedImage` (WASM): evita leer y volver a enlazar filas por JS. */
+  image?: Uint8Array;
+  /** Tablas de `BACKUP_TABLES` que contienen al menos una fila en `image` (permite omitir las vacías al copiar). */
+  nonEmptyTables?: readonly BackupTable[];
+  /** La marca de «último respaldo comprobado» que deja la carga; solo se pone si el libro de destino no tiene una. */
+  backupVerified: { value: string; updatedAt: Timestamp } | null;
+}
+
+export interface DemoBuildRequest {
+  profile: DemoProfileId;
+  /** El «hoy» del plan: el mismo para todos los libros de una carga, aunque alguno llegue otro día. */
+  anchor: IsoDate;
+  now: Timestamp;
+  seed?: number;
+  months?: number;
+}
+
+/** Arma un libro aparte: una base en blanco donde llama a `demo.build`. */
+export type DemoBuilder = (request: DemoBuildRequest, onProgress: (p: DemoProgress) => void) => Promise<DemoBook>;
 
 export interface DemoService {
   profiles(): DemoProfile[];
@@ -83,9 +123,56 @@ export interface DemoService {
   plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): Promise<DemoPlan>;
   /** Crea un espacio nuevo is_demo=1 con ~14 meses que terminan en clock.today(). */
   seed(profile: DemoProfileId, opts?: DemoSeedOptions): Promise<Mutation<DemoSeedResult>>;
-  /** Los cuatro perfiles, en orden (colmado, despacho, personal, iglesia). Si uno falla no queda ninguno. */
+  /**
+   * Los cuatro perfiles, en orden (colmado, despacho, personal, iglesia). Anotados aquí, si uno falla no queda
+   * ninguno. Con constructor, los que ya entraron se quedan (puede que alguien los esté usando) y los demás no llegan.
+   */
   seedAll(opts?: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>>;
+  /** Para el constructor: lo anota en esta base, que debe estar en blanco, y devuelve sus filas (o la imagen SQLite). */
+  build(profile: DemoProfileId, opts?: DemoSeedOptions & { image?: boolean }): Promise<DemoBook>;
+  /** Los que todavía están por llegar, en el orden en que llegan. */
+  pending(): Promise<DemoProfile[]>;
+  /** Al abrir: trae lo que se quedó a medias; sin constructor, lo olvida. No falla. */
+  resume(): Promise<void>;
 }
+
+/** Lo anotado en `sys.demo.pending`. */
+interface Pending {
+  profiles: DemoProfileId[];
+  anchor: IsoDate;
+  seed?: number;
+  months?: number;
+}
+
+async function readPending(db: SqlExecutor): Promise<Pending | null> {
+  const row = await db.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = ?", [DEMO_PENDING_KEY]);
+  if (row === undefined) return null;
+  const pending = JSON.parse(row.value) as Pending;
+  return { ...pending, profiles: pending.profiles.filter(isDemoProfileId) };
+}
+
+async function writePending(db: SqlExecutor, pending: Pending, now: Timestamp): Promise<void> {
+  if (pending.profiles.length === 0) {
+    await db.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [DEMO_PENDING_KEY]);
+    return;
+  }
+  await db.run(
+    `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
+     ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [DEMO_PENDING_KEY, JSON.stringify(pending), now],
+  );
+}
+
+const requestOf = (profile: DemoProfileId, p: Pending, now: Timestamp): DemoBuildRequest => ({
+  profile,
+  anchor: p.anchor,
+  now,
+  ...(p.seed === undefined ? {} : { seed: p.seed }),
+  ...(p.months === undefined ? {} : { months: p.months }),
+});
+
+/** Lo que este libro cambia en lo anotado: deja la cola (el primero de una carga) o se saca de ella (los demás). */
+type Turn = { queue: Pending } | { claim: DemoProfileId } | null;
 
 /** Bloques de movimientos sueltos: uno por semana, como mucho este número de borradores. */
 export const DEMO_BLOCK_MAX = 400;
@@ -207,6 +294,13 @@ export function buildStatementSheet(
   return { rows, headers, fieldColumns: cols.map((field, i) => ({ field, column: base + 2 + i })), notesColumn: hasNotes ? 2 : null };
 }
 
+/** Se está armando en la base desechable (build): con qué índices de `transactions` se vuelve tras cargar en bloque. */
+interface Scratch {
+  txIndexes: readonly string[];
+}
+const SCRATCH_TX_INDEXES = ['tx_ws_date', 'tx_ws_status', 'tx_ws_book'];
+const SCRATCH_OTHER_INDEXES = ['tfv_field_option', 'tfv_option', 'audit_ws_at', 'audit_entity', 'audit_account', 'audit_action', 'audit_changes_entity'];
+
 export function createDemoService(deps: CoreDeps): DemoService {
   const workspaces = createWorkspacesService(deps);
 
@@ -224,6 +318,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
   async function seedPlan(
     p: DemoPlan,
     report: (phase: DemoPhase, done: number, total: number) => void,
+    scratch: Scratch | null,
   ): Promise<Mutation<DemoSeedResult>> {
     const info = DEMO_PROFILES.find((x) => x.id === p.profile) as DemoProfile;
     const clock = new ScriptClock(deps.clock.now());
@@ -232,13 +327,13 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const templates = createTemplatesService(scripted);
     const accounts = createAccountsService(scripted);
     const fields = createFieldsService(scripted);
-    const transactions = createTransactionsService(scripted);
     const batches = createBatchesService(scripted);
+    const transactions = createTransactionsService(scripted);
+    const schedules = createSchedulesService(scripted);
     const importCsv = createImportCsvService(scripted);
     const views = createViewsService(scripted);
     const settings = createSettingsService(scripted);
     const debts = createDebtsService(scripted);
-    const schedules = createSchedulesService(scripted);
     const subscriptions = createSubscriptionsService(scripted);
     const sans = createSansService(scripted);
     const cards = createCardsService(scripted);
@@ -317,10 +412,66 @@ export function createDemoService(deps: CoreDeps): DemoService {
       let block: Array<Extract<DemoItem, { t: 'tx' | 'transfer' }>> = [];
       let blockWeek = '';
       let minute = 0;
+      // Las capturas y bloques seguidos comparten una sola transacción: validan y construyen con las mismas funciones
+      // de batches.ts y transactions.ts, calculan los sellos y la cadena reales con seal.ts, y entran en bloque.
+      type QueuedBatch =
+        | { kind: 'capture'; date: IsoDate; minutes: number; input: CaptureInput; ref?: string; rows: number }
+        | { kind: 'block'; date: IsoDate; minutes: number; input: CreateManyInput; refIndexes: Array<{ index: number; ref: string }>; rows: number };
+      let queued: QueuedBatch[] = [];
+
+      const flushRun = async () => {
+        if (queued.length === 0) return;
+        const run = queued;
+        queued = [];
+        const count = (item: QueuedBatch) => {
+          transactionCount += item.rows;
+          batchCount += 1;
+          done += item.rows;
+          if (batchCount % 16 === 0) report('movements', done, total);
+        };
+        const keep = (item: QueuedBatch, batchId: Id, ids: readonly Id[]) => {
+          if (item.kind === 'capture') {
+            if (item.ref !== undefined) refs.set(item.ref, batchId);
+          } else {
+            for (const { index, ref } of item.refIndexes) refs.set(ref, ids[index] as Id);
+          }
+        };
+        if (scratch !== null) {
+          const saved = await saveInBulk(
+            scripted,
+            workspaceId,
+            run.map((item) => {
+              const at = () => void clock.at(item.date, item.minutes);
+              return item.kind === 'capture' ? { at, kind: item.kind, input: item.input } : { at, kind: item.kind, input: item.input };
+            }),
+            (...tables) => bus.emit({ tables }),
+          );
+          run.forEach((item, i) => {
+            keep(item, saved[i]!.batchId, saved[i]!.ids);
+            count(item);
+          });
+          bus.emit({ tables: ['batches', 'accounts', 'transactions', 'transaction_field_values', 'transaction_taxes', 'audit_log'] });
+        } else {
+          for (const item of run) {
+            clock.at(item.date, item.minutes);
+            if (item.kind === 'capture') {
+              const r = await batches.capture(item.input);
+              if (r.status !== 'saved' || r.rowErrors.length > 0) throw new Error(`demo: la captura «${item.input.label ?? ''}» no se guardó (${r.status})`);
+              keep(item, r.batchId, []);
+            } else {
+              const r = await transactions.createMany(item.input);
+              keep(item, r.value.batchId, r.value.ids);
+            }
+            count(item);
+          }
+        }
+        report('movements', done, total);
+      };
+
       // Lo de un conteo de caja se anota antes de contar, aunque su semana no haya acabado.
       const counts = [...p.counts].sort((a, b) => (a.date < b.date ? -1 : 1));
       let recordBy: IsoDate = p.anchor;
-      const flush = async () => {
+      const flush = () => {
         if (block.length === 0) return;
         const first = block[0]!.date;
         const last = block[block.length - 1]!.date;
@@ -328,28 +479,34 @@ export function createDemoService(deps: CoreDeps): DemoService {
         // 20:00 y pico del día en que se anota el bloque (el domingo de su semana, o hoy): la historia del plan
         // empieza después (recordedOn).
         const sunday = recordedOn(block[block.length - 1]!, p.anchor);
-        clock.at(sunday < recordBy ? sunday : recordBy, 8 * 60 + (minute++ % 50));
-        const r = await transactions.createMany({
-          workspaceId,
-          batch: { source: 'demo', accountId: null, label: first === last ? `Anotado el ${ddmm(first)}` : `Anotado del ${ddmm(first)} al ${ddmm(last)}` },
-          drafts: block.map((it) => draftOf(keys, it, taxes)),
-          audit: { action: 'demo_seed', message: 'audit.demo.seed', params: { profile: p.profile, name: info.name, transactions: rows } },
+        const date = sunday < recordBy ? sunday : recordBy;
+        const minutes = 8 * 60 + (minute++ % 50);
+        const refIndexes: Array<{ index: number; ref: string }> = [];
+        block.forEach((it, index) => {
+          if (it.ref !== undefined) refIndexes.push({ index, ref: it.ref });
         });
-        block.forEach((it, i) => {
-          if (it.ref !== undefined) refs.set(it.ref, r.value.ids[i] as Id);
+        queued.push({
+          kind: 'block',
+          date,
+          minutes,
+          rows,
+          refIndexes,
+          input: {
+            workspaceId,
+            batch: { source: 'demo', accountId: null, label: first === last ? `Anotado el ${ddmm(first)}` : `Anotado del ${ddmm(first)} al ${ddmm(last)}` },
+            drafts: block.map((it) => draftOf(keys, it, taxes)),
+            audit: { action: 'demo_seed', message: 'audit.demo.seed', params: { profile: p.profile, name: info.name, transactions: rows } },
+          },
         });
-        transactionCount += rows;
-        batchCount += 1;
-        done += rows;
         block = [];
-        report('movements', done, total);
       };
 
       const countUpTo = async (before: IsoDate | null) => {
         while (counts.length > 0 && (before === null || counts[0]!.date < before)) {
           const c = counts.shift()!;
           recordBy = c.date;
-          await flush();
+          flush();
+          await flushRun();
           recordBy = p.anchor;
           const made = await seedCount({ ...extras, step: () => undefined }, c);
           transactionCount += made;
@@ -362,59 +519,68 @@ export function createDemoService(deps: CoreDeps): DemoService {
         await countUpTo(it.date);
         if (it.t === 'tx' || it.t === 'transfer') {
           const week = weekOf(it.date);
-          if (block.length > 0 && (week !== blockWeek || block.length >= DEMO_BLOCK_MAX)) await flush();
+          if (block.length > 0 && (week !== blockWeek || block.length >= DEMO_BLOCK_MAX)) flush();
           blockWeek = week;
           block.push(it);
           continue;
         }
         const accountId = lookup(keys.accounts, it.account, 'account');
         if (it.t === 'capture') {
-          clock.at(it.date, 9 * 60 + (minute++ % 50)); // al cerrar la caja
-          const r = await batches.capture({
-            workspaceId,
-            accountId,
-            kind: it.kind,
+          queued.push({
+            kind: 'capture',
             date: it.date,
-            label: it.label,
-            controlTotalMinor: it.controlTotalMinor,
-            acceptControlMismatch: it.mismatchNote !== undefined,
-            rows: it.rows.map((row) => withNotes({ amount: row.amountMinor, description: row.description, values: toValues(keys, row.values) }, row.notes)),
+            minutes: 9 * 60 + (minute++ % 50), // al cerrar la caja
+            rows: it.rows.length,
+            ...(it.ref === undefined ? {} : { ref: it.ref }),
+            input: {
+              workspaceId,
+              accountId,
+              kind: it.kind,
+              date: it.date,
+              label: it.label,
+              controlTotalMinor: it.controlTotalMinor,
+              acceptControlMismatch: it.mismatchNote !== undefined,
+              rows: it.rows.map((row) => withNotes({ amount: row.amountMinor, description: row.description, values: toValues(keys, row.values) }, row.notes)),
+            },
           });
-          if (r.status !== 'saved' || r.rowErrors.length > 0) throw new Error(`demo: la captura «${it.label}» no se guardó (${r.status})`);
-          if (it.ref !== undefined) refs.set(it.ref, r.batchId);
-        } else {
-          clock.at(it.date, 4 * 60 + (minute++ % 50));
-          // La hoja se arma con las etiquetas de ESE momento (una opción renombrada después sale con el nombre viejo).
-          const sheet = buildStatementSheet(it, await fields.list(workspaceId), ws.currency, optionOf);
-          const raw = importCsv.fromRows(sheet.rows);
-          const at = (h: string) => sheet.headers.indexOf(h);
-          const mapping: ColumnMapping = {
-            date: { column: at('Fecha'), format: 'dd/MM/yyyy' },
-            amount: { mode: 'split', inColumn: at('Crédito'), outColumn: at('Débito') },
-            amountLocale: 'es-DO',
-            description: { column: at('Descripción') },
-            ...(sheet.notesColumn === null ? {} : { notes: { column: sheet.notesColumn } }),
-            fields: Object.fromEntries(sheet.fieldColumns.map((c) => [c.field.id, { column: c.column }])),
-            createMissingOptions: false,
-          };
-          const inMinor = Money.sum(it.rows.filter((r) => r.kind === 'income').map((r) => r.amountMinor));
-          const outMinor = Money.sum(it.rows.filter((r) => r.kind === 'expense').map((r) => r.amountMinor));
-          const preview = await importCsv.preview(workspaceId, accountId, raw, mapping);
-          const include = preview.rows.filter((r) => r.draft !== null && r.status !== 'error' && r.status !== 'opening_suspect').map((r) => r.index);
-          if (include.length !== it.rows.length || preview.fileTotals.inMinor !== inMinor || preview.fileTotals.outMinor !== outMinor) {
-            const issues = preview.rows.filter((r) => r.status === 'error').slice(0, 3).map((r) => r.issues.join('+'));
-            throw new Error(`demo: «${it.fileName}» se leyó con ${include.length} de ${it.rows.length} filas (${issues.join(', ')})`);
-          }
-          const committed = await importCsv.commit(workspaceId, accountId, preview, { include, fileName: it.fileName, mapping });
-          if (it.ref !== undefined) refs.set(it.ref, committed.value.batchId);
+          continue;
         }
+        await flushRun();
+        clock.at(it.date, 4 * 60 + (minute++ % 50));
+        // La hoja se arma con las etiquetas de ESE momento (una opción renombrada después sale con el nombre viejo).
+        const sheet = buildStatementSheet(it, await fields.list(workspaceId), ws.currency, optionOf);
+        const raw = importCsv.fromRows(sheet.rows);
+        const at = (h: string) => sheet.headers.indexOf(h);
+        const mapping: ColumnMapping = {
+          date: { column: at('Fecha'), format: 'dd/MM/yyyy' },
+          amount: { mode: 'split', inColumn: at('Crédito'), outColumn: at('Débito') },
+          amountLocale: 'es-DO',
+          description: { column: at('Descripción') },
+          ...(sheet.notesColumn === null ? {} : { notes: { column: sheet.notesColumn } }),
+          fields: Object.fromEntries(sheet.fieldColumns.map((c) => [c.field.id, { column: c.column }])),
+          createMissingOptions: false,
+        };
+        const inMinor = Money.sum(it.rows.filter((r) => r.kind === 'income').map((r) => r.amountMinor));
+        const outMinor = Money.sum(it.rows.filter((r) => r.kind === 'expense').map((r) => r.amountMinor));
+        const preview = await importCsv.preview(workspaceId, accountId, raw, mapping, { propose: false });
+        const include = preview.rows.filter((r) => r.draft !== null && r.status !== 'error' && r.status !== 'opening_suspect').map((r) => r.index);
+        if (include.length !== it.rows.length || preview.fileTotals.inMinor !== inMinor || preview.fileTotals.outMinor !== outMinor) {
+          const issues = preview.rows.filter((r) => r.status === 'error').slice(0, 3).map((r) => r.issues.join('+'));
+          throw new Error(`demo: «${it.fileName}» se leyó con ${include.length} de ${it.rows.length} filas (${issues.join(', ')})`);
+        }
+        const committed = await importCsv.commit(workspaceId, accountId, preview, { include, fileName: it.fileName, mapping });
+        if (it.ref !== undefined) refs.set(it.ref, committed.value.batchId);
         transactionCount += it.rows.length;
         batchCount += 1;
         done += it.rows.length;
         report('movements', done, total);
       }
       await countUpTo(null);
-      await flush();
+      flush();
+      await flushRun();
+      // Los índices de transactions se usan mucho en los pasos siguientes (ediciones, deudas, facturas, conciliación,
+      // cierre y verificación de capacidad): crearlos ya en bloque evita escaneos completos en todo lo que sigue.
+      if (scratch !== null) for (const sql of scratch.txIndexes) await deps.driver.exec(sql);
 
       // ── Historia ──
       const ref = (r: string): Id => {
@@ -569,7 +735,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
       const reconciledAt = new Map<string, number>();
       for (const key of p.reconciled) {
         const accountId = lookup(keys.accounts, key, 'account');
-        const { statement } = (await reconciliation.start({ accountId, closingMinor: 0, throughDate: lastMonth })).value;
+        const { statement } = (await reconciliation.start({ accountId, closingMinor: 0, throughDate: lastMonth }, { propose: false })).value;
         const marked = await reconciliation.markBefore(statement.id);
         await reconciliation.update(statement.id, { closingMinor: marked.value.reconciledMinor });
         await reconciliation.finish(statement.id);
@@ -603,22 +769,26 @@ export function createDemoService(deps: CoreDeps): DemoService {
     }
   }
 
-  async function seedMany(profiles: readonly DemoProfileId[], opts: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>> {
-    for (const profile of profiles) if (!isDemoProfileId(profile)) throw new DomainError('not_found', { entity: 'demo_profile', profile });
+  /** Anotándolos aquí, guardado a guardado. `from`: hasta dónde había llegado ya la barra. */
+  async function seedHere(
+    profiles: readonly DemoProfileId[],
+    opts: DemoSeedOptions,
+    from = 0,
+    scratch: Scratch | null = null,
+  ): Promise<Array<Mutation<DemoSeedResult>>> {
     const plans = await Promise.all(profiles.map((profile) => plan(profile, opts)));
     const grand = plans.reduce((s, p) => s + planUnits(p), 0);
     const out: Array<Mutation<DemoSeedResult>> = [];
     let before = 0;
-    let last = 0;
+    let last = from;
     try {
       for (const p of plans) {
         const base = before;
-        out.push(
-          await seedPlan(p, (phase, done, total) => {
-            last = Math.max(last, Math.min(1, (base + done) / grand));
-            opts.onProgress?.({ profile: p.profile, phase, done, total, fraction: last });
-          }),
-        );
+        const report = (phase: DemoPhase, done: number, total: number) => {
+          last = Math.max(last, Math.min(1, (base + done) / grand));
+          opts.onProgress?.({ profile: p.profile, phase, done, total, fraction: last });
+        };
+        out.push(await seedPlan(p, report, scratch));
         before += planUnits(p);
       }
     } catch (error) {
@@ -626,6 +796,178 @@ export function createDemoService(deps: CoreDeps): DemoService {
       throw error;
     }
     return out;
+  }
+
+  /** Copia todas las tablas del libro desde una imagen SQLite adjunta bajo `alias` dentro de la misma transacción. */
+  async function copyFromAttached(
+    tx: SqlExecutor,
+    alias: string,
+    workspaceId: Id,
+    sortOrder: number,
+    nonEmpty?: ReadonlySet<BackupTable>,
+  ): Promise<void> {
+    const steps: SqlStep[] = [];
+    for (const table of BACKUP_TABLES) {
+      if (nonEmpty !== undefined && !nonEmpty.has(table)) continue;
+      const cols = COLUMNS[table];
+      const colList = cols.join(', ');
+      if (table === 'workspaces') {
+        const selectList = cols.map((c) => (c === 'sort_order' ? '?' : c)).join(', ');
+        steps.push({
+          sql: `INSERT INTO main.workspaces (${colList}) SELECT ${selectList} FROM ${alias}.workspaces WHERE id = ?`,
+          params: [sortOrder, workspaceId],
+        });
+      } else if (table === 'settings') {
+        steps.push({
+          sql: `INSERT INTO main.settings (${colList}) SELECT ${colList} FROM ${alias}.settings WHERE scope_id = ? AND ${LOCAL_ONLY_SQL}`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_chain') {
+        steps.push({
+          sql: `INSERT INTO main.audit_chain (${colList}) SELECT ${colList} FROM ${alias}.audit_chain WHERE scope = ?`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_log') {
+        steps.push({
+          sql: `INSERT INTO main.audit_log (${colList}) SELECT ${colList} FROM ${alias}.audit_log WHERE workspace_id = ?`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_log_changes') {
+        steps.push({
+          sql: `INSERT INTO main.audit_log_changes (${colList}) SELECT ${colList} FROM ${alias}.audit_log_changes WHERE action_id IN (SELECT id FROM ${alias}.audit_log WHERE workspace_id = ?)`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_seals') {
+        steps.push({
+          sql: `INSERT INTO main.audit_seals (${colList}) SELECT ${colList} FROM ${alias}.audit_seals WHERE action_id IN (SELECT id FROM ${alias}.audit_log WHERE workspace_id = ?)`,
+          params: [workspaceId],
+        });
+      } else {
+        steps.push({
+          sql: `INSERT INTO main.${table} (${colList}) SELECT ${colList} FROM ${alias}.${table}`,
+        });
+      }
+    }
+    await runSeries(tx, steps);
+  }
+
+  /** Mete un libro armado aparte, entero o nada. null: ya no se esperaba (otro lo trajo, o se restauró un respaldo). */
+  async function install(book: DemoBook, turn: Turn): Promise<Mutation<DemoSeedResult> | null> {
+    const workspaceId = book.result.value.workspace.id;
+    // Sin poder adjuntar la imagen no hay filas que copiar: se daría por guardado un libro vacío.
+    if (book.image !== undefined && deps.driver.withAttachedImage === undefined) {
+      throw new Error('El libro de ejemplo llegó como imagen de SQLite y este motor no la sabe adjuntar');
+    }
+    // Una sola transacción, también con la base vacía: entra entero o no entra, y pasa por las mismas comprobaciones.
+    const useImage = book.image !== undefined;
+    const body = async (tx: SqlExecutor): Promise<number | null> => {
+      let after = turn !== null && 'queue' in turn ? turn.queue : null;
+      if (turn !== null && 'claim' in turn) {
+        const pending = await readPending(tx);
+        if (pending?.profiles.includes(turn.claim) !== true) return null;
+        after = { ...pending, profiles: pending.profiles.filter((p) => p !== turn.claim) };
+      }
+      const now = deps.clock.now().toISOString();
+      // No es un guardado de `mutate`: el libro ya se guardó, acción por acción, donde se armó. Aquí se copia tal cual.
+      await enterMaintenance(tx, now);
+      const next = Number((await tx.get<{ n: number }>('SELECT COALESCE(MAX(sort_order) + 1, 0) AS n FROM workspaces'))?.n ?? 0);
+      if (useImage) {
+        const nonEmpty = book.nonEmptyTables === undefined ? undefined : new Set(book.nonEmptyTables);
+        await copyFromAttached(tx, 'demo_src', workspaceId, next, nonEmpty);
+      } else {
+        const { columns, rows } = book.tables.workspaces;
+        const at = columns.indexOf('sort_order');
+        const workspaces = { columns, rows: rows.map((r) => r.map((v: SqlValue, i) => (i === at ? next : v))) };
+        for (const table of BACKUP_TABLES) {
+          await insertRows(tx, table, table === 'workspaces' ? workspaces : book.tables[table], () =>
+            Promise.reject(new DomainError('not_found', { entity: 'attachment' })));
+        }
+      }
+      await leaveMaintenance(tx, [workspaceId], { foreignKeysDeferred: useImage });
+      if (book.backupVerified !== null) {
+        await tx.run(
+          "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'backup.lastVerifiedAt', ?, ?) ON CONFLICT (scope_id, key) DO NOTHING",
+          [book.backupVerified.value, book.backupVerified.updatedAt],
+        );
+      }
+      if (after !== null) await writePending(tx, after, now);
+      return next;
+    };
+    const sortOrder = useImage
+      ? await deps.driver.withAttachedImage!('demo_src', book.image!, body)
+      : await deps.driver.transaction(body);
+    if (sortOrder === null) return null;
+    deps.events.emit({ workspaceId, tables: [...TABLE_NAMES], reason: 'demo.seed' });
+    const { value } = book.result;
+    return { ...book.result, value: { ...value, workspace: { ...value.workspace, sortOrder } } };
+  }
+
+  async function forgetPending(): Promise<void> {
+    await deps.driver.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [DEMO_PENDING_KEY]);
+    deps.events.emit({ workspaceId: null, tables: ['settings'], reason: 'demo.seed' });
+  }
+
+  let draining: Promise<void> | null = null;
+  /** Trae de uno en uno lo que esté anotado. Si ya se está trayendo, es la misma espera. */
+  function drain(builder: DemoBuilder, onBook?: (made: Mutation<DemoSeedResult>) => void): Promise<void> {
+    draining ??= (async () => {
+      for (;;) {
+        const pending = await readPending(deps.driver);
+        const profile = pending?.profiles[0];
+        if (pending === null || profile === undefined) return;
+        const book = await builder(requestOf(profile, pending, deps.clock.now().toISOString()), () => undefined);
+        const made = await install(book, { claim: profile });
+        if (made !== null) onBook?.(made);
+      }
+    })()
+      .catch(async (error: unknown) => {
+        // Si la base ya no está (la tomó otra pestaña), esto tampoco puede: queda anotado y lo trae quien la tenga.
+        await forgetPending().catch(() => undefined);
+        throw error;
+      })
+      .finally(() => {
+        draining = null;
+      });
+    return draining;
+  }
+
+  async function seedMany(profiles: readonly DemoProfileId[], opts: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>> {
+    for (const profile of profiles) if (!isDemoProfileId(profile)) throw new DomainError('not_found', { entity: 'demo_profile', profile });
+    const builder = deps.demoBuilder;
+    let reached = 0;
+    if (builder !== undefined) {
+      const [first, ...rest] = profiles as [DemoProfileId, ...DemoProfileId[]];
+      const queue: Pending = {
+        profiles: rest,
+        anchor: opts.anchor ?? deps.clock.today(),
+        ...(opts.seed === undefined ? {} : { seed: opts.seed }),
+        ...(opts.months === undefined ? {} : { months: opts.months }),
+      };
+      let total = 1;
+      const book = await builder(requestOf(first, queue, deps.clock.now().toISOString()), (p) => {
+        total = p.total;
+        // Lo que queda del final es meterlo en el libro.
+        reached = Math.max(reached, 0.9 * Math.min(1, p.done / p.total));
+        opts.onProgress?.({ ...p, fraction: reached });
+      }).catch(() => null); // sin workers, o sin memoria para otro SQLite: se anota aquí, como siempre
+      if (book !== null) {
+        // Un libro suelto no toca lo que esté por llegar.
+        const entered = (await install(book, rest.length === 0 ? null : { queue })) as Mutation<DemoSeedResult>;
+        opts.onProgress?.({ profile: first, phase: 'done', done: total, total, fraction: 1 });
+        const made = [entered];
+        opts.onBook?.(entered);
+        if (rest.length > 0) {
+          await drain(builder, (r) => {
+            made.push(r);
+            opts.onBook?.(r);
+          });
+        }
+        return made;
+      }
+    }
+    const made = await seedHere(profiles, opts, reached);
+    for (const r of made) opts.onBook?.(r);
+    return made;
   }
 
   return {
@@ -636,5 +978,69 @@ export function createDemoService(deps: CoreDeps): DemoService {
       return r as Mutation<DemoSeedResult>;
     },
     seedAll: (opts = {}) => seedMany(DEMO_PROFILES.map((p) => p.id), opts),
+    async build(profile, opts = {}) {
+      // En la base desechable (en memoria, sin guardar) los movimientos entran en bloque (demo-bulk.ts) y sin los
+      // índices secundarios que aquí no se consultan: mantenerlos fila a fila costaba más que anotar. Las UNIQUE y las
+      // claves siguen. Los de `transactions` vuelven tras las cargas, que lo que sigue los consulta mucho.
+      let scratch: Scratch | null = null;
+      if (!deps.driver.info.persistent) {
+        const named = SCRATCH_TX_INDEXES.map((name) => `'${name}'`).join(', ');
+        const txIndexes = await deps.driver.all<{ sql: string }>(`SELECT sql FROM sqlite_schema WHERE type = 'index' AND name IN (${named})`);
+        scratch = { txIndexes: txIndexes.map((r) => r.sql) };
+        const drop = [...SCRATCH_TX_INDEXES, ...SCRATCH_OTHER_INDEXES].map((name) => `DROP INDEX IF EXISTS ${name};`);
+        await deps.driver.exec(`PRAGMA foreign_keys = OFF;\n${drop.join('\n')}`);
+      }
+      try {
+        const [result] = (await seedHere([profile], opts, 0, scratch)) as [Mutation<DemoSeedResult>];
+        if (opts.image === true) {
+          const verified = await deps.driver.get<{ value: string; updated_at: Timestamp }>(
+            "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
+          );
+          const presence = await deps.driver.get<Record<string, number>>(
+            `SELECT ${BACKUP_TABLES.map((t, i) => `EXISTS(SELECT 1 FROM ${t}) AS t${i}`).join(', ')}`,
+          );
+          const nonEmptyTables: BackupTable[] = [];
+          if (presence !== undefined) {
+            for (let i = 0; i < BACKUP_TABLES.length; i++) {
+              if (Number(presence[`t${i}`] ?? 0) !== 0) nonEmptyTables.push(BACKUP_TABLES[i]!);
+            }
+          }
+          const tables = {} as BackupFile['tables'];
+          for (const table of BACKUP_TABLES) {
+            tables[table] = { columns: table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]], rows: [] };
+          }
+          return {
+            result,
+            tables,
+            image: await deps.driver.exportBytes(),
+            nonEmptyTables,
+            backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
+          };
+        }
+        return readTx(deps, async (tx) => {
+          const verified = await tx.get<{ value: string; updated_at: Timestamp }>(
+            "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
+          );
+          return {
+            result,
+            tables: await readTables(tx, { scope: 'workspace', workspaceId: result.value.workspace.id }),
+            backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
+          };
+        });
+      } finally {
+        if (scratch !== null) {
+          await deps.driver.exec('PRAGMA foreign_keys = ON').catch(() => undefined);
+        }
+      }
+    },
+    async pending() {
+      const pending = await readPending(deps.driver);
+      return DEMO_PROFILES.filter((p) => pending?.profiles.includes(p.id)).map((p) => ({ ...p }));
+    },
+    async resume() {
+      if ((await readPending(deps.driver)) === null) return;
+      if (deps.demoBuilder === undefined) return forgetPending();
+      await drain(deps.demoBuilder).catch(() => undefined);
+    },
   };
 }

@@ -10,8 +10,8 @@ import { DomainError } from '../errors';
 import { isCreditNote, parseVoucher } from '../fiscal/voucher';
 import { monthRange } from '../dates';
 import { assertOpenDates, closedThrough } from '../integrity/period';
-import type { SqlExecutor } from '../ports';
-import { insertSql, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
+import { runSeries, type SqlExecutor } from '../ports';
+import { insertSql, multiInsertSteps, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Transaction, Voucher, VoucherExtra } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -49,6 +49,8 @@ export interface NewVoucher extends Omit<VoucherDetails, 'source'> {
   number: string | null;
   docDate: IsoDate;
   source?: string;
+  /** Marca exacta del alta si difiere de `ctx.clock.now()` (para insertar lotes con distintas fechas de una vez). */
+  at?: string;
   target: VoucherTarget;
 }
 
@@ -108,7 +110,7 @@ export function voucherRecord(ctx: Uow, workspaceId: Id, v: Omit<NewVoucher, 'ta
  */
 export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly NewVoucher[], opts: { shared?: boolean } = {}): Promise<Id[]> {
   if (items.length === 0) return [];
-  const at = ctx.clock.now().toISOString();
+  const defaultAt = ctx.clock.now().toISOString();
   const issued = [...new Set(items.flatMap((v) => (v.side === 'issued' && v.number !== null ? [v.number] : [])))];
   const known = new Map<string, Id>();
   if (issued.length > 0) {
@@ -121,6 +123,7 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
   const records: VoucherRecord[] = [];
   const links: VoucherLinkRecord[] = [];
   const ids = items.map((v) => {
+    const at = v.at ?? defaultAt;
     const once = v.number !== null && (v.side === 'issued' || opts.shared === true) ? v.number : null;
     let id = once === null ? undefined : known.get(once);
     if (id === undefined) {
@@ -132,8 +135,11 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
     links.push(linkRecord(ctx, id, v.target, at));
     return id;
   });
-  if (records.length > 0) await ctx.tx.runMany(insertSql('vouchers'), records.map((r) => recordValues('vouchers', r)));
-  await ctx.tx.runMany(insertSql('voucher_links'), links.map((r) => recordValues('voucher_links', r)));
+  const steps = [
+    ...multiInsertSteps('vouchers', records.map((r) => recordValues('vouchers', r)), 200),
+    ...multiInsertSteps('voucher_links', links.map((r) => recordValues('voucher_links', r)), 200),
+  ];
+  await runSeries(ctx.tx, steps);
   ctx.touch('vouchers', 'voucher_links');
   await advanceSequences(ctx, workspaceId, records);
   return ids;
@@ -180,10 +186,18 @@ const amounts = (of: (k: AmountKey) => Minor): VoucherAmounts => Object.fromEntr
 /** Los importes propios de un comprobante ya leído. */
 export const amountsOf = (v: Pick<Voucher, Exclude<AmountKey, 'proportionalMinor'> | 'extra'>): VoucherAmounts =>
   amounts((k) => (k === 'proportionalMinor' ? (v.extra.proportionalMinor ?? 0) : v[k]));
+const amountDiff = (voucherId: Id, a: VoucherAmounts, b: VoucherAmounts): AuditRecordInput['changes'] =>
+  AMOUNTS.filter((k) => a[k] !== b[k]).map((k) => ({ entityId: voucherId, path: AMOUNT_COLUMNS[k], old: a[k], new: b[k] }));
 /** Qué cambió en ellos, para el historial. */
-export function amountLines(before: Voucher, after: Voucher): AuditRecordInput['changes'] {
-  const [a, b] = [amountsOf(before), amountsOf(after)];
-  return AMOUNTS.filter((k) => a[k] !== b[k]).map((k) => ({ entityId: after.id, path: AMOUNT_COLUMNS[k], old: a[k], new: b[k] }));
+export const amountLines = (before: Voucher, after: Voucher): AuditRecordInput['changes'] => amountDiff(after.id, amountsOf(before), amountsOf(after));
+
+/** Lo que un comprobante respaldaba y respalda, para el historial. */
+export function linkLines(voucherId: Id, before: readonly VoucherTarget[], after: readonly VoucherTarget[]): AuditRecordInput['changes'] {
+  const of = (list: readonly VoucherTarget[]) => new Map(list.map((t) => COLUMN(t)).map(([column, id]) => [id, column]));
+  const [was, is] = [of(before), of(after)];
+  return [...new Set([...was.keys(), ...is.keys()])]
+    .filter((id) => was.has(id) !== is.has(id))
+    .map((id) => ({ entityId: voucherId, path: `link:${id}`, old: was.get(id) ?? null, new: is.get(id) ?? null }));
 }
 
 /** El día con el que un comprobante entra en lo cerrado, como lo mira la base (005, closed_voucher_*). */
@@ -356,10 +370,11 @@ async function dateOf(tx: Pick<SqlExecutor, 'get'>, target: VoucherTarget): Prom
 
 /**
  * Saca algo de un papel. Lo que se separa no se queda sin su número: recupera su copia o, si el papel era suyo, los demás
- * recuperan la de ellos. `written`: ya se sabe que lo llevaba escrito. false: no lo respaldaba. Con el papel entero
- * (`wholeVouchers`) y antes de `settleVouchers`.
+ * recuperan la de ellos. `written`: ya se sabe que lo llevaba escrito. `restore`: es la vuelta atrás de un enlace, así que
+ * recupera su copia si la tenía y no se inventa ninguna. false: no lo respaldaba. Con el papel entero (`wholeVouchers`) y
+ * antes de `settleVouchers`.
  */
-export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, written = false): Promise<boolean> {
+export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, opts: { written?: boolean; restore?: boolean } = {}): Promise<boolean> {
   const [v] = await vigentes(ctx.tx, [voucherId]);
   if ((await unlinkRow(ctx, voucherId, target)) === 0) return false;
   if (v === undefined) return true; // dijo que no tiene: no hay número ni importes que devolver
@@ -371,6 +386,7 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
     await revive(ctx, v.id, own);
     return true;
   }
+  if (opts.restore === true) return true;
   const rest = await linkedTo(ctx.tx, v.id);
   if (rest.length === 0) return true;
   // Un anulado sin copia no cuenta: es como estaba antes de cambiar de cuenta lo que ahora se separa.
@@ -386,7 +402,7 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
   }
   // Sin copia a la que volver: la tiene quien lleva el número escrito, y un cargo, que no tiene dónde más guardarlo.
   if (column === 'invoice_id') return true;
-  if (!written && column === 'transaction_id' && !(await ctx.tx.get("SELECT 1 FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'reference' WHERE x.transaction_id = ? AND x.value_text = ?", [id, v.number]))) return true;
+  if (opts.written !== true && column === 'transaction_id' && !(await ctx.tx.get("SELECT 1 FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'reference' WHERE x.transaction_id = ? AND x.value_text = ?", [id, v.number]))) return true;
   // Si cada uno de los que quedan tiene lo suyo en su copia, lo demás era del que se va. Si no, no se sabe y se queda.
   const [left] = await vigentes(ctx.tx, [v.id]);
   const shares = sharesOf(left!, await copiesOf(ctx.tx, left!), false);
@@ -401,21 +417,24 @@ export async function detach(ctx: Uow, voucherId: Id, target: VoucherTarget, wri
 
 /**
  * A lo que está por cambiar de número (o por quedarse sin él) y comparte un papel unido se le separa primero: se lleva
- * lo suyo, como al separar a mano. Devuelve si hubo que hacerlo.
+ * lo suyo, como al separar a mano. Devuelve las líneas del historial: con ellas, deshacer lo vuelve a unir.
  */
-async function leaveJoined(ctx: Uow, linked: readonly LinkedVoucher[], keeps: (id: Id, v: LinkedVoucher) => boolean): Promise<boolean> {
-  let done = false;
+async function leaveJoined(ctx: Uow, linked: readonly LinkedVoucher[], keeps: (id: Id, v: LinkedVoucher) => boolean): Promise<AuditRecordInput['changes']> {
+  const changes: AuditRecordInput['changes'] = [];
   for (const v of linked) {
     const leaving = [...v.members].filter((id) => !keeps(id, v));
     if (leaving.length === 0) continue;
     const [paper] = await vigentes(ctx.tx, [v.id]);
     if (paper === undefined || sharesOf(paper, await copiesOf(ctx.tx, paper), false).top.length === 0) continue;
+    const held = await linkedTo(ctx.tx, v.id);
     await wholeVouchers(ctx, [v.id]);
-    for (const id of leaving) done = (await detach(ctx, v.id, { transactionId: id }, true)) || done;
+    for (const id of leaving) await detach(ctx, v.id, { transactionId: id }, { written: true });
     await settleVouchers(ctx, [v.id]);
     await settleTargets(ctx, leaving);
+    const [left] = await vigentes(ctx.tx, [v.id]);
+    changes.push(...linkLines(v.id, held, await linkedTo(ctx.tx, v.id)), ...amountDiff(v.id, paper.shown, left!.shown));
   }
-  return done;
+  return changes;
 }
 
 // ── El campo «Comprobante» de un movimiento ──────────────────────────────────────────
@@ -487,6 +506,21 @@ async function linkedVouchers(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
   return [...out.values()];
 }
 
+/** Vuelve el comprobante que se anuló al juntar estas partes, si su número sigue libre. */
+async function reviveVoucher(ctx: Uow, workspaceId: Id, side: Voucher['side'], number: string, ids: readonly Id[], now: string): Promise<boolean> {
+  const { changes } = await ctx.tx.run(
+    `UPDATE vouchers SET voided_at = NULL, updated_at = ?1 WHERE id = (
+       SELECT v.id FROM vouchers v JOIN voucher_links l ON l.voucher_id = v.id
+       WHERE v.workspace_id = ?2 AND v.side = ?3 AND v.number = ?4 AND v.voided_at IS NOT NULL AND v.void_code IS NULL AND v.void_reason IS NULL
+         AND l.transaction_id IN (SELECT value FROM json_each(?5))
+         AND (v.side = 'received' OR NOT EXISTS (SELECT 1 FROM vouchers o WHERE o.workspace_id = ?2 AND o.side = 'issued' AND o.number = ?4 AND o.voided_at IS NULL))
+       ORDER BY v.voided_at DESC, v.id LIMIT 1)`,
+    [now, workspaceId, side, number, JSON.stringify(ids)],
+  );
+  if (changes > 0) ctx.touch('vouchers');
+  return changes > 0;
+}
+
 /**
  * Cambió un movimiento, o un recibo entero (sus partes comparten papel): el comprobante lo sigue. `befores` y `afters`
  * son los de antes y los de después; una parte puede haber nacido o haberse juntado. Sin NCF antes ni después no va a
@@ -494,24 +528,25 @@ async function linkedVouchers(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
  *
  * Solo se mueve lo que nació del campo: un comprobante que se anuló o se enlazó aparte se queda como está.
  */
-export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Holder[], afters: readonly Holder[]): Promise<void> {
+export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Holder[], afters: readonly Holder[]): Promise<AuditRecordInput['changes']> {
   const before = befores[0]!;
   const after = afters[0]!;
   const old = new Map(befores.map((t) => [t.id, writtenVoucher(ws, t)]));
   const next = new Map(afters.map((t) => [t.id, writtenVoucher(ws, t)]));
   const olds = new Set([...old.values()].filter((n) => n !== null));
   const news = new Set([...next.values()].filter((n) => n !== null));
-  if (olds.size === 0 && news.size === 0) return;
+  if (olds.size === 0 && news.size === 0) return [];
   const moved = before.date !== after.date;
   const turned = before.direction !== after.direction;
   const ids = [...new Set([...old.keys(), ...next.keys()])];
-  if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return;
+  if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return [];
 
   const now = ctx.clock.now().toISOString();
   const held = async () => (await linkedVouchers(ctx.tx, ids)).filter((v) => v.number !== null && olds.has(v.number));
   let linked = await held();
   const keeps = (id: Id, v: LinkedVoucher) => next.get(id) === v.number && !turned;
-  if (await leaveJoined(ctx, linked, keeps)) {
+  const separated = await leaveJoined(ctx, linked, keeps);
+  if (separated.length > 0) {
     ctx.touch('vouchers', 'voucher_links');
     linked = await held();
   }
@@ -544,7 +579,10 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
           ? await ctx.tx.get<{ id: string }>("SELECT id FROM vouchers WHERE workspace_id = ? AND side = 'issued' AND number = ? AND voided_at IS NULL", [after.workspaceId, number])
           : undefined;
       if (renamed === undefined || taken !== undefined) {
-        await insertVouchers(ctx, after.workspaceId, vouchersOf(ws, own), { shared: true });
+        // La parte que se juntó y vuelve a repartirse recupera su papel, con lo que se le había anotado.
+        if (!(await reviveVoucher(ctx, after.workspaceId, side, number, own.map((t) => t.id), now))) {
+          await insertVouchers(ctx, after.workspaceId, vouchersOf(ws, own), { shared: true });
+        }
         continue;
       }
       await write(renamed, number);
@@ -561,10 +599,15 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
     const stays = holders.get(v.id) ?? new Set<Id>();
     const gone = [...v.members].filter((id) => !stays.has(id));
     if (gone.length === 0) continue;
-    await ctx.tx.runMany('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', gone.map((id) => [v.id, id]));
-    if (stays.size === 0 && mine(v)) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
+    const voided = stays.size === 0 && mine(v);
+    // El papel que se anula porque su parte se juntó conserva el enlace, como la copia anulada de vouchers.ts: es como se
+    // encuentra si la parte vuelve. Lo que sigue a la vista se suelta, para que no parezca que aún tiene comprobante.
+    const unlinked = voided ? gone.filter((id) => next.has(id)) : gone;
+    await ctx.tx.runMany('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', unlinked.map((id) => [v.id, id]));
+    if (voided) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
     ctx.touch('vouchers', 'voucher_links');
   }
+  return separated;
 }
 
 /** Lo mismo cuando el campo cambió en muchos movimientos a la vez (bulk.ts). No va a la base si no era el del comprobante. */
@@ -572,9 +615,9 @@ export async function syncVoucherWrites(
   ctx: Uow,
   ws: WorkspaceContext,
   writes: ReadonlyArray<{ id: Id; fieldId: Id; old: FieldValue | null; value: FieldValue | null }>,
-): Promise<void> {
+): Promise<AuditRecordInput['changes']> {
   const mine = writes.filter((w) => ws.fields.get(w.fieldId)?.role === 'reference');
-  if (mine.length === 0) return;
+  if (mine.length === 0) return [];
   const rows = await ctx.tx.all<{ id: Id; kind: Transaction['kind']; direction: Transaction['direction']; date: IsoDate; receipt: Id }>(
     `SELECT t.id, t.kind, t.direction, t.date, COALESCE((SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id), t.id) AS receipt
      FROM transactions t WHERE t.id IN (SELECT value FROM json_each(?))`,
@@ -584,10 +627,12 @@ export async function syncVoucherWrites(
   for (const r of rows) receipts.set(r.receipt, [...(receipts.get(r.receipt) ?? []), r]);
   const values = (id: Id, pick: 'old' | 'value'): FieldValues =>
     Object.fromEntries(mine.flatMap((w): Array<[Id, FieldValue]> => (w.id === id && w[pick] !== null ? [[w.fieldId, w[pick]]] : [])));
+  const changes: AuditRecordInput['changes'] = [];
   for (const parts of receipts.values()) {
     const as = (pick: 'old' | 'value'): Holder[] => parts.map((t) => ({ ...t, workspaceId: ws.workspace.id, values: values(t.id, pick) }));
-    await syncVouchers(ctx, ws, as('old'), as('value'));
+    changes.push(...(await syncVouchers(ctx, ws, as('old'), as('value'))));
   }
+  return changes;
 }
 
 // ── Validación de lo que se escribe aparte del campo ─────────────────────────────────

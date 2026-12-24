@@ -2,6 +2,7 @@
 // fuera de una transacción larga, para que la app siga respondiendo; al final, una transacción corta se pone al
 // día con lo que se haya anotado mientras tanto y hace las comprobaciones de conjunto.
 import { attachmentCopy } from '../attachments';
+import { ACCOUNT_MOVES } from '../services/movement-guard';
 import type { Clock, SqlDriver, SqlExecutor, SqlValue } from '../ports';
 import { DomainError } from '../errors';
 import { linesJsonSql } from '../invoice-copy';
@@ -413,9 +414,9 @@ async function checkAttachments(tx: SqlExecutor, workspaceId: Id, bad: ReadonlyS
   const recorded = await tx.all<{ path: string; copy: string | null }>(
     `SELECT c.path, c.new_value AS copy FROM audit_log a JOIN audit_chain k ON k.action_id = a.id AND k.scope = a.workspace_id
        JOIN audit_log_changes c ON c.action_id = a.id
-     WHERE a.workspace_id = ? AND (a.action IN ('attach', 'detach') OR a.message = 'audit.tx.move')
-       AND c.path LIKE 'attachment:%' ORDER BY k.pos`, // pasar un movimiento a otra cuenta se lleva sus fotos
-    [workspaceId],
+     WHERE a.workspace_id = ? AND (a.action IN ('attach', 'detach') OR a.message IN (SELECT value FROM json_each(?)))
+       AND c.path LIKE 'attachment:%' ORDER BY k.pos`, // pasar movimientos a otra cuenta, de uno o en bloque, se lleva sus fotos
+    [workspaceId, JSON.stringify(ACCOUNT_MOVES)],
   );
   const copies = new Map(recorded.map((r) => [r.path.slice('attachment:'.length), r.copy]));
   for (const row of rows) {

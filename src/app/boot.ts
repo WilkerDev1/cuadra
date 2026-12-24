@@ -4,6 +4,7 @@ import { createCuadra, type Cuadra } from '../core';
 import { setLocale } from '../i18n/format';
 import { createDeviceCopies, DataError, nativeFileSaver, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
 import { setNativeSaver } from './data/download';
+import { createDemoBuilder } from './demo/builder';
 
 export interface BootInfo {
   storage: StorageStatus;
@@ -77,6 +78,9 @@ export async function boot(hooks: BootHooks): Promise<void> {
       // Versión de package.json (define de vite.config). En Vitest no existe y el núcleo usa la suya.
       ...(typeof import.meta.env.VITE_APP_VERSION === 'string' ? { appVersion: import.meta.env.VITE_APP_VERSION } : {}),
       ...(copies === undefined ? {} : { copies }),
+      // Los libros de ejemplo se arman en un worker aparte. La app nativa no lo admite (su política de contenido no deja
+      // workers ni wasm: tauri.conf.json) y allí se anotan como siempre.
+      ...(db.info.kind === 'tauri' ? {} : { demoBuilder: createDemoBuilder() }),
     });
     // En Tauri, las descargas van por el diálogo nativo «Guardar como».
     if (db.info.kind === 'tauri') {
@@ -100,6 +104,8 @@ export async function boot(hooks: BootHooks): Promise<void> {
     // Libros de antes de la cadena del historial: se sellan una vez, con la app ya en pantalla. Si falla (otra
     // pestaña se llevó la base a mitad), lo reintenta el siguiente arranque o la siguiente acción del espacio.
     cuadra.integrity.ensureSealed().catch(() => {});
+    // Los libros de ejemplo que se quedaron por llegar al cerrar.
+    cuadra.demo.resume().catch(() => {});
   } catch (error) {
     // Si otra pestaña pidió el libro mientras abríamos, no es un fallo: es la pantalla de «cedido».
     if (released) return; // onReleaseRequested ya pintó la pantalla

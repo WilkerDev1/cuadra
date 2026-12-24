@@ -2,6 +2,7 @@
 import { formatTaxId, guessTaxId, Money, type Currency, type IsoDate, type Issuer, type Minor } from '../../core';
 import type { TFunction } from '../../i18n';
 import { formatDate, getLocale } from '../../i18n/format';
+import { MASK, maskedAmount } from '../../ui/domain/hidden';
 import { textWidth, wrapText } from './metrics';
 import { imageSize, PAGE, rule, text, type Mark } from './paper';
 
@@ -14,10 +15,12 @@ export interface PaperWords {
   date: (iso: IsoDate) => string;
 }
 
-/** Las palabras del papel. En lo que se entrega los montos van siempre a la vista, también con «Esconder montos». */
-export function paperWords(t: PaperWords['t'], currency: Currency): PaperWords {
-  const plain = (minor: Minor) => Money.format(minor, { locale: getLocale(), currency, display: 'none' });
-  return { t, plain, money: (minor) => Money.format(minor, { locale: getLocale(), currency }), date: (iso) => formatDate(iso) };
+/** Las palabras del papel. En lo que se entrega los montos van siempre a la vista, también con «Esconder montos»; `masked`
+ *  es para el papel que solo se mira en la pantalla. */
+export function paperWords(t: PaperWords['t'], currency: Currency, masked = false): PaperWords {
+  const plain = (minor: Minor) => (masked ? MASK : Money.format(minor, { locale: getLocale(), currency, display: 'none' }));
+  const money = (minor: Minor) => (masked ? maskedAmount(currency) : Money.format(minor, { locale: getLocale(), currency }));
+  return { t, plain, money, date: (iso) => formatDate(iso) };
 }
 
 export const MARGIN = 48;

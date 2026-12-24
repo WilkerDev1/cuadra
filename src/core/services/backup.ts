@@ -319,7 +319,9 @@ export interface BackupServiceOptions {
 export const APP_VERSION = '0.1.0';
 /** Donde guardaba la copia previa la 0.1: dentro del propio libro. Se saca de ahí en cuanto se ve. */
 const OLD_COPY_KEY = 'sys.backup.autoCopy';
-const MAINTENANCE_KEY = 'sys.maintenance';
+export const MAINTENANCE_KEY = 'sys.maintenance';
+/** Libros de ejemplo que faltan por llegar (services/demo.ts). */
+export const DEMO_PENDING_KEY = 'sys.demo.pending';
 /**
  * Ajustes que pertenecen al equipo y nunca viajan en un respaldo: `sys.*` (estado interno) y `auth.*`
  * (hashes de la contraseña local). Restaurar conserva los del equipo: un respaldo no cambia la contraseña.
@@ -327,7 +329,7 @@ const MAINTENANCE_KEY = 'sys.maintenance';
 // Ajustes que son de este equipo y no viajan en el respaldo: los del sistema, los de la sesión y la marca del
 // último respaldo comprobado (restaurar un archivo viejo no debe hacer creer que el último respaldo es ese). Tampoco los
 // avisos: un libro abierto en otro aparato no empieza a sonar allí.
-const LOCAL_ONLY_SQL = "key NOT LIKE 'sys.%' AND key NOT LIKE 'auth.%' AND key NOT LIKE 'notices.%' AND key <> 'backup.lastVerifiedAt'";
+export const LOCAL_ONLY_SQL = "key NOT LIKE 'sys.%' AND key NOT LIKE 'auth.%' AND key NOT LIKE 'notices.%' AND key <> 'backup.lastVerifiedAt'";
 export const isLocalOnlySetting = (key: string): boolean =>
   key.startsWith('sys.') || key.startsWith('auth.') || key.startsWith('notices.') || key === 'backup.lastVerifiedAt';
 
@@ -618,20 +620,20 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
   }
 }
 
-async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFile['tables']> {
+export async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFile['tables']> {
   const tables = {} as BackupFile['tables'];
   for (const table of BACKUP_TABLES) {
     const columns = table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]]; // las fotos van en su propio archivo
-    const { where, params } = scopeFilter(table, scope);
     if (scope.scope === 'workspace' && scope.photos === false && (table === 'attachments' || table === 'attachment_blobs')) {
       tables[table] = { columns, rows: [] };
       continue;
     }
-    const rows = await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
-    tables[table] = {
-      columns,
-      rows: rows.map((r) => columns.map((c) => r[c] ?? null)),
-    };
+    const { where, params } = scopeFilter(table, scope);
+    const sql = `SELECT ${columns.join(', ')} FROM ${table}${where ? ` ${where}` : ''} ORDER BY ${ORDER_BY[table]}`;
+    const rows = tx.allArrays
+      ? await tx.allArrays(sql, params)
+      : (await tx.all(sql, params)).map((r) => columns.map((c) => r[c] ?? null));
+    tables[table] = { columns, rows };
   }
   return tables;
 }
@@ -712,12 +714,39 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   );
   if (badDate !== undefined) throw invalid('integrity', { problem: 'date', transactionId: badDate.id });
   const tv = scope('t.workspace_id');
+  // CROSS JOIN fija el orden: cuando se comprueba un solo espacio se recorren solo sus movimientos, no toda la base.
   const badValueDate = await tx.get<{ id: string }>(
-    `SELECT v.transaction_id AS id FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
-     WHERE v.value_date IS NOT NULL AND date(v.value_date) IS NOT v.value_date AND ${tv.sql} LIMIT 1`,
+    `SELECT v.transaction_id AS id FROM transactions t CROSS JOIN transaction_field_values v ON v.transaction_id = t.id
+     WHERE ${tv.sql} AND v.value_date IS NOT NULL AND date(v.value_date) IS NOT v.value_date LIMIT 1`,
     tv.params,
   );
   if (badValueDate !== undefined) throw invalid('integrity', { problem: 'date', transactionId: badValueDate.id });
+
+  // Como tx_same_workspace y tfv_type_check_ins se saltan en modo mantenimiento, se comprueban aquí en bloque.
+  const badWs = await tx.get<{ id: string }>(
+    `SELECT t.id FROM transactions t JOIN accounts a ON a.id = t.account_id
+     WHERE t.workspace_id IS NOT a.workspace_id AND ${scope('t.workspace_id').sql} LIMIT 1`,
+    scope('t.workspace_id').params,
+  );
+  if (badWs !== undefined) throw invalid('integrity', { problem: 'workspace_mismatch', transactionId: badWs.id });
+  const badTfv = await tx.get<{ id: string }>(
+    `SELECT v.transaction_id AS id
+     FROM transactions t
+     CROSS JOIN transaction_field_values v ON v.transaction_id = t.id
+     JOIN fields f ON f.id = v.field_id
+     LEFT JOIN field_options o ON o.id = v.value_option_id
+     WHERE ${tv.sql}
+       AND CASE f.type
+             WHEN 'text'   THEN v.value_text IS NULL
+             WHEN 'number' THEN v.value_number IS NULL
+             WHEN 'date'   THEN v.value_date IS NULL
+             WHEN 'bool'   THEN v.value_bool IS NULL
+             WHEN 'list'   THEN v.value_option_id IS NULL OR o.field_id IS NOT v.field_id
+             ELSE 1 END
+     LIMIT 1`,
+    tv.params,
+  );
+  if (badTfv !== undefined) throw invalid('integrity', { problem: 'field_value_type_mismatch', transactionId: badTfv.id });
 
   // total() es flotante y no desborda: sirve de criba; la suma exacta se hace con BigInt solo si hace falta
   // (SUM() de un archivo manipulado podría desbordar los 64 bits y salir como SqlError).
@@ -733,35 +762,54 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   }
 }
 
-export async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | null): Promise<void> {
-  const fk = await tx.all('PRAGMA foreign_key_check');
-  if (fk.length > 0) throw invalid('foreign_keys', { violations: fk.slice(0, 5) });
+export async function leaveMaintenance(
+  tx: SqlExecutor,
+  workspaceIds: readonly Id[] | null,
+  opts?: { foreignKeysDeferred?: boolean },
+): Promise<void> {
+  if (opts?.foreignKeysDeferred !== true) {
+    const fk = await tx.all('PRAGMA foreign_key_check');
+    if (fk.length > 0) throw invalid('foreign_keys', { violations: fk.slice(0, 5) });
+  }
   await assertLedgerIntegrity(tx, workspaceIds);
   await tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [MAINTENANCE_KEY]);
 }
 
 /**
  * Filas por INSERT. Con triggers, SQLite abre y vuelca un subdiario por SENTENCIA, no por fila: de una en una,
- * 100 000 movimientos escribían gigas de temporales. Por columnas (hasta 19), queda lejos del tope de 32 766 parámetros.
+ * 100 000 movimientos escribían gigas de temporales. Limitado por el tope de 32 766 parámetros de SQLite.
  */
-const ROWS_PER_INSERT = 200;
+const MAX_ROWS_PER_INSERT = 500;
+const MAX_PARAMS_PER_INSERT = 30_000;
+
+function flattenRows(rows: readonly SqlValue[][], from: number, count: number, cols: number): SqlValue[] {
+  const out = new Array<SqlValue>(count * cols);
+  let k = 0;
+  for (let i = from; i < from + count; i++) {
+    const r = rows[i]!;
+    for (let j = 0; j < cols; j++) out[k++] = r[j]!;
+  }
+  return out;
+}
 
 export async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }, photo: PhotoReader): Promise<void> {
   if (t.rows.length === 0) return;
   const known = COLUMNS[table] as readonly string[];
   for (const c of t.columns) if (!known.includes(c)) throw invalid('unknown_column', { table, column: c });
+  const cols = t.columns.length;
   const row = `(${t.columns.map(() => '?').join(', ')})`;
   if (table === 'attachment_blobs') {
     await insertPhotos(tx, t, photo);
     return;
   }
+  const perInsert = Math.max(1, Math.min(MAX_ROWS_PER_INSERT, Math.floor(MAX_PARAMS_PER_INSERT / cols)));
   const insert = (count: number) => `INSERT INTO ${table} (${t.columns.join(', ')}) VALUES ${Array(count).fill(row).join(', ')}`;
-  const whole = t.rows.length - (t.rows.length % ROWS_PER_INSERT);
+  const whole = t.rows.length - (t.rows.length % perInsert);
   const blocks: SqlValue[][] = [];
-  for (let at = 0; at < whole; at += ROWS_PER_INSERT) blocks.push(t.rows.slice(at, at + ROWS_PER_INSERT).flat());
+  for (let at = 0; at < whole; at += perInsert) blocks.push(flattenRows(t.rows, at, perInsert, cols));
   try {
-    await runManyInTrips(tx, insert(ROWS_PER_INSERT), blocks, ROWS_PER_TRIP / ROWS_PER_INSERT);
-    if (whole < t.rows.length) await tx.run(insert(t.rows.length - whole), t.rows.slice(whole).flat());
+    if (blocks.length > 0) await runManyInTrips(tx, insert(perInsert), blocks, Math.max(1, Math.floor(ROWS_PER_TRIP / perInsert)));
+    if (whole < t.rows.length) await tx.run(insert(t.rows.length - whole), flattenRows(t.rows, whole, t.rows.length - whole, cols));
   } catch (e) {
     // Un trigger o una restricción rechaza una fila: el archivo no es coherente. Se informa como respaldo
     // inválido (con la causa) y la transacción entera hace ROLLBACK.
@@ -1271,6 +1319,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table], photo);
       }
       await leaveMaintenance(ctx.tx, null);
+      // Este libro es otro: los ejemplos que venían en camino ya no van en él.
+      await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [DEMO_PENDING_KEY]);
       await ctx.audit.record(ctx.tx, {
         workspaceId: null,
         action: 'backup_restore',

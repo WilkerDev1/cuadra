@@ -9,6 +9,7 @@ import vida006 from './006_vida_diaria.sql?raw';
 import adjuntos007 from './007_adjuntos.sql?raw';
 import fiscal008 from './008_fiscal.sql?raw';
 import fijos009 from './009_fijos.sql?raw';
+import mantenimiento010 from './010_mantenimiento.sql?raw';
 
 export interface Migration {
   readonly version: number;
@@ -26,6 +27,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 7, name: 'adjuntos', sql: adjuntos007 },
   { version: 8, name: 'fiscal', sql: fiscal008 },
   { version: 9, name: 'fijos', sql: fijos009 },
+  { version: 10, name: 'mantenimiento', sql: mantenimiento010 },
 ];
 
 /** Versión de esquema que espera esta compilación de la app. */

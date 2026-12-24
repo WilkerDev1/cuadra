@@ -15,20 +15,75 @@ const K = new Int32Array([
 ]);
 
 const encoder = new TextEncoder();
-/** Palabras del bloque en curso. Es seguro compartirla: la función es síncrona. */
+/** Palabras y búfer de trabajo reutilizables. Es seguro compartirlos: la función es síncrona. */
 const W = new Int32Array(64);
+const SCRATCH_SIZE = 8192;
+const SCRATCH = new Uint8Array(SCRATCH_SIZE);
+const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 
 export function sha256Hex(input: string | Uint8Array): string {
-  const data = typeof input === 'string' ? encoder.encode(input) : input;
-  const bitLength = data.length * 8;
-  const paddedLength = Math.ceil((data.length + 9) / 64) * 64;
-  const bytes = new Uint8Array(paddedLength);
-  bytes.set(data);
-  bytes[data.length] = 0x80;
-  const view = new DataView(bytes.buffer);
+  let bytes: Uint8Array;
+  let dataLen: number;
+  let paddedLength: number;
+
+  if (typeof input === 'string') {
+    const strLen = input.length;
+    if (strLen * 3 + 9 <= SCRATCH_SIZE) {
+      let out = 0;
+      let surrogate = false;
+      for (let i = 0; i < strLen; i++) {
+        const c = input.charCodeAt(i);
+        if (c < 0x80) {
+          SCRATCH[out++] = c;
+        } else if (c < 0x800) {
+          SCRATCH[out++] = 0xc0 | (c >> 6);
+          SCRATCH[out++] = 0x80 | (c & 0x3f);
+        } else if (c < 0xd800 || c > 0xdfff) {
+          SCRATCH[out++] = 0xe0 | (c >> 12);
+          SCRATCH[out++] = 0x80 | ((c >> 6) & 0x3f);
+          SCRATCH[out++] = 0x80 | (c & 0x3f);
+        } else {
+          surrogate = true;
+          break;
+        }
+      }
+      dataLen = surrogate ? encoder.encodeInto(input, SCRATCH).written : out;
+      paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
+      bytes = SCRATCH;
+      bytes.fill(0, dataLen + 1, paddedLength - 8);
+    } else {
+      const data = encoder.encode(input);
+      dataLen = data.length;
+      paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
+      bytes = new Uint8Array(paddedLength);
+      bytes.set(data);
+    }
+  } else {
+    dataLen = input.length;
+    paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
+    if (paddedLength <= SCRATCH_SIZE) {
+      bytes = SCRATCH;
+      bytes.set(input);
+      bytes.fill(0, dataLen + 1, paddedLength - 8);
+    } else {
+      bytes = new Uint8Array(paddedLength);
+      bytes.set(input);
+    }
+  }
+
+  const bitLength = dataLen * 8;
+  bytes[dataLen] = 0x80;
   // Longitud en bits como entero de 64 bits big-endian.
-  view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x100000000));
-  view.setUint32(paddedLength - 4, bitLength >>> 0);
+  const hi = Math.floor(bitLength / 0x100000000);
+  const lo = bitLength >>> 0;
+  bytes[paddedLength - 8] = (hi >>> 24) & 0xff;
+  bytes[paddedLength - 7] = (hi >>> 16) & 0xff;
+  bytes[paddedLength - 6] = (hi >>> 8) & 0xff;
+  bytes[paddedLength - 5] = hi & 0xff;
+  bytes[paddedLength - 4] = (lo >>> 24) & 0xff;
+  bytes[paddedLength - 3] = (lo >>> 16) & 0xff;
+  bytes[paddedLength - 2] = (lo >>> 8) & 0xff;
+  bytes[paddedLength - 1] = lo & 0xff;
 
   // Enteros de 32 bits con signo y rotaciones en línea: verificar un libro son cientos de miles de resúmenes.
   let h0 = 0x6a09e667 | 0;
@@ -83,7 +138,14 @@ export function sha256Hex(input: string | Uint8Array): string {
     h7 = (h7 + h) | 0;
   }
 
-  let hex = '';
-  for (const word of [h0, h1, h2, h3, h4, h5, h6, h7]) hex += (word >>> 0).toString(16).padStart(8, '0');
-  return hex;
+  return (
+    HEX[(h0 >>> 24) & 0xff]! + HEX[(h0 >>> 16) & 0xff]! + HEX[(h0 >>> 8) & 0xff]! + HEX[h0 & 0xff]! +
+    HEX[(h1 >>> 24) & 0xff]! + HEX[(h1 >>> 16) & 0xff]! + HEX[(h1 >>> 8) & 0xff]! + HEX[h1 & 0xff]! +
+    HEX[(h2 >>> 24) & 0xff]! + HEX[(h2 >>> 16) & 0xff]! + HEX[(h2 >>> 8) & 0xff]! + HEX[h2 & 0xff]! +
+    HEX[(h3 >>> 24) & 0xff]! + HEX[(h3 >>> 16) & 0xff]! + HEX[(h3 >>> 8) & 0xff]! + HEX[h3 & 0xff]! +
+    HEX[(h4 >>> 24) & 0xff]! + HEX[(h4 >>> 16) & 0xff]! + HEX[(h4 >>> 8) & 0xff]! + HEX[h4 & 0xff]! +
+    HEX[(h5 >>> 24) & 0xff]! + HEX[(h5 >>> 16) & 0xff]! + HEX[(h5 >>> 8) & 0xff]! + HEX[h5 & 0xff]! +
+    HEX[(h6 >>> 24) & 0xff]! + HEX[(h6 >>> 16) & 0xff]! + HEX[(h6 >>> 8) & 0xff]! + HEX[h6 & 0xff]! +
+    HEX[(h7 >>> 24) & 0xff]! + HEX[(h7 >>> 16) & 0xff]! + HEX[(h7 >>> 8) & 0xff]! + HEX[h7 & 0xff]!
+  );
 }

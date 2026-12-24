@@ -4,9 +4,9 @@ import { t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
 import { createTestCuadra } from '../../test/harness';
 import { fromChange } from '../../app/data/changes';
-import { entryParts, newsLines, says } from './model';
+import { changedSince, entryParts, newsLines, says } from './model';
 import { mergeChanges } from '../../app/data/fold';
-import { flatten, tell } from './story';
+import { entriesOf, flatten, tell, undoOffer } from './story';
 
 let n = 0;
 /** `at`: segundos antes de las 12. */
@@ -100,6 +100,22 @@ describe('lo hecho de una vez es una entrada que se despliega', () => {
     expect(tell([schedule(0, 'Luz'), schedule(5, 'Agua')])).toHaveLength(2);
   });
 
+  it('lo que un asistente hizo de una vez va junto aunque sean cosas distintas, y sin mezclarse con lo de la persona', () => {
+    const own = { group: 'g1', author: { via: 'assistant', client: 'Claude', model: null } } as const;
+    const stories = tell([
+      entry(0, { changes: amount(200, 300) }),
+      entry(1, { ...own, changes: amount(100, 200) }),
+      entry(1, { ...own, action: 'create', entityType: 'debt', entityId: 'd1', message: 'audit.debt.create' }),
+      // Aunque tardara: es el mismo grupo.
+      entry(9, { ...own, action: 'create', entityType: 'schedule', entityId: 's1', message: 'audit.schedule.create' }),
+      entry(10, { changes: amount(50, 100) }),
+    ]);
+    expect(stories.map((s) => entriesOf(s).map((e) => e.entityId))).toEqual([['tx1'], ['tx1', 'd1', 's1'], ['tx1']]);
+    expect(stories[1]!.head.author?.client).toBe('Claude');
+    // Desplegado, cada parte dice qué se le hizo: arriba no cabe una frase para todas.
+    expect(flatten(stories, new Set([stories[1]!.key])).flatMap((i) => (i.type === 'part' ? [i.said] : []))).toEqual([false, false, false]);
+  });
+
   it('desplegada, sus partes van debajo y dentro de su día', () => {
     const stories = tell([schedule(0, 'Luz'), schedule(0, 'Agua'), entry(86_400)]);
     expect(flatten(stories, new Set()).map((i) => i.type)).toEqual(['day', 'story', 'day', 'story']);
@@ -162,4 +178,48 @@ it('de dos notas largas que empiezan igual se enseña desde donde cambian', () =
   const note = 'Compra de materiales de construcción para la obra de la calle';
   expect(fromChange(`${note} cinco`, `${note} siete`)).toEqual(['…de la calle cinco', '…de la calle siete']);
   expect(fromChange('Luz', 'Luz de marzo')).toEqual(['Luz', 'Luz de marzo']);
+});
+
+describe('deshacer un grupo desde el historial', () => {
+  async function group(extra: 'nada' | 'algo sin vuelta') {
+    const h = await createTestCuadra();
+    const c = h.cuadra;
+    const ws = (await c.workspaces.create({ name: 'Colmado' })).value.id;
+    const caja = (await c.accounts.create({ workspaceId: ws, name: 'Caja', type: 'cash' })).value.id;
+    const run = await c.compose(
+      { via: 'assistant', client: 'Claude', model: null },
+      async (x) => {
+        await x.contacts.create({ workspaceId: ws, name: 'Yudelka Ejemplo' });
+        for (const description of ['Hielo', 'Arroz']) await x.transactions.create({ accountId: caja, kind: 'expense', amountMinor: 100, date: '2026-06-10', description });
+        if (extra !== 'nada') await x.workspaces.update(ws, { name: 'Colmado La Esquina' });
+      },
+      { workspaceId: ws, mode: 'commit', expect: null },
+    );
+    if (run.status !== 'committed') throw new Error(run.status);
+    const whole = (await c.audit.list(ws, { group: run.group })).items;
+    const [onlyContact] = tell(whole.filter((e) => e.entityType !== 'transaction' && e.entityType !== 'workspace'));
+    return { c, ws, id: run.group, whole, onlyContact: onlyContact! };
+  }
+
+  it('con un filtro, la fila dice cuántos se deshacen de verdad; sin haberlo leído entero no ofrece nada', async () => {
+    const g = await group('nada');
+    expect(undoOffer(g.onlyContact, undefined)).toBeNull();
+    expect(undoOffer(g.onlyContact, g.whole)).toEqual({ how: 'group', all: 3 });
+    expect(undoOffer(tell(g.whole)[0]!, g.whole)).toEqual({ how: 'group', all: null });
+  });
+
+  it('lo que el filtro esconde también impide deshacer, y se dice por qué', async () => {
+    const g = await group('algo sin vuelta');
+    expect(undoOffer(g.onlyContact, g.whole)).toEqual({ how: null, why: 'person' });
+  });
+
+  it('si algo cambió después, se dice qué y se puede ir a verlo', async () => {
+    const g = await group('nada');
+    const rice = g.whole.find((e) => e.params?.['description'] === 'Arroz')!;
+    await g.c.transactions.update(rice.entityId!, { amountMinor: 250 });
+    const error = await g.c.undo.group(null, g.ws, g.id).then(() => null, (e: unknown) => e);
+    const what = changedSince(error, g.whole, { t: translate, formatDate: (d) => d }, g.ws);
+    expect(what).toMatchObject({ name: 'Arroz', to: expect.stringContaining(rice.entityId!) });
+    expect(translate('auditlog.undo.changed', { what: what!.name })).toBe('No se deshizo nada: «Arroz» cambió después.');
+  });
 });
