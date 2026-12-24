@@ -83,7 +83,6 @@ export function PendingRow({ profile }: { profile: Pick<DemoProfile, 'id' | 'nam
           <span className="wsp-meta">{'\u00a0'}</span>
         </span>
         <span className="wsp-figure">
-          <span className="num wsp-balance">{'\u00a0'}</span>
           <Chip variant="info" className="wsp-demo">
             {t('workspaces.demo')}
           </Chip>
