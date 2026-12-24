@@ -2,7 +2,6 @@
 import { MessageCircleQuestion } from 'lucide-react';
 import type { Transaction } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { useAsks } from '../../../app/data/useAsks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
@@ -29,14 +28,13 @@ export function Similar({ tx }: { tx: Transaction }) {
   );
 }
 
-/** Lo preguntado sobre este movimiento, y preguntar. */
+/** Lo preguntado sobre este movimiento y, desde ahí, otra pregunta. La primera se hace desde su menú. */
 export function Asked({ tx }: { tx: Transaction }) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
-  const asks = useAsks();
   const questions = useCuadraQuery(ledgerDefs.asked(ws, tx.id)).data;
-  if (questions === undefined || (questions.length === 0 && !asks)) return null;
+  if (questions === undefined || questions.length === 0) return null;
   return (
     <DetailSection
       title={t('ledger.asked.title')}
@@ -46,28 +44,26 @@ export function Asked({ tx }: { tx: Transaction }) {
         </Button>
       }
     >
-      {questions.length === 0 ? null : (
-        <dl className="lg-asked">
-          {questions.map((q) => {
-            const to = `/e/${ws}/preguntas?pregunta=${q.id}`;
-            return (
-              <div key={q.id}>
-                <dt>
-                  {/* Una cerrada se lee aquí; lo que aún se puede contestar lleva a su conversación. */}
-                  {q.closedAt === null ? (
-                    <a href={hrefOf(to)} onClick={tap(() => go(to))}>
-                      {q.text}
-                    </a>
-                  ) : (
-                    q.text
-                  )}
-                </dt>
-                <dd>{q.answer ?? t('ledger.asked.open')}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      )}
+      <dl className="lg-asked">
+        {questions.map((q) => {
+          const to = `/e/${ws}/preguntas?pregunta=${q.id}`;
+          return (
+            <div key={q.id}>
+              <dt>
+                {/* Una cerrada se lee aquí; lo que aún se puede contestar lleva a su conversación. */}
+                {q.closedAt === null ? (
+                  <a href={hrefOf(to)} onClick={tap(() => go(to))}>
+                    {q.text}
+                  </a>
+                ) : (
+                  q.text
+                )}
+              </dt>
+              <dd>{q.answer ?? t('ledger.asked.open')}</dd>
+            </div>
+          );
+        })}
+      </dl>
     </DetailSection>
   );
 }
