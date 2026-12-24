@@ -192,6 +192,66 @@ const CASES: readonly Case[] = [
       return { operaciones: [{ que: 'quitar_corte', cuenta: 'Visa' }] };
     },
   },
+  { name: 'una cuenta nueva con su saldo', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'crear_cuenta', nombre: 'Ahorro', tipo_cuenta: 'ahorro', saldo: '5000.00' }] }) },
+  { name: 'cambiar el nombre y el tipo de una cuenta', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'cambiar_cuenta', cuenta: 'Caja', nombre: 'Gaveta', tipo_cuenta: 'otra' }] }) },
+  {
+    name: 'el saldo inicial de una cuenta que no lo tenía', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(visa);
+      return { operaciones: [{ que: 'saldo_inicial', cuenta: 'Visa', saldo: '1200.00', fecha: '2026-06-01' }] };
+    },
+  },
+  { name: 'corregir un saldo inicial', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'saldo_inicial', cuenta: 'Caja', saldo: '60000.00' }] }) },
+  {
+    name: 'recuperar una cuenta archivada', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.accounts.archive(await visa()));
+      return { operaciones: [{ que: 'recuperar_cuenta', cuenta: 'Visa' }] };
+    },
+  },
+  { name: 'una categoría nueva', tool: 'organizar_libro', go: 'enter', input: () => ({ operaciones: [{ que: 'crear_opcion', nombre: 'Jardinería', lado: 'gasto' }] }) },
+  { name: 'renombrar una categoría', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'cambiar_opcion', opcion: 'Electricidad', nombre: 'Luz', lado: 'ambos' }] }) },
+  { name: 'desactivar una categoría', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'desactivar_opcion', opcion: 'Compra de mercancía' }] }) },
+  {
+    name: 'volver a poner una categoría', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.fields.deactivateOption(k.cat['mercancia']!));
+      return { operaciones: [{ que: 'reactivar_opcion', opcion: 'Compra de mercancía' }] };
+    },
+  },
+  { name: 'un campo nuevo con su lista', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'crear_campo', nombre: 'Sucursal', tipo_campo: 'lista', opciones: ['Centro', 'Norte'], en_lista: true }] }) },
+  {
+    name: 'cambiar un campo y quitar otro', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await field('Ruta');
+        await field('Placa');
+      });
+      return { operaciones: [{ que: 'cambiar_campo', campo: 'Ruta', nombre: 'Recorrido', lado: 'gasto', en_lista: true }, { que: 'desactivar_campo', campo: 'Placa' }] };
+    },
+  },
+  {
+    name: 'volver a poner un campo', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.fields.deactivate(await field('Ruta')));
+      return { operaciones: [{ que: 'reactivar_campo', campo: 'Ruta' }] };
+    },
+  },
+  { name: 'guardar una vista', tool: 'organizar_libro', go: 'enter', input: () => ({ operaciones: [{ que: 'guardar_vista', nombre: 'Gastos del banco', periodo: 'este_mes', cuentas: ['Banco'], tipos: ['salida'], fijada: true }] }) },
+  {
+    name: 'renombrar una vista', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(savedView);
+      return { operaciones: [{ que: 'cambiar_vista', vista: 'Todo', nombre: 'Todo lo anotado', fijada: true }] };
+    },
+  },
+  {
+    name: 'quitar una vista', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(savedView);
+      return { operaciones: [{ que: 'quitar_vista', vista: 'Todo' }] };
+    },
+  },
 ];
 
 const goal = async (name: string, initialMinor: number) => {
@@ -199,6 +259,9 @@ const goal = async (name: string, initialMinor: number) => {
   return (await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['banco']!, name, initialMinor })).value.id;
 };
 const visa = async () => (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Visa', type: 'card' })).value.id;
+
+const field = async (label: string) => (await k.cuadra.fields.create({ workspaceId: k.ws, label, type: 'text' })).value.id;
+const savedView = () => k.cuadra.views.save({ workspaceId: k.ws, name: 'Todo', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
 
 /** Lo que se deja preparado va un rato antes que el ensayo, como lo demás que ya estaba en el libro. */
 async function earlier(what: () => Promise<unknown>): Promise<void> {

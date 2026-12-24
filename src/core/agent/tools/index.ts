@@ -13,6 +13,7 @@ import { deudas } from './deudas';
 import { fijos } from './fijos';
 import { historial } from './historial';
 import { impuestos } from './impuestos';
+import { organizar } from './organizar';
 import { pendientes } from './pendientes';
 import { persona } from './persona';
 import { personas } from './personas';
@@ -39,6 +40,7 @@ const writing = {
   deudas_y_cobros: deudas,
   fijos_y_suscripciones: fijos,
   planificar,
+  organizar_libro: organizar,
 } as const satisfies { [N in WriteTool]?: { readonly name: N } };
 /** Cada una valida su entrada con su propio esquema antes de correr: aquí da igual cuál sea. */
 export const TOOLS = [...Object.values(byName), ...Object.values(writing), abrir] as unknown as readonly AgentTool[];

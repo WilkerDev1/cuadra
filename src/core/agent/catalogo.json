@@ -1480,6 +1480,209 @@
       }
     },
     {
+      "name": "organizar_libro",
+      "title": "Organizar el libro",
+      "description": "Crear o cambiar cuentas de dinero y su saldo inicial, categorías y otras opciones de lista, campos propios y vistas guardadas; desactivar y volver a poner. Las personas van en guardar_persona y las metas en planificar. Archivar, borrar, juntar dos categorías y lo contable o fiscal lo hace la persona.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear_cuenta",
+                    "cambiar_cuenta",
+                    "saldo_inicial",
+                    "recuperar_cuenta",
+                    "crear_opcion",
+                    "cambiar_opcion",
+                    "desactivar_opcion",
+                    "reactivar_opcion",
+                    "crear_campo",
+                    "cambiar_campo",
+                    "desactivar_campo",
+                    "reactivar_campo",
+                    "guardar_vista",
+                    "cambiar_vista",
+                    "quitar_vista"
+                  ],
+                  "description": "Una opción es un valor de una lista, como una categoría. saldo_inicial: lo que ya había en una cuenta al empezar. guardar_vista: un filtro de movimientos con nombre."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "Cuál cuenta: nombre o referencia (cta_…)."
+                },
+                "opcion": {
+                  "type": "string",
+                  "description": "Cuál opción o categoría ya puesta: nombre o referencia (cat_…)."
+                },
+                "campo": {
+                  "type": "string",
+                  "description": "Nombre del campo. En las operaciones de opciones, sin él son las categorías."
+                },
+                "vista": {
+                  "type": "string",
+                  "description": "Nombre de una vista guardada."
+                },
+                "nombre": {
+                  "type": "string",
+                  "description": "El nombre de lo nuevo, o el nombre nuevo de lo que se cambia."
+                },
+                "tipo_cuenta": {
+                  "type": "string",
+                  "enum": [
+                    "efectivo",
+                    "banco",
+                    "tarjeta",
+                    "ahorro",
+                    "billetera",
+                    "otra"
+                  ],
+                  "description": "Qué clase de cuenta es."
+                },
+                "saldo": {
+                  "type": "string",
+                  "description": "Lo que ya había al empezar, como texto: \"1250.00\"."
+                },
+                "en_contra": {
+                  "type": "boolean",
+                  "description": "true si el saldo es deuda o está en rojo. En una tarjeta lo es si no dices otra cosa."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD del saldo inicial. Sin ella, hoy."
+                },
+                "lado": {
+                  "type": "string",
+                  "enum": [
+                    "gasto",
+                    "ingreso",
+                    "ambos"
+                  ],
+                  "description": "Para qué sirve: lo que sale, lo que entra o los dos."
+                },
+                "tipo_campo": {
+                  "type": "string",
+                  "enum": [
+                    "texto",
+                    "numero",
+                    "fecha",
+                    "lista",
+                    "si_no"
+                  ],
+                  "description": "Qué se escribe en un campo nuevo."
+                },
+                "opciones": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Una opción de la lista."
+                  },
+                  "description": "Las opciones de un campo nuevo de tipo lista."
+                },
+                "en_lista": {
+                  "type": "boolean",
+                  "description": "true para que el campo se vea en la lista de movimientos."
+                },
+                "fijada": {
+                  "type": "boolean",
+                  "description": "true para dejar la vista a mano."
+                },
+                "periodo": {
+                  "type": "string",
+                  "enum": [
+                    "hoy",
+                    "ayer",
+                    "esta_semana",
+                    "este_mes",
+                    "mes_pasado",
+                    "este_trimestre",
+                    "trimestre_pasado",
+                    "este_año",
+                    "año_pasado",
+                    "ultimos_30_dias",
+                    "ultimos_12_meses",
+                    "todo"
+                  ],
+                  "description": "Como en buscar_movimientos."
+                },
+                "desde": {
+                  "type": "string",
+                  "description": "Como en buscar_movimientos."
+                },
+                "hasta": {
+                  "type": "string",
+                  "description": "Como en buscar_movimientos."
+                },
+                "texto": {
+                  "type": "string",
+                  "description": "Como en buscar_movimientos."
+                },
+                "cuentas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Nombre o referencia (cta_…)."
+                  },
+                  "description": "Como en buscar_movimientos."
+                },
+                "categorias": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Nombre o referencia (cat_…)."
+                  },
+                  "description": "Como en buscar_movimientos."
+                },
+                "personas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Nombre o referencia (per_…)."
+                  },
+                  "description": "Como en buscar_movimientos."
+                },
+                "tipos": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "entrada",
+                      "salida",
+                      "transferencia",
+                      "saldo_inicial"
+                    ],
+                    "description": "entrada: dinero que entró. salida: dinero que salió. transferencia: entre cuentas propias. saldo_inicial: lo que ya había al abrir la cuenta."
+                  },
+                  "description": "Como en buscar_movimientos."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "abrir_en_pantalla",
       "title": "Abrir en Cuadra",
       "description": "Abre una pantalla de Cuadra para que la persona haga allí lo que solo se hace a mano: emitir o anular una factura, cerrar un mes, conciliar, los impuestos, juntar fichas, ajustes. No cambia nada del libro. Úsala solo si la persona lo pide o si otra herramienta dijo que algo se hace en su pantalla.",
