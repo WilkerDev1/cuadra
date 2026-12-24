@@ -22,6 +22,7 @@ import { useT } from '../../../i18n';
 import { formatDayTitle } from '../../../i18n/format';
 import { Banner, Button, Chip, cx, EmptyState, FilterChips, PageHeader, PeriodPicker, Skeleton } from '../../../ui';
 import { HistoryFilters } from '../components/HistoryFilters';
+import { auditDefs } from '../data';
 import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
 import { historySheet } from '../exportAudit';
 import { AUDIT_PERIODS, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoOf, undoReport, type AuditFilters, type Quick } from '../model';
@@ -52,13 +53,14 @@ export function Component() {
   const quick = quickOf(filters, closedOn);
   const ctx = useChangeContext();
 
+  const listed = auditDefs.history(wsId, query, PAGE);
   const pages = useInfiniteQuery({
-    queryKey: ['audit.infinite', wsId, query],
-    queryFn: ({ pageParam }) => cuadra.audit.list(wsId, { ...query, limit: PAGE, ...(pageParam === undefined ? {} : { cursor: pageParam }) }),
+    queryKey: listed.key,
+    queryFn: ({ pageParam }) => listed.fn(cuadra, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
-    meta: { tables: ['audit_log'] },
+    meta: { tables: listed.tables },
   });
   const closedAt = closing?.closedAt ?? null;
   const entries = useMemo(() => sinceClosed(mergePages(pages.data?.pages ?? []), quick, closedAt), [pages.data, quick, closedAt]);

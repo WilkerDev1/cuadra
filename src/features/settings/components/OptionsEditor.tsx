@@ -1,7 +1,7 @@
 // Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
 import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { OPTION_USE_TABLES, type Cuadra, type Field, type FieldOption, type Id, type OptionUse } from '../../../core';
+import type { Cuadra, Field, FieldOption, Id, OptionUse } from '../../../core';
 import { optionMark } from '../../../app/data/categories';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
@@ -11,6 +11,7 @@ import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings'
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, FieldGroup, Input, List } from '../../../ui';
 import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, NO_USE, splitActive, valuesBefore } from '../lib/fieldRules';
+import { settingsDefs } from '../data';
 import { Group } from './Group';
 import { MergeDialog } from './MergeDialog';
 import { TintPicker } from './TintPicker';
@@ -123,11 +124,7 @@ export function OptionsEditor({ field }: { field: Field }) {
 /** Quién usa cada opción (`fields.optionUses`). */
 function useOptionUses(field: Field): Record<Id, OptionUse> | undefined {
   const ws = useWorkspaceId();
-  return useCuadraQuery({
-    key: ['fields.optionUses', ws, field.id],
-    tables: ['transactions', ...OPTION_USE_TABLES],
-    fn: (c) => c.fields.optionUses(field.id),
-  }).data;
+  return useCuadraQuery(settingsDefs.optionUses(ws, field.id)).data;
 }
 
 function OptionDetail({ field, option, use, act, onMerge }: { field: Field; option: FieldOption; use: OptionUse | undefined; act: Act; onMerge?: () => void }) {

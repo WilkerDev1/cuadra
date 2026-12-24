@@ -98,7 +98,7 @@ async function taxed(amountMinor: Minor, taxes: Array<{ taxId: Id; baseMinor: Mi
 async function seal(id: Id, steps: Array<{ sql: string; params: Array<string | number> }>): Promise<void> {
   await mutate({ driver: h.driver, clock: h.clock, ids: h.ids, events: createEventBus(), audit: createAuditWriter(h), locale: 'es-DO' }, ws, 'prueba', async (ctx) => {
     for (const s of steps) await ctx.tx.run(s.sql, s.params);
-    ctx.touch('transaction_taxes');
+    ctx.touch('transactions', 'transaction_taxes');
     await ctx.audit.record(ctx.tx, { workspaceId: ws, action: 'edit', entityType: 'transaction', entityId: id, accountId: null, batchId: null, message: 'audit.tx.edit', params: null, changes: [{ entityId: id, path: 'tax', new: true }] });
   });
 }
