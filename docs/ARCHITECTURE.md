@@ -1609,6 +1609,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno.
 - `main.tsx` registra el service worker siempre: unos segundos después de abrir el libro (para no competir por la red con la primera pantalla) o al momento si no se abre. Y el precache ya no lleva la galería ni la fuente vietnamita (112 entradas).
 - Al compilar se añade un meta CSP con `wasm-unsafe-eval` y `connect-src 'self' ipc: http://ipc.localhost` para Tauri.
+- **Los lectores no van en el precache.** El de QR y el de PDF pesan 2,7 MB (965 KB comprimidos) y hay quien no los usa nunca. Se guardan en la caché `cuadra-lectores` la primera vez que se abre la pantalla que los necesita (Nuevo, el de QR; Traer, el de PDF), en un rato libre y sin gastar datos si el aparato pide ahorrarlos (`app/data/readers.ts`). Desde ahí funcionan sin conexión. Quien nunca abrió esa pantalla con conexión lee un aviso que lo dice. En la app nativa van en el ejecutable.
 
 ### 3.10 Integridad del libro y control (0.2)
 
@@ -1912,13 +1913,21 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | `file_gap` | El archivo no suma lo que dice: su saldo inicial más sus líneas no da el final |
 | `unmarked` | A mano: lo que falta por marcar |
 
-**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. Un archivo puede traer varias cuentas (`accounts`, `index`).
+**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, PDF, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. Un archivo puede traer varias cuentas (`accounts`, `index`).
 
 - El signo sale del monto, de las columnas de débito y crédito, de una columna de tipo, de cómo se mueve el saldo o, si no hay nada más, de las palabras. En ese último caso avisa `signs_guessed`.
 - Una línea con el mismo identificador del banco se quita (`repeated_dropped`). Dos iguales sin nada que las distinga se dejan (`repeated_kept`): pueden ser dos compras.
 - Una fila que no se entiende no para la lectura: sale en `skipped`, con su texto y su motivo.
 - Topes: 12 MB, 20 000 líneas y 40 000 filas. Todo lo que no se puede leer es `statement_file_invalid` con `details.reason` (lista en `limits.ts`), y cada motivo tiene su texto. XML y SGML se leen con un lector propio, sin entidades externas.
-- No se leen PDF, imágenes ni Excel antiguo (`.xls`): el error dice qué hacer.
+- No se leen fotos ni Excel antiguo (`.xls`): el error dice qué hacer.
+
+**PDF.** pdf.js solo saca los trozos de texto con su sitio en la página (`src/app/data/pdf.ts`, en un worker propio). El núcleo (`statements/pdf.ts`) arma con ellos la tabla: junta los trozos en renglones, corta las columnas por los huecos y por la cabecera, repite el corte en cada página y quita encabezados y pies. Esa tabla entra por el mismo lector que un CSV, así que Traer y Conciliar la reciben sin saber de dónde vino.
+
+- **Cuadre:** se comparan el saldo con que empieza, las líneas y el saldo que imprime cada renglón. Si no dan, la vista previa lo dice en `check`, con cuánto falta y en qué página.
+- **Contraseña:** sale como `password`, o `wrong_password` si no abre. Se pide en la pantalla, se usa para abrir y no se guarda.
+- **Escaneado:** un PDF sin texto es `scanned`. No hay lectura de imágenes; se ofrece anotarlo con la foto.
+- **Límites:** el texto tiene que venir en el PDF como texto. Las fuentes sin tabla de caracteres, propias de documentos en chino o japonés, no se leen: no se incluyen los mapas de pdf.js.
+- Los estados de prueba los fabrica `scripts/gen-estados.ts`, con siete diseños inventados y dos formas de escribir el texto (por renglones y por columnas).
 
 Los archivos de `__fixtures__/` son inventados. Siguen la forma de los formatos, no la de un banco concreto: con un archivo real puede hacer falta corregir las columnas.
 
@@ -2096,6 +2105,8 @@ Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias
 - `verify` lee cada archivo, de uno en uno, y lo compara con su huella, y cada ficha con la copia que lleva el historial. Un archivo cambiado, ocultado o metido por fuera sale como `attachment_changed`; uno borrado, como `attachment_missing`.
 
 `prepareAttachment(file)` (`src/app/data/photo.ts`) deja listo en el dispositivo lo que se elige o se fotografía. Una foto se vuelve a dibujar siempre: sale derecha, sin metadatos ni ubicación, con 2000 px de lado mayor, en WebP o, donde no se pueda escribir, en JPEG. Un recibo largo conserva 1000 px de ancho, porque a 2000 de alto no se leería. HEIC entra si el navegador lo lee. Un PDF va tal cual, **con sus metadatos**.
+
+**El QR de una factura.** Antes de encoger la foto se busca su QR en el original, porque a 2000 px puede no leerse. `readQr` (`src/app/data/qr.ts`) usa `zxing-wasm` en un worker y toma el `.wasm` de la propia app; una prueba vigila que no salga ninguna petición más. `app/record/ecfPhoto.ts` se queda con el código que es de una e-CF y pregunta a `taxes` si ese comprobante ya está en el libro. En Nuevo, `fillInvoice` rellena solo lo que no se había tocado: lo que el QR no trae queda vacío y marcado, y lo que pone la costumbre lo dice. En una ficha ya guardada, la foto solo pone el comprobante si el monto coincide, y se puede deshacer; si no coincide, pregunta. No se consulta a la DGII ni se lee una foto sin QR.
 
 Un BLOB cruza los tres adaptadores como `Uint8Array`. En Tauri viaja en base64 dentro de `{ "$blob": … }`: como lista de números, `serde_json` gastaba 32 bytes por cada byte.
 
@@ -2805,7 +2816,7 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 - **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
 - **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
 
-**Compartir desde Android.** El manifest declara `share_target` por POST a `./compartir`, con archivos y texto. Lo atiende `public/compartir-sw.js`, que el service worker generado carga con `importScripts`: guarda lo que llega en la caché `cuadra-compartido` y redirige a `?compartido=1`. `receiveSharedText` corre antes de pintar nada, limpia la dirección y abre `#/compartir`, que espera al desbloqueo, recoge lo guardado y lo borra. Un archivo o una lista van a Traer datos; una frase, a «Nuevo». Si nadie lo recoge, se borra en el siguiente arranque. Se sigue leyendo `?titulo=&texto=`, que es lo que mandan las instalaciones de antes hasta que el navegador renueva el manifest. Límite: si alguien borra los datos del sitio y comparte antes de volver a abrir Cuadra, no hay service worker y el navegador manda el POST al alojamiento, que responde con un error y no guarda nada.
+**Compartir desde Android.** El manifest declara `share_target` por POST a `./compartir`, con archivos y texto. Lo atiende `public/compartir-sw.js`, que el service worker generado carga con `importScripts`: guarda lo que llega en la caché `cuadra-compartido` y redirige a `?compartido=1`. `receiveSharedText` corre antes de pintar nada, limpia la dirección y abre `#/compartir`, que espera al desbloqueo, recoge lo guardado y lo borra. Una foto va a «Nuevo», y se busca en ella el QR de la factura; un PDF, cualquier otro archivo o una lista, a Traer datos; una frase, a «Nuevo». Si nadie lo recoge, se borra en el siguiente arranque. Se sigue leyendo `?titulo=&texto=`, que es lo que mandan las instalaciones de antes hasta que el navegador renueva el manifest. Límite: si alguien borra los datos del sitio y comparte antes de volver a abrir Cuadra, no hay service worker y el navegador manda el POST al alojamiento, que responde con un error y no guarda nada.
 
 Qué se garantiza y qué no:
 
@@ -3019,7 +3030,7 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 **Guardar y abrir.** En escritorio se escribe en un temporal y se renombra, así un disco lleno no estropea el respaldo anterior. En Android el selector del sistema entrega un `content://` y Rust escribe a través de `tauri-plugin-fs` (sin permisos de archivos para el webview). Abrir usa el `<input type="file">` de siempre: los dos webviews muestran el selector nativo.
 
-**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, workers, marcos ni código en línea. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
+**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, marcos ni código en línea. Admite hilos propios (`worker-src 'self'`) y compilar WebAssembly (`'wasm-unsafe-eval'`), que es lo que piden los lectores de PDF y de QR; nada de `unsafe-eval` ni de `blob:`. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
 
 Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
 
