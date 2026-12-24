@@ -122,8 +122,7 @@ function Done({ signals, current }: { signals: readonly Signal[]; current: strin
           return (
             <ListItem
               key={s.key}
-              wrap
-              stacked
+              flow
               selected={current === s.key}
               title={w.title}
               name={w.title}

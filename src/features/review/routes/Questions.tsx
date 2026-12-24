@@ -231,8 +231,8 @@ function Closed({ questions, busy, onReopen }: { questions: readonly Question[];
           return (
             <ListItem
               key={q.id}
-              wrap
-              stacked
+              // Sin cifra al lado: la pregunta corre las líneas que necesite, sin recortarse.
+              flow
               title={q.text}
               name={q.text}
               meta={[q.answer ?? t('review.questions.unanswered'), formatShortDate(q.closedAt!.slice(0, 10), today)].join(' · ')}

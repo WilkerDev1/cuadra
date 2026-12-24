@@ -85,7 +85,11 @@
 .rev-qgroups .rev-section__head { flex-wrap: wrap; }
 .rev-qgroups .rev-section .rev-h2 { padding-inline: var(--s-4); }
 .rev-qs { display: grid; gap: var(--s-3); align-items: start; min-inline-size: 0; }
-@container rev (width >= 64rem) { .rev-qs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container rev (width >= 64rem) {
+  .rev-qs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* La abierta mide como dos: las de al lado se apilan junto a ella y no queda un hueco. */
+  .rev-qs > .rev-q[data-open] { grid-row: span 2; }
+}
 .rev-q { display: grid; align-content: start; gap: var(--s-4); padding: var(--s-4); border-radius: var(--shape-xl); background: var(--card); min-inline-size: 0; }
 .rev-q__movs { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
 .rev-q__mov { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--s-3); min-block-size: var(--touch); padding: var(--s-1); border-radius: var(--shape-md); color: inherit; text-decoration: none; }
