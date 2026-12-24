@@ -327,6 +327,8 @@ function crowdHref(ws: Id, { kind, facts }: AttentionItem, group: readonly Atten
       return `/e/${ws}/deudas?lado=${facts['side']}`;
     case 'goal_over_balance':
       return `/e/${ws}/por-venir/apartados`;
+    case 'signal':
+      return `/e/${ws}/senales`;
     default:
       return landing;
   }

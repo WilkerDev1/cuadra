@@ -194,7 +194,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     const loose = item('movement_unclassified', { destination: 'movements', urgency: 'closing', count: 4, facts: { from: '2026-05-01', to: '2026-05-31' } });
     expect(lines([loose, ...signals])).toMatchObject([
       { title: '4 movimientos sin categoría', href: movementsHref('w', { incomplete: true, period: { from: '2026-05-01', to: '2026-05-31' } }) },
-      { title: '2 señales sin revisar', href: '/e/w/control' },
+      { title: '2 señales sin revisar', href: '/e/w/senales' },
     ]);
   });
 

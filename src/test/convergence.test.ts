@@ -71,7 +71,6 @@ describe('funciones', () => {
     reviews: ['copies'],
     sans: ['totals', 'update'],
     schedules: ['linkCandidates', 'skipMany'],
-    signals: ['list'],
     taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
     templates: ['applyWithKeys', 'get'],
     transactions: ['habits'],

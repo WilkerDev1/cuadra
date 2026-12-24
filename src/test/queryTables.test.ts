@@ -16,6 +16,7 @@ import { backupDefs } from '../features/backup/data';
 import { booksDefs } from '../features/books/data';
 import { captureDefs } from '../features/capture/data';
 import { closingDefs } from '../features/closing/data';
+import { signalDefs } from '../features/signals/data';
 import { connectionDefs } from '../features/connections/data';
 import { ledgerDefs } from '../features/ledger/data';
 import { reportsDefs } from '../features/reports/data';
@@ -26,7 +27,7 @@ import { workspacesDefs } from '../features/workspaces/data';
 import { createTestCuadra, type TestCuadra } from './harness';
 import { recordTables } from './tablesRead';
 
-const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs, connectionDefs };
+const GROUPS = { queryDefs, taxDefs, booksDefs, captureDefs, settingsDefs, ledgerDefs, reviewDefs, closingDefs, signalDefs, backupDefs, authDefs, workspacesDefs, reportsDefs, auditDefs, connectionDefs };
 type Groups = typeof GROUPS;
 /** Las llamadas de cada consulta, con los parámetros que cambian lo que lee. `null`: no es una consulta. */
 type Cases = { [G in keyof Groups]: { [K in keyof Groups[G]]: Groups[G][K] extends (...args: never[]) => QueryDef<unknown> ? QueryDef<unknown>[] : null } };
@@ -401,6 +402,7 @@ function casesFor(): Cases {
       get: each((w) => w.closings.map((id) => closingDefs.get(w.id, id))),
       review: each((w) => closingDefs.review(w.id, RANGE.to)),
     },
+    signalDefs: { list: each((w) => signalDefs.list(w.id)) },
     backupDefs: {
       template: each((w) => backupDefs.template(w.id, ['san', 'invoices'])),
       copies: [backupDefs.copies()],

@@ -47,7 +47,7 @@ export function useSignalWords(): (s: Pick<Signal, 'rule' | 'facts'>) => SignalW
           case 'backdated':
             return t('signals.why.backdated', { n: num('days') });
           case 'count_difference':
-            return t(num('differenceMinor') < 0 ? 'signals.why.count_difference.short' : 'signals.why.count_difference.over', { date: day('on') });
+            return t(num('differenceMinor') < 0 ? 'signals.why.count_difference.short' : 'signals.why.count_difference.over', { amount: money(Math.abs(num('differenceMinor'))), date: day('on') });
         }
       })();
       const minor = s.rule === 'count_difference' ? Math.abs(num('differenceMinor')) : num('amountMinor');
