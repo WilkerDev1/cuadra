@@ -68,6 +68,9 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
     );
   const seen = useRef<Reading>(reading);
   const [rows, setRows] = useState<ReviewRow[]>(() => ensureTrailingRow(load(reading), makeId));
+  /** Lo último escrito, para quien vuelve de esperar un guardado. */
+  const latest = useRef(rows);
+  latest.current = rows;
   useEffect(() => {
     if (seen.current === reading) return;
     seen.current = reading;
@@ -129,9 +132,10 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
     if (valid.length === 0) return;
     saving.current = true;
     setConfirm(null);
+    const saved = new Set(valid.map((v) => rows[v.index]!.id));
     try {
       await create.mutateAsync(valid.map((v) => v.draft));
-      const left = keepUnsaved(rows, valid.map((v) => v.index), makeId);
+      const left = keepUnsaved(latest.current, saved, makeId);
       if (left.every(isRowBlank)) onDone();
       else setRows(left);
     } catch (e) {

@@ -34,3 +34,37 @@ test('captura en lote con descuadre aceptado', async ({ page, colmado, mobile })
   await expect(row).toContainText(/Faltan|Sobran/);
   await expect(row).toContainText('100.00');
 });
+
+test('lo que no se puede guardar al cerrar el lote se queda en pantalla, con su motivo', async ({ page, colmado, mobile }) => {
+  test.skip(!mobile, 'la ráfaga es del teléfono');
+  const main = page.getByRole('main');
+  await go(page, `/e/${colmado}/captura`);
+  await keypad(page, '400');
+  await main.getByRole('combobox', { name: 'Concepto' }).fill('Hielo E2E');
+  await main.getByRole('button', { name: /^Añadir línea/ }).click();
+  await keypad(page, '500');
+  const chip = main.locator('[data-category]').first();
+  const category = (await chip.innerText()).trim();
+  await chip.click();
+  await main.getByRole('combobox', { name: 'Concepto' }).fill('Fundas E2E');
+  await main.getByRole('button', { name: /^Añadir línea/ }).click();
+
+  // La categoría de la segunda línea deja de ofrecerse antes de cerrar: el núcleo no la va a aceptar.
+  await go(page, `/e/${colmado}/ajustes/campos`);
+  await main.getByRole('link', { name: /Categoría/ }).click();
+  const options = main.getByRole('list', { name: 'Opciones' });
+  await options.getByRole('button', { name: new RegExp(`^${category}`) }).click();
+  await options.getByRole('button', { name: 'Dejar de ofrecer' }).click();
+  await expect(main.getByRole('list', { name: 'Ya no se ofrecen' }).getByText(category)).toBeVisible();
+
+  await go(page, `/e/${colmado}/captura`);
+  await expect(main.getByText('Quedaron 2 líneas sin guardar.')).toBeVisible();
+  await main.getByRole('button', { name: 'Cerrar lote (2)' }).click();
+
+  // La buena se guarda; la otra sigue ahí, se puede tocar y dice por qué no entró.
+  await expect(main.getByRole('button', { name: 'Cerrar lote (1)' })).toBeVisible();
+  const tape = main.getByRole('region', { name: 'Últimas anotaciones' });
+  await expect(tape).toContainText('Fundas E2E');
+  await expect(main.getByRole('list', { name: 'No se guardaron' })).toContainText('Esa opción está desactivada');
+  await expect(tape).not.toContainText('Hielo E2E');
+});

@@ -4,6 +4,11 @@
 /* ───────────────────────── Comunes ───────────────────────── */
 .cap-meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .cap-error { font: var(--type-body-md-em); color: var(--c-warn); }
+.cap-refused { display: grid; gap: var(--s-1); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-refused > p { margin: 0; font: var(--type-body-md-em); color: var(--c-warn); }
+.cap-refused > ul { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.cap-refused li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-3); }
+.cap-refused li > span:first-child { min-inline-size: 0; color: var(--c-on-surface); }
 .cap-label { font: var(--type-label-lg); }
 .cap-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-inline-size: 0; }
 .cap-chips--scroll {

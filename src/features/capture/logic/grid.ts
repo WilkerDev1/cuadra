@@ -384,10 +384,12 @@ export function moveFocus(pos: { row: number; col: number }, move: Move, rowCoun
   }
 }
 
-/** Ids de filas que sobreviven a un guardado parcial (las que el núcleo no guardó). */
-export function keepUnsaved(rows: readonly GridRow[], savedIndexes: readonly number[], makeId: () => string): GridRow[] {
-  const saved = new Set(savedIndexes);
-  return ensureTrailingRow(rows.filter((_, i) => !saved.has(i)), makeId);
+/**
+ * Las filas que quedan tras un guardado parcial. Se quitan por `id` y sobre lo que haya en ese momento: mientras se
+ * guardaba se ha podido seguir escribiendo, y eso tampoco se pierde.
+ */
+export function keepUnsaved(rows: readonly GridRow[], savedIds: ReadonlySet<string>, makeId: () => string): GridRow[] {
+  return ensureTrailingRow(rows.filter((r) => !savedIds.has(r.id)), makeId);
 }
 
 /** Valores de campos de un `Id` → texto (para precargar celdas desde una sugerencia o un duplicado). */

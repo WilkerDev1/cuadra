@@ -17,6 +17,7 @@ import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine
 import { categoryField, missingFields, resolveDescription, topOptions, type EntryKind } from '../logic/entry';
 import { AmountEntry } from './AmountEntry';
 import { DescriptionInput } from './DescriptionInput';
+import { rowErrorText } from './rowError';
 import { MiniTape } from './Tape';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from './useSaveBatch';
 
@@ -49,6 +50,15 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
   const pickAccount = panel === 'account';
   const [confirm, setConfirm] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Lo que el núcleo no aceptó al cerrar, por línea: sigue en pantalla (y en el borrador) con su motivo. */
+  const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
+  const forget = (id: string | undefined) =>
+    setRefused((m) => {
+      if (id === undefined || !m.has(id)) return m;
+      const next = new Map(m);
+      next.delete(id);
+      return next;
+    });
   const [focusSignal, setFocusSignal] = useState(0);
 
   const schema = useFormSchema(kind);
@@ -95,6 +105,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
     seq.current += 1;
     const line: BurstLine = { id: editing !== null ? (lines[editing]?.id ?? `b${seq.current}`) : `b${seq.current}`, minor, description: desc, values };
     setLines((l) => upsertLine(l, line, editing));
+    forget(line.id);
     setEditing(null);
     setExpr('');
     setDescription('');
@@ -139,31 +150,38 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
     saving.current = true;
     setConfirm(false);
     setSaveError(null);
+    const sent = lines;
+    const reasons = (errors: ReadonlyArray<{ index: number; error: string }>) => new Map(errors.map((e) => [sent[e.index]!.id, e.error]));
     try {
-      await save.mutateAsync({
+      const { value } = await save.mutateAsync({
         workspaceId: ws,
         accountId,
         kind,
         date: today,
         label: defaultBatchLabel(),
-        rows: toCaptureRows(lines),
+        rows: toCaptureRows(sent),
         controlTotalMinor: controlMinor,
         acceptControlMismatch: true,
       });
-      setLines([]);
+      // Solo sale lo que se guardó.
+      const saved = new Set(value.savedRowIndexes.map((i) => sent[i]!.id));
+      setLines((now) => now.filter((l) => !saved.has(l.id)));
+      setRefused(reasons(value.rowErrors));
       setResumed(false);
       setEditing(null);
-      setControlText('');
+      if (saved.size === sent.length) setControlText('');
       setExpr('');
       setDescription('');
     } catch (e) {
-      setSaveError(isNotSaved(e) ? t('grid.nothing') : tGlobal('common.error.unknown'));
+      if (isNotSaved(e) && e.result.status === 'nothing_to_save' && e.result.rowErrors.length > 0) setRefused(reasons(e.result.rowErrors));
+      else setSaveError(isNotSaved(e) ? t('grid.nothing') : tGlobal('common.error.unknown'));
     } finally {
       saving.current = false;
     }
   };
 
   const tapeLines = lines.map((l) => ({ id: l.id, minor: l.minor, kind, description: l.description }));
+  const left = lines.filter((l) => refused.has(l.id));
   return (
     <div className="cap-entry cap-entry--keypad cap-burst" data-kind={kind}>
       <div className="cap-burst__top">
@@ -193,6 +211,19 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
             {t('draft.startOver')}
           </button>
         </p>
+      )}
+      {left.length === 0 ? null : (
+        <div className="cap-refused" role="status">
+          <p>{t('refused.kept', { n: left.length })}</p>
+          <ul aria-label={t('refused.label')}>
+            {left.map((l) => (
+              <li key={l.id}>
+                <span className="truncate">{l.description}</span>
+                <span>{rowErrorText(refused.get(l.id)!)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {lines.length === 0 ? null : (
         <MiniTape lines={tapeLines} controlMinor={controlMinor} onSelect={edit} selected={editing} />
@@ -310,6 +341,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
           <Button
             variant="danger"
             onClick={() => {
+              forget(lines[editing]?.id);
               setLines((l) => removeLine(l, editing));
               setEditing(null);
               setExpr('');

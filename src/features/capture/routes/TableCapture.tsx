@@ -11,12 +11,13 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { CaptureDrafts, CaptureInput, Id, IsoDate } from '../../../core';
-import { hasKey, t as tGlobal, useT } from '../../../i18n';
+import { t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { Button, ButtonGroup, Dialog, Field, FieldGroup, InfoTip, Input, PageHeader, formatExpression } from '../../../ui';
 import { BurstCapture } from '../components/BurstCapture';
 import { CaptureGrid } from '../components/CaptureGrid';
 import { DateGroup } from '../components/DateGroup';
+import { rowErrorText } from '../components/rowError';
 import { LoadError, Loading, NoAccounts } from '../components/States';
 import { Tape } from '../components/Tape';
 import { TextReview } from '../components/TextReview';
@@ -110,6 +111,9 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
   const [controlText, setControlText] = useState(draft?.control ?? '');
   const [rows, setRows] = useState<GridRow[]>(() => ensureTrailingRow((draft?.rows ?? []).map((cells) => ({ id: makeId(), cells })), makeId));
   const [resumed, setResumed] = useState(draft !== undefined);
+  /** Lo último escrito, para quien vuelve de esperar un guardado. */
+  const latest = useRef(rows);
+  latest.current = rows;
   useEffect(() => {
     const written = rows.filter((r) => !isRowBlank(r));
     onDraft(written.length === 0 ? undefined : { accountId, kind, control: controlText, label, date, rows: written.map((r) => ({ ...r.cells })) });
@@ -118,6 +122,8 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
   const [focusError, setFocusError] = useState(0);
   const [confirm, setConfirm] = useState<null | 'save' | 'discard'>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Filas que el último guardado dejó en la tabla. */
+  const [left, setLeft] = useState(0);
 
   const schema = useFormSchema(kind);
   const columns = useMemo(
@@ -145,10 +151,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
   const preview = useCuadraQuery({ ...captureDefs.preview(ws, debounced), enabled: summary.validCount > 0, keepPrevious: true });
   const serverErrors = useMemo(() => {
     const m = new Map<number, string>();
-    for (const e of preview.data?.rowErrors ?? []) {
-      const key = `errors.${e.error}`;
-      m.set(e.index, tGlobal(hasKey(key) ? key : `errors.money.${e.error}`));
-    }
+    for (const e of preview.data?.rowErrors ?? []) m.set(e.index, rowErrorText(e.error));
     return m;
   }, [preview.data]);
   const errorRows = summary.errorCount + [...serverErrors.keys()].filter((i) => (summary.results[i]?.issues.length ?? 0) === 0).length;
@@ -189,13 +192,21 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
     if (saving.current) return;
     saving.current = true;
     setConfirm(null);
+    const sent = rows;
     try {
       const r = await save.mutateAsync({ ...input, acceptControlMismatch: true });
-      setRows(keepUnsaved(rows, r.value.savedRowIndexes, makeId));
+      const saved = new Set(r.value.savedRowIndexes.map((i) => sent[i]!.id));
+      const rest = keepUnsaved(latest.current, saved, makeId);
+      const kept = rest.filter((row) => !isRowBlank(row)).length;
+      setRows(rest);
+      setLeft(kept);
       setResumed(false);
-      setShowAll(false);
-      setControlText('');
-      setLabel(defaultBatchLabel());
+      // Con filas por arreglar, el control y el nombre del papel siguen puestos.
+      setShowAll(kept > 0);
+      if (kept === 0) {
+        setControlText('');
+        setLabel(defaultBatchLabel());
+      }
     } catch (e) {
       if (isNotSaved(e)) setSaveError(t('grid.nothing'));
       else setSaveError(tGlobal('common.error.unknown'));
@@ -286,6 +297,11 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
             {saveError}
           </p>
         )}
+        {left > 0 && filled > 0 ? (
+          <p className="cap-meta" role="status">
+            {t('refused.kept', { n: left })}
+          </p>
+        ) : null}
         {errorRows > 0 && showAll ? <p className="cap-meta">{t('grid.errorRows', { n: errorRows })}</p> : null}
         {filled === 0 ? null : (
           <Button variant="ghost" onClick={() => setConfirm('discard')}>
@@ -316,6 +332,7 @@ function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initia
         onConfirm={() => {
           setConfirm(null);
           setRows([emptyRow(makeId())]);
+          setLeft(0);
           setShowAll(false);
           setControlText('');
         }}

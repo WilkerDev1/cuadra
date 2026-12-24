@@ -474,7 +474,7 @@ describe('tabla de captura', () => {
     expect(ensureTrailingRow([row({ description: 'A' }), row({}), row({})], makeId)).toHaveLength(2);
     expect(ensureTrailingRow([], makeId)).toHaveLength(1);
     const rows = [row({ description: 'A' }), row({ description: 'B' }), row({ description: 'C' })];
-    expect(keepUnsaved(rows, [0, 2], makeId).map((r) => r.cells['description'] ?? '')).toEqual(['B', '']);
+    expect(keepUnsaved(rows, new Set([rows[0]!.id, rows[2]!.id]), makeId).map((r) => r.cells['description'] ?? '')).toEqual(['B', '']);
   });
 
   it('navegación con flechas y Enter', () => {
