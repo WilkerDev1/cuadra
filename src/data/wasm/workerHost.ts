@@ -199,10 +199,15 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     }
   }
 
+  /** Los nombres de columna de cada sentencia, leídos una vez: `get({})` los volvía a pedir al wasm en cada fila. */
+  const columnNames = new WeakMap<PreparedStatement, string[]>();
+
   function readRow(stmt: PreparedStatement): Row {
-    const raw = stmt.get({});
+    let names = columnNames.get(stmt);
+    if (names === undefined) columnNames.set(stmt, (names = stmt.getColumnNames()));
+    const values = stmt.get([]) as unknown[];
     const row: Row = {};
-    for (const key of Object.keys(raw)) row[key] = toSqlValue(raw[key]);
+    for (let i = 0; i < names.length; i++) row[names[i]!] = toSqlValue(values[i]);
     return row;
   }
 
