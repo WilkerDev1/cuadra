@@ -47,8 +47,10 @@ export interface UndoService {
 // ── Piezas ───────────────────────────────────────────────────────────────────────────
 
 type Line = AuditEntry['changes'][number];
-type Step = (c: ComposedCuadra, e: AuditEntry, driver: SqlDriver) => Promise<unknown>;
-type Inverse = { step: Step; leaves?: UndoLeaves } | { never: NoUndo };
+type Plain = (c: ComposedCuadra, e: AuditEntry, driver: SqlDriver) => Promise<unknown>;
+type Step = (c: ComposedCuadra, e: AuditEntry, driver: SqlDriver, renames: Renames) => Promise<unknown>;
+/** `moved`: el paso cuando lo que nombra ya es otro porque deshacer lo de después lo devolvió a su cuenta. */
+type Inverse = { step: Step; moved?: Step; leaves?: UndoLeaves } | { never: NoUndo };
 
 const stuck = (e: AuditEntry, why: NoUndo | 'differs') => new DomainError('not_undoable', { reason: why, message: e.message });
 const later = (e: AuditEntry) => new DomainError('changed_later', { entityId: e.entityId, message: e.message });
@@ -79,8 +81,97 @@ const active = async (driver: SqlDriver, table: 'transactions' | 'debts' | 'debt
   return (await driver.all<{ id: Id }>(`SELECT id FROM ${table} WHERE id IN (SELECT value FROM json_each(?)) AND ${live} ORDER BY id`, [JSON.stringify(ids)])).map((r) => r.id);
 };
 
+/**
+ * Cambiar de cuenta anula el movimiento y crea otro, y volver, otro más. Aquí queda cuál es cada uno ahora, para que los
+ * pasos anteriores del grupo hablen del que está.
+ */
+function createRenames() {
+  const next = new Map<Id, Id>();
+  const resolve = (id: Id): Id => (next.has(id) ? resolve(next.get(id)!) : id);
+  return {
+    add: (from: Id, to: Id) => void (from === to || next.set(from, to)),
+    resolve,
+    /** La misma acción, nombrando lo de ahora. Si no cambia nada, es el mismo objeto. */
+    apply(e: AuditEntry): AuditEntry {
+      const text = JSON.stringify({ ...e, id: null });
+      const now = text.replace(UUID, resolve);
+      return now === text ? e : { ...(JSON.parse(now) as AuditEntry), id: e.id };
+    },
+  };
+}
+type Renames = ReturnType<typeof createRenames>;
+
+/** Devuelve cada movimiento a la cuenta de la que salió (`was` es el anulado al salir, `now` el que hay). */
+async function moveBack(c: ComposedCuadra, driver: SqlDriver, renames: Renames, pairs: ReadonlyArray<{ was: Id; now: Id }>): Promise<void> {
+  const marks = new Map<string, { statement: Id; line: Id | null; ids: Id[] }>();
+  const other = async (id: Id) => (await driver.get<{ id: Id }>('SELECT o.id FROM transactions t JOIN transactions o ON o.transfer_group_id = t.transfer_group_id AND o.id <> t.id WHERE t.id = ?', [id]))?.id;
+  const latest = async (tx: Id, live = '') => (await driver.get<{ id: Id }>(`SELECT id FROM debt_entries WHERE transaction_id = ? ${live} ORDER BY created_at DESC, id DESC LIMIT 1`, [tx]))?.id;
+  const files = (tx: Id) => driver.all<{ id: Id; sha256: string; name: string }>('SELECT id, sha256, name FROM attachments WHERE transaction_id = ? AND removed_at IS NULL ORDER BY id', [tx]);
+
+  for (const { was, now } of pairs) {
+    const account = await c.accounts.get((await c.transactions.get(was)).accountId);
+    // Volver a una cuenta archivada es dejarla como estaba: se abre para recibirlo y se vuelve a cerrar.
+    if (account.archivedAt !== null) await c.accounts.unarchive(account.id);
+    const back = (await c.transactions.moveToAccount(now, account.id)).value;
+    if (account.archivedAt !== null) await c.accounts.archive(account.id, { restore: true });
+
+    const sides: Array<[Id, Id]> = [[was, back.id]];
+    const [a, b] = [await other(was), await other(back.id)];
+    if (a !== undefined && b !== undefined) sides.push([a, b]);
+    for (const [from, to] of sides) {
+      renames.add(from, to);
+      const [entry, its] = [await latest(from), await latest(to, 'AND voided_at IS NULL')];
+      if (entry !== undefined && its !== undefined) renames.add(entry, its);
+      const copies = await files(to);
+      for (const f of await files(from)) {
+        const at = copies.findIndex((x) => x.sha256 === f.sha256 && x.name === f.name);
+        if (at >= 0) renames.add(f.id, copies.splice(at, 1)[0]!.id);
+      }
+      // La marca de una conciliación abierta sigue en el anulado: vuelve a estar puesta en el que regresa.
+      const item = await driver.get<{ statement: Id; line: Id | null }>(
+        "SELECT i.statement_id AS statement, i.line_id AS line FROM statement_items i JOIN statements s ON s.id = i.statement_id AND s.status = 'open' WHERE i.transaction_id = ?",
+        [from],
+      );
+      if (item === undefined) continue;
+      const key = `${item.statement} ${item.line}`;
+      marks.set(key, { ...item, ids: [...(marks.get(key)?.ids ?? []), to] });
+    }
+  }
+  for (const { statement, line, ids } of marks.values()) {
+    if (line === null) {
+      await c.reconciliation.mark(statement, ids);
+      continue;
+    }
+    const found = (await c.reconciliation.get(statement)).lines.find((l) => l.id === line)!;
+    const kept = await active(driver, 'transactions', found.movements.map((m) => m.id));
+    await c.reconciliation.match(statement, [{ lineIds: [line, ...found.groupLineIds], transactionIds: [...kept, ...ids] }]);
+  }
+}
+
+const undoMove: Step = async (c, e, driver, renames) => {
+  const now = e.params?.['toTransactionId'] as Id;
+  const befores = await Promise.all(idsAt(e, 'status').map((id) => c.transactions.get(id)));
+  const { direction } = await c.transactions.get(now);
+  const was = befores.find((t) => t.direction === direction);
+  if (was === undefined) throw stuck(e, 'differs');
+  await moveBack(c, driver, renames, [{ was: was.id, now }]);
+};
+/** El mismo orden une cada anulado con el que nació en la otra cuenta. */
+const undoBulkMove: Step = async (c, e, driver, renames) => {
+  const [was, now] = [idsAt(e, 'status'), born(e)];
+  if (was.length !== now.length) throw stuck(e, 'differs');
+  await moveBack(c, driver, renames, was.map((id, i) => ({ was: id, now: now[i]! })));
+};
+
+/** Anula lo capturado o importado junto, y lo que de ello se había pasado a otra cuenta. */
+const voidBatch: Step = async (c, e, driver, renames) => {
+  const rows = (await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id = ?', [e.batchId])).map((r) => r.id);
+  if ((await active(driver, 'transactions', rows)).length > 0) await c.batches.void(e.batchId!);
+  for (const id of await active(driver, 'transactions', rows.map(renames.resolve))) await c.transactions.void(id);
+};
+
 /** Anula lo que nació en la acción: movimientos con lo que cuelga de ellos, líneas de deuda y deudas. */
-const voidBorn: Step = async (c, e, driver) => {
+const voidBorn: Plain = async (c, e, driver) => {
   const ids = born(e);
   // De uno en uno: al anular un lado de una transferencia o una parte de una compra cae la otra.
   for (let [next] = await active(driver, 'transactions', ids); next !== undefined; [next] = await active(driver, 'transactions', ids)) await c.transactions.void(next);
@@ -124,7 +215,7 @@ async function edited(e: AuditEntry, driver: SqlDriver): Promise<Map<Id, Line[]>
 const differs = (now: Transaction, was: Transaction) => diffTransaction(now, was).some((l) => l.path !== 'void_reason');
 
 /** Devuelve a cada movimiento lo que tenía, y comprueba que quedó igual. */
-const restoreMovements: Step = async (c, e, driver) => {
+const restoreMovements: Plain = async (c, e, driver) => {
   const lines = await edited(e, driver);
   for (const [id, own] of lines) {
     const now = await c.transactions.get(id);
@@ -183,7 +274,7 @@ const revertBulk: Step = async (c, e) => {
   if (skipped.length > 0) throw later(e);
   if (changed === 0) throw stuck(e, 'differs');
 };
-const undoDates: Step = async (c, e) => {
+const undoDates: Plain = async (c, e) => {
   if ((await c.schedules.undo(e.id)).value.failed.length > 0) throw later(e);
 };
 
@@ -229,7 +320,7 @@ const restoreBudget: Step = async (c, e) => {
 };
 
 /** Lo apartado y lo sacado, al revés y con su fecha. */
-const reverseMoves: Step = async (c, e) => {
+const reverseMoves: Plain = async (c, e) => {
   for (const l of e.changes) {
     if (!l.path.startsWith('entry:') || l.entityId == null) continue;
     const { amountMinor, date } = l.new as { amountMinor: Minor; date: IsoDate };
@@ -313,6 +404,7 @@ const undoSanMove: Step = async (c, e) => {
 const sanCell = (l: Line | undefined) => (l === undefined ? [] : l.path.split(':').slice(1).map(Number)) as [number, number];
 
 const back = (step: Step, leaves?: UndoLeaves): Inverse => (leaves === undefined ? { step } : { step, leaves });
+const bulk = (moved: Step): Inverse => ({ step: revertBulk, moved });
 const never = (why: NoUndo): Inverse => ({ never: why });
 /** La misma respuesta para varios mensajes de un tipo. */
 const all = (type: string, verbs: string, inverse: Inverse): Record<string, Inverse> => Object.fromEntries(verbs.split(' ').map((verb) => [`audit.${type}.${verb}`, inverse]));
@@ -328,12 +420,13 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.transferTax': back(voidBorn),
   ...all('share', 'mine theirs', back(voidBorn)),
   'audit.tx.void_reason': back((c, e) => c.transactions.setVoidReason(idsAt(e, 'void_reason')[0] ?? own(e), (oldOf(e, 'void_reason') as string | null) ?? '')),
-  'audit.tx.move': back((c, e) => c.transactions.moveToAccount(e.params?.['toTransactionId'] as Id, e.accountId!)),
-  ...all('bulk', 'reclassify account date taxes void', back(revertBulk)),
+  'audit.tx.move': back(undoMove),
+  ...all('bulk', 'reclassify date taxes', bulk(restoreMovements)),
+  'audit.bulk.void': bulk(toggleVoid('active')),
+  'audit.bulk.account': back(undoBulkMove),
   'audit.bulk.revert': never('undo'),
-  ...all('batch', 'capture restore', back((c, e) => c.batches.void(e.batchId!))),
-  'audit.import.commit': back((c, e) => c.batches.void(e.batchId!)),
-  'audit.batch.import': back((c, e) => c.batches.void(e.batchId!)),
+  ...all('batch', 'capture restore import', back(voidBatch)),
+  'audit.import.commit': back(voidBatch),
   'audit.batch.void': back((c, e) => c.batches.restore(e.batchId!)),
   ...all('attachment', 'add restore', back(async (c, e) => { for (const l of e.changes) await c.attachments.remove(after(l.path, 'attachment:')); })),
   'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
@@ -369,7 +462,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   }, 'archived'),
   ...all('account', 'edit rename', back((c, e) => c.accounts.update(own(e), olds(e, { name: 'name', type: 'type', color: 'color', icon: 'icon' })))),
   'audit.account.archive': back((c, e) => c.accounts.unarchive(own(e))),
-  'audit.account.unarchive': back((c, e) => c.accounts.archive(own(e))),
+  'audit.account.unarchive': back((c, e) => c.accounts.archive(own(e), { restore: true })),
   ...all('view', 'create duplicate restore', back((c, e) => c.views.remove(own(e)))),
   'audit.view.edit': back((c, e) => c.views.update(own(e), olds(e, { name: 'name', recipe: 'recipe', pinned: 'pinned' }))),
   'audit.view.remove': back((c, e) => c.views.restore(own(e))),
@@ -501,14 +594,23 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const bornEntries = (e: AuditEntry) => e.changes.flatMap((l) => (l.path.startsWith('entry:') && l.old == null ? [after(l.path, 'entry:')] : []));
 const goalSign = (value: unknown) => Math.sign((value as { amountMinor?: number } | null)?.amountMinor ?? 0);
 
+const batchRows = async (driver: SqlDriver, entries: readonly AuditEntry[]): Promise<Id[]> => {
+  const batches = entries.flatMap((e) => (e.message === 'audit.batch.capture' || e.message === 'audit.import.commit' ? (e.batchId ?? []) : []));
+  if (batches.length === 0) return [];
+  return (await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id IN (SELECT value FROM json_each(?))', [JSON.stringify(batches)])).map((r) => r.id);
+};
+/** Lo que el grupo anotó de nuevo. Cambiar de cuenta no anota: traslada. */
+const madeBy = async (driver: SqlDriver, entries: readonly AuditEntry[]): Promise<Id[]> => [
+  ...entries.flatMap((e) => (e.message === 'audit.tx.move' || e.message === 'audit.bulk.account' ? [] : born(e))),
+  ...(await batchRows(driver, entries)),
+];
+
 /**
  * Si algo de lo que tocó el grupo ya no está como lo dejó, o si alguien se apoyó después en ello. De lo que nació con él
  * cuenta cualquier cosa, también lo que se anota en otra parte: un abono, una pareja del extracto, un fijo que paga la deuda.
  */
 async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: readonly AuditEntry[], last: number): Promise<void> {
-  const batches = entries.flatMap((e) => (e.message === 'audit.batch.capture' || e.message === 'audit.import.commit' ? (e.batchId ?? []) : []));
-  const rows = batches.length === 0 ? [] : await driver.all<{ id: Id }>('SELECT id FROM transactions WHERE batch_id IN (SELECT value FROM json_each(?))', [JSON.stringify(batches)]);
-  const made = [...entries.flatMap(born), ...rows.map((r) => r.id), ...entries.flatMap(bornEntries), ...entries.flatMap((e) => (/\.(create|start)$/.test(e.message) && e.entityId !== null ? [e.entityId] : []))];
+  const made = [...entries.flatMap(born), ...(await batchRows(driver, entries)), ...entries.flatMap(bornEntries), ...entries.flatMap((e) => (/\.(create|start)$/.test(e.message) && e.entityId !== null ? [e.entityId] : []))];
   const vouchers = await driver.all<{ id: Id }>(
     'SELECT DISTINCT voucher_id AS id FROM voucher_links WHERE transaction_id IN (SELECT value FROM json_each(:ids)) OR debt_entry_id IN (SELECT value FROM json_each(:ids))',
     { ids: JSON.stringify(made) },
@@ -597,7 +699,16 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
           const { why } = undoOutlook(entries);
           if (why !== null) throw new DomainError('not_undoable', { reason: why, message: entries.find((e) => undoOutlook([e]).why !== null)!.message });
           await assertUntouched(driver, workspaceId, entries, Number(rows.at(-1)!.pos));
-          for (const e of entries.reverse()) await (INVERSES[e.message] as { step: Step }).step(cuadra as ComposedCuadra, e, driver);
+          const made = await madeBy(driver, entries);
+          const renames = createRenames();
+          for (const e of [...entries].reverse()) {
+            const inverse = INVERSES[e.message] as { step: Step; moved?: Step };
+            const now = renames.apply(e);
+            await ((now !== e && inverse.moved) || inverse.step)(cuadra as ComposedCuadra, now, driver, renames);
+          }
+          // Lo que anotó el grupo no puede quedar contando, ni con otro número.
+          const left = await active(driver, 'transactions', made.map(renames.resolve));
+          if (left.length > 0) throw new DomainError('not_undoable', { reason: 'differs', message: entries[0]!.message });
           return 'undone' as const;
         },
         { workspaceId, mode: 'commit', expect: null },

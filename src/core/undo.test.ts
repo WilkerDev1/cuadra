@@ -526,6 +526,83 @@ describe('deshacer un grupo', () => {
     await clean();
   });
 
+  /** Los saldos, deudas e informes sin lo que cambia al volver de otra cuenta: el id y el número. */
+  const plain = async () => JSON.stringify(await money(k)).replace(/"(id|seq)":("[^"]*"|\d+)/g, '');
+  const toBank = (c: ComposedCuadra, id: Id) => c.transactions.moveToAccount(id, k.acc['banco']!);
+  const bulkToBank = (c: ComposedCuadra, ids: Id[]) => c.bulk.move({ workspaceId: k.ws, select: { ids }, change: { op: 'account', accountId: k.acc['banco']! } });
+  it.each<[string, (c: ComposedCuadra, x: Id) => Promise<unknown>]>([
+    ['anotar y pasar a otra cuenta', async (c) => toBank(c, (await spend(c)).value.id)],
+    ['anotar y pasarlo dos veces', async (c) => c.transactions.moveToAccount((await toBank(c, (await spend(c)).value.id)).value.id, k.acc['caja']!)],
+    ['corregir y pasar', async (c, id) => {
+      await c.transactions.update(id, { amountMinor: 70_000, description: 'Otra' });
+      await toBank(c, id);
+    }],
+    ['reclasificar, quitar y pasar varios', async (c, id) => {
+      await c.bulk.reclassify({ workspaceId: k.ws, select: { ids: [id] }, set: { [k.categoryField]: list(k.cat['alquiler']!) } });
+      await bulkToBank(c, [id]);
+    }],
+    ['capturar y pasar varios', async (c) => {
+      await c.batches.capture({ workspaceId: k.ws, accountId: k.acc['caja']!, kind: 'expense', date: '2026-06-20', rows: [{ amount: '10', description: 'a' }, { amount: '20', description: 'b' }] as never });
+      await c.bulk.move({ workspaceId: k.ws, select: { filter: { accountIds: [k.acc['caja']!], kinds: ['expense'] } }, change: { op: 'account', accountId: k.acc['banco']! } });
+    }],
+    ['abonar a una deuda y pasar el abono', async (c) => {
+      const { entry } = (await c.debts.addPayment(k.debt, { accountId: k.acc['caja']!, amountMinor: 100_000, date: '2026-06-20' })).value;
+      await toBank(c, entry.transactionId!);
+    }],
+    ['usar un gasto como abono y pasarlo', async (c, id) => {
+      await c.debts.addPayment(k.debt, { transactionId: id });
+      await toBank(c, id);
+    }],
+    ['poner una foto y pasarlo', async (c, id) => {
+      await c.attachments.add(id, [{ name: 'a.jpg', bytes: JPG(4) }]);
+      await toBank(c, id);
+    }],
+  ])('%s: deshacer lo devuelve todo', async (_, op) => {
+    const { id } = (await spend(k.cuadra)).value;
+    const before = await plain();
+    const done = await save((c) => op(c, id));
+    await clean();
+    k.clock.advance(60_000);
+    expect((await undo(done.group)).status).toBe('undone');
+    expect(await plain()).toBe(before);
+    await clean();
+  });
+
+  it('la pareja de una conciliación abierta vuelve con el movimiento', async () => {
+    const id = (await k.cuadra.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 17_500, date: '2026-06-12', description: 'Comisión' })).value.id;
+    await k.cuadra.reconciliation.match(k.statement, [{ lineIds: [k.line], transactionIds: [id] }]);
+    const other = (await k.cuadra.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 1, date: '2026-06-12', description: 'Marcado' })).value.id;
+    await k.cuadra.reconciliation.mark(k.statement, [other]);
+    const done = await save(async (c) => {
+      await c.transactions.moveToAccount(id, k.acc['caja']!);
+      await c.transactions.moveToAccount(other, k.acc['caja']!);
+    });
+    await undo(done.group);
+    const s = await k.cuadra.reconciliation.get(k.statement);
+    expect(s.lines.map((l) => l.state)).toEqual(['matched']);
+    expect(s.marked.filter((m) => m.description === 'Marcado' && !m.voided)).toHaveLength(1);
+    await clean();
+  });
+
+  it('lo que salió de una cuenta archivada vuelve a ella, y la cuenta sigue archivada', async () => {
+    const old = (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Vieja' })).value.id;
+    const id = (await k.cuadra.transactions.create({ accountId: old, kind: 'expense', amountMinor: 300, date: '2026-06-20', description: 'x' })).value.id;
+    await k.cuadra.accounts.archive(old);
+    const before = await plain();
+    await undo((await save((c) => toBank(c, id))).group);
+    expect(await plain()).toBe(before);
+    expect((await k.cuadra.accounts.get(old)).archivedAt).not.toBeNull();
+  });
+
+  it('volver a archivar la cuenta de un san cerrado', async () => {
+    const san = (await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San', quotaMinor: 1_000, numbers: 4, mine: [1], freq: 'week', startDate: '2026-06-06', accountId: k.acc['caja']!, priorRounds: 0 })).value;
+    await k.cuadra.sans.close(san.id);
+    const held = (await k.cuadra.sans.get(san.id)).accountId!;
+    const done = await save((c) => c.accounts.unarchive(held));
+    expect((await undo(done.group)).status).toBe('undone');
+    expect((await k.cuadra.accounts.get(held)).archivedAt).not.toBeNull();
+  });
+
   it.each<[string, (c: ComposedCuadra, id: Id) => Promise<unknown>]>([
     ['uno', (c, id) => c.transactions.moveToAccount(id, k.acc['banco']!)],
     ['varios', (c, id) => c.bulk.move({ workspaceId: k.ws, select: { ids: [id] }, change: { op: 'account', accountId: k.acc['banco']! } })],
