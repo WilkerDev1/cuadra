@@ -1,6 +1,6 @@
 // Lo que se contesta a una fecha de un fijo, siempre con su «Deshacer»: vuelve a pedirse y no queda nada anotado de más.
 // Lo usan Por venir y Pendientes: el mismo botón hace lo mismo en los dos.
-import type { Cuadra, Id, Mutation, OccurrenceRef, PostOverrides, ScheduleKind } from '../../core';
+import type { Cuadra, Id, IsoDate, Mutation, OccurrenceRef, PostOverrides, ScheduleKind } from '../../core';
 import { recordSaved } from '../moments';
 import { useMoneyFormat, useWorkspaceId } from './hooks';
 import { useCuadraMutation } from './useCuadraMutation';
@@ -23,6 +23,18 @@ export function usePost() {
     undo: undoAction,
     moment: (r) => recordSaved(r.value.transaction.id),
   });
+}
+
+/**
+ * La fecha de un fijo que se puede dar por hecha de un toque sin tenerla delante (desde Buscar): la que ya toca, con su
+ * monto. `null`: hay que mirarla en su ficha, porque aún no llega, porque cambia de monto, porque algo lo impide o porque
+ * parece que ya está anotada. Registrarla dos veces es peor que un toque más.
+ */
+export async function dueNow(c: Pick<Cuadra, 'schedules'>, ws: Id, scheduleId: Id, today: IsoDate): Promise<OccurrenceRef | null> {
+  const [agenda, noted] = await Promise.all([c.schedules.agenda(ws, { from: today, to: today }), c.schedules.noted(ws)]);
+  const due = agenda.find((i) => i.source === 'schedule' && i.scheduleId === scheduleId);
+  if (due === undefined || due.amountIsEstimate || !(due.reason === null || due.reason === 'confirm' || due.reason === 'held')) return null;
+  return noted.some((n) => n.scheduleId === scheduleId && n.dueDate === due.dueDate) ? null : { scheduleId, dueDate: due.dueDate };
 }
 
 export function usePostMany() {

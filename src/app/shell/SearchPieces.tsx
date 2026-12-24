@@ -1,6 +1,6 @@
 // Con qué se pinta lo que encuentra Buscar: cada cosa, con las mismas piezas que en su pantalla.
 import type { ReactNode } from 'react';
-import { ArrowLeftRight, CopyPlus, HandCoins, Plus, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, CopyPlus, HandCoins, Pencil, PiggyBank, Plus, Wallet, type LucideIcon } from 'lucide-react';
 import type { Currency, EntityRef, Id } from '../../core';
 import { useT } from '../../i18n';
 import { AmountText, Button, cx, KindBadge, List, ListItem, PersonMark, SpaceMark, tintVars, TintMark, type AmountSize, type Tint } from '../../ui';
@@ -138,36 +138,46 @@ export function AppTile({ app }: { app: AppHit }) {
 // ── La pieza de una cosa ──────────────────────────────────────────────────────
 
 export interface HitAction {
-  id: 'collect' | 'pay' | 'charge' | 'record' | 'transfer' | 'duplicate';
+  id: 'collect' | 'pay' | 'charge' | 'record' | 'transfer' | 'edit' | 'duplicate' | 'post' | 'open' | 'put';
   icon: LucideIcon;
-  /** Relativo al espacio. */
+  /** Relativo al espacio. `post` solo va ahí si no se puede registrar de un toque. */
   to: string;
 }
 
-/** Lo que se hace con esa cosa sin abrirla. La primera es la principal. Sin nada propio, tocarla la abre y basta. */
-export function actionsFor(hit: FoundHit, t: T): HitAction[] {
+/** Lo que se hace con esa cosa sin abrirla. La primera es la que más se usa. Sin nada propio, tocarla la abre y basta. */
+export function actionsFor(hit: FoundHit): HitAction[] {
   if (hit.state !== 'active') return [];
   const id = encodeURIComponent(hit.id);
-  if (hit.kind === 'contact') {
-    const charge: HitAction = { id: 'charge', icon: HandCoins, to: `personas/fiar?persona=${id}` };
-    if (hit.amount === null) return [charge];
-    // El contrato no dice de qué lado es la cifra (falta `side`): lo dice su segunda línea, con estas mismas palabras.
-    const owe = hit.about?.includes(t('search.person.owe')) === true;
-    return [owe ? { id: 'pay', icon: Wallet, to: `personas/cobrar?persona=${id}&lado=owe` } : { id: 'collect', icon: Wallet, to: `personas/cobrar?persona=${id}&lado=owed` }, charge];
+  const settle = (whose: string): HitAction[] =>
+    hit.side === null ? [] : [{ id: hit.side === 'owe' ? 'pay' : 'collect', icon: Wallet, to: `personas/cobrar?${whose}=${id}${whose === 'persona' ? `&lado=${hit.side}` : ''}` }];
+  switch (hit.kind) {
+    case 'contact':
+      return [...settle('persona'), { id: 'charge', icon: HandCoins, to: `personas/fiar?persona=${id}` }];
+    case 'debt':
+      return settle('deuda');
+    case 'invoice':
+      return settle('factura');
+    case 'account':
+      return [{ id: 'record', icon: Plus, to: `nuevo?cuenta=${id}` }, { id: 'transfer', icon: ArrowLeftRight, to: `transferencia?cuenta=${id}` }];
+    case 'transaction':
+      return [{ id: 'edit', icon: Pencil, to: `nuevo?editar=${id}` }, { id: 'duplicate', icon: CopyPlus, to: `nuevo?desde=${id}` }];
+    case 'schedule':
+      return [{ id: 'post', icon: Check, to: `fijos/${id}` }, { id: 'open', icon: ArrowRight, to: `fijos/${id}` }];
+    case 'goal':
+      return [{ id: 'put', icon: PiggyBank, to: `apartados/${id}?mover=apartar` }];
+    default:
+      return [];
   }
-  if (hit.kind === 'account') return [{ id: 'record', icon: Plus, to: `nuevo?cuenta=${id}` }, { id: 'transfer', icon: ArrowLeftRight, to: `transferencia?cuenta=${id}` }];
-  if (hit.kind === 'transaction') return [{ id: 'duplicate', icon: CopyPlus, to: `nuevo?desde=${id}` }];
-  return [];
 }
 
-export function HitActions({ hit, wsId, onGo }: { hit: FoundHit; wsId: Id; onGo: (to: string) => void }) {
+export function HitActions({ hit, wsId, onGo, onPost }: { hit: FoundHit; wsId: Id; onGo: (to: string) => void; onPost: (scheduleId: Id) => void }) {
   const t = useT();
-  const actions = actionsFor(hit, t);
+  const actions = actionsFor(hit);
   if (actions.length === 0) return null;
   return (
     <div className="search__do" role="group" aria-label={hit.title}>
       {actions.map((a, i) => (
-        <Button key={a.id} icon={a.icon} variant={i === 0 && actions.length > 1 ? 'filled' : 'secondary'} onClick={() => onGo(resolveTo('workspace', a.to, wsId))}>
+        <Button key={a.id} icon={a.icon} variant={i === 0 && actions.length > 1 ? 'filled' : 'secondary'} onClick={() => (a.id === 'post' ? onPost(hit.id) : onGo(resolveTo('workspace', a.to, wsId)))}>
           {t(`common.search.do.${a.id}`)}
         </Button>
       ))}

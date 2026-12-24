@@ -1,17 +1,21 @@
 import { ArrowLeft, ChevronRight, PenLine, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { useParams } from 'react-router';
-import type { Currency } from '../../core';
+import type { Currency, Id } from '../../core';
 import { useT } from '../../i18n';
 import { Banner, Button, Chip, cx, IconButton, List, ListItem, LoadingIndicator, tintVars } from '../../ui';
 import { htmlAttrs, lightDismissFallback } from '../../ui/lib';
+import { dueNow, usePost } from '../data/answers';
 import { useAuth } from '../data/auth';
+import { useCuadra } from '../data/CuadraProvider';
 import { useWorkspaces } from '../data/hooks';
 import { useSearch, useSearchStart, type FoundHit, type FoundKind } from '../data/search';
 import { allFeatures, useModules, useNav, useQuickActions, useSetModule } from '../registry/hooks';
+import { entityPath } from '../registry/entities';
 import { useGo } from '../registry/navigation';
 import { buildSettingsIndex } from '../settings/index-model';
 import { atLeast, useBreakpoint, type Breakpoint } from '../state/breakpoint';
+import { useToday } from '../state/day';
 import { useUiStore } from '../state/uiStore';
 import { buildPaletteItems, findInApp, type PaletteItem, type PaletteRun } from './palette';
 import { backCloses } from './searchBack';
@@ -246,6 +250,20 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
   };
 
   const goTo = (to: string) => leaveTo(() => go(to));
+  /** «Registrar» un fijo: si ya toca y se sabe cuánto es, de un toque y con su «Deshacer»; si no, en su ficha. */
+  const post = usePost();
+  const cuadra = useCuadra();
+  const today = useToday();
+  const register = (scheduleId: Id) => {
+    if (wsId === undefined) return;
+    const open = entityPath(wsId, 'schedule', scheduleId);
+    void dueNow(cuadra, wsId, scheduleId, today)
+      .catch(() => null)
+      .then((ref) => {
+        if (ref !== null) leaveTo(() => post.mutate(ref));
+        else if (open !== null) goTo(open);
+      });
+  };
   const act = (entry: Entry) => {
     if (entry.type === 'hit') goTo(entry.hit.to);
     else if (entry.type === 'capture') goTo(entry.to);
@@ -404,7 +422,7 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
           {card ? (
             <div className="search__best" style={tintVars(hitTint(best))}>
               {option({ type: 'hit', id: hitId(best), hit: best }, 'search__best-open', <><HitFacts hit={best} /><HitAmount hit={best} size="l" /></>)}
-              {wsId === undefined ? null : <HitActions hit={best} wsId={wsId} onGo={goTo} />}
+              {wsId === undefined ? null : <HitActions hit={best} wsId={wsId} onGo={goTo} onPost={register} />}
             </div>
           ) : null}
           <div id={listId} role="listbox" aria-label={t('common.nav.search')} aria-owns={owns.join(' ')}>
@@ -416,7 +434,7 @@ function SearchBody({ input, breakpoint, open, close, leaveTo }: BodyProps) {
             {blocks.map(block)}
           </div>
         </div>
-        {beside === undefined ? null : <Beside entry={beside} keys={keys} wsId={wsId} currency={space?.currency} listed={new Set(entries.map((e) => e.id))} open={open} onGo={goTo} />}
+        {beside === undefined ? null : <Beside entry={beside} keys={keys} wsId={wsId} currency={space?.currency} listed={new Set(entries.map((e) => e.id))} open={open} onGo={goTo} onPost={register} />}
       </div>
       {view === null || view.kinds.length === 0 ? (
         compact ? pieces : null
@@ -469,14 +487,14 @@ function EntryRow({ entry, compact, keys }: { entry: Entry; compact: boolean; ke
 const MASCULINE: readonly FoundKind[] = ['transaction', 'schedule', 'goal', 'count', 'closing', 'batch', 'san', 'report'];
 
 /** Al lado de la lista, en ancho: la ficha de lo marcado, con lo que se hace con ello y lo que tiene alrededor. */
-function Beside({ entry, keys, wsId, currency, listed, open, onGo }: { entry: Entry; keys: boolean; wsId: string | undefined; currency: Currency | undefined; listed: ReadonlySet<string>; open: boolean; onGo: (to: string) => void }) {
+function Beside({ entry, keys, wsId, currency, listed, open, onGo, onPost }: { entry: Entry; keys: boolean; wsId: string | undefined; currency: Currency | undefined; listed: ReadonlySet<string>; open: boolean; onGo: (to: string) => void; onPost: (scheduleId: Id) => void }) {
   // Al bajar deprisa por la lista no se pregunta por cada fila.
   const rested = useLate(open, 2 * HOVER_MS, entry.id);
   if (entry.type === 'hit') {
     const { hit } = entry;
     return (
       <aside key={entry.id} className="search__side" aria-label={hit.title}>
-        <HitCard hit={hit} actions={wsId === undefined ? null : <HitActions hit={hit} wsId={wsId} onGo={onGo} />}>
+        <HitCard hit={hit} actions={wsId === undefined ? null : <HitActions hit={hit} wsId={wsId} onGo={onGo} onPost={onPost} />}>
           {wsId === undefined || currency === undefined || !rested ? null : <HitRelated hit={hit} wsId={wsId} currency={currency} listed={listed} onGo={onGo} />}
         </HitCard>
       </aside>
