@@ -35,6 +35,8 @@ export function Component() {
   const [due, setDue] = useState('');
   const [wrong, setWrong] = useState<Wrong[]>([]);
   const amountField = useRef<HTMLInputElement>(null);
+  // Al abrir se escribe en el primer hueco que falta: el nombre, o el monto si ya se sabe de quién o de qué es.
+  const [known] = useState(() => who !== null || what !== '');
   const money = useMoneyFormat();
   const person = useCuadraQuery({ ...queryDefs.contact(ws, who ?? ''), enabled: who !== null }).data;
   /** Lo que ya hay pendiente con quien se eligió, de un lado y del otro. */
@@ -77,13 +79,13 @@ export function Component() {
       <ButtonGroup label={t('debts.side')} options={[{ value: 'owed', label: t('debts.side.owed') }, { value: 'owe', label: t('debts.side.owe') }]} value={side} onChange={touched(setSide)} fullWidth />
       <FieldGroup>
         <Field id="debt-who" label={t('contacts.who')} {...(wrong.includes('who') ? { error: t('debts.who.missing') } : already.length === 0 ? {} : { help: already.join(' · ') })}>
-          <PersonPick side={side} value={who} onChange={(id) => { touched(setWho)(id); setWrong(wrong.filter((w) => w !== 'who')); }} onClear={() => setWho(null)} />
+          <PersonPick autoFocus={!known} side={side} value={who} onChange={(id) => { touched(setWho)(id); setWrong(wrong.filter((w) => w !== 'who')); }} onClear={() => setWho(null)} />
         </Field>
         <Field label={t('debts.what')}>
           <Input value={what} maxLength={120} autoComplete="off" placeholder={t('debts.what.placeholder')} onChange={(e) => touched(setWhat)(e.currentTarget.value)} />
         </Field>
         <Field lead label={t('contacts.amount')} {...(wrong.includes('amount') ? { error: t('contacts.amount.missing') } : {})}>
-          <MoneyInput ref={amountField} value={amount} onChange={(m) => { touched(setAmount)(m); setWrong(wrong.filter((w) => w !== 'amount')); }} />
+          <MoneyInput ref={amountField} autoFocus={known} value={amount} onChange={(m) => { touched(setAmount)(m); setWrong(wrong.filter((w) => w !== 'amount')); }} />
         </Field>
         <Field label={t(side === 'owe' ? 'debts.moved.in' : 'debts.moved.out')}>
           <Select value={accountId} onChange={touched(setAccount)} options={[{ value: '', label: t('debts.moved.none') }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]} />

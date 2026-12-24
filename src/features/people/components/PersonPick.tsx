@@ -24,6 +24,8 @@ export interface PersonPickProps {
   extra?: readonly ComboOption[];
   id?: string;
   label?: string;
+  /** Es por donde se empieza. Con el dedo no toma el foco: primero se elige y el teclado taparía la lista. */
+  autoFocus?: boolean;
 }
 
 /** Quién va antes que con quien más se trata: a quien se le pasó la fecha, quien ya tiene cuenta abierta y, después, la clientela (o los proveedores, del otro lado). */
@@ -34,7 +36,7 @@ const weight = (c: ContactSummary, p: Position | null, side: DebtSide): number =
 const FEATURED = 4;
 
 /** Elegir a quién por su cara, con lo que falta al lado. Escribir un nombre nuevo lo crea ahí mismo. */
-export function PersonPick({ value, onChange, onClear, side, onlyPending = false, layout = 'popover', hint, extra = [], id, label }: PersonPickProps): ReactNode {
+export function PersonPick({ value, onChange, onClear, side, onlyPending = false, layout = 'popover', hint, extra = [], id, label, autoFocus = false }: PersonPickProps): ReactNode {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
@@ -76,6 +78,7 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
       label={label ?? t('contacts.who')}
       placeholder={t(onlyPending ? 'contacts.search' : 'contacts.who.placeholder')}
       {...(id === undefined ? {} : { id })}
+      autoFocus={autoFocus && window.matchMedia('(hover: hover)').matches}
       {...(onClear === undefined ? {} : { onClear })}
       // Sin la lista delante no se sabe si ya está: un Enter rápido crearía a otra «Carmen».
       {...(onlyPending || q.data === undefined ? {} : { onCreate: async (name: string) => onChange((await create.mutateAsync(name)).value.id) })}

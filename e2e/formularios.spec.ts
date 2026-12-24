@@ -181,3 +181,17 @@ test('deuda nueva: «Me deben» viene marcado, y «Debo» si se llega desde lo q
   await page.getByRole('button', { name: 'Nueva deuda' }).first().click();
   await expect(sheet(page, mobile, 'Nueva deuda').getByRole('radio', { name: 'Debo' })).toBeChecked();
 });
+
+test('deuda nueva: el foco va donde se escribe, y con el dedo no salta el teclado para elegir', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/deudas/nueva`);
+  const form = sheet(page, mobile, 'Nueva deuda');
+  const who = form.getByRole('combobox', { name: 'Persona' });
+  await expect(who).toBeVisible();
+  if (mobile) await expect(page.locator(':is(input, textarea):focus')).toHaveCount(0);
+  else await expect(who).toBeFocused();
+
+  // Con el qué ya puesto, lo que falta es la cifra.
+  await go(page, '/');
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owe&que=Nevera`);
+  await expect(sheet(page, mobile, 'Nueva deuda').getByRole('textbox', { name: 'Monto' })).toBeFocused();
+});
