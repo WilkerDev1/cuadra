@@ -172,3 +172,12 @@ test('deuda nueva: quien se elige dice lo que ya te debe, también si se apunta 
   await expect(form.getByText('Te debe RD$3,400.00')).toBeVisible();
 });
 
+
+test('deuda nueva: «Me deben» viene marcado, y «Debo» si se llega desde lo que debes', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/deudas/nueva`);
+  await expect(sheet(page, mobile, 'Nueva deuda').getByRole('radio', { name: 'Me deben' })).toBeChecked();
+
+  await go(page, `/e/${colmado}/deudas?lado=owe`);
+  await page.getByRole('button', { name: 'Nueva deuda' }).first().click();
+  await expect(sheet(page, mobile, 'Nueva deuda').getByRole('radio', { name: 'Debo' })).toBeChecked();
+});

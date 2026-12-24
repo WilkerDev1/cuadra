@@ -25,7 +25,8 @@ export function Component() {
   const { go } = usePlace();
   const [params] = useSearchParams();
   const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
-  const [side, setSide] = useState<DebtSide>(params.get('lado') === 'owed' ? 'owed' : 'owe');
+  // «Me deben» de entrada; «Debo» solo cuando se llega desde lo que debes.
+  const [side, setSide] = useState<DebtSide>(params.get('lado') === 'owe' ? 'owe' : 'owed');
   const [who, setWho] = useState<Id | null>(params.get('persona'));
   const [what, setWhat] = useState(params.get('que') ?? '');
   const [amount, setAmount] = useState<Minor | null>(null);
