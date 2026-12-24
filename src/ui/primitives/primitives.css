@@ -750,6 +750,8 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-row-swipe--flow :is(.ui-row__title, .ui-row__meta) { display: block; overflow-wrap: break-word; text-wrap: pretty; }
 .ui-row-swipe--flow .ui-row__trail { float: inline-end; margin-inline-start: var(--s-3); font-weight: var(--w-medium); }
 .ui-row-swipe--flow .ui-row__lead { align-self: start; }
+/* Un botón propio ocupa lo mismo que el ⋯: las cifras quedan en columna. */
+.ui-row-swipe--flow .ui-row__control { padding-inline-end: var(--s-1); }
 .ui-row__control { align-self: center; padding-inline-end: var(--s-3); display: flex; align-items: center; gap: var(--s-1); }
 .ui-row__void { margin-inline-start: var(--s-2); padding: 0.0625rem 0.375rem; border-radius: var(--shape-xs); background: var(--c-error-container); color: var(--c-on-error-container); font: var(--type-label-sm-em); text-decoration: none; display: inline-block; vertical-align: 0.1em; }
 .ui-row__more { align-self: center; flex-shrink: 0; margin-inline: 0 var(--s-1); }

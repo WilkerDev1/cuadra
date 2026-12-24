@@ -228,8 +228,8 @@ function Path({ tx }: { tx: Transaction }) {
   return <MoneyPath ends={out ? [near, far] : [far, near]} />;
 }
 
-/** Lo que nadie llenó, en una línea: se toca y se pone eso solo. */
-const FILL = 2;
+/** Lo que nadie llenó, en una línea: se toca y se pone eso solo. Más de uno ya sería el formulario. */
+const FILL = 1;
 function Fill({ tx, fields, put, edit }: { tx: Transaction; fields: readonly Field[]; put: (fieldId: string) => void; edit: () => void }) {
   const t = useT();
   const empty = emptyFields(tx, fields);

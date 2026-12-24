@@ -64,7 +64,8 @@ export function ticksOf({ unit, steps }: LedgerRhythm, today: IsoDate): Array<st
     const before = steps[i - 1];
     if (unit === 'year') return s.from.slice(0, 4);
     // Con más de año y medio, solo el año, donde empieza.
-    if (unit === 'month') return steps.length <= 18 ? month(s.from) : before === undefined || before.from.slice(0, 4) !== s.from.slice(0, 4) ? s.from.slice(0, 4) : null;
+    // Con más de doce, uno sí y uno no, contando desde el último: en el teléfono no caben todos.
+    if (unit === 'month') return steps.length <= 18 ? (steps.length > 12 && (steps.length - 1 - i) % 2 === 1 ? null : month(s.from)) : before === undefined || before.from.slice(0, 4) !== s.from.slice(0, 4) ? s.from.slice(0, 4) : null;
     if (unit === 'week') return before === undefined || before.to.slice(0, 7) !== s.to.slice(0, 7) ? month(s.to) : null;
     const day = Number(s.from.slice(8));
     if (steps.length <= 10) return `${formatWeekdayShort(s.from)} ${day}`;

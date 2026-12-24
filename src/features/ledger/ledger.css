@@ -22,7 +22,8 @@
 .lg-head > .ui-pagehead__title { hyphens: none; }
 .lg-head > .ui-pagehead__actions { display: contents; }
 .lg-find { order: 1; flex: 1 1 100%; display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
-.lg-find > * { flex: none; }
+.lg-find > * { flex: none; min-block-size: var(--ctl-h); }
+.lg-find .ui-chip { min-block-size: var(--ctl-h); }
 .lg-find > .lg-search { flex: 1 1 6rem; min-inline-size: 0; }
 @container page (width < 37.5rem) { .lg-filters { inline-size: var(--touch); padding-inline: 0; justify-content: center; } .lg-filters span { display: none; } }
 @container lg (width >= 60rem) {
@@ -112,7 +113,6 @@
 }
 .lg-day__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font: var(--type-title-md); }
 .lg-day__name strong { font: var(--type-headline-sm-em); font-variant-numeric: var(--num); }
-.lg-day__name span::first-letter { text-transform: uppercase; }
 .lg-day__name small { font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .lg-day__sums { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); margin: 0; margin-inline-start: auto; color: var(--c-on-surface-variant); }
 .lg-day__sums > span { display: inline-flex; align-items: center; gap: var(--s-1); min-inline-size: 0; }

@@ -12,9 +12,12 @@ export interface PathEnd {
   href?: string;
 }
 
+/** Con un nombre más largo, a media ficha serían seis renglones: van una punta sobre la otra. */
+const LONG = 30;
+
 export function MoneyPath({ ends }: { ends: readonly [PathEnd] | readonly [from: PathEnd, to: PathEnd] }) {
   return (
-    <dl className="ui-path" data-ends={ends.length}>
+    <dl className="ui-path" data-ends={ends.length} data-stacked={(ends.length > 1 && ends.some((e) => e.name.length > LONG)) || undefined}>
       {ends.map((end, i) => (
         <div key={i} className="ui-path__end">
           <dt className="visually-hidden">{end.label}</dt>

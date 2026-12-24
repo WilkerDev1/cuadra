@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx, prefersReducedMotion } from '../lib';
@@ -67,6 +67,7 @@ export interface ListItemProps {
 export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, flow = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
+  const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const moreBtn = useRef<HTMLButtonElement>(null);
@@ -105,7 +106,7 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
 
   const trail =
     trailing === undefined && trailingMeta === undefined ? null : (
-      <span className="ui-row__trail">
+      <span className="ui-row__trail" id={flow ? `${id}-c` : undefined}>
         {trailing}
         {trailingMeta === undefined ? null : <span className="ui-row__trail-meta num">{trailingMeta}</span>}
       </span>
@@ -117,11 +118,11 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-row__icon" />}
       <span className="ui-row__text">
         {flow ? trail : null}
-        <span className={cx('ui-row__title', fit)}>
+        <span className={cx('ui-row__title', fit)} id={flow ? `${id}-a` : undefined}>
           {voided === true ? <span className={cx('ui-strike', justVoided && 'ui-strike--draw')}>{title}</span> : title}
           {voided === true ? <span className="ui-row__void">{t('ui.kind.voided')}</span> : null}
         </span>
-        {meta === undefined ? null : <span className={cx('ui-row__meta', fit)}>{meta}</span>}
+        {meta === undefined ? null : <span className={cx('ui-row__meta', fit)} id={flow ? `${id}-b` : undefined}>{meta}</span>}
       </span>
       {extra === undefined ? null : <span className="ui-row__extra">{extra}</span>}
       {flow ? null : trail}
@@ -164,6 +165,8 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
             className="ui-row__main"
             href={href}
             aria-current={selected === true ? 'page' : undefined}
+            // La cifra va delante para que el texto la rodee: se lee en su orden, qué fue y cuánto.
+            aria-labelledby={flow ? `${id}-a ${id}-b ${id}-c` : undefined}
             onClick={(e) => {
               if (onOpen === undefined || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();

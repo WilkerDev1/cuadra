@@ -173,6 +173,7 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-detail__row .ui-edit__pencil { inline-size: 1rem; block-size: 1rem; }
 @media (hover: hover) { .ui-detail__row--link:hover { background-color: color-mix(in srgb, currentColor var(--state-hover), var(--card)); } }
 .ui-detail__row--link:active { background-color: color-mix(in srgb, currentColor var(--state-press), var(--card)); }
+.ui-detail__row[data-wide] { grid-template-columns: minmax(0, 1fr); gap: 0; }
 /* De dos en dos: la etiqueta encima. El último, si queda solo, ocupa la fila. */
 .ui-detail__data[data-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--seg-outer); overflow: clip; }
 [data-columns] > .ui-detail__row { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 0; border-radius: var(--seg-inner); }

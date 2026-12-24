@@ -66,6 +66,7 @@ describe('lo escrito debajo', () => {
   it('por meses, el mes; con muchos, el año', () => {
     const months = (n: number) => Array.from({ length: n }, (_, i) => step(`${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01`));
     expect(ticksOf({ unit: 'month', steps: months(12) }, TODAY).slice(0, 3)).toEqual(['Ene', 'Feb', 'Mar']);
+    expect(ticksOf({ unit: 'month', steps: months(14) }, TODAY).slice(-3)).toEqual(['Dic', null, 'Feb']);
     expect(ticksOf({ unit: 'month', steps: months(24) }, TODAY).filter((x) => x !== null)).toEqual(['2024', '2025']);
   });
 });

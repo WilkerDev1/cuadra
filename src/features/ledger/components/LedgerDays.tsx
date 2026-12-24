@@ -55,11 +55,13 @@ export function PartsToggle({ item, open, onToggle }: { item: RowItem; open: boo
   );
 }
 
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
+
 /** «24», y al lado «Hoy», «Lunes», y el mes si no es el de hoy. */
 function DayName({ date, today }: { date: IsoDate; today: IsoDate }) {
   const t = useT();
   const away = Date.parse(date) - Date.parse(today);
-  const name = away === 0 ? t('ledger.day.today') : away === -86_400_000 ? t('ledger.day.yesterday') : formatWeekday(date);
+  const name = away === 0 ? t('ledger.day.today') : away === -86_400_000 ? t('ledger.day.yesterday') : capital(formatWeekday(date));
   const month = date.slice(0, 7) === today.slice(0, 7) ? null : date.slice(0, 4) === today.slice(0, 4) ? formatMonthName(Number(date.slice(5, 7))) : formatShortDate(date, today).replace(/^\d+\s/, '');
   return (
     <h2 className="lg-day__name">

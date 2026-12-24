@@ -3,7 +3,7 @@ import type { Batch, Field, Totals, TransactionRow, TxFilter } from '../../../co
 import { t as translate } from '../../../i18n';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
-import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
+import { activeDayIndex, collapseTransfers, groupByDay, inARow, padSeq } from './days';
 import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
 import {
   decodeBase64Url,
@@ -153,6 +153,21 @@ describe('days', () => {
     expect(collapseTransfers([out, inn], undefined).map((r) => r.id)).toEqual(['o']);
     expect(collapseTransfers([inn], ['a2', 'a3']).map((r) => r.id)).toEqual(['i']);
     expect(collapseTransfers([out, inn], ['a2']).map((r) => r.id)).toEqual(['o', 'i']);
+  });
+
+  it('ordenados por otra cosa van seguidos, sin días, y la compra dividida es una fila', () => {
+    const split = (part: number) => ({ groupId: 'g', part, parts: 2, totalMinor: 900 });
+    const items = inARow([
+      row({ id: 'p2', date: '2026-11-23', amountMinor: 600, split: split(2) }),
+      row({ id: '1', date: '2026-11-24', amountMinor: 500 }),
+      row({ id: 'p1', date: '2026-11-23', amountMinor: 300, split: split(1) }),
+      row({ id: '2', date: '2026-11-22', amountMinor: 100 }),
+    ]);
+    // En el sitio de la primera parte que aparece y en el orden que venían, no por fecha.
+    expect(items.map((i) => (i.type === 'row' ? [i.row.id, i.row.amountMinor] : i.type))).toEqual([['p1', 900], ['1', 500], ['2', 100]]);
+    const first = items[0];
+    expect(first?.type === 'row' && first.parts?.map((p) => p.id)).toEqual(['p1', 'p2']);
+    expect(inARow([])).toEqual([]);
   });
 
   it('cabecera activa y n.º', () => {

@@ -351,10 +351,13 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 @media (hover: hover) { .ui-path__end:has(a):hover { background-color: color-mix(in srgb, currentColor var(--state-hover), var(--card)); } }
 .ui-path__end:has(a):active { background-color: color-mix(in srgb, currentColor var(--state-press), var(--card)); }
 .ui-path__way { position: absolute; z-index: 1; inset-block-start: 50%; inset-inline-start: calc(var(--s-1) / -2); translate: -50% -50%; inline-size: 1.75rem; block-size: 1.75rem; padding: 0.3125rem; border-radius: 50%; background: var(--c-secondary-container); color: var(--c-on-secondary-container); box-shadow: 0 0 0 var(--s-1) var(--sheet-bg, var(--page)); }
+.ui-path[data-stacked] { grid-template-columns: minmax(0, 1fr); }
+.ui-path[data-stacked] .ui-path__end:nth-child(n) dd { padding: var(--s-3); }
+.ui-path[data-stacked] .ui-path__way { inset-block-start: calc(var(--s-1) / -2); inset-inline-start: 50%; rotate: 90deg; }
 @container detail (width < 18rem) {
   .ui-path[data-ends="2"] { grid-template-columns: minmax(0, 1fr); }
-  .ui-path[data-ends="2"] .ui-path__end dd { padding: var(--s-3); }
-  .ui-path__way { inset-block-start: calc(var(--s-1) / -2); inset-inline-start: 50%; rotate: 90deg; }
+  .ui-path[data-ends="2"] .ui-path__end:nth-child(n) dd { padding: var(--s-3); }
+  .ui-path .ui-path__way { inset-block-start: calc(var(--s-1) / -2); inset-inline-start: 50%; rotate: 90deg; }
 }
 
 /* ---------- Distintivo de espacio ---------- */
