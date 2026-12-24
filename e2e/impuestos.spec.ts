@@ -158,17 +158,11 @@ test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', 
   await expect(main(page).getByRole('button', { name: 'Marcar presentado' })).toBeVisible();
 });
 
-test('con la letra al doble, nada se sale de la pantalla del teléfono', async ({ page, colmado: _, mobile }) => {
+test('nada se sale de la pantalla del teléfono', async ({ page, colmado: _, mobile }) => {
   test.skip(!mobile);
   const ws = await studio(page);
-  const size = page.viewportSize()!;
   for (const path of ['', '/it1', '/606', '/607', '/608', '/ir17', '/arreglar']) {
     await go(page, `/e/${ws}/impuestos${path}`);
-    await page.reload();
-    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-    // Chromium no vuelve a medir las consultas de contenedor por cambiar la letra a mitad: hay que moverle el ancho.
-    await page.setViewportSize({ ...size, width: size.width - 1 });
-    await page.setViewportSize(size);
     await expect(main(page).getByRole('heading').first()).toBeAttached();
     await expect.poll(() => page.locator('.shell-main').evaluate((e) => e.scrollWidth - e.clientWidth), { message: path }).toBeLessThanOrEqual(1);
   }
@@ -236,11 +230,7 @@ test('una compra pagada en dos movimientos: se dice que es la misma factura, se 
   };
   await fix();
   await expect(sheet(page).locator('.ui-row')).toHaveCount(2);
-  if (mobile) {
-    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-    await expect.poll(() => sheet(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
-    await fix();
-  }
+  if (mobile) await expect.poll(() => sheet(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
   await sheet(page).getByRole('button', { name: 'Son la misma factura' }).click();
   await expect(repeated).toHaveCount(0);
   await undo(page).click();

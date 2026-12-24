@@ -5,13 +5,13 @@ import { mkdtemp, readFile as readDisk, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sheetsToXlsxBlob } from '../../app/data/sheets';
-import { entryTypes, reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
+import { entryTypes, reportToSheets, reviewedLayout, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import importTexts from '../../i18n/es/import';
 import { seedAccount, seedWorkspace } from '../../core/services/movements.testkit';
 import { issueKey } from './components/Rows';
 import { feature } from './index';
-import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
+import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, saidFor, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
@@ -172,6 +172,40 @@ describe('reconocer lo que llega', () => {
   };
   const workspaceId = async () => (await ctx.cuadra.accounts.get(ctx.accountId)).workspaceId;
   const inBook = async () => (await ctx.cuadra.queries.listTransactions(await workspaceId(), { filter: {} })).items.map((t) => [t.accountId, t.description]).sort();
+
+  it.each([
+    ['sin fecha en el archivo, vale la escrita', { throughDate: '2026-06-25', throughDeclared: false }, '2026-06-30', [5_000, '2026-06-30']],
+    ['anterior a su última línea, se pregunta', { throughDate: '2026-06-25', throughDeclared: false }, '2026-06-20', [null, null]],
+    ['la misma que dice el archivo', { throughDate: '2026-06-30', throughDeclared: true }, '2026-06-30', [5_000, null]],
+    ['otra que la del archivo, se pregunta', { throughDate: '2026-06-30', throughDeclared: true }, '2026-06-15', [null, null]],
+    ['sin escribir fecha', { throughDate: '2026-06-25', throughDeclared: false }, null, [5_000, null]],
+  ] as const)('el saldo escrito al empezar: %s', (_, read, fecha, [closingMinor, throughDate]) => {
+    expect(saidFor(read, { saldo: '5000', fecha })).toEqual({ closingMinor, throughDate });
+    expect(saidFor(read, null)).toEqual({ closingMinor: null, throughDate: null });
+  });
+
+  describe('con las columnas corregidas, se concilia lo que se revisó', () => {
+    const table = 'Uno;Dos;Tres;Cuatro\n03/04/2026;Ferretería;100.00;900.00\n05/04/2026;Luz;40.00;860.00\n';
+    it.each<[string, Target[], Partial<Parameters<typeof mappingFromTargets>[1]>, Array<[string, string, number]>]>([
+      ['mes primero y todo sale', ['date', 'description', 'amount', 'ignore'], { dateFormat: 'MM/dd/yyyy', positive: 'out' }, [['2026-03-04', 'Ferretería', -10_000], ['2026-05-04', 'Luz', -4_000]]],
+      ['día primero y todo entra', ['date', 'description', 'amount', 'ignore'], { dateFormat: 'dd/MM/yyyy', positive: 'in' }, [['2026-04-03', 'Ferretería', 10_000], ['2026-04-05', 'Luz', 4_000]]],
+      ['el monto es otra columna', ['date', 'description', 'ignore', 'amount'], { dateFormat: 'dd/MM/yyyy', positive: 'in' }, [['2026-04-03', 'Ferretería', 90_000], ['2026-04-05', 'Luz', 86_000]]],
+      ['sale en una y entra en otra', ['date', 'description', 'out', 'ignore'], { dateFormat: 'dd/MM/yyyy' }, [['2026-04-03', 'Ferretería', -10_000], ['2026-04-05', 'Luz', -4_000]]],
+    ])('%s', async (_, targets, options, lines) => {
+      const source = await tableOf('banco.csv', table);
+      const result = mappingFromTargets(targets, { ...optionsOf({}), ...options });
+      if (!result.ok) throw new Error(result.missing.join());
+      const base = await previewOf(ctx.cuadra, await workspaceId(), ctx.accountId, source, result.mapping);
+      const signed = base.rows.map((r) => [r.draft!.date, r.draft!.description, r.draft!.kind === 'income' ? r.draft!.amountMinor : -r.draft!.amountMinor]);
+      expect(signed).toEqual(lines);
+      for (const accountId of accounts.map((a) => a.id)) {
+        const read = await ctx.cuadra.reconciliation.preview({
+          accountId, source: { kind: 'bytes', bytes: new TextEncoder().encode(table) }, layout: reviewedLayout(result.mapping, base, ctx.currency),
+        });
+        expect(read.lines.map((l) => [l.date, l.description, l.amountMinor])).toEqual(lines);
+      }
+    });
+  });
 
   it('una columna Tipo sin ninguna entrada se lee sin preguntar', async () => {
     const source = await tableOf('gastos.csv', 'Fecha,Concepto,Tipo,Monto\n01/06/2026,Pan,Gasto,40\n02/06/2026,Luz,Gasto,60\n');

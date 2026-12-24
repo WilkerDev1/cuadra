@@ -8,6 +8,8 @@ import { KindBadge } from './Marks';
 export interface MovementRowProps {
   /** Concepto; si está vacío, la categoría. */
   title: string;
+  /** Cómo nombrar su casilla y sus acciones cuando el concepto solo no la distingue. */
+  name?: string;
   /** Datos cortos en orden: categoría, cuenta, comprobante. Los vacíos se saltan. */
   meta?: ReadonlyArray<string | null | undefined>;
   kind: TxKind;
@@ -29,6 +31,8 @@ export interface MovementRowProps {
   /** A la derecha, fuera de lo que abre la fila: desplegar una compra dividida. */
   control?: ReactNode;
   actions?: readonly RowAction[];
+  /** El concepto cabe en dos renglones: con casilla y botón al lado queda poco sitio. */
+  wrap?: boolean;
   place?: 'first' | 'middle' | 'last' | 'only';
   className?: string;
 }

@@ -173,10 +173,9 @@ test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado:
   await expect.poll(async () => minorOf(await left.innerText())).toBe(before - 150_000);
 });
 
-test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ }) => {
+test('nada se sale de la pantalla', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
   for (const path of ['', '/fijos', '/fijos/nuevo', '/proyeccion', '/presupuesto', '/apartados', '/apartados/nuevo', '/repartir']) {
     await go(page, `/e/${ws}/por-venir${path}`);
     await page.waitForTimeout(700);

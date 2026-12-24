@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveListKey, type ListKeyContext, type ListKeyInput } from './listKeys';
 
 const press = (key: string, over: Partial<ListKeyInput> = {}): ListKeyInput => ({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, typing: false, modalOpen: false, ...over });
-const ctx = (over: Partial<ListKeyContext> = {}): ListKeyContext => ({ marks: true, edits: true, actions: new Set(['c', 'a']), aimed: true, singleKey: true, ...over });
+const ctx = (over: Partial<ListKeyContext> = {}): ListKeyContext => ({ marks: true, edits: true, actions: new Set(['c', 'a']), accepts: false, arrows: false, aimed: true, singleKey: true, ...over });
 
 describe('teclas de una lista', () => {
   it('J y K mueven, también al mantenerlas; con Mayús extienden lo marcado', () => {
@@ -31,5 +31,20 @@ describe('teclas de una lista', () => {
     expect(resolveListKey(press('j'), ctx({ singleKey: false }))).toBeNull();
     expect(resolveListKey(press('c', { ctrlKey: true }), ctx())).toBeNull();
     expect(resolveListKey(press('a', { repeat: true }), ctx())).toBeNull();
+  });
+  it('donde Enter acepta, las flechas recorren; en las demás listas mueven la página', () => {
+    expect(resolveListKey(press('ArrowDown'), ctx())).toBeNull();
+    expect(resolveListKey(press('ArrowDown', { repeat: true }), ctx({ arrows: true }))).toEqual({ type: 'move', by: 1, extend: false });
+    expect(resolveListKey(press('ArrowUp'), ctx({ arrows: true, singleKey: false }))).toEqual({ type: 'move', by: -1, extend: false });
+    expect(resolveListKey(press('ArrowDown', { typing: true }), ctx({ arrows: true }))).toBeNull();
+    expect(resolveListKey(press('ArrowDown', { shiftKey: true }), ctx({ arrows: true }))).toBeNull();
+  });
+  it('X marca donde se marca y, donde no, es de la fila; Z deshace sin fila', () => {
+    const own = ctx({ marks: false, actions: new Set(['x', 'z', 'e']) });
+    expect(resolveListKey(press('x'), own)).toEqual({ type: 'act', key: 'x' });
+    expect(resolveListKey(press('e'), own)).toEqual({ type: 'act', key: 'e' });
+    expect(resolveListKey(press('x'), { ...own, aimed: false })).toBeNull();
+    expect(resolveListKey(press('z'), { ...own, aimed: false })).toEqual({ type: 'act', key: 'z' });
+    expect(resolveListKey(press('z'), ctx())).toBeNull();
   });
 });

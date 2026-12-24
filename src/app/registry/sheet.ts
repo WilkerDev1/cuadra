@@ -16,6 +16,11 @@ export interface SheetApi {
    * lo que corresponde al terminar («Guardar»): quien vino a editar un movimiento vuelve a su ficha.
    */
   back(): void;
+  /**
+   * La tarea acabó en otra pantalla: sale de la ficha entera, con sus pasos, y abre esa página. «Atrás» desde ella vuelve a
+   * la de detrás y no a un paso ya hecho.
+   */
+  leaveTo(page: string): void;
   /** Con `true`, salir pide confirmación («¿Descartar los cambios?»). Llámalo con cada cambio de borrador. */
   setDirty(dirty: boolean): void;
   /** Título ya traducido que sustituye al `titleKey` de la ruta (p. ej. «Editar movimiento»); `null` vuelve al de la ruta. */
@@ -27,6 +32,7 @@ export const SheetContext = createContext<SheetApi>({
   mode: null,
   close: () => undefined,
   back: () => undefined,
+  leaveTo: () => undefined,
   setDirty: () => undefined,
   setTitle: () => undefined,
 });
