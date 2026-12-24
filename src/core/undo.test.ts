@@ -785,6 +785,19 @@ describe('lo que la persona hizo encima de lo del grupo', () => {
     );
   });
 
+  it('dos líneas que juntó el grupo, y la persona emparejó después una a su manera', async () => {
+    const text = 'Fecha,Descripción,Débito,Crédito,Balance\n2026-06-10,PAGO UNO,10.00,,49990.00\n2026-06-10,PAGO DOS,15.00,,49975.00';
+    const s = (await k.cuadra.reconciliation.start({ accountId: k.acc['caja']!, source: { kind: 'text', text } })).value;
+    const [one, two] = s.lines.map((l) => l.id) as [Id, Id];
+    const both = (await spend(k.cuadra, 2_500, 'Los dos')).value.id;
+    await refused(
+      (c) => c.reconciliation.match(s.statement.id, [{ lineIds: [one, two], transactionIds: [both] }]),
+      async (c) => {
+        await c.reconciliation.unmatch(s.statement.id, [one]);
+        await c.reconciliation.match(s.statement.id, [{ lineIds: [two], transactionIds: [(await spend(c, 1_500, 'Solo la segunda')).value.id] }]);
+      },
+    );
+  });
   it('reabrir una deuda perdonada y prestar más: ya no se vuelve a perdonar', async () => {
     await k.cuadra.debts.settle(k.debt, 'forgiven');
     await refused((c) => c.debts.reopen(k.debt), (c) => c.debts.addCharge(k.debt, { accountId: k.acc['banco']!, amountMinor: 500_000, date: '2026-06-20' }));

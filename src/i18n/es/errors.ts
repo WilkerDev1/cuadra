@@ -172,7 +172,7 @@ export default {
   'errors.statement_file_invalid.currency': 'Está en {currency} y este espacio lleva {expected}.',
   'errors.statement_file_invalid.already_imported': 'Todas esas líneas ya están conciliadas.',
   'errors.movement_reconciled': 'Ya está conciliado con el banco. Para cambiarlo, reabre la conciliación.',
-  'errors.statement_line_settled': 'Esa línea del banco ya está resuelta. Suéltala primero desde la conciliación.',
+  'errors.statement_line_settled': 'Eso ya está resuelto en la conciliación del banco. Suéltalo primero desde ahí.',
   'errors.ledger_code_used': 'Ese código ya lo usa otra cuenta.',
   'errors.ledger_code_invalid': 'El código son números separados por puntos y empieza por el de su clase.',
   'errors.ledger_class_mismatch': 'Una tarjeta va a una cuenta de pasivo. El resto del dinero, a una de activo.',

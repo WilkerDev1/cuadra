@@ -263,6 +263,33 @@ describe('compose', () => {
       expect(await codeOf(rehearse((c) => c.reconciliation.match(k.statement, [{ lineIds: [k.line], transactionIds: [other] }])))).toBe('statement_line_settled');
       expect(await dump(k.driver)).toEqual(before);
     });
+
+    /** Dos líneas en la caja: 10.00 y 15.00 del 10 de junio. */
+    const two = async () => {
+      const text = 'Fecha,Descripción,Débito,Crédito,Balance\n2026-06-10,PAGO UNO,10.00,,49990.00\n2026-06-10,PAGO DOS,15.00,,49975.00';
+      const s = (await k.cuadra.reconciliation.start({ accountId: k.acc['caja']!, source: { kind: 'text', text } })).value;
+      return { id: s.statement.id, lines: s.lines.map((l) => l.id) };
+    };
+    const paid = async (amountMinor: number) => (await k.cuadra.transactions.create({ accountId: k.acc['caja']!, kind: 'expense', amountMinor, date: '2026-06-10', description: 'PAGO' })).value.id;
+
+    it('lo que la persona omitió o marcó no se rehace por dentro: deshacer lo soltaría', async () => {
+      const s = await two();
+      const both = await paid(2_500);
+      await k.cuadra.reconciliation.mark(s.id, [both]);
+      await k.cuadra.reconciliation.ignore(s.id, [s.lines[0]!], 'Cargo mío');
+      const before = await dump(k.driver);
+      expect(await codeOf(rehearse((c) => c.reconciliation.ignore(s.id, [s.lines[0]!], 'Otro motivo')))).toBe('statement_line_settled');
+      await k.cuadra.reconciliation.unignore(s.id, [s.lines[0]!]);
+      expect(await codeOf(rehearse((c) => c.reconciliation.match(s.id, [{ lineIds: s.lines, transactionIds: [both] }])))).toBe('statement_line_settled');
+      await k.cuadra.reconciliation.ignore(s.id, [s.lines[0]!], 'Cargo mío');
+      expect((await dump(k.driver))['statement_items']).toEqual(before['statement_items']);
+    });
+
+    it('anotar unas líneas no casa otras con lo que ya había: eso no se enseñaría', async () => {
+      const s = await two();
+      await paid(1_000);
+      await rejects((c) => c.reconciliation.record(s.id, s.lines.map((lineId) => ({ lineId }))), 'no deja historial');
+    });
   });
 
   it('una huella que no lo es se rechaza sin abrir nada', async () => {

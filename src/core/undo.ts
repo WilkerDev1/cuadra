@@ -683,11 +683,14 @@ async function assertUntouched(driver: SqlDriver, workspaceId: Id, entries: read
   }
   for (const { first, last: l } of moved.values()) if (first !== l.new_value) throw changed(l.entity_id!, l.path, l.message);
 
-  // Marcar en el extracto no deja historial: se mira lo que hay.
+  // Marcar en el extracto no deja historial, ni emparejar una línea a solas: se mira lo que hay. También en las líneas que
+  // el grupo juntó u omitió, que la persona pudo soltar y emparejar a su manera.
   const ticked = await driver.get<{ id: Id }>(
-    `SELECT COALESCE(i.transaction_id, i.statement_id) AS id FROM statement_items i JOIN statements s ON s.id = i.statement_id AND s.status <> 'discarded'
-     WHERE i.created_at > :at AND (i.transaction_id IN (SELECT value FROM json_each(:ids)) OR i.statement_id IN (SELECT value FROM json_each(:ids)))`,
-    { at: entries.at(-1)!.at, ids: JSON.stringify([...things]) },
+    `SELECT CASE WHEN i.line_id IN (SELECT value FROM json_each(:named)) THEN i.line_id ELSE COALESCE(i.transaction_id, i.statement_id) END AS id
+     FROM statement_items i JOIN statements s ON s.id = i.statement_id AND s.status <> 'discarded'
+     WHERE i.created_at > :at AND (i.transaction_id IN (SELECT value FROM json_each(:ids)) OR i.statement_id IN (SELECT value FROM json_each(:ids))
+       OR i.line_id IN (SELECT value FROM json_each(:named)))`,
+    { at: entries.at(-1)!.at, ids: JSON.stringify([...things]), named: JSON.stringify([...ids]) },
   );
   if (ticked !== undefined) throw changed(ticked.id, null, 'audit.statement.group');
 }
