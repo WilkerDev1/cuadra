@@ -208,6 +208,7 @@ export const COVERAGE = {
     counts: DE_OTRO_MODO('questions.list'),
     ask: escribe('responder_al_contador'),
     answer: escribe('responder_al_contador'),
+    retract: pantalla('Es el «Deshacer» de una respuesta: lo pulsa quien la dio.'),
     close: escribe('responder_al_contador'),
     reopen: escribe('responder_al_contador'),
   },

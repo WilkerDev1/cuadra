@@ -619,6 +619,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.question.close': back(async (c, e) => { for (const id of idsAt(e, 'closed_at')) await c.questions.reopen(id); }),
   'audit.question.reopen': back((c, e) => c.questions.close([own(e)])),
   'audit.question.answer': never('missing'),
+  'audit.question.retract': never('undo'),
   ...all('signal', 'review review_note unreview', never('person')),
 
   // ── Lo que hace la persona en su pantalla ──

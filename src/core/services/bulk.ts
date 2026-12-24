@@ -153,6 +153,19 @@ export async function planValues(tx: SqlExecutor, ws: WorkspaceContext, ids: rea
   return planChange(tx, ws, await loadByIds(tx, ws.workspace.id, ids), () => set, { include: ['reconciled'], checkApplies: true });
 }
 
+/** Devolver unos valores a lo que eran (`to`), solo donde siguen como se dejaron (`from`): lo cambiado después se respeta. */
+export async function planRestore(tx: SqlExecutor, ws: WorkspaceContext, back: ReadonlyArray<{ id: Id; fieldId: Id; from: FieldValue | null; to: FieldValue | null }>): Promise<Plan> {
+  const current = await valuesOf(tx, [...new Set(back.map((b) => b.id))], [...new Set(back.map((b) => b.fieldId))]);
+  const wanted = new Map<Id, Record<Id, FieldValue | null>>();
+  const later = new Set<Id>();
+  for (const b of back) {
+    if (!fieldValueEquals(current.get(b.id)?.[b.fieldId] ?? null, b.from)) later.add(b.id);
+    wanted.set(b.id, { ...wanted.get(b.id), [b.fieldId]: b.to });
+  }
+  const units = await loadByIds(tx, ws.workspace.id, [...wanted.keys()]);
+  return planChange(tx, ws, units, (row) => wanted.get(row.id) ?? {}, { include: ['reconciled'], checkApplies: false, touchedLater: (row) => later.has(row.id) });
+}
+
 /** Escribe los valores: una sentencia por campo y valor distinto, sean cuantos sean los movimientos. */
 export async function writeValues(ctx: Pick<UowCtx, 'tx' | 'clock' | 'touch'>, writes: readonly FieldWrite[]): Promise<void> {
   const groups = new Map<string, { fieldId: Id; value: FieldValue | null; ids: Id[] }>();

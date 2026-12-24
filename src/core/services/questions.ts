@@ -9,7 +9,8 @@ import type { SqlExecutor, SqlValue } from '../ports';
 import { selectColumns, type QuestionRecord, type TransactionRecord } from '../sql/rows';
 import type { FieldValue, Id, Mutation, Timestamp } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import { planValues, writeValues } from './bulk';
+import { entriesOf } from '../compose';
+import { planRestore, planValues, writeValues } from './bulk';
 import { charLength, loadWorkspaceContext } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -42,6 +43,11 @@ export interface QuestionsService {
   ask(input: { workspaceId: Id; transactionIds: readonly Id[]; text: string }): Promise<Mutation<Question>>;
   /** Se puede corregir mientras no se cierre. */
   answer(id: Id, answer: QuestionAnswer): Promise<Mutation<{ question: Question; /** Movimientos que no se pudieron clasificar (mes cerrado…). */ skipped: number }>>;
+  /**
+   * La vuelta atrás de la última respuesta: la pregunta vuelve a como estaba y los movimientos que aquella clasificó,
+   * a lo que tenían. Lo que alguien cambió después se respeta.
+   */
+  retract(id: Id): Promise<Mutation<{ question: Question; skipped: number }>>;
   close(ids: readonly Id[]): Promise<Mutation<{ closed: number }>>;
   reopen(id: Id): Promise<Mutation<Question>>;
 }
@@ -170,6 +176,41 @@ export function createQuestionsService(deps: CoreDeps): QuestionsService {
         }
         if (changes.length === 0) return { question: q, skipped };
         await record(ctx, q.workspaceId, 'edit', id, 'audit.question.answer', { text: q.text, answer: text }, changes);
+        return { question: await readOne(ctx.tx, id), skipped };
+      });
+    },
+
+    async retract(id) {
+      return mutate(deps, await workspaceOf(id), 'questions.retract', async (ctx) => {
+        const q = await readOne(ctx.tx, id);
+        if (q.closedAt !== null) throw new DomainError('question_closed', { id });
+        const last = await ctx.tx.get<{ id: Id }>(
+          "SELECT a.id FROM audit_log a JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.entity_id = ? AND a.message = 'audit.question.answer' ORDER BY k.pos DESC LIMIT 1",
+          [q.workspaceId, id],
+        );
+        const lines = last === undefined ? [] : (await entriesOf(ctx.tx, [last.id]))[0]!.changes;
+        const said = lines.find((l) => l.entityId === id && l.path === 'answer');
+        // Ya no es la respuesta que hay: no queda nada suyo que quitar.
+        if (said !== undefined && said.new !== q.answer) return { question: q, skipped: 0 };
+
+        const moved = lines.filter((l) => l.entityId != null && l.path.startsWith('field:'));
+        const ws = await loadWorkspaceContext(ctx.tx, q.workspaceId);
+        const plan = await planRestore(
+          ctx.tx,
+          ws,
+          moved.map((l) => ({ id: l.entityId!, fieldId: l.path.slice('field:'.length), from: (l.new ?? null) as FieldValue | null, to: (l.old ?? null) as FieldValue | null })),
+        );
+        if (plan.writes.length > 0) await writeValues(ctx, plan.writes);
+        const changes: Array<{ entityId?: Id; path: string; old?: unknown; new?: unknown }> = plan.writes.map((w) => ({ entityId: w.id, path: `field:${w.fieldId}`, old: w.old, new: w.value }));
+        if (said !== undefined) {
+          const before = (said.old ?? null) as string | null;
+          await ctx.tx.run('UPDATE questions SET answer = ?, answered_at = ? WHERE id = ?', [before, before === null ? null : ctx.clock.now().toISOString(), id]);
+          changes.unshift({ entityId: id, path: 'answer', old: q.answer, new: before });
+          ctx.touch('questions');
+        }
+        const skipped = plan.result.skipped.reduce((n, s) => n + s.count, 0);
+        if (changes.length === 0) return { question: q, skipped };
+        await record(ctx, q.workspaceId, 'edit', id, 'audit.question.retract', { text: q.text }, changes);
         return { question: await readOne(ctx.tx, id), skipped };
       });
     },
