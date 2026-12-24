@@ -27,6 +27,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createRhythmService, type RhythmService } from './services/rhythm';
 import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
 import { createMonthCloseService, type MonthCloseService } from './services/month-close';
 import { createQuestionsService, type QuestionsService } from './services/questions';
@@ -89,6 +90,7 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  readonly rhythm: RhythmService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
   readonly audit: AuditService;
@@ -204,6 +206,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    rhythm: createRhythmService(core),
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -621,6 +624,7 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type { LedgerRhythm, RhythmService, RhythmStep, RhythmUnit } from './services/rhythm';
 export type {
   AccountReconciliation,
   ReconciliationService,
