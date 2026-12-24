@@ -258,6 +258,7 @@ describe('anular: lo que solo pasa de uno en uno', () => {
     const m = await made('lote', { amountMinor: 50_000 });
     const [, second] = (await tx().split(m.id, { parts: [{ amountMinor: 30_000 }, { amountMinor: 20_000 }] })).value.parts;
     await tx().unsplit(m.id);
+    expect(await detailsOf(tx().setVoidReason(second!.id, 'x'))).toMatchObject({ code: 'split_mismatch', reason: 'joined' });
     await m.void();
     await m.restore();
     expect(await tx().get(m.id)).toMatchObject({ status: 'active', amountMinor: 50_000 });

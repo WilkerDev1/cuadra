@@ -200,6 +200,7 @@ export default {
   'errors.split_mismatch': 'Las partes no suman el total.',
   'errors.split_mismatch.whole_purchase': 'Es parte de una compra dividida. Las partes se anulan y se restauran juntas.',
   'errors.split_mismatch.part_account': 'Es parte de una compra dividida. Quita la división antes de pasarla a otra cuenta.',
+  'errors.split_mismatch.joined': 'Se juntó con las demás partes de la compra. Para recuperarlo, divide otra vez.',
   'errors.split_mismatch.few': 'Para dividir hacen falta al menos dos partes.',
   'errors.split_mismatch.empty': 'Cada parte necesita un monto mayor que cero.',
   'errors.split_mismatch.part': 'Es parte de una compra dividida. Cambia el reparto para mover montos.',
