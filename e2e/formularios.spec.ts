@@ -144,7 +144,7 @@ test('lo escrito en una factura y en los datos del negocio no se corta', async (
   await go(page, `/e/${ws}/facturas/nueva`);
   await page.getByRole('combobox', { name: 'Descripción' }).first().fill('Logo nuevo');
   await page.getByRole('textbox', { name: 'Precio' }).first().fill('2450');
-  const tax = page.getByRole('group', { name: 'Concepto 1' }).getByRole('button', { name: /ITBIS/ });
+  const tax = page.getByRole('group', { name: 'Concepto 1' }).getByRole('combobox', { name: 'Impuesto' });
   await expect(tax).toContainText('Exento de ITBIS');
   expect(await tax.evaluate(whole)).toBe(true);
   // Sí o no, con la casilla del resto de los formularios.
