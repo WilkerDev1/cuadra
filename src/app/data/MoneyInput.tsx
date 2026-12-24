@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes, type Ref } from 
 import { Money, type Currency, type Minor } from '../../core';
 import { getLocale, minorToDecimalString } from '../../i18n/format';
 import { Input } from '../../ui';
-import { parseAmountText } from '../../ui/domain/amountText';
+import { parseAmountText } from '../../ui/domain/typedAmount';
 import { useCurrency } from './hooks';
 
 /** El monto como se escribe en un campo: sin símbolo ni miles, y sin los céntimos si son cero. */

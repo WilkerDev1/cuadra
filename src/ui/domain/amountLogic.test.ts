@@ -10,7 +10,7 @@ import {
   sanitizePastedAmount,
 } from './amountLogic';
 import { numberToSpanishWords, spokenMoney } from './spoken';
-import { pastedAmountExpr } from './amountText';
+import { pastedAmountExpr } from './typedAmount';
 
 const DOP = { code: 'DOP', minorDigits: 2 } as const;
 

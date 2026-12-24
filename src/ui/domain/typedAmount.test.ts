@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAmountText, withThousands } from './amountText';
+import { parseAmountText, withThousands } from './typedAmount';
 
 describe('miles de un monto escrito', () => {
   it('los pone al número suelto y deja lo demás como está', () => {
