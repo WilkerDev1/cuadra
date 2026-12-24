@@ -4,7 +4,7 @@
 // personas y sus datos), los campos de texto y los comprobantes, o por lo que dice (monto o fecha). Lo que se lee como
 // fecha o monto puede ser parte de un nombre («Julio Peña», «Caja 2»): también se mira en ellos, por palabras enteras.
 import type { PeriodRules } from '../dates';
-import { mayBeName, readQuery, type QueryPiece } from '../search/read';
+import { mayBeName, readAsName, readQuery, type QueryPiece } from '../search/read';
 import { normalizeSearch } from '../text';
 import type { IsoDate } from '../types';
 
@@ -117,11 +117,13 @@ function amountSql(piece: Extract<QueryPiece, { type: 'amount' }>, { t, ws, add 
   return `${t}.amount_minor = ${whole} + ${add(Number(piece.frac))} * ${scale} / ${add(10 ** piece.frac.length)}`;
 }
 
+/** En el concepto y las notas, con las palabras enteras: «mayo» no encuentra «Mayorista». `instr` descarta antes casi todas las filas. */
+const wholeWritten = (words: readonly string[], { t, add }: TextSql): string =>
+  words.map((w) => `instr(${t}.search_text, ${add(w)}) > 0 AND ' ' || ${t}.search_text || ' ' GLOB ${add(`*[^a-z0-9]${[...w].map(literal).join('')}[^a-z0-9]*`)}`).join(' AND ');
+
 function dateSql(piece: Extract<QueryPiece, { type: 'date' }>, sql: TextSql): string[] {
   const { t, add } = sql;
-  // Por sus palabras, enteras: «mayo» no encuentra «Mayorista». `instr` descarta antes casi todas las filas.
-  const words = piece.terms.map((w) => `instr(${t}.search_text, ${add(w)}) > 0 AND ' ' || ${t}.search_text || ' ' GLOB ${add(`*[^a-z0-9]${[...w].map(literal).join('')}[^a-z0-9]*`)}`);
-  return [`${t}.date BETWEEN ${add(piece.from)} AND ${add(piece.to)}`, `(${words.join(' AND ')})`, partOfName(piece.terms, sql)];
+  return [`${t}.date BETWEEN ${add(piece.from)} AND ${add(piece.to)}`, `(${wholeWritten(piece.terms, sql)})`, partOfName(piece.terms, sql)];
 }
 
 /** `beside`: las palabras escritas; con ellas, un número puede ser parte de un nombre («Mil Sabores», «Caja 2 gastos»). */
@@ -135,6 +137,7 @@ function pieceSql(piece: QueryPiece, sql: TextSql, beside: readonly string[]): s
     const name = beside.length === 0 ? [] : [partOfName([piece.terms[0]!], sql, beside)];
     return `(${[amountSql(piece, sql), ...wordSql(plain, sql, false), ...grouped, ...name].join(' OR ')})`;
   }
+  if (piece.whole) return `(${wholeWritten(piece.terms, sql)} OR ${partOfName(piece.terms, sql)})`;
   return `(${piece.terms.flatMap((term) => wordSql(term, sql, true, beside)).join(' OR ')})`;
 }
 
@@ -158,14 +161,41 @@ export const pieceConditions = (pieces: readonly QueryPiece[], sql: TextSql): st
   return pieces.map((piece) => pieceSql(piece, sql, words));
 };
 
+/** Lo que hace falta para decidir entre las dos lecturas de «Caja 2 marzo» (`readAsName`). */
+function readings(name: readonly QueryPiece[], sql: TextSql) {
+  const all = (pieces: readonly QueryPiece[], t: string): string => pieceConditions(byCost(pieces), { ...sql, t }).map((c) => `(${c})`).join(' AND ');
+  const some = (pieces: readonly QueryPiece[]): string =>
+    `EXISTS (SELECT 1 FROM transactions x NOT INDEXED WHERE x.workspace_id = ${sql.ws} AND x.status = 'active' AND ${all(pieces, 'x')})`;
+  /** ¿Completa el número el nombre de una cuenta, una persona o una categoría? */
+  const completes = `(${name.flatMap((p) => (p.type === 'word' && p.whole ? [anyNamed(whole(p.terms, sql), sql.ws)] : [])).join(' OR ')})`;
+  return { all, some, completes };
+}
+
+/**
+ * ¿Manda el nombre sobre la fecha? Sí si completa el de algo del libro, o si con la fecha no hay ningún movimiento y sin
+ * ella sí. Devuelve una condición de SQL: la misma regla con la que `textConditions` elige.
+ */
+export function nameWinsSql(date: readonly QueryPiece[], name: readonly QueryPiece[], sql: TextSql): string {
+  const { some, completes } = readings(name, sql);
+  return `(${completes} OR (NOT ${some(date)} AND ${some(name)}))`;
+}
+
 /**
  * Las condiciones de lo escrito: una por trozo. Si trae un número y es, entero, el nombre de algo, una sola: «Caja 2» es
- * esa caja y no «caja» con un dos en cualquier parte.
+ * esa caja y no «caja» con un dos en cualquier parte. Y si un número y un mes pueden ser un día o un nombre y su mes, va
+ * una sola con las dos lecturas: la del nombre si `nameWinsSql`, y si no, la de la fecha.
  */
 export function textConditions(text: string, sql: TextSql): string[] {
   const pieces = byCost(readQuery(text, sql.today, sql.rules));
-  const conditions = pieceConditions(pieces, sql);
-  if (sql.unnamed === true || !mayBeName(pieces)) return conditions;
+  const name = readAsName(text, sql.today, sql.rules);
+  let conditions: string[];
+  if (name === null) conditions = pieceConditions(pieces, sql);
+  else {
+    const { all, some, completes } = readings(name, sql);
+    // Una fila que cumple la lectura de fecha ya dice que con ella hay algo: lo demás solo se mira si no la cumple.
+    conditions = [`((NOT ${completes} AND ${all(pieces, sql.t)}) OR ((${completes} OR NOT ${some(pieces)}) AND ${all(name, sql.t)}))`];
+  }
+  if (sql.unnamed === true || (name === null && !mayBeName(pieces))) return conditions;
   const is = exactly(text, sql);
   const own = [...namesSql(is, sql), written(normalizeSearch(text), sql)];
   const named = anyNamed(is, sql.ws);

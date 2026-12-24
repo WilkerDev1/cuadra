@@ -222,6 +222,9 @@ describe('filterChips', () => {
     const account = { id: 'a4', name: 'Caja 2' } as never;
     expect(phrase({ text: 'caja 2' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2»');
     expect(phrase({ text: 'caja 2' }, read)).toBe('con «caja» · de RD$2');
+    // Delante de un mes, el número es del nombre si lo completa; si no, es un día.
+    expect(phrase({ text: 'caja 2 marzo' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2» · en marzo 2026');
+    expect(phrase({ text: 'caja 2 marzo' }, read)).toBe('con «caja» · el 2 mar');
     // Ni abre «Todo» por lo que solo parece una fecha.
     const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };
     const month: TxFilter = { period: { preset: 'this_month' } };

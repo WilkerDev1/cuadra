@@ -160,7 +160,8 @@ export interface PeriodHit extends Span {
   to: IsoDate;
 }
 
-const FULL_MONTH = `(${Object.keys(MONTHS).filter((m) => m.length > 3 && m !== 'sept').join('|')})`;
+/** Los meses dichos con todas sus letras: los que `scanPeriods` lee solos. */
+export const FULL_MONTH = `(${Object.keys(MONTHS).filter((m) => m.length > 3 && m !== 'sept').join('|')})`;
 
 /**
  * Meses, semanas y años dichos enteros («marzo», «marzo 2025», «el mes pasado»). Solo para buscar: un movimiento se

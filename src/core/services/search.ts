@@ -8,9 +8,9 @@ import { matchesContact, type Searchable } from '../contacts';
 import { addDays, type PeriodRules } from '../dates';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
-import { literalPiece, mayBeName, readQuery, withoutPiece, type QueryPiece } from '../search/read';
+import { literalPiece, mayBeName, readAsName, readQuery, saysWords, withoutPiece, type QueryPiece } from '../search/read';
 import { compileFilter } from '../sql/filter';
-import { byCost, namedSql, pieceConditions } from '../sql/text-filter';
+import { byCost, namedSql, nameWinsSql, pieceConditions } from '../sql/text-filter';
 import { escapeLike, normalizeSearch } from '../text';
 import { sameContactSql } from './contact-store';
 import type { InvoiceState } from '../invoice-math';
@@ -179,13 +179,27 @@ export function createSearchService(deps: CoreDeps): SearchService {
     return { workspaceId, today: clock.today(), minorDigits: Number(row?.minor_digits ?? 2), rules };
   };
 
-  /** Lo escrito, en trozos. Si trae un número y es, entero, el nombre de algo, no se parte («Caja 2»). */
+  /**
+   * Lo escrito, en trozos. Si trae un número y es, entero, el nombre de algo, no se parte («Caja 2»); y si un número y un
+   * mes pueden ser un día o un nombre y su mes («Caja 2 marzo»), se queda la lectura que dice `nameWinsSql`.
+   */
   async function piecesOf(tx: SqlExecutor, scope: Scope, text: string): Promise<QueryPiece[]> {
     const pieces = readQuery(text, scope.today, scope.rules);
-    if (!mayBeName(pieces)) return pieces;
-    const params: Record<string, string> = { ws: scope.workspaceId };
-    const named = namedSql(text, { ws: ':ws', add: (v) => ((params['name'] = String(v)), ':name') });
-    return (await tx.get<{ yes: number }>(`SELECT ${named} AS yes`, params))?.yes === 1 ? [literalPiece(text)] : pieces;
+    const name = readAsName(text, scope.today, scope.rules);
+    if (!mayBeName(pieces) && name === null) return pieces;
+    const ask = async (condition: (sql: { ws: string; add(value: string | number): string }) => string): Promise<boolean> => {
+      const params: Record<string, string | number> = { ws: scope.workspaceId };
+      const add = (value: string | number): string => {
+        const key = `n${Object.keys(params).length}`;
+        params[key] = value;
+        return `:${key}`;
+      };
+      const sql = condition({ ws: ':ws', add });
+      return (await tx.get<{ yes: number }>(`SELECT ${sql} AS yes`, params))?.yes === 1;
+    };
+    if (await ask((sql) => namedSql(text, sql))) return [literalPiece(text)];
+    if (name === null) return pieces;
+    return (await ask((sql) => nameWinsSql(pieces, name, { ...sql, t: 't', today: scope.today, rules: scope.rules }))) ? name : pieces;
   }
 
   // ── Movimientos ────────────────────────────────────────────────────────────────────
@@ -483,6 +497,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
     return pieces.every((p) => {
       if (p.type === 'word') {
         const [term] = p.terms as [string];
+        if (p.whole) return saysWords(term, hay);
         const found = /^\d{1,2}$/.test(term) ? tokens.some((t) => t.endsWith(term)) : hay.includes(term);
         return found || (thing.person !== undefined && matchesContact(thing.person, term));
       }

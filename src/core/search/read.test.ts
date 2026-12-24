@@ -1,6 +1,6 @@
 // Lo que se escribe para buscar, leído. Hoy es martes 22 de diciembre de 2026.
 import { describe, expect, it } from 'vitest';
-import { readQuery, withoutPiece, type QueryPiece } from './read';
+import { readAsName, readQuery, saysWords, withoutPiece, type QueryPiece } from './read';
 
 const TODAY = '2026-12-22';
 
@@ -135,5 +135,27 @@ describe('readQuery: trozos', () => {
   it('quitar un monto quita también su moneda', () => {
     const [, p] = readQuery('hielo RD$ 350', TODAY);
     expect(withoutPiece('hielo RD$ 350', p!)).toBe('hielo');
+  });
+});
+
+describe('readAsName: el número de un nombre delante de un mes', () => {
+  const named = (text: string) => readAsName(text, TODAY)?.map(line) ?? null;
+
+  it('el número va con la palabra de delante y queda el mes', () => {
+    expect(named('Caja 2 marzo')).toEqual(['word:caja 2', 'date:2026-03-01..2026-03-31']);
+    expect(named('Tienda 24 de marzo')).toEqual(['word:tienda 24', 'date:2026-03-01..2026-03-31']);
+    expect(named('caja 2 marzo 2025')).toEqual(['word:caja 2', 'date:2025-03-01..2025-03-31']);
+    expect(named('gasto caja chica 2 mayo')).toEqual(['word:gasto', 'word:caja', 'word:chica 2', 'date:2026-05-01..2026-05-31']);
+    expect(readAsName('Caja  2 marzo', TODAY)!.map((p) => p.raw)).toEqual(['Caja  2', 'marzo']);
+  });
+
+  it('sin palabra delante, con «el» o sin el mes entero no hay otra lectura', () => {
+    for (const text of ['2 marzo', 'luz el 2 de marzo', 'pago de 2 marzo', 'caja 2 mar', 'ayer 2 marzo', 'caja 2', 'luz marzo']) expect(named(text), text).toBeNull();
+  });
+
+  it('las palabras de un nombre, seguidas y enteras', () => {
+    expect(saysWords('caja 2', 'caja 2 (gastos)')).toBe(true);
+    expect(saysWords('caja 2', 'caja 20')).toBe(false);
+    expect(saysWords('chica 2', 'caja chica 2')).toBe(true);
   });
 });

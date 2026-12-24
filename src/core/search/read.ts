@@ -2,7 +2,7 @@
 // enero) y vale por su texto o por lo que dice: un monto o una fecha. No depende de la pantalla ni del idioma de ella:
 // lo usan el buscador, la lista de Movimientos y quien consulte desde fuera.
 import { readDecimal, scanAmounts } from '../quicktext/amounts';
-import { scanDates, scanMasks, scanPeriods } from '../quicktext/dates';
+import { FULL_MONTH, scanDates, scanMasks, scanPeriods } from '../quicktext/dates';
 import { fold, overlaps, spanOf } from '../quicktext/text';
 import type { Span } from '../quicktext/types';
 import { CALENDAR, type PeriodRules } from '../dates';
@@ -13,7 +13,8 @@ export type QueryPiece = Span & {
   /** Como se escribió. */
   raw: string;
 } & (
-    | { type: 'word'; terms: string[] }
+    /** `whole`: va entero y con sus palabras enteras; es el «Caja 2» de «Caja 2 marzo» (`readAsName`). */
+    | { type: 'word'; terms: string[]; whole?: true }
     /** `terms`: cómo puede estar escrito en un texto. `whole` y `frac`: unidades enteras y las cifras tras el punto. */
     | { type: 'amount'; terms: string[]; whole: number; frac: string }
     /** `terms`: sus palabras, que también valen si están todas en el texto. */
@@ -64,8 +65,13 @@ export function saysName(input: string, names: Iterable<string>): boolean {
   return false;
 }
 
-/** `rules`: cómo cuenta el espacio sus meses y semanas, para que «este mes» sea el suyo. */
-export function readQuery(input: string, today: IsoDate, rules: PeriodRules = CALENDAR): QueryPiece[] {
+const NONE: ReadonlySet<number> = new Set();
+
+/**
+ * `rules`: cómo cuenta el espacio sus meses y semanas, para que «este mes» sea el suyo.
+ * `numbers`: dónde empiezan los números que no se leen como un día (`readAsName`).
+ */
+export function readQuery(input: string, today: IsoDate, rules: PeriodRules = CALENDAR, numbers: ReadonlySet<number> = NONE): QueryPiece[] {
   const text = input.normalize('NFC');
   const folded = fold(text);
   const all: Span = { start: 0, end: folded.length };
@@ -77,7 +83,7 @@ export function readQuery(input: string, today: IsoDate, rules: PeriodRules = CA
     pieces.push({ ...rest, start, end: span.end, raw: text.slice(start, span.end) } as QueryPiece);
   };
 
-  const days = scanDates(folded, text, all, today);
+  const days = scanDates(folded, text, all, today).filter((d) => !numbers.has(d.start));
   for (const d of days) if (d.date !== null) add(d, { type: 'date', terms: dateTerms(text.slice(d.start, d.end)), from: d.date, to: d.date });
   for (const p of scanPeriods(folded, all, today, days, rules)) add(p, { type: 'date', terms: dateTerms(text.slice(p.start, p.end)), from: p.from, to: p.to });
 
@@ -119,6 +125,37 @@ export function readQuery(input: string, today: IsoDate, rules: PeriodRules = CA
   // Solo signos: se busca eso mismo, no «todo». Lo muy largo, como una sola frase.
   if (pieces.length === 0 ? normalizeSearch(text) !== '' : pieces.length > MAX_PIECES) return [literalPiece(text)];
   return pieces.sort((a, b) => a.start - b.start);
+}
+
+/** «2 marzo», «24 de marzo»: un día, o el número de un nombre seguido del mes. */
+const NUMBER_AND_MONTH = new RegExp(`^(\\d{1,2})[ -](?:de(?:l)? )?${FULL_MONTH}(?![a-z])`);
+
+/**
+ * La otra lectura de «Caja 2 marzo»: el dos no es un día sino parte del nombre, que va entero, y queda el mes. Cuál de las
+ * dos vale lo dice el libro. `null`: lo escrito no se presta.
+ */
+export function readAsName(input: string, today: IsoDate, rules: PeriodRules = CALENDAR): QueryPiece[] | null {
+  const text = input.normalize('NFC');
+  const folded = fold(text);
+  const names = scanDates(folded, text, { start: 0, end: folded.length }, today).flatMap((day) => {
+    const number = day.date === null ? null : NUMBER_AND_MONTH.exec(folded.slice(day.start, day.end));
+    const word = /([a-z0-9.]*[a-z][a-z0-9.]*) +$/.exec(folded.slice(0, day.start));
+    if (number === null || word === null || FILLERS.has(word[1]!)) return [];
+    const [start, end] = [day.start - word[0].length, day.start + number[1]!.length];
+    return [{ type: 'word' as const, start, end, raw: text.slice(start, end), terms: [normalizeSearch(text.slice(start, end))], whole: true as const, at: day.start }];
+  });
+  if (names.length === 0) return null;
+  const rest = readQuery(text, today, rules, new Set(names.map((n) => n.at)));
+  // La palabra de delante puede ser ya parte de una fecha o de un monto: entonces no es de un nombre.
+  const own = names.filter((n) => !rest.some((p) => p.type !== 'word' && overlaps(p, { start: n.start, end: n.at - 1 })));
+  if (own.length === 0) return null;
+  return [...rest.filter((p) => !own.some((n) => overlaps(p, n))), ...own.map(({ at: _, ...piece }) => piece)].sort((a, b) => a.start - b.start);
+}
+
+/** ¿Están estas palabras, seguidas y enteras, en el texto? Los dos ya sin tildes ni mayúsculas. */
+export function saysWords(words: string, text: string): boolean {
+  const spaced = (value: string) => ` ${value.split(/[^a-z0-9]+/).filter((w) => w !== '').join(' ')} `;
+  return spaced(text).includes(spaced(words));
 }
 
 /** Las formas en que un texto puede traer el mismo número: como se escribió, sin miles y con ellos. */

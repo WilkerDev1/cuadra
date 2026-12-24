@@ -466,7 +466,7 @@ export {
 } from './contacts';
 export { groupFilter } from './services/queries';
 export { SEARCH_KINDS, SEARCH_LIMIT, searchFilter, type Namesake, type SearchGroup, type SearchHit, type SearchInput, type SearchKind, type SearchRef, type SearchResults, type SearchService } from './services/search';
-export { mayBeName, readQuery, saysName, withoutPiece, type QueryPiece } from './search/read';
+export { mayBeName, readAsName, readQuery, saysName, saysWords, withoutPiece, type QueryPiece } from './search/read';
 export type { SpaceClock } from './services/space-clock';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {

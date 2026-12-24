@@ -5,9 +5,12 @@ import {
   FILTER_FLAGS,
   FILTER_LINKS,
   mayBeName,
+  normalizeSearch,
+  readAsName,
   readQuery,
   resolvePeriod,
   saysName,
+  saysWords,
   withoutPiece,
   type Account,
   type Clock,
@@ -50,10 +53,16 @@ export interface ChipsCtx {
 /** Los nombres que puede tener algo en este espacio: sus cuentas y las opciones de sus campos (entre ellas, las personas). */
 export const spaceNames = (accounts: readonly Account[], fields: readonly Field[]): string[] => [...accounts.map((a) => a.name), ...fields.flatMap((f) => f.options.map((o) => o.label))];
 
-/** Lo que trae un número y se llama justo así («Caja 2») se busca como nombre: la misma regla que la consulta. */
-function dataPieces(text: string, today: IsoDate, rules: PeriodRules | undefined, names: Iterable<string>): QueryPiece[] {
+/**
+ * Lo que trae un número y se llama justo así («Caja 2») se busca como nombre, y en «Caja 2 marzo» el número es del nombre si
+ * lo completa: la misma regla que la consulta, con los nombres que la pantalla tiene a mano.
+ */
+function dataPieces(text: string, today: IsoDate, rules: PeriodRules | undefined, names: readonly string[]): QueryPiece[] {
   const pieces = readQuery(text, today, rules);
-  return mayBeName(pieces) && saysName(text, names) ? [] : pieces;
+  const name = readAsName(text, today, rules);
+  if ((mayBeName(pieces) || name !== null) && saysName(text, names)) return [];
+  const completes = name?.some((p) => p.type === 'word' && p.whole === true && names.some((n) => saysWords(p.terms[0]!, normalizeSearch(n))));
+  return completes === true ? name! : pieces;
 }
 
 /** «Categoría» en medio de una frase; «ITBIS» se queda igual. */

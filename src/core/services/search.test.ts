@@ -165,6 +165,43 @@ describe('lo escrito y los nombres', () => {
     expect(moves(r)).toHaveLength(3);
   });
 
+  it('un número y un mes detrás de un nombre no son una fecha', async () => {
+    const id = ws.iglesia;
+    const fields = await t.cuadra.fields.list(id);
+    const option = async (role: 'contact' | 'category', label: string) => {
+      const field = fields.find((f) => f.role === role)!;
+      return { [field.id]: { type: 'list' as const, optionId: (await t.cuadra.fields.addOption(field.id, { label })).value.id } };
+    };
+    const account = async (name: string) => (await t.cuadra.accounts.create({ workspaceId: id, name, type: 'cash' })).value.id;
+    const spend = (accountId: Id, description: string, date: string, values = {}) => t.cuadra.transactions.create({ accountId, kind: 'expense', amountMinor: 4_200, date, description, values });
+    const seven = await account('Caja 7');
+    const other = await account('Caja 70');
+    await spend(seven, 'Velas', '2025-03-15');
+    await spend(seven, 'Velas', '2026-03-15');
+    await spend(seven, 'Manteles', '2026-04-02');
+    await spend(other, 'Flores', '2026-03-07', await option('contact', 'Tienda 31'));
+    await spend(other, 'Gasoil', '2026-03-20', await option('category', 'Ruta 4'));
+    await spend(other, 'Puesto 9 de la feria', '2026-03-21');
+    await spend(other, 'Sillas', '2026-03-06');
+    await spend(other, 'Toldo 6', '2026-03-22');
+
+    // La cuenta, la persona y la categoría existen: el número es suyo y queda el mes.
+    for (const text of ['Caja 7 marzo', 'caja 7 de marzo', 'Tienda 31 marzo', 'ruta 4 marzo']) expect(await count('iglesia', text), text).toBe(1);
+    expect(await count('iglesia', 'Caja 7 marzo 2025')).toBe(1);
+    const r = await find('iglesia', 'Caja 7 marzo');
+    expect(moves(r).map((h) => [h.account, h.date])).toEqual([['Caja 7', '2026-03-15']]);
+    expect(r.pieces.map((p) => [p.type, p.raw])).toEqual([['word', 'Caja 7'], ['date', 'marzo']]);
+    expect(r.capture).toBeNull();
+    // Nada se llama así: con la fecha no hay nada y sin ella sí.
+    expect(await count('iglesia', 'puesto 9 marzo')).toBe(1);
+    expect(moves(await find('iglesia', 'puesto 9 marzo')).map((h) => h.date)).toEqual(['2026-03-21']);
+    // Nada se llama así y la fecha sí da algo: es la fecha.
+    expect(moves(await find('iglesia', 'sillas 6 marzo')).map((h) => h.date)).toEqual(['2026-03-06']);
+    expect((await find('iglesia', 'toldo 6 marzo')).pieces.map((p) => p.raw)).toEqual(['toldo 6', 'marzo']);
+    // Sin nada de ninguna de las dos formas, se sigue leyendo la fecha.
+    expect((await find('iglesia', 'zapatos 6 marzo')).pieces.map((p) => p.type)).toEqual(['word', 'date']);
+  });
+
   it('solo signos no es todo el libro, y un texto pegado entero no rompe', async () => {
     const total = await count('colmado', '');
     for (const text of ['-', '(', '...', '$', '""']) expect(await count('colmado', text), text).toBeLessThan(total / 2);
