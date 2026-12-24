@@ -543,7 +543,45 @@ describe('deshacer un grupo', () => {
       },
       state: () => k.cuadra.questions.counts(k.ws),
     }),
+    'contestar al contador, y corregirse': kase({
+      given: async (c) => (await c.questions.ask({ workspaceId: k.ws, transactionIds: [(await spend(c)).value.id], text: '¿Qué es?' })).value.id,
+      op: async (c, id) => {
+        await c.questions.answer(id, { text: 'Hielo de la fiesta' });
+        await c.questions.answer(id, { text: 'Hielo del negocio' });
+      },
+      state: (id) => answerOf(id),
+    }),
+    'cambiar una respuesta que ya estaba': kase({
+      given: async (c) => {
+        const id = (await c.questions.ask({ workspaceId: k.ws, transactionIds: [(await spend(c)).value.id], text: '¿Qué es?' })).value.id;
+        await c.questions.answer(id, { text: 'Antes' });
+        return id;
+      },
+      op: (c, id) => c.questions.answer(id, { text: 'Después' }),
+      state: (id) => answerOf(id),
+    }),
+    'contestar eligiendo la categoría de lo preguntado': kase({
+      given: async (c) => {
+        const tx = (await spend(c)).value.id;
+        return { tx, id: (await c.questions.ask({ workspaceId: k.ws, transactionIds: [tx], text: '¿Qué es?' })).value.id };
+      },
+      op: (c, { id }) => c.questions.answer(id, { fieldId: k.categoryField, optionId: k.cat['alquiler']! }),
+      state: async ({ tx, id }) => [(await k.cuadra.transactions.get(tx)).values, await answerOf(id)],
+    }),
   };
+  /** Lo que dice una pregunta, sin la hora: al devolver una respuesta, se vuelve a fechar. */
+  const answerOf = async (id: Id) => {
+    const q = await k.cuadra.questions.get(id);
+    return [q.answer, q.answeredAt === null, q.closedAt];
+  };
+  it('una respuesta que el contador ya cerró no se quita', async () => {
+    const id = (await k.cuadra.questions.ask({ workspaceId: k.ws, transactionIds: [(await spend(k.cuadra)).value.id], text: '¿Qué es?' })).value.id;
+    const done = await save((c) => c.questions.answer(id, { text: 'Hielo' }));
+    k.clock.advance(60_000);
+    await k.cuadra.questions.close([id]);
+    expect(await codeOf(undo(done.group))).toBe('changed_later');
+    expect((await k.cuadra.questions.get(id)).answer).toBe('Hielo');
+  });
   it.each(Object.entries(CASES))('%s', async (_, { given, op, state }) => {
     const x = await given(k.cuadra);
     const look = async () => [await money(k), await state?.(x)];

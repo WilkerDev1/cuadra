@@ -623,7 +623,14 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.question.ask': back((c, e) => c.questions.close([own(e)])),
   'audit.question.close': back(async (c, e) => { for (const id of idsAt(e, 'closed_at')) await c.questions.reopen(id); }),
   'audit.question.reopen': back((c, e) => c.questions.close([own(e)])),
-  'audit.question.answer': never('missing'),
+  // Vuelve la respuesta de antes y, si contestó eligiendo categoría, sus movimientos a la que tenían. Cerrada, el contador ya la vio.
+  'audit.question.answer': back(async (c, e, driver) => {
+    if ((await c.questions.get(own(e))).closedAt !== null) throw later(e);
+    await restoreMovements(c, e, driver);
+    const line = e.changes.find((l) => l.path === 'answer');
+    if (line !== undefined) await c.questions.restoreAnswer(own(e), (line.old as string | null) ?? null);
+  }),
+  'audit.question.unanswer': never('undo'),
   ...all('signal', 'review review_note unreview', never('person')),
 
   // ── Lo que hace la persona en su pantalla ──

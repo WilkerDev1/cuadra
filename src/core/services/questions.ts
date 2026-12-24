@@ -44,6 +44,8 @@ export interface QuestionsService {
   answer(id: Id, answer: QuestionAnswer): Promise<Mutation<{ question: Question; /** Movimientos que no se pudieron clasificar (mes cerrado…). */ skipped: number }>>;
   close(ids: readonly Id[]): Promise<Mutation<{ closed: number }>>;
   reopen(id: Id): Promise<Mutation<Question>>;
+  /** Devuelve la respuesta que había (null: ninguna). Es de Deshacer: a la que ya se cerró no se le toca. */
+  restoreAnswer(id: Id, previous: string | null): Promise<Mutation<Question>>;
 }
 
 /** Más que esto se pregunta de palabra. */
@@ -199,6 +201,19 @@ export function createQuestionsService(deps: CoreDeps): QuestionsService {
         await record(ctx, q.workspaceId, 'edit', id, 'audit.question.reopen', { count: 1 }, [{ entityId: id, path: 'closed_at', old: q.closedAt, new: null }]);
         ctx.touch('questions');
         return { ...q, closedAt: null };
+      });
+    },
+
+    async restoreAnswer(id, previous) {
+      const text = previous === null ? null : cleanText(previous, MAX_ANSWER_LENGTH, 'answer');
+      return mutate(deps, await workspaceOf(id), 'questions.restoreAnswer', async (ctx) => {
+        const q = await readOne(ctx.tx, id);
+        if (q.closedAt !== null) throw new DomainError('question_closed', { id });
+        if (q.answer === text) return q;
+        await ctx.tx.run('UPDATE questions SET answer = ?, answered_at = ? WHERE id = ?', [text, text === null ? null : ctx.clock.now().toISOString(), id]);
+        await record(ctx, q.workspaceId, 'edit', id, 'audit.question.unanswer', { text: q.text }, [{ entityId: id, path: 'answer', old: q.answer, new: text }]);
+        ctx.touch('questions');
+        return readOne(ctx.tx, id);
       });
     },
   };

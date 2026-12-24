@@ -215,6 +215,7 @@ export const COVERAGE = {
     answer: escribe('responder_al_contador'),
     close: escribe('responder_al_contador'),
     reopen: escribe('responder_al_contador'),
+    restoreAnswer: fuera('Devuelve la respuesta de antes al deshacer: no es un gesto aparte.'),
   },
   importCsv: {
     parse: escribe('traer_estado_de_cuenta'),
