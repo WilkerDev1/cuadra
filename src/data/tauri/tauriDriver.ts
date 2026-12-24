@@ -19,7 +19,12 @@ export interface TauriDriverDeps {
 interface DbInfoPayload {
   sqlite_version: string;
   path: string;
+  /** false donde el puente no lleva cuerpos binarios (Android). */
+  binary_ipc?: boolean;
 }
+
+/** Tamaño de cada trozo de imagen cuando tiene que ir en base64: ninguno ata la pantalla mientras se manda. */
+const IMAGE_CHUNK = 512 * 1024;
 
 /** Error de Rust: { message, code }. Cualquier otra cosa (string, Error) se conserva como mensaje. */
 function toSqlError(err: unknown): Error {
@@ -104,6 +109,26 @@ export async function openTauriDriver(deps: TauriDriverDeps = {}): Promise<SqlDr
       const data = await invoke<ArrayBuffer | number[]>('db_export');
       return data instanceof ArrayBuffer ? new Uint8Array(data) : Uint8Array.from(data);
     },
+    // La imagen de un libro armado aparte. Rust la deja en un temporal y la adjunta: copiarla no cruza el puente fila
+    // a fila. Sus bytes van crudos; en Android, donde Tauri los convertiría en una lista JSON de casi cuatro letras
+    // por byte, en base64 y a trozos.
+    attachImage: async (alias, image) => {
+      try {
+        await invoke<void>('db_image_begin');
+        if (info.binary_ipc === false) {
+          for (let at = 0; at < image.length; at += IMAGE_CHUNK) {
+            await invoke<void>('db_image_chunk', { data: toBase64(image.subarray(at, at + IMAGE_CHUNK)) });
+          }
+        } else {
+          await invoke<void>('db_image_chunk', image);
+        }
+        await invoke<void>('db_image_attach', { alias, len: image.length });
+      } catch (err) {
+        await invoke<void>('db_image_detach').catch(() => undefined);
+        throw err;
+      }
+    },
+    detachImage: () => invoke<void>('db_image_detach'),
     close: () => invoke<void>('db_close'),
   };
   return createSerialDriver(backend);
