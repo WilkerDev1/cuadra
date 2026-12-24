@@ -120,11 +120,12 @@ Abren la app en un navegador de verdad y la usan. El CI las corre en cada PR, as
 ```bash
 pnpm exec playwright install chromium               # Windows y macOS, una vez
 pnpm exec playwright install --with-deps chromium   # Linux, una vez (pide sudo)
+pnpm prueba                                         # solo las que pasan por lo que cambiaste, con tipos y unitarias
 pnpm e2e                                            # todas
 pnpm e2e anotar                                     # solo un archivo de e2e/
 ```
 
-Tardan varios minutos y compilan la app antes de empezar. Usan el puerto 4173.
+Todas tardan varios minutos y compilan la app antes de empezar. `pnpm e2e` usa el puerto 4173; `pnpm prueba`, uno libre.
 
 ## Escritorio (opcional)
 

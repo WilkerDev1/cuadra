@@ -260,8 +260,8 @@ async function main() {
       server.kill();
     }
   }
-  // Solo cuenta como pasado lo que se comprobó entero.
-  if (ok && (web || chosen.length === 0)) writeFileSync(join(CACHE, 'paso.json'), JSON.stringify(now));
+  // Solo cuenta como pasado lo que se comprobó entero: ni sin navegador ni desde un commit elegido a mano.
+  if (ok && from === undefined && (web || chosen.length === 0)) writeFileSync(join(CACHE, 'paso.json'), JSON.stringify(now));
   console.log(`${ok ? 'Listo' : 'Hay fallos'} en ${((performance.now() - t) / 1000).toFixed(0)} s.${ok ? '' : ' Las trazas: node_modules/.cache/prueba/recorridos.'}`);
   process.exitCode = ok ? 0 : 1;
 }
