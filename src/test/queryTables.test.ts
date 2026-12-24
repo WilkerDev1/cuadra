@@ -353,6 +353,7 @@ function casesFor(): Cases {
       check: each((w) => booksDefs.check(w.id, YEAR)),
       catalog: each((w) => booksDefs.catalog(w.id)),
       links: each((w) => booksDefs.links(w.id)),
+      issued: each((w) => booksDefs.issued(w.id)),
       closed: each((w) => booksDefs.closed(w.id)),
       adjustments: each((w) => booksDefs.adjustments(w.id, YEAR)),
       adjustment: each((w) => w.adjustments.map((id) => booksDefs.adjustment(w.id, id))),

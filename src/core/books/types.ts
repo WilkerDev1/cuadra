@@ -294,6 +294,8 @@ export interface BooksCheck {
   workspaceId: Id;
   asOf: IsoDate;
   currency: Currency;
+  /** Todo el debe suma lo mismo que todo el haber: lo que dice la balanza al final, sin tener que armarla. */
+  balanced: boolean;
   /** Sin nada que arreglar (puede quedar algo por revisar). */
   ready: boolean;
   issues: CheckIssue[];
