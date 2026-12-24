@@ -229,7 +229,7 @@ test('un movimiento que el banco pasó en catorce líneas se empareja con todas'
   await pairing.getByRole('checkbox', { name: /Seguro del local/ }).click();
   const lines = pairing.getByRole('checkbox', { name: /CUOTA/ });
   await expect(lines).toHaveCount(12);
-  await pairing.getByRole('button', { name: 'Ver la otra' }).click();
+  await pairing.getByRole('button', { name: 'Ver 1 más' }).click();
   await expect(lines).toHaveCount(13);
   for (const box of await lines.all()) await box.click();
   await pairing.getByRole('button', { name: 'Emparejar', exact: true }).click();

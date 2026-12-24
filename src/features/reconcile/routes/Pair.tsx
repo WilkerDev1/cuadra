@@ -18,11 +18,11 @@ import { openLines } from '../logic/desk';
 import { candidatesFor, linesBeside, search } from '../logic/pair';
 import '../reconcile.css';
 
-/** Los que se enseñan de entrada: los más parecidos van primero, y para los demás está el buscador. */
+/** Los que se enseñan de entrada, del más parecido al menos: del libro y, si hacen falta, otras líneas del banco. */
 const SHOWN = 40;
-/** Otras líneas del banco: las más cercanas en fecha, y cuántas más con cada toque. */
 const BESIDE = 12;
-const MORE_BESIDE = 40;
+/** Cuántos más con cada toque. */
+const MORE = 100;
 
 export function Component() {
   const t = useT();
@@ -45,6 +45,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   const currency = useCurrency();
   const money = useMoneyFormat({ reveal: true });
   const [query, setQuery] = useState('');
+  const [bookShown, setBookShown] = useState(SHOWN);
   const [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<Id>>(() => new Set(line.state === 'differs' ? line.movements.filter((m) => !m.voided).map((m) => m.id) : []));
   /** Otras líneas del banco que van con el mismo movimiento. */
@@ -55,7 +56,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   const found = useMemo(() => search(all, query, (m) => money(Math.abs(m.amountMinor))), [all, query, money]);
   const picked = all.filter((m) => chosen.has(m.id));
   // Lo elegido no desaparece al buscar otra cosa.
-  const shown = [...found.slice(0, SHOWN), ...picked.filter((m) => found.indexOf(m) < 0 || found.indexOf(m) >= SHOWN)];
+  const shown = [...found.slice(0, bookShown), ...picked.filter((m) => found.indexOf(m) < 0 || found.indexOf(m) >= bookShown)];
   const others = linesBeside(line, openLines(v).filter((l) => l.id !== line.id && l.state === 'pending'));
   const lines = [line, ...others.filter((l) => beside.has(l.id))];
   const gap = pairGap(lines, picked);
@@ -123,7 +124,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
               </div>
             ))}
           </List>
-          {found.length > SHOWN ? <p className="t-meta">{t('reconciliation.pair.rest', { count: found.length - SHOWN })}</p> : null}
+          <ShowMore left={found.length - bookShown} onMore={() => setBookShown((n) => n + MORE)} />
         </>
       )}
       {!offerLines || others.length === 0 ? null : (
@@ -147,11 +148,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
               </div>
             ))}
           </List>
-          {others.length > besideShown ? (
-            <Button variant="ghost" onClick={() => setBesideShown((n) => n + MORE_BESIDE)}>
-              {t('reconciliation.pair.moreLines', { count: others.length - besideShown })}
-            </Button>
-          ) : null}
+          <ShowMore left={others.length - besideShown} onMore={() => setBesideShown((n) => n + MORE)} />
         </section>
       )}
       {all.length === 0 ? null : (
@@ -179,5 +176,15 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
         </SheetSave>
       )}
     </form>
+  );
+}
+
+function ShowMore({ left, onMore }: { left: number; onMore: () => void }) {
+  const t = useT();
+  if (left <= 0) return null;
+  return (
+    <Button variant="ghost" onClick={onMore}>
+      {t('reconciliation.pair.more', { count: Math.min(left, MORE) })}
+    </Button>
   );
 }
