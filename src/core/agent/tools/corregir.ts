@@ -1,13 +1,12 @@
 // Corregir, anular y recuperar movimientos que ya estaban. Se piden por su referencia, que sale de buscar_movimientos.
-import { DomainError } from '../../errors';
 import type { TxPatch } from '../../services/transactions';
-import type { Field, FieldValue, Id, TransactionRow } from '../../types';
-import { fromRef, pick, roleField } from '../names';
+import type { Field, FieldValue, Id } from '../../types';
+import { pick, roleField } from '../names';
 import { own, phrase, quote, type Said } from '../out';
 import type { Step } from '../plan';
 import { flag, listOf, object, oneOf, text, type InputOf } from '../schema';
 import { badInput, defineWrite, type Desk, type Planned } from '../tool';
-import { atItem, categoriesFor, clean, CUSTOM_FIELDS, customValues, People, pickAccount, readAmount, readDate, REPEAT } from './writing';
+import { atItem, categoriesFor, clean, CUSTOM_FIELDS, customValues, movement, People, pickAccount, readAmount, readDate, REPEAT } from './writing';
 
 const MAX_ITEMS = 100;
 
@@ -32,14 +31,6 @@ const CHANGE = object(
 );
 const INPUT = object({ cambios: listOf(CHANGE, `Qué cambiar, hasta ${String(MAX_ITEMS)} movimientos de una vez.`), repetir: REPEAT }, ['cambios']);
 type Change = InputOf<typeof CHANGE>;
-
-/** El movimiento, leído por la lista del libro: uno de otro libro no aparece. */
-async function movement(desk: Desk, at: Said, ref: string): Promise<TransactionRow> {
-  const id = fromRef(desk, 'movimiento', at, ref);
-  const { items } = await desk.cuadra.queries.listTransactions(desk.ws, { filter: { ids: [id], status: 'all' }, limit: 1 });
-  if (items[0] === undefined) throw new DomainError('not_found', { id });
-  return items[0];
-}
 
 const EDITS = ['tipo', 'monto', 'fecha', 'concepto', 'nota', 'categoria', 'persona', 'cuenta', 'campos'] as const;
 

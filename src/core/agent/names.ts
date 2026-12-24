@@ -17,6 +17,7 @@ const NOUNS: Partial<Record<RefKind, readonly [none: string, many: string]>> = {
   fijo: ['No hay ningún fijo', 'Hay varios fijos'],
   meta: ['No hay ninguna meta', 'Hay varias metas'],
   san: ['No hay ningún san', 'Hay varios sanes'],
+  pregunta: ['No hay ninguna pregunta', 'Hay varias preguntas'],
   deuda: ['No hay ninguna deuda', 'Hay varias deudas'],
   cuenta_contable: ['No hay ninguna cuenta contable', 'Hay varias cuentas contables'],
   espacio: ['No hay ningún libro', 'Hay varios libros'],

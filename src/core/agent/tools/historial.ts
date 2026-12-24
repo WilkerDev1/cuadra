@@ -31,6 +31,7 @@ const ENTITY: Partial<Record<RefKind, string>> = {
   meta: 'goal',
   san: 'san',
   conciliacion: 'statement',
+  pregunta: 'question',
 };
 const LINKS: Record<string, EntityRef['type']> = { transaction: 'movement', account: 'account', debt: 'debt', invoice: 'invoice', schedule: 'schedule', goal: 'goal', statement: 'statement' };
 const VIA: Record<NonNullable<AuditEntry['author']>['via'], string> = {
@@ -39,6 +40,10 @@ const VIA: Record<NonNullable<AuditEntry['author']>['via'], string> = {
   cli: 'la terminal',
   android: 'el teléfono',
 };
+/** Las cifras que el historial guarda y la frase no dice: cuánto fue la cuota, lo apartado o lo contado. */
+const FIGURES = { amountMinor: 'monto', totalMinor: 'total', quotaMinor: 'cuota', expectedMinor: 'segun_el_libro', countedMinor: 'contado', differenceMinor: 'diferencia' } as const;
+const figures = (desk: Desk, params: AuditEntry['params']): OutObject =>
+  Object.fromEntries(Object.entries(FIGURES).flatMap(([key, name]) => (typeof params?.[key] === 'number' ? [[name, desk.money(params[key])]] : [])));
 const MAX_LINES = 12;
 const MAX_BATCHES = 5;
 const BATCH_LINES = 5;
@@ -61,6 +66,7 @@ async function entryRows(desk: Desk, entries: readonly AuditEntry[]): Promise<Ou
   const refOf = ({ entityId: id, entityType }: AuditEntry): Said | undefined => {
     if (id === null) return undefined;
     if (entityType === 'san') return desk.ref('san', id);
+    if (entityType === 'question') return desk.ref('pregunta', id);
     if (entityType === 'option' || entityType === 'field_option') return people.has(id) ? desk.ref('persona', id) : categories.has(id) ? desk.ref('categoria', id) : undefined;
     const type = LINKS[entityType];
     return type === undefined ? undefined : entityRef(desk, { type, id } as EntityRef);
@@ -73,7 +79,8 @@ async function entryRows(desk: Desk, entries: readonly AuditEntry[]): Promise<Ou
       ...contents.get(e.id),
       cuando: moment(e.at),
       que: quote(did, 300),
-      ...(lines.length === 0 ? {} : { cambios: lines.slice(0, MAX_LINES).map((l) => ({ dato: quote(l.label), antes: value(l.old), ahora: value(l.new) })) }),
+      // Con líneas de antes y ahora, las cifras ya van en ellas.
+      ...(lines.length === 0 ? figures(desk, e.params) : { cambios: lines.slice(0, MAX_LINES).map((l) => ({ dato: quote(l.label), antes: value(l.old), ahora: value(l.new) })) }),
       ...(lines.length > MAX_LINES ? { mas_cambios: count(lines.length - MAX_LINES) } : {}),
       // Cómo se presenta un programa lo dice él: también va marcado.
       quien: e.author === undefined ? own('la persona') : e.author.client === '' ? wordOf(VIA, e.author.via) : phrase`${quote(e.author.client, 60)} (${wordOf(VIA, e.author.via)})`,

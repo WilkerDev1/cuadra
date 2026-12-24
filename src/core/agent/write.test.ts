@@ -2,7 +2,7 @@
 // nada, aceptar deja lo ensayado, deshacer devuelve saldos e informes, y lo que decide es lo que se escribió. Nombres,
 // RNC y teléfonos inventados.
 import { describe, expect, it } from 'vitest';
-import { agentSession } from '../../app/data/agent';
+import { agentGate, agentSession } from '../../app/data/agent';
 import { money } from '../compose.testkit';
 import { EXIT } from './gateway';
 import type { Json } from './session.testkit';
@@ -47,7 +47,357 @@ const CASES: readonly Case[] = [
     name: 'quitar una línea', tool: 'deudas_y_cobros', go: 'card',
     input: () => ({ operaciones: [{ que: 'quitar_linea', persona: 'Suplidora del Valle', monto: '11800.00' }] }),
   },
+  { name: 'un fijo nuevo', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'crear', concepto: 'Internet', tipo: 'salida', monto: '2000.00', cuenta: 'Banco', cada: 'mes', dias: [15] }] }) },
+  { name: 'registrar el alquiler', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'registrar', fijo: 'Alquiler del local' }] }) },
+  { name: 'saltar', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'saltar', fijo: 'Alquiler del local' }] }) },
+  {
+    name: 'volver a pedir', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.schedules.skip(k.rent, '2026-06-05'));
+      return { operaciones: [{ que: 'volver_a_pedir', fijo: 'Alquiler del local' }] };
+    },
+  },
+  { name: 'cambiar el monto', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'cambiar', fijo: 'Alquiler del local', monto: '16000.00', dias: [1] }] }) },
+  { name: 'pausar', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'pausar', fijo: 'Alquiler del local' }] }) },
+  {
+    name: 'reanudar', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.schedules.pause(k.rent));
+      return { operaciones: [{ que: 'reanudar', fijo: 'Alquiler del local' }] };
+    },
+  },
+  { name: 'terminar', tool: 'fijos_y_suscripciones', go: 'card', input: () => ({ operaciones: [{ que: 'terminar', fijo: 'Alquiler del local' }] }) },
+  {
+    name: 'volver a poner', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.schedules.end(k.rent));
+      return { operaciones: [{ que: 'volver_a_poner', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'enlazar un pago ya anotado', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async (key) => {
+      await earlier(() => k.cuadra.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 1_500_000, date: '2026-06-05', description: 'Pago de la renta', values: {} }));
+      return { operaciones: [{ que: 'enlazar', fijo: 'Alquiler del local', movimiento: await refOf(key, 'renta') }] };
+    },
+  },
+  {
+    name: 'una suscripción nueva', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(subscriptionsOn);
+      return { operaciones: [{ que: 'crear', suscripcion: true, concepto: 'Música en línea', monto: '350.00', cuenta: 'Banco', cada: 'mes', desde: '2026-07-01', fin_de_prueba: '2026-06-30' }] };
+    },
+  },
+  {
+    name: 'marcar un fijo como suscripción', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(subscriptionsOn);
+      return { operaciones: [{ que: 'marcar_suscripcion', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'cancelar, y la prueba de otra', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await subscriptionsOn();
+        await k.cuadra.subscriptions.mark(k.rent);
+        await subscription('Antivirus');
+      });
+      return { operaciones: [{ que: 'cancelar_suscripcion', fijo: 'Alquiler del local' }, { que: 'prueba', fijo: 'Antivirus', fin_de_prueba: '2026-07-31' }] };
+    },
+  },
+  {
+    name: 'quitar la marca', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await subscriptionsOn();
+        await k.cuadra.subscriptions.mark(k.rent);
+      });
+      return { operaciones: [{ que: 'quitar_marca', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'volver a poner una suscripción cancelada', tool: 'fijos_y_suscripciones', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await subscriptionsOn();
+        await k.cuadra.subscriptions.mark(k.rent);
+        await k.cuadra.subscriptions.cancel(k.rent);
+      });
+      return { operaciones: [{ que: 'volver_a_poner', fijo: 'Alquiler del local' }] };
+    },
+  },
+  {
+    name: 'un tope de gasto', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('budget'));
+      return { operaciones: [{ que: 'tope', categoria: 'Compra de mercancía', monto: '30000.00' }] };
+    },
+  },
+  {
+    name: 'quitar un tope', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await moduleOn('budget');
+        await k.cuadra.budgets.set(k.ws, { optionId: k.cat['mercancia']!, amountMinor: 2_000_000 });
+      });
+      return { operaciones: [{ que: 'quitar_tope', categoria: 'Compra de mercancía' }] };
+    },
+  },
+  {
+    name: 'una meta nueva con algo dentro', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('goals'));
+      return { operaciones: [{ que: 'crear_meta', nombre: 'Camioneta', cuenta: 'Banco', objetivo: '100000.00', para: '2027-06-30', monto: '5000.00' }] };
+    },
+  },
+  {
+    name: 'apartar y sacar', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await goal('Camioneta', 500_000);
+        await goal('Aguinaldo', 300_000);
+      });
+      return { operaciones: [{ que: 'apartar', meta: 'Camioneta', monto: '2500.00' }, { que: 'sacar', meta: 'Aguinaldo', monto: '1000.00', nota: 'urgencia' }] };
+    },
+  },
+  {
+    name: 'cambiar y cerrar una meta', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await goal('Camioneta', 500_000);
+        await goal('Aguinaldo', 300_000);
+      });
+      return { operaciones: [{ que: 'cambiar_meta', meta: 'Camioneta', nombre: 'Camión', objetivo: '200000.00' }, { que: 'cerrar_meta', meta: 'Aguinaldo' }] };
+    },
+  },
+  {
+    name: 'reabrir una meta', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.goals.close(await goal('Aguinaldo', 300_000)));
+      return { operaciones: [{ que: 'reabrir_meta', meta: 'Aguinaldo' }] };
+    },
+  },
+  {
+    name: 'el corte de una tarjeta', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(visa);
+      return { operaciones: [{ que: 'corte_tarjeta', cuenta: 'Visa', dia_corte: 20, dia_limite: 10 }] };
+    },
+  },
+  {
+    name: 'quitar el corte', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.cards.setTerms(await visa(), { closingDay: 5, dueDay: 25 }));
+      return { operaciones: [{ que: 'quitar_corte', cuenta: 'Visa' }] };
+    },
+  },
+  { name: 'una cuenta nueva con su saldo', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'crear_cuenta', nombre: 'Ahorro', tipo_cuenta: 'ahorro', saldo: '5000.00' }] }) },
+  { name: 'cambiar el nombre y el tipo de una cuenta', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'cambiar_cuenta', cuenta: 'Caja', nombre: 'Gaveta', tipo_cuenta: 'otra' }] }) },
+  {
+    name: 'el saldo inicial de una cuenta que no lo tenía', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(visa);
+      return { operaciones: [{ que: 'saldo_inicial', cuenta: 'Visa', saldo: '1200.00', fecha: '2026-06-01' }] };
+    },
+  },
+  { name: 'corregir un saldo inicial', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'saldo_inicial', cuenta: 'Caja', saldo: '60000.00' }] }) },
+  {
+    name: 'recuperar una cuenta archivada', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.accounts.archive(await visa()));
+      return { operaciones: [{ que: 'recuperar_cuenta', cuenta: 'Visa' }] };
+    },
+  },
+  { name: 'una categoría nueva', tool: 'organizar_libro', go: 'enter', input: () => ({ operaciones: [{ que: 'crear_opcion', nombre: 'Jardinería', lado: 'gasto' }] }) },
+  { name: 'renombrar una categoría', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'cambiar_opcion', opcion: 'Electricidad', nombre: 'Luz', lado: 'ambos' }] }) },
+  { name: 'desactivar una categoría', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'desactivar_opcion', opcion: 'Compra de mercancía' }] }) },
+  {
+    name: 'volver a poner una categoría', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(() => k.cuadra.fields.deactivateOption(k.cat['mercancia']!));
+      return { operaciones: [{ que: 'reactivar_opcion', opcion: 'Compra de mercancía' }] };
+    },
+  },
+  { name: 'un campo nuevo con su lista', tool: 'organizar_libro', go: 'card', input: () => ({ operaciones: [{ que: 'crear_campo', nombre: 'Sucursal', tipo_campo: 'lista', opciones: ['Centro', 'Norte'], en_lista: true }] }) },
+  {
+    name: 'cambiar un campo y quitar otro', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await field('Ruta');
+        await field('Placa');
+      });
+      return { operaciones: [{ que: 'cambiar_campo', campo: 'Ruta', nombre: 'Recorrido', lado: 'gasto', en_lista: true }, { que: 'desactivar_campo', campo: 'Placa' }] };
+    },
+  },
+  {
+    name: 'volver a poner un campo', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.fields.deactivate(await field('Ruta')));
+      return { operaciones: [{ que: 'reactivar_campo', campo: 'Ruta' }] };
+    },
+  },
+  { name: 'guardar una vista', tool: 'organizar_libro', go: 'enter', input: () => ({ operaciones: [{ que: 'guardar_vista', nombre: 'Gastos del banco', periodo: 'este_mes', cuentas: ['Banco'], tipos: ['salida'], fijada: true }] }) },
+  {
+    name: 'renombrar una vista', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(savedView);
+      return { operaciones: [{ que: 'cambiar_vista', vista: 'Todo', nombre: 'Todo lo anotado', fijada: true }] };
+    },
+  },
+  {
+    name: 'quitar una vista', tool: 'organizar_libro', go: 'card',
+    input: async () => {
+      await earlier(savedView);
+      return { operaciones: [{ que: 'quitar_vista', vista: 'Todo' }] };
+    },
+  },
+  {
+    name: 'un san nuevo', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('san'));
+      return { operaciones: [{ que: 'crear', nombre: 'San del mercado', cuota: '2000.00', numeros: 10, mis_numeros: [3], cada: 'mes', desde: '2026-07-15', cuenta: 'Banco', participantes: [{ numero: 1, nombre: 'Ana' }] }] };
+    },
+  },
+  {
+    name: 'un san que ya iba andando', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('san'));
+      return { operaciones: [{ que: 'crear', nombre: 'San viejo', cuota: '1000.00', numeros: 8, mis_numeros: [2], cada: 'semana', desde: '2026-06-09', rondas_pasadas: 3, cuenta: 'Caja' }] };
+    },
+  },
+  {
+    name: 'poner la cuota', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san());
+      return { operaciones: [{ que: 'poner', san: 'San del mercado', monto: '2000.00' }] };
+    },
+  },
+  {
+    name: 'cobrar la mano', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san({ mine: [1], startDate: '2026-06-15' }));
+      return { operaciones: [{ que: 'cobrar', san: 'San del mercado' }] };
+    },
+  },
+  {
+    name: 'anotar quién puso y quién tiene un número', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san({ organizer: true }));
+      return { operaciones: [{ que: 'marcar_pago', san: 'San del mercado', ronda: 1, numero: 2 }, { que: 'participantes', san: 'San del mercado', participantes: [{ numero: 2, nombre: 'Rosa' }] }] };
+    },
+  },
+  {
+    name: 'cambiarle el nombre y la cuenta a un san', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san());
+      return { operaciones: [{ que: 'cambiar', san: 'San del mercado', nombre: 'San de la esquina', cuenta: 'Caja' }] };
+    },
+  },
+  {
+    name: 'cerrar un san sin nada pendiente', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(() => san());
+      return { operaciones: [{ que: 'cerrar', san: 'San del mercado' }] };
+    },
+  },
+  {
+    name: 'dar por perdido lo de un san', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.sans.put(await san()));
+      return { operaciones: [{ que: 'cerrar', san: 'San del mercado', dar_por_perdido: true }] };
+    },
+  },
+  {
+    name: 'reabrir un san', tool: 'sanes', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.sans.close(await san()));
+      return { operaciones: [{ que: 'reabrir', san: 'San del mercado' }] };
+    },
+  },
+  { name: 'un borrador de factura', tool: 'facturar', go: 'card', input: () => ({ operaciones: [{ que: 'crear', cliente: 'Yudelka Ejemplo', lineas: [{ descripcion: 'Instalación', cantidad: '2', precio: '1000.00' }] }] }) },
+  { name: 'una cotización para un cliente nuevo', tool: 'facturar', go: 'card', input: () => ({ operaciones: [{ que: 'crear', tipo: 'cotizacion', cliente: 'Panadería La Espiga', crear_persona: true, lineas: [{ descripcion: 'Letrero', precio: '3500.00' }] }] }) },
+  {
+    name: 'cambiar un borrador', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(() => draft('invoice'));
+      return { operaciones: [{ que: 'cambiar', factura: 'Yudelka', lineas: [{ descripcion: 'Instalación', precio: '1500.00' }], nota: 'entrega el viernes', vence: '2026-07-30' }] };
+    },
+  },
+  {
+    name: 'facturar una cotización', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.invoices.issue(await draft('quote')));
+      return { operaciones: [{ que: 'desde_cotizacion', factura: 'Yudelka Ejemplo' }] };
+    },
+  },
+  {
+    name: 'duplicar un documento', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(() => draft('invoice'));
+      return { operaciones: [{ que: 'duplicar', factura: 'Yudelka', tipo: 'cotizacion' }] };
+    },
+  },
+  {
+    name: 'una nota de crédito de parte', tool: 'facturar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.invoices.issue(await draft('invoice')));
+      return { operaciones: [{ que: 'nota_de_credito', factura: 'Yudelka', lineas: [{ descripcion: 'Instalación', precio: '200.00' }], nota: 'devolución' }] };
+    },
+  },
+  // Un conteo no se retira: también con permiso de anotar espera.
+  { name: 'un arqueo que ajusta lo que falta', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(-10_000), si_no_cuadra: 'ajustar' }) },
+  { name: 'la venta del día contando la caja', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(70_000), si_no_cuadra: 'venta' }) },
+  { name: 'un arqueo que deja dicho lo que falta', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(-500), si_no_cuadra: 'dejar' }) },
+  { name: 'preguntar por un movimiento', tool: 'responder_al_contador', go: 'card', input: async (key) => ({ operaciones: [{ que: 'preguntar', movimientos: [await refOf(key, 'Fundas')], texto: '¿Tiene factura?' }] }) },
+  ...(
+    [
+      ['contestar al contador', 'open', { que: 'contestar', texto: 'Fundas para las entregas' }],
+      ['contestar con la categoría que fue', 'open', { que: 'contestar', categoria: 'Electricidad' }],
+      ['cerrar una pregunta contestada', 'answered', { que: 'cerrar' }],
+      ['reabrir una pregunta', 'closed', { que: 'reabrir' }],
+    ] as const
+  ).map(([name, upTo, operation]): Case => ({ name, tool: 'responder_al_contador', go: 'card', input: async () => (await question(upTo), { operaciones: [operation] }) })),
 ];
+
+/** Una pregunta del contador sobre el gasto que ya estaba. `upTo`: hasta dónde ha llegado. */
+async function question(upTo: 'open' | 'answered' | 'closed' = 'open'): Promise<void> {
+  const id = (await k.cuadra.questions.ask({ workspaceId: k.ws, transactionIds: [old], text: '¿De qué fue esto?' })).value.id;
+  if (upTo !== 'open') await k.cuadra.questions.answer(id, { text: 'Fundas' });
+  if (upTo === 'closed') await k.cuadra.questions.close([id]);
+  k.clock.advance(60_000);
+}
+
+/** Lo que dice el libro de la caja más `delta`, como lo escribiría el modelo. */
+const boxPlus = async (delta: number) => (((await k.cuadra.cash.expected(k.acc['caja']!)).expectedMinor + delta) / 100).toFixed(2);
+
+const goal = async (name: string, initialMinor: number) => {
+  await moduleOn('goals');
+  return (await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['banco']!, name, initialMinor })).value.id;
+};
+const visa = async () => (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Visa', type: 'card' })).value.id;
+
+const field = async (label: string) => (await k.cuadra.fields.create({ workspaceId: k.ws, label, type: 'text' })).value.id;
+const san = async (more: { mine?: number[]; startDate?: string; organizer?: boolean } = {}) => {
+  await moduleOn('san');
+  return (await k.cuadra.sans.create({ workspaceId: k.ws, name: 'San del mercado', quotaMinor: 200_000, numbers: 10, mine: more.mine ?? [3], freq: 'month', startDate: more.startDate ?? '2026-07-15', accountId: k.acc['banco']!, organizer: more.organizer ?? false })).value.id;
+};
+const draft = async (kind: 'invoice' | 'quote') =>
+  (await k.cuadra.invoices.create({ workspaceId: k.ws, kind, contactId: k.friend, lines: [{ description: 'Instalación', unitPriceMinor: 100_000 }] })).value.id;
+const savedView = () => k.cuadra.views.save({ workspaceId: k.ws, name: 'Todo', recipe: { v: 1, kind: 'filter', filter: { period: { preset: 'all' } } } });
+
+/** Lo que se deja preparado va un rato antes que el ensayo, como lo demás que ya estaba en el libro. */
+async function earlier(what: () => Promise<unknown>): Promise<void> {
+  await what();
+  k.clock.advance(60_000);
+}
+const moduleOn = async (id: string) => {
+  const { modules } = await k.cuadra.settings.allWs(k.ws);
+  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, [id]: true });
+};
+const subscriptionsOn = () => moduleOn('subscriptions');
+const subscription = (description: string) =>
+  k.cuadra.subscriptions.create({ workspaceId: k.ws, accountId: k.acc['banco']!, amountMinor: 45_000, description, rule: { freq: 'month', startDate: '2026-07-10' } });
 
 /** Los que construyen su entrada buscando antes: la promesa se espera aquí. */
 const inputOf = async (c: Case, key: string): Promise<unknown> => c.input(key);
@@ -226,6 +576,32 @@ describe('reintentos', () => {
     k.clock.advance(11 * 60_000);
     expect((await call(key, 'anotar_movimientos', input)).code).toBe(EXIT.proposed);
     expect(await k.cuadra.agentProposals.list(k.ws)).toHaveLength(1);
+  });
+
+  it('tras cerrar y abrir la app, el reintento da las referencias de ahora, y valen', async () => {
+    const { key } = await connect('record');
+    const restarted = () => agentGate({ cuadra: k.cuadra, clock: k.clock, openScreen, onFault: (e) => expect.unreachable(String(e)) });
+    const send = (to: typeof gate, tool: string, input: unknown) => to.answer({ key, face: 'mcp', client: null, ask: { do: 'call', tool, input, mode: 'do' } });
+    const input = CASES[0]!.input(key);
+    // Una pregunta igual a otra deja la referencia dentro de una nota, no solo en la lista de lo anotado.
+    await question();
+    const asked = { operaciones: [{ que: 'preguntar', movimientos: [await refOf(key, 'Fundas')], texto: '¿De qué fue esto?' }] };
+    const [first, doubt] = [await send(gate, 'anotar_movimientos', input), await send(gate, 'responder_al_contador', asked)];
+    const mark = /mov_([a-z2-9]{4})_/.exec(first.text)![1]!;
+    expect(doubt.text).toMatch(new RegExp(`pre_${mark}_`));
+
+    const after = restarted();
+    const second = await send(after, 'anotar_movimientos', input);
+    const ref = (read(second)['movimientos'] as string[])[0]!;
+    expect(read(second)['ya_estaba']).toBeDefined();
+    expect(second.text).not.toContain(`_${mark}_`);
+    // La nueva sirve: con ella se puede seguir.
+    expect((await send(after, 'corregir_movimientos', { cambios: [{ movimiento: ref, nota: 'x' }] })).code).toBe(EXIT.proposed);
+    // Y lo que iba dentro de una nota también es de ahora.
+    const noted = await send(after, 'responder_al_contador', asked);
+    expect(noted.text).toContain('ya_estaba');
+    expect(noted.text).toMatch(/pre_[a-z2-9]{4}_\d+/);
+    expect(noted.text).not.toContain(`_${mark}_`);
   });
 
   it('lo que quedó en propuesta no se propone otra vez', async () => {

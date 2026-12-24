@@ -51,10 +51,21 @@ test('aceptar una, deshacerla y descartar otra', async ({ page }) => {
 
 test('cambiarla antes: el formulario llega relleno y al guardar deja de esperar', async ({ page }) => {
   const { ws, write, said } = await connected(page);
+  // El colmado no usa de fábrica los apartados ni el san.
+  await go(page, `/e/${ws}/ajustes/modulos`);
+  for (const name of [/^Apartados/, /^San/]) {
+    const on = page.getByRole('switch', { name });
+    if (!(await on.isChecked())) await on.click();
+    await expect(on).toBeChecked();
+  }
+  const in14days = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
   const cases = [
     { tool: 'anotar_movimientos', input: { movimientos: [WATER] }, name: 'Botellones de agua', shows: '1,250', save: 'Anotar salida' },
     { tool: 'anotar_movimientos', input: { movimientos: [{ tipo: 'transferencia', monto: '3000.00', concepto: 'Depósito al banco', cuenta: 'Caja', cuenta_destino: 'Banco' }] }, name: 'Depósito al banco', shows: '3,000', save: 'Transferir' },
     { tool: 'deudas_y_cobros', input: { operaciones: [{ que: 'abono', persona: 'Doña Carmen', monto: '100.00', cuenta: 'Caja' }] }, name: /Doña Carmen/, shows: '100', save: 'Cobrar' },
+    { tool: 'planificar', input: { operaciones: [{ que: 'crear_meta', nombre: 'Nevera nueva', cuenta: 'Banco', objetivo: '18000.00' }] }, name: 'Nevera nueva', shows: '18,000', save: 'Crear apartado' },
+    // Un san llega con la cuenta de donde sale la cuota, no con la suya, que aún no existe.
+    { tool: 'sanes', input: { operaciones: [{ que: 'crear', nombre: 'San de la cuadra', cuota: '1500.00', numeros: 10, mis_numeros: [4], cada: 'semana', desde: in14days, cuenta: 'Banco' }] }, name: 'San de la cuadra', shows: '1,500', save: 'Crear san', filled: 'Banco' },
   ];
   for (const c of cases) {
     const code = await write(c.tool, c.input);
@@ -62,15 +73,63 @@ test('cambiarla antes: el formulario llega relleno y al guardar deja de esperar'
     await go(page, `/e/${ws}/pendientes`);
     await card(page, c.name).getByRole('link', { name: /^Cambiar / }).click();
     await expect(page).toHaveURL(/propuesta=/);
-    const save = page.getByRole('button', { name: c.save, exact: true }).last();
+    // Dentro del formulario: la tarjeta de detrás llama igual a su botón y dice la misma cifra.
+    // En el teléfono es una hoja; en el escritorio, el panel de al lado.
+    const form = dialog(page).or(page.getByRole('complementary', { name: 'Detalle' }));
+    const save = form.getByRole('button', { name: c.save, exact: true }).last();
     await expect(save).toBeEnabled();
-    await expect(page.getByText(new RegExp(`${c.shows}(\\.00)?(?!\\d)`)).or(page.locator(`input[value*="${c.shows}"]`)).first()).toBeVisible();
+    await expect(form.getByText(new RegExp(`${c.shows}(\\.00)?(?!\\d)`)).or(form.locator(`input[value*="${c.shows}"]`)).first()).toBeVisible();
+    if (c.filled !== undefined) await expect(form.getByRole('combobox', { name: 'De dónde sale la cuota' })).toHaveValue(c.filled);
     await save.click();
     await expect(page).not.toHaveURL(/propuesta=/);
     await go(page, `/e/${ws}/pendientes`);
     await expect(main(page).getByRole('heading', { level: 1, name: 'Pendientes' })).toBeAttached();
     await expect(main(page).getByRole('link', { name: /^Cambiar / })).toHaveCount(0);
   }
+});
+
+test('un fijo, un conteo y una respuesta al contador: la tarjeta dice qué es y queda hecho', async ({ page }) => {
+  const { ws, write, said } = await connected(page);
+  const propose = async (tool: string, input: object) => {
+    const code = await write(tool, input);
+    expect(code, said()).toBe(6);
+    await go(page, `/e/${ws}/pendientes`);
+  };
+  const operation = (o: object) => ({ operaciones: [o] });
+
+  await propose('fijos_y_suscripciones', operation({ que: 'crear', concepto: 'Recolector de cartón', tipo: 'salida', monto: '600.00', cuenta: 'Caja', cada: 'mes', desde: '2027-01-05' }));
+  const fixed = card(page, 'Recolector de cartón');
+  await expect(fixed).toContainText('Fijo nuevo');
+  // «Cambiar» llega relleno; al volver sin guardar, sigue esperando.
+  await fixed.getByRole('link', { name: /^Cambiar / }).click();
+  await expect(page.locator('input[value="Recolector de cartón"]')).toBeVisible();
+  await go(page, `/e/${ws}/pendientes`);
+  await fixed.getByRole('button', { name: 'Crear fijo' }).click();
+  await expect(fixed.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+
+  await propose('contar_caja', { cuenta: 'Caja', contado: '100.00', si_no_cuadra: 'dejar' });
+  const count = card(page, 'Caja');
+  await expect(count).toContainText('Lo contado');
+  await expect(count).toContainText('El libro decía');
+  await count.getByRole('button', { name: 'Guardar conteo' }).click();
+  await expect(count.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+
+  // La pregunta del contador, y la respuesta: las dos esperan el visto bueno.
+  const movement = /mov_[a-z2-9]{4}_\d+/;
+  await write('buscar_movimientos', { limite: 1 });
+  const about = movement.exec(said())![0];
+  const question = '¿Ese pago tiene comprobante?';
+  await propose('responder_al_contador', operation({ que: 'preguntar', movimientos: [about], texto: question }));
+  // Lo recién aceptado sigue en tinta: no vuelve a apilarse como si esperara.
+  await expect(main(page).getByRole('button', { name: /^Revisar los/ })).toHaveCount(0);
+  const asked = page.getByRole('article').filter({ hasText: question });
+  await asked.getByRole('button', { name: 'Preguntar' }).click();
+  await expect(asked.getByRole('button', { name: 'Deshacer' })).toBeVisible();
+  await propose('responder_al_contador', operation({ que: 'contestar', pregunta: question, texto: 'Sí, está en la gaveta de la caja.' }));
+  const answer = page.getByRole('article').filter({ hasText: 'Sí, está en la gaveta de la caja.' });
+  await expect(answer).toContainText(question);
+  await answer.getByRole('button', { name: 'Contestar' }).click();
+  await expect(answer.getByRole('button', { name: 'Deshacer' })).toBeVisible();
 });
 
 test('varias a la vez se aceptan juntas y se deshacen juntas', async ({ page }) => {

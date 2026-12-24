@@ -1,7 +1,8 @@
 // Lo que una IA quiere hacer, listo para enseñarse: de lo que salió al ensayar (`preview`) a las cosas que van a cambiar, con
 // su monto, sus datos y lo que decían antes. Lógica pura: ni sabe quién lo pinta ni de qué programa vino.
-import type { AgentProposalPreview, AuditEntry, BalanceChange, DebtSide, FieldValues, Id, IsoDate, Minor, TxKind } from '../../core';
+import type { AccountType, AgentProposalPreview, AuditEntry, BalanceChange, DebtSide, FieldValues, Id, IsoDate, Minor, TxKind } from '../../core';
 import { changeLines, describeChange, entryName, entryParts, type ChangeContext, type ChangeLine } from '../data/changes';
+import { readingOf } from './facts';
 
 /** `add`: entra algo nuevo. `edit`: cambia lo que había. `void`: se anula. `other`: lo que no es ninguna (cerrar, reabrir). */
 export type Deed = 'add' | 'edit' | 'void' | 'other';
@@ -17,6 +18,8 @@ export interface ProposedPart {
 export interface ProposedThing {
   /** La entrada del ensayo. */
   id: Id;
+  /** Qué se le hace, como lo anota el historial: de ahí sale lo que dice el botón. */
+  message: string;
   entityType: string;
   /** Lo que se toca o se crea. Si es nuevo, ese id no existe hasta que se acepta. */
   entityId: Id | null;
@@ -26,6 +29,20 @@ export interface ProposedThing {
   title: string;
   /** Qué se le hace, cuando el monto y el botón no lo dicen: «Se creó el fijo». */
   did: string | null;
+  /** Qué clase de cosa es, si no es un movimiento: «Fijo nuevo», «Tope». */
+  what: string | null;
+  /** Lo demás que la sitúa, en la misma línea: «vence 10 jun 2026». */
+  extra: string[];
+  /** Las líneas de una factura, con sus impuestos. */
+  items: { id: string; label: string; minor: Minor }[];
+  /** El cliente de una factura. */
+  person: Id | null;
+  /** El tipo de la cuenta de la que se habla, si la entrada lo dice: la nueva aún no está en el libro. */
+  accountType: AccountType | null;
+  /** Lo que se crea o se toca es una categoría. */
+  category: boolean;
+  /** Lo propuesto no cabe entero en el formulario de siempre: no se ofrece cambiarlo, se perdería algo. */
+  wontFit: boolean;
   kind: TxKind | null;
   minor: Minor | null;
   /** Lo que decía antes, si el monto cambia. */
@@ -60,6 +77,7 @@ const minorOf = (v: unknown): Minor | null => (typeof v === 'number' && Number.i
 export const unmark = (s: string): string => s.replace(/[⟦⟧]/g, '');
 
 const DEEDS: Readonly<Partial<Record<AuditEntry['action'], Deed>>> = { edit: 'edit', void: 'void', batch_void: 'void', discard: 'void', create: 'add', batch_create: 'add', post: 'add' };
+const KINDS: ReadonlySet<string> = new Set<TxKind>(['income', 'expense', 'transfer', 'opening']);
 const IN_DEBT = new Set(['audit.debt.payment', 'audit.debt.charge', 'audit.debt.create']);
 
 function read(e: AuditEntry, balances: readonly BalanceChange[], ctx: ChangeContext): ProposedThing {
@@ -72,15 +90,26 @@ function read(e: AuditEntry, balances: readonly BalanceChange[], ctx: ChangeCont
   const [out, into] = [born.find((b) => b.direction === 'out'), born.find((b) => b.direction === 'in')];
   const split = e.entityType === 'split' && born.length > 1;
   const debt = IN_DEBT.has(e.message) ? balances.find((b) => b.type === 'debt' && b.id === e.entityId) : undefined;
-  const kind = moved ? 'transfer' : ((text(p['kind']) as TxKind | null) ?? first?.kind ?? null);
-  return {
+  // Una factura también dice su `kind`, y no es el de un movimiento.
+  const said = text(p['kind']);
+  const kind = moved ? 'transfer' : said !== null && KINDS.has(said) ? (said as TxKind) : (first?.kind ?? null);
+  const lines = e.action === 'create' ? e.changes.flatMap((c) => (c.path === '*' ? [] : (describeChange(c, ctx) ?? []))).filter((l) => l.new !== null && l.path !== 'amount_minor') : changeLines(e, ctx).filter((l) => l.path !== 'void_reason' && !(l.path === 'amount_minor' && amount !== undefined));
+  const thing: ProposedThing = {
     id: e.id,
+    message: e.message,
     entityType: e.entityType,
     entityId: e.entityId,
     deed: DEEDS[e.action] ?? 'other',
     contact: e.message.startsWith('audit.contact.'),
     title: entryName(e) ?? title,
     did,
+    what: null,
+    extra: [],
+    items: [],
+    person: null,
+    accountType: null,
+    category: false,
+    wontFit: false,
     kind,
     minor: minorOf(amount?.new) ?? minorOf(p['amountMinor']) ?? minorOf(p['totalMinor']) ?? first?.amountMinor ?? null,
     wasMinor: amount === undefined ? null : minorOf(amount.old),
@@ -89,10 +118,11 @@ function read(e: AuditEntry, balances: readonly BalanceChange[], ctx: ChangeCont
     date: (text(p['date']) as IsoDate | null) ?? first?.date ?? null,
     values: first?.values ?? {},
     reason: text(p['reason']),
-    lines: e.action === 'create' ? e.changes.flatMap((c) => (c.path === '*' ? [] : (describeChange(c, ctx) ?? []))).filter((l) => l.new !== null && l.path !== 'amount_minor') : changeLines(e, ctx).filter((l) => l.path !== 'void_reason' && !(l.path === 'amount_minor' && amount !== undefined)),
+    lines,
     parts: split ? born.map((b) => ({ id: b.id, kind: b.kind, minor: b.amountMinor, values: b.values ?? {}, description: b.description })) : [],
     debt: debt === undefined ? null : { ...debt, side: p['side'] === 'owe' ? 'owe' : 'owed' },
   };
+  return { ...thing, ...readingOf(e, ctx, lines) };
 }
 
 /** Todo lo que va a cambiar, en el orden en que se propuso. Lo que se corrige de algo recién creado ahí mismo es parte de crearlo. */
@@ -101,7 +131,10 @@ export function readProposal(preview: AgentProposalPreview, ctx: ChangeContext, 
   for (const e of preview.entries) {
     const thing = read(e, preview.balances, ctx);
     const made = things.find((x) => x.deed === 'add' && x.entityId !== null && x.entityId === thing.entityId);
+    // Lo mismo dos veces seguidas sobre una cosa (dos nombres de un san) es un solo cambio.
+    const twin = things.find((x) => x.deed === 'edit' && x.entityId !== null && x.entityId === thing.entityId && x.message === thing.message && x.minor === null && thing.minor === null);
     if (made !== undefined && thing.deed === 'edit') made.lines.push(...thing.lines.map((l) => ({ ...l, old: null })));
+    else if (twin !== undefined) twin.lines.push(...thing.lines);
     else things.push(thing);
   }
   return { things, doubts: [...preview.unsure.map(unmark), ...warnings], notes: preview.notes.map(unmark) };

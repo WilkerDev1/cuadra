@@ -827,7 +827,7 @@ export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
 export type { SmallMovement, SmallSpendView } from './services/small-spend';
 export { isOpenAccount } from './accounts';
-export { invalidSanField, MAX_SAN_NUMBERS, roundOf, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export { invalidSanField, MAX_SAN_NUMBERS, roundOf, sanBoard, sanPot, sanRule, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';

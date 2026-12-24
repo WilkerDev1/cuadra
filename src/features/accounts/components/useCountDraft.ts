@@ -27,8 +27,10 @@ function save(accountId: Id, draft: CountDraft | null): void {
   }
 }
 
-export function useCountDraft(accountId: Id, today: IsoDate, denominations: readonly Denomination[] | null) {
+/** `sent`: lo contado que llega ya escrito, por encima de lo que hubiera a medias. */
+export function useCountDraft(accountId: Id, today: IsoDate, denominations: readonly Denomination[] | null, sent: Partial<CountDraft> | null = null) {
   const [draft, setDraft] = useState<CountDraft>(() => {
+    if (sent !== null) return { ...emptyDraft(today, denominations), ...sent };
     const kept = load(accountId);
     return kept !== null && kept.date === today ? { ...emptyDraft(today, denominations), ...kept } : emptyDraft(today, denominations);
   });

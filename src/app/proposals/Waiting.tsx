@@ -39,16 +39,20 @@ export function Waiting({ ws, waiting }: { ws: Id; waiting: ReturnType<typeof us
       {unseen.map(({ who, list }) => (
         <Did key={who.id} ws={ws} who={who} n={thingsIn(list.map((e) => e.preview))} />
       ))}
-      {waiting.groups.map((g) => (
-        <section key={g.who.id} className="prop-group">
-          <WhoHead who={g.who} />
-          {g.list.length > APART ? (
-            <Pile ws={ws} group={g} />
-          ) : (
-            g.list.map((p) => <ProposalCard key={p.id} proposal={p} onHold={waiting.hold} onRelease={waiting.release} />)
-          )}
-        </section>
-      ))}
+      {waiting.groups.map((g) => {
+        // Lo recién aceptado se queda en tinta en su tarjeta: a la pila solo va lo que aún espera.
+        const live = g.list.filter((p) => !waiting.held.some((h) => h.id === p.id));
+        const pile = live.length > APART;
+        return (
+          <section key={g.who.id} className="prop-group">
+            <WhoHead who={g.who} />
+            {g.list
+              .filter((p) => !pile || !live.includes(p))
+              .map((p) => <ProposalCard key={p.id} proposal={p} onHold={waiting.hold} onRelease={waiting.release} />)}
+            {pile ? <Pile ws={ws} group={{ who: g.who, list: live }} /> : null}
+          </section>
+        );
+      })}
     </>
   );
 }

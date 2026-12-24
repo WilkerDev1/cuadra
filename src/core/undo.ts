@@ -559,11 +559,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   ...['invoice', 'quote', 'credit'].reduce<Record<string, Inverse>>((out, type) => ({
     ...out, ...all(type, 'create undiscard', back((c, e) => c.invoices.discard(own(e)))), ...all(type, 'edit', back(restoreDraft)), ...all(type, 'discard issue void', never('person')),
   }), {}),
-  'audit.san.create': back(async (c, e, driver) => {
-    const { accountId } = e.changes.find((l) => l.path === '*' && l.entityId === e.entityId)!.new as { accountId: Id | null };
-    if (accountId !== null) await voidOpening(c, driver, accountId);
-    await c.sans.close(own(e));
-  }, 'closed'),
+  'audit.san.create': back((c, e) => c.sans.close(own(e), { undoCreate: true }), 'closed'),
   'audit.san.edit': back(restoreSan),
   'audit.san.member': back((c, e) => c.sans.setMember(own(e), { number: sanCell(e.changes[0])[0], name: (e.changes[0]!.old as string | null) ?? '' })),
   ...all('san', 'paid unpaid', back((c, e) => {
@@ -573,8 +569,11 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   })),
   ...all('san', 'put receive', back(undoSanMove)),
   'audit.san.close': back((c, e) => c.sans.reopen(own(e))),
-  // Al abrirlo volvió a contar lo que se dio por perdido.
-  'audit.san.reopen': back((c, e) => c.sans.close(own(e), { writeOff: e.changes.some((l) => l.path === 'status') }), 'closed'),
+  // Al abrirlo volvió a contar lo que se dio por perdido, o el saldo de partida que se le quitó al deshacer su alta.
+  'audit.san.reopen': back((c, e) => {
+    const came = (status: string) => e.changes.some((l) => l.path === 'status' && l.new === status);
+    return c.sans.close(own(e), { writeOff: came('voided'), undoCreate: came('active') });
+  }, 'closed'),
   'audit.san.write_off': back((c, e) => c.sans.reopen(own(e))),
   ...all('san', 'put_undo receive_undo', never('undo')),
 
@@ -626,7 +625,13 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.question.ask': back((c, e) => c.questions.close([own(e)])),
   'audit.question.close': back(async (c, e) => { for (const id of idsAt(e, 'closed_at')) await c.questions.reopen(id); }),
   'audit.question.reopen': back((c, e) => c.questions.close([own(e)])),
-  'audit.question.answer': never('missing'),
+  // Vuelve la respuesta de antes y, si contestó eligiendo categoría, sus movimientos a la que tenían. Cerrada, el contador ya la vio.
+  'audit.question.answer': back(async (c, e) => {
+    const q = await c.questions.get(own(e));
+    const line = e.changes.find((l) => l.path === 'answer');
+    if (q.closedAt !== null || (line !== undefined && line.new !== q.answer)) throw later(e);
+    if ((await c.questions.retract(own(e), e.id)).value.skipped > 0) throw later(e);
+  }),
   'audit.question.retract': never('undo'),
   ...all('signal', 'review review_note unreview', never('person')),
 

@@ -9,6 +9,8 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { PROPOSAL_PARAM } from '../../../app/proposals/edit';
+import { useProposed } from '../../../app/proposals/useProposed';
 import { InspectorContext, RestPanel } from '../../../app/registry/inspector';
 import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
@@ -43,7 +45,10 @@ export function Component() {
   const { rules } = useSpaceProfile();
   const current = monthKey(useToday(), rules);
   const [params, setParams] = useSearchParams();
-  const asked = params.get('mes');
+  // «Cambiar» en una propuesta de tope: se abre su mes y su hoja, con la cifra propuesta escrita.
+  const { proposed, onSaved } = useProposed();
+  const cap = proposed?.proposal.preview.entries.find((e) => /^audit\.budget\.set/.test(e.message));
+  const asked = params.get('mes') ?? (cap?.params?.['month'] as string | undefined) ?? null;
   const month = asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : current;
   const q = useCuadraQuery({ ...queryDefs.budget(ws, month), keepPrevious: true });
   const go = useGo();
@@ -63,6 +68,18 @@ export function Component() {
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
   if (q.data === undefined || (q.data.field !== null && options.isPending)) return <div className="up">{header}<Skeleton rows={7} /></div>;
   const b = q.data;
+  const suggested: Asked | null = cap === undefined || cap.entityId === null || b.month !== month ? null : {
+    optionId: cap.entityId,
+    name: String(cap.params?.['label'] ?? ''),
+    minor: [...b.out.rows, ...b.in.rows].find((r) => r.optionId === cap.entityId)?.amountMinor ?? 0,
+    suggest: Number(cap.params?.['amountMinor']),
+    direction: cap.params?.['direction'] === 'in' ? 'in' : 'out',
+  };
+  const closeCap = () => {
+    setAsked(null);
+    // Cerrar sin guardar deja la propuesta esperando donde estaba.
+    if (params.has(PROPOSAL_PARAM)) setParams(month === current ? {} : { mes: month }, { replace: true });
+  };
   if (b.field === null) return <div className="up">{header}<EmptyState message={t('upcoming.budget.noField')} action={<Button variant="filled" onClick={() => go(resolveTo('workspace', 'ajustes/campos', ws))}>{t('upcoming.budget.makeField')}</Button>} /></div>;
   const { out } = b;
   // Lo que solo está por salir aún no se ha gastado.
@@ -129,7 +146,7 @@ export function Component() {
           {none ? null : <Loose b={b} rows={loose} rest={rest} />}
         </>
       )}
-      <CapSheet month={b.month} asked={capAsked} onClose={() => setAsked(null)} />
+      <CapSheet month={b.month} asked={capAsked ?? suggested} onClose={closeCap} onSaved={onSaved} />
     </div>
   );
 }

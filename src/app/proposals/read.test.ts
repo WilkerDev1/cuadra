@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentProposalPreview, AuditEntry, BalanceChange } from '../../core';
 import type { ChangeContext } from '../data/changes';
+import { scoped } from '../../i18n';
 import { editPath } from './edit';
-import { moneyMoved, readProposal, sameDeed, unmark } from './read';
+import { OPERATIONS, prepare, type Operation, type Prepared } from './operations.testkit';
+import { openBench, type Bench, type Seen } from './proposals.testkit';
+import { moneyMoved, readProposal, sameDeed, unmark, type ProposedThing } from './read';
+import { actWord } from './words';
 import { clientName, programOf, whoIs } from './who';
 
 const id = (n: number) => `01a2a9b0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -62,5 +66,101 @@ describe('dónde se cambia', () => {
     expect(things[0]!.deed).toBe('void');
     expect(editPath(id(1), id(9), { things })).toBeNull();
     expect(editPath(id(1), id(9), { things: [] })).toBeNull();
+  });
+});
+
+// Una propuesta de verdad por cada operación de las siete herramientas, sobre los libros de ejemplo: que la tarjeta diga de qué
+// va, sin claves ni datos en crudo, y que su botón diga lo que hace.
+describe('cada operación se lee en su tarjeta', () => {
+  let bench: Bench;
+  let prepared: Prepared;
+  beforeAll(async () => {
+    bench = await openBench();
+    prepared = await prepare(bench);
+  }, 120_000);
+
+  const seen = async (o: Operation): Promise<Seen> => bench.propose(o.book, o.tool, typeof o.input === 'function' ? await o.input(bench, prepared) : o.input);
+  const of = (tool: string, name: string) => seen(OPERATIONS.find((o) => o.tool === tool && o.name === name)!);
+  /** Una clave sin traducir, un id, una fecha o una periodicidad como las guarda el núcleo. */
+  const RAW = /⟦|\b(assistant|auditlog|upcoming|accounts|sans|settings|cash)\.[a-z]|[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d\d-\d\d|\b(null|undefined|NaN|month|week|fortnight|expense|income)\b|\{|\}/i;
+
+  it.each(OPERATIONS.map((o) => [`${o.tool} · ${o.name}`, o] as const))('%s', async (_name, o) => {
+    const { view, word } = await seen(o);
+    expect(view.things.length).toBeGreaterThan(0);
+    for (const x of view.things) {
+      expect(x.title).not.toBe('');
+      // «Se creó el fijo» no dice cuál.
+      expect(x.title).not.toMatch(/^Se /);
+      // Lo que no es un movimiento dice qué clase de cosa es.
+      if (x.message !== 'audit.schedule.post') expect(x.what).not.toBeNull();
+      const said = [x.title, x.what ?? '', ...x.extra, ...x.lines.flatMap((l) => [l.label, l.old ?? '', l.new ?? '']), ...x.items.map((i) => i.label)];
+      expect(said.filter((s) => RAW.test(s))).toEqual([]);
+    }
+    expect(word).not.toMatch(/^(Aceptar|Crear)$|⟦|\{/);
+  });
+
+  it('ofrece «Cambiar» donde hay un formulario que llegue relleno, y solo ahí', async () => {
+    const changeable: string[] = [];
+    for (const o of OPERATIONS) if (editPath(bench.ws[o.book], 'p', (await seen(o)).view) !== null) changeable.push(`${o.tool.split('_')[0]} · ${o.name}`);
+    expect(changeable).toEqual([
+      'fijos · crear', 'fijos · crear (se anota solo, con fin)', 'fijos · crear (transferencia)', 'fijos · crear (suscripción con prueba)', 'fijos · cambiar',
+      'planificar · tope', 'planificar · crear_meta',
+      'organizar · crear_cuenta', 'organizar · crear_cuenta (tarjeta)', 'organizar · cambiar_cuenta', 'organizar · saldo_inicial', 'organizar · saldo_inicial (cambiar)',
+      'sanes · crear',
+      'facturar · crear', 'facturar · crear (cotización sin cliente)', 'facturar · cambiar', 'facturar · duplicar',
+      'contar · cuadra', 'contar · dejar', 'contar · ajustar',
+    ]);
+  }, 60_000);
+
+  const lines = (s: Seen) => s.view.things.flatMap((x) => x.lines.map((l) => `${l.label}: ${l.new ?? ''}`));
+
+  it('un fijo nuevo dice cada cuánto, desde cuándo y si se anota solo', async () => {
+    const s = await of('fijos_y_suscripciones', 'crear (se anota solo, con fin)');
+    expect(s.word).toBe('Crear fijo');
+    expect(lines(s)).toEqual(expect.arrayContaining(['Cuándo: Cada 2 semanas, el viernes', 'Se anota: Solo, cuando toca', 'En fin de semana: El viernes de antes']));
+  });
+
+  it('quitar un tope no enseña un cero: dice que se queda sin él', async () => {
+    const s = await of('planificar', 'quitar_tope');
+    expect(s.view.things[0]).toMatchObject({ minor: null, lines: [{ label: 'Tope', new: 'Sin tope' }] });
+  });
+
+  it('marcar que alguien pagó dice el día, no «No»', async () => {
+    expect(lines(await of('sanes', 'marcar_pago'))).toEqual(['Ronda 5, número 2: Pagado el 15 jun 2026']);
+  });
+
+  it('dos nombres de un san son un solo cambio', async () => {
+    const s = await of('sanes', 'participantes');
+    expect(s.view.things).toHaveLength(1);
+    expect([s.word, s.view.things[0]!.lines.length]).toEqual(['Guardar nombres', 2]);
+  });
+
+  it('un arqueo dice lo contado, lo que decía el libro y la diferencia', async () => {
+    const s = await of('contar_caja', 'dejar');
+    expect(s.view.things[0]!.minor).toBe(prepared.boxMinor - 45_000);
+    expect(lines(s)).toEqual(expect.arrayContaining([`El libro decía: ${bench.money(prepared.boxMinor)}`, `Faltan: ${bench.money(45_000)}`]));
+  });
+
+  it('una factura lleva sus líneas y no se toma por un movimiento', async () => {
+    const [x] = (await of('facturar', 'crear')).view.things;
+    expect(x).toMatchObject({ kind: null, what: 'Factura en borrador', items: [{ minor: 288_000 }, { minor: 60_000 }] });
+    expect(x!.items.reduce((n, i) => n + i.minor, 0)).toBe(x!.minor);
+  });
+});
+
+// Los renglones de la pila, de la hoja y de la tinta no tienen botón: de lo que solo cambia de estado, lo dicen ellos.
+describe('en un renglón, lo que solo cambia de estado dice qué pasa', () => {
+  const thing = (message: string, did: string | null = null) => ({ message, did }) as ProposedThing;
+  const say = (x: ProposedThing, done: boolean) => actWord(x, done, scoped('assistant'));
+
+  it('antes de aceptar, el verbo; en tinta, lo que pasó', () => {
+    expect([say(thing('audit.schedule.pause'), false), say(thing('audit.schedule.pause', 'Se puso en pausa el fijo'), true)]).toEqual(['Pausar fijo', 'Se puso en pausa el fijo']);
+    expect([say(thing('audit.question.close'), false), say(thing('audit.question.close'), true)]).toEqual(['Cerrar pregunta', 'Pregunta cerrada']);
+    expect(say(thing('audit.schedule.create'), false)).toBeNull();
+  });
+
+  it('ninguna se queda sin palabras', () => {
+    const messages = ['schedule.skip', 'schedule.unskip', 'schedule.link', 'subscription.cancel', 'subscription.mark', 'subscription.unmark', 'question.close', 'question.reopen'];
+    for (const m of messages) for (const done of [false, true]) expect(say(thing(`audit.${m}`), done)).not.toMatch(/⟦|^(do|done)\./);
   });
 });

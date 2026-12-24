@@ -1175,6 +1175,964 @@
       }
     },
     {
+      "name": "sanes",
+      "title": "Sanes",
+      "description": "Los sanes (ahorro en grupo): crearlos, poner la cuota, cobrar la mano, anotar quién puso en el que uno organiza, y cerrarlos. La cuota, los números y las fechas no se cambian. Cómo va cada uno lo dice consultar_personas con tema sanes.",
+      "risk": "write",
+      "modules": [
+        "san"
+      ],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear",
+                    "cambiar",
+                    "participantes",
+                    "marcar_pago",
+                    "poner",
+                    "cobrar",
+                    "cerrar",
+                    "reabrir"
+                  ],
+                  "description": "poner: pagué mi cuota. cobrar: me tocó la mano. marcar_pago: en el que yo organizo, quién puso. participantes: quién tiene cada número."
+                },
+                "san": {
+                  "type": "string",
+                  "description": "Cuál: nombre o referencia (san_…). En crear no va."
+                },
+                "nombre": {
+                  "type": "string",
+                  "description": "Nombre del san."
+                },
+                "cuota": {
+                  "type": "string",
+                  "description": "Lo que pone cada número en cada ronda, como texto: \"2000.00\"."
+                },
+                "numeros": {
+                  "type": "integer",
+                  "description": "Cuántos números hay, que son las rondas."
+                },
+                "mis_numeros": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "description": "Número mío."
+                  },
+                  "description": "Los míos, que dicen en qué ronda cobro."
+                },
+                "organizo": {
+                  "type": "boolean",
+                  "description": "true si la persona es quien lo lleva y cobra a los demás."
+                },
+                "cada": {
+                  "type": "string",
+                  "enum": [
+                    "dia",
+                    "semana",
+                    "mes"
+                  ],
+                  "description": "Cada cuánto hay ronda."
+                },
+                "cada_cuantos": {
+                  "type": "integer",
+                  "description": "Cada 2 semanas: 2. Sin decirlo, 1."
+                },
+                "dias": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "description": "Número de día."
+                  },
+                  "description": "Quincenal: mes con [15, 30]. De la semana: 1 lunes … 7 domingo."
+                },
+                "desde": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD de la primera ronda."
+                },
+                "rondas_pasadas": {
+                  "type": "integer",
+                  "description": "Rondas que ya pasaron y se pusieron antes de llevarlo aquí."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "De dónde sale la cuota o a dónde entra la mano: nombre o referencia."
+                },
+                "quien_lleva": {
+                  "type": "string",
+                  "description": "Quién lo lleva, si no es la persona: nombre o referencia (per_…)."
+                },
+                "participantes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "numero": {
+                        "type": "integer",
+                        "description": "Número del san."
+                      },
+                      "nombre": {
+                        "type": "string",
+                        "description": "Quién lo tiene. Vacío lo quita."
+                      }
+                    },
+                    "required": [
+                      "numero",
+                      "nombre"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Nombres por número."
+                },
+                "ronda": {
+                  "type": "integer",
+                  "description": "En marcar_pago: qué ronda."
+                },
+                "numero": {
+                  "type": "integer",
+                  "description": "En marcar_pago: qué número puso."
+                },
+                "pagado": {
+                  "type": "boolean",
+                  "description": "En marcar_pago: false quita la marca."
+                },
+                "monto": {
+                  "type": "string",
+                  "description": "En poner y cobrar, lo que dijo la persona: si no es lo del san, se avisa."
+                },
+                "dar_por_perdido": {
+                  "type": "boolean",
+                  "description": "En cerrar: true solo si la persona dice que lo que falta no se va a cobrar o no se va a pagar."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD en que se puso, se cobró o pagó. Sin ella, hoy."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota del san."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "facturar",
+      "title": "Facturas en borrador",
+      "description": "Guardar en borrador una factura o una cotización, cambiar un borrador, facturar una cotización, duplicar o preparar una nota de crédito. Un borrador no se debe ni mueve dinero. Emitir, anular, cobrar y descartar lo hace la persona. Cómo van lo dice consultar_personas con tema facturas.",
+      "risk": "write",
+      "modules": [
+        "invoices"
+      ],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear",
+                    "cambiar",
+                    "desde_cotizacion",
+                    "duplicar",
+                    "nota_de_credito"
+                  ],
+                  "description": "Todas dejan un borrador. cambiar: solo un borrador. desde_cotizacion: la factura de una cotización ya emitida. nota_de_credito: devuelve una factura emitida."
+                },
+                "factura": {
+                  "type": "string",
+                  "description": "Cuál documento ya hecho: referencia (fac_…), número o nombre del cliente. En crear no va."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "factura",
+                    "cotizacion"
+                  ],
+                  "description": "En crear y duplicar. Sin él, factura."
+                },
+                "cliente": {
+                  "type": "string",
+                  "description": "A nombre de quién: nombre o referencia (per_…)."
+                },
+                "crear_persona": {
+                  "type": "boolean",
+                  "description": "true si ese cliente es nuevo."
+                },
+                "lineas": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "descripcion": {
+                        "type": "string",
+                        "description": "Qué se vende."
+                      },
+                      "cantidad": {
+                        "type": "string",
+                        "description": "Con punto para los decimales: \"1.5\". Sin ella, 1."
+                      },
+                      "precio": {
+                        "type": "string",
+                        "description": "De cada uno, como texto: \"1250.00\"."
+                      },
+                      "descuento": {
+                        "type": "string",
+                        "description": "En dinero, de la línea entera."
+                      },
+                      "descuento_porciento": {
+                        "type": "string",
+                        "description": "O en porcentaje: \"10\"."
+                      },
+                      "itbis_incluido": {
+                        "type": "boolean",
+                        "description": "true si el precio ya trae el impuesto dentro."
+                      },
+                      "sin_itbis": {
+                        "type": "boolean",
+                        "description": "true si la persona dice que no lleva."
+                      },
+                      "impuesto": {
+                        "type": "string",
+                        "description": "Nombre del impuesto, si no es el de siempre."
+                      }
+                    },
+                    "required": [
+                      "descripcion"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Lo que lleva. En cambiar reemplaza todas las líneas; en nota_de_credito, sin ellas devuelve todo."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "Categoría de ingreso."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD. Sin ella, hoy."
+                },
+                "vence": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD, o \"no\". Sin él, los días de crédito del cliente."
+                },
+                "ncf": {
+                  "type": "string",
+                  "description": "El NCF o e-NCF que dio el sistema autorizado. Nunca se inventa."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota del documento."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 20 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "fijos_y_suscripciones",
+      "title": "Fijos y suscripciones",
+      "description": "Lo que se repite (alquiler, luz, sueldo, cuotas, suscripciones): crear, cambiar, registrar que se pagó o cobró, saltar, pausar, terminar o enlazar con un movimiento ya anotado. Qué hay y qué vence lo dice mirar_adelante. Un pago que no es de un fijo va en anotar_movimientos.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear",
+                    "cambiar",
+                    "registrar",
+                    "saltar",
+                    "volver_a_pedir",
+                    "enlazar",
+                    "pausar",
+                    "reanudar",
+                    "terminar",
+                    "volver_a_poner",
+                    "cancelar_suscripcion",
+                    "marcar_suscripcion",
+                    "quitar_marca",
+                    "prueba"
+                  ],
+                  "description": "registrar: se pagó o cobró una fecha. saltar: esa fecha no va; volver_a_pedir lo deshace. enlazar: la fecha ya está anotada en un movimiento. marcar_suscripcion: un gasto fijo se ve como suscripción. prueba: cuándo acaba la gratis."
+                },
+                "fijo": {
+                  "type": "string",
+                  "description": "Cuál: nombre o referencia (fij_…). En crear no va."
+                },
+                "concepto": {
+                  "type": "string",
+                  "description": "Nombre del fijo. En registrar, el del movimiento si es otro."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "entrada",
+                    "salida",
+                    "transferencia"
+                  ],
+                  "description": "Entra, sale o pasa."
+                },
+                "monto": {
+                  "type": "string",
+                  "description": "Como texto: \"1250.00\". En registrar, solo si fue otro o el del fijo es aproximado."
+                },
+                "aproximado": {
+                  "type": "boolean",
+                  "description": "true si el monto cambia cada vez."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "Nombre o referencia."
+                },
+                "cuenta_destino": {
+                  "type": "string",
+                  "description": "En transferencias."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "Categoría del libro."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "A quién se paga o quién paga."
+                },
+                "crear_persona": {
+                  "type": "boolean",
+                  "description": "true si esa persona es nueva."
+                },
+                "campos": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "campo": {
+                        "type": "string",
+                        "description": "Nombre del campo, tal como sale en contexto_del_libro."
+                      },
+                      "valor": {
+                        "type": "string",
+                        "description": "Una opción de su lista, un texto, un número, una fecha o \"sí\"/\"no\"."
+                      }
+                    },
+                    "required": [
+                      "campo",
+                      "valor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Otros campos propios de este libro, como Fondo, Proyecto o Forma de pago."
+                },
+                "deuda": {
+                  "type": "string",
+                  "description": "Si cada pago abona una deuda: deu_… o nombre."
+                },
+                "cada": {
+                  "type": "string",
+                  "enum": [
+                    "dia",
+                    "semana",
+                    "mes",
+                    "año"
+                  ],
+                  "description": "Cada cuánto se repite."
+                },
+                "cada_cuantos": {
+                  "type": "integer",
+                  "description": "Cada 2 semanas: 2. Sin decirlo, 1."
+                },
+                "dias": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "description": "Número de día."
+                  },
+                  "description": "Del mes (31: el último) o de la semana (1 lunes … 7 domingo)."
+                },
+                "desde": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD de la primera vez."
+                },
+                "hasta": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD en que termina."
+                },
+                "veces": {
+                  "type": "integer",
+                  "description": "Cuántas en total (cuotas)."
+                },
+                "fin_de_semana": {
+                  "type": "string",
+                  "enum": [
+                    "antes",
+                    "despues"
+                  ],
+                  "description": "Si cae sábado o domingo, cuándo va."
+                },
+                "se_anota_solo": {
+                  "type": "boolean",
+                  "description": "true solo si la persona pide que Cuadra lo anote sin preguntar."
+                },
+                "suscripcion": {
+                  "type": "boolean",
+                  "description": "En crear: es una suscripción."
+                },
+                "vence": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD de la fecha del fijo, si hay que decir cuál."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "Cuándo se pagó (registrar) o se canceló."
+                },
+                "movimiento": {
+                  "type": "string",
+                  "description": "En enlazar: mov_…."
+                },
+                "fin_de_prueba": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD, o \"ninguna\"."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota que se guarda."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "planificar",
+      "title": "Planificar",
+      "description": "Poner o quitar el presupuesto de una categoría, crear metas y apartar o sacar dinero en ellas, cerrarlas, y anotar los días de corte y de pago de una tarjeta. Nada de esto mueve dinero: pasarlo a otra cuenta es una transferencia en anotar_movimientos. Cómo van lo dice mirar_adelante.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "tope",
+                    "quitar_tope",
+                    "crear_meta",
+                    "cambiar_meta",
+                    "apartar",
+                    "sacar",
+                    "cerrar_meta",
+                    "reabrir_meta",
+                    "corte_tarjeta",
+                    "quitar_corte"
+                  ],
+                  "description": "tope: cuánto como mucho al mes en una categoría (en una de entrada, cuánto se quiere lograr). apartar y sacar: dinero de una meta, sin moverlo de su cuenta. corte_tarjeta: sus días de corte y de pago."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "En tope y quitar_tope."
+                },
+                "lado": {
+                  "type": "string",
+                  "enum": [
+                    "gasto",
+                    "ingreso"
+                  ],
+                  "description": "Solo si la categoría vale para los dos."
+                },
+                "mes": {
+                  "type": "string",
+                  "description": "AAAA-MM desde el que rige el tope. Sin él, este."
+                },
+                "solo_ese_mes": {
+                  "type": "boolean",
+                  "description": "true si el tope es solo para ese mes."
+                },
+                "meta": {
+                  "type": "string",
+                  "description": "Cuál meta: nombre o referencia (met_…)."
+                },
+                "nombre": {
+                  "type": "string",
+                  "description": "El nombre de una meta nueva, o el nuevo de una que ya está."
+                },
+                "monto": {
+                  "type": "string",
+                  "description": "Como texto: \"1250.00\". En crear_meta, lo que se aparta de entrada."
+                },
+                "objetivo": {
+                  "type": "string",
+                  "description": "A cuánto quiere llegar la meta."
+                },
+                "para": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD para cuando quiere llegar."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "Donde está el dinero de la meta, o la tarjeta: nombre o referencia."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD en que se apartó o se sacó. Sin ella, hoy."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota de lo apartado o sacado."
+                },
+                "dia_corte": {
+                  "type": "integer",
+                  "description": "Día del mes en que corta la tarjeta."
+                },
+                "dia_limite": {
+                  "type": "integer",
+                  "description": "Día del mes límite para pagarla."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "contar_caja",
+      "title": "Contar la caja",
+      "description": "Arqueo: compara el efectivo contado de una caja con lo que dice el libro y deja el conteo de hoy. Si no cuadra, la persona elige: dejarlo dicho, ajustar o, si sobra, anotarlo como la venta del día. Siempre queda en propuesta, porque un conteo no se retira. Las cuentas de banco no se cuentan.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cuenta": {
+            "type": "string",
+            "description": "La caja: nombre o referencia. Sin ella, la única de efectivo."
+          },
+          "contado": {
+            "type": "string",
+            "description": "Cuánto hay, como texto: \"4500.00\"."
+          },
+          "piezas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "valor": {
+                  "type": "string",
+                  "description": "Valor del billete o la moneda: \"500\"."
+                },
+                "cantidad": {
+                  "type": "integer",
+                  "description": "Cuántos hay de ese valor."
+                }
+              },
+              "required": [
+                "valor",
+                "cantidad"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Billetes y monedas, si se contaron así: la app suma."
+          },
+          "si_no_cuadra": {
+            "type": "string",
+            "enum": [
+              "dejar",
+              "ajustar",
+              "venta"
+            ],
+            "description": "Lo decide la persona. dejar: queda dicho y no se toca el libro. ajustar: se anota lo que falta o sobra. venta: lo que sobra es lo vendido hoy."
+          },
+          "categoria": {
+            "type": "string",
+            "description": "Con ajustar: la categoría del ajuste."
+          },
+          "descripcion": {
+            "type": "string",
+            "description": "Con ajustar: la descripción del ajuste."
+          },
+          "otras_ventas": {
+            "type": "object",
+            "properties": {
+              "cuenta": {
+                "type": "string",
+                "description": "Donde entró: nombre o referencia."
+              },
+              "monto": {
+                "type": "string",
+                "description": "Como texto: \"1200.00\"."
+              }
+            },
+            "required": [
+              "cuenta",
+              "monto"
+            ],
+            "additionalProperties": false,
+            "description": "Con venta: lo vendido hoy que no pasó por la caja."
+          },
+          "nota": {
+            "type": "string",
+            "description": "Nota del conteo."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "organizar_libro",
+      "title": "Organizar el libro",
+      "description": "Crear o cambiar cuentas de dinero y su saldo inicial, categorías y otras opciones de lista, campos propios y vistas guardadas; desactivar y volver a poner. Las personas van en guardar_persona y las metas en planificar. Archivar, borrar, juntar dos categorías y lo contable o fiscal lo hace la persona.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "crear_cuenta",
+                    "cambiar_cuenta",
+                    "saldo_inicial",
+                    "recuperar_cuenta",
+                    "crear_opcion",
+                    "cambiar_opcion",
+                    "desactivar_opcion",
+                    "reactivar_opcion",
+                    "crear_campo",
+                    "cambiar_campo",
+                    "desactivar_campo",
+                    "reactivar_campo",
+                    "guardar_vista",
+                    "cambiar_vista",
+                    "quitar_vista"
+                  ],
+                  "description": "Una opción es un valor de una lista, como una categoría. saldo_inicial: lo que ya había en una cuenta al empezar. guardar_vista: un filtro de movimientos con nombre."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "Cuál cuenta: nombre o referencia (cta_…)."
+                },
+                "opcion": {
+                  "type": "string",
+                  "description": "Cuál opción o categoría ya puesta: nombre o referencia (cat_…)."
+                },
+                "campo": {
+                  "type": "string",
+                  "description": "Nombre del campo. En las operaciones de opciones, sin él son las categorías."
+                },
+                "vista": {
+                  "type": "string",
+                  "description": "Nombre de una vista guardada."
+                },
+                "nombre": {
+                  "type": "string",
+                  "description": "El nombre de lo nuevo, o el nombre nuevo de lo que se cambia."
+                },
+                "tipo_cuenta": {
+                  "type": "string",
+                  "enum": [
+                    "efectivo",
+                    "banco",
+                    "tarjeta",
+                    "ahorro",
+                    "billetera",
+                    "otra"
+                  ],
+                  "description": "Qué clase de cuenta es."
+                },
+                "saldo": {
+                  "type": "string",
+                  "description": "Lo que ya había al empezar, como texto: \"1250.00\"."
+                },
+                "en_contra": {
+                  "type": "boolean",
+                  "description": "true si el saldo es deuda o está en rojo. En una tarjeta lo es si no dices otra cosa."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD del saldo inicial. Sin ella, hoy."
+                },
+                "lado": {
+                  "type": "string",
+                  "enum": [
+                    "gasto",
+                    "ingreso",
+                    "ambos"
+                  ],
+                  "description": "Para qué sirve: lo que sale, lo que entra o los dos."
+                },
+                "tipo_campo": {
+                  "type": "string",
+                  "enum": [
+                    "texto",
+                    "numero",
+                    "fecha",
+                    "lista",
+                    "si_no"
+                  ],
+                  "description": "Qué se escribe en un campo nuevo."
+                },
+                "opciones": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Una opción de la lista."
+                  },
+                  "description": "Las opciones de un campo nuevo de tipo lista."
+                },
+                "en_lista": {
+                  "type": "boolean",
+                  "description": "true para que el campo se vea en la lista de movimientos."
+                },
+                "fijada": {
+                  "type": "boolean",
+                  "description": "true para dejar la vista a mano."
+                },
+                "periodo": {
+                  "type": "string",
+                  "enum": [
+                    "hoy",
+                    "ayer",
+                    "esta_semana",
+                    "este_mes",
+                    "mes_pasado",
+                    "este_trimestre",
+                    "trimestre_pasado",
+                    "este_año",
+                    "año_pasado",
+                    "ultimos_30_dias",
+                    "ultimos_12_meses",
+                    "todo"
+                  ],
+                  "description": "Como en buscar_movimientos."
+                },
+                "desde": {
+                  "type": "string",
+                  "description": "Como en buscar_movimientos."
+                },
+                "hasta": {
+                  "type": "string",
+                  "description": "Como en buscar_movimientos."
+                },
+                "texto": {
+                  "type": "string",
+                  "description": "Como en buscar_movimientos."
+                },
+                "cuentas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Nombre o referencia (cta_…)."
+                  },
+                  "description": "Como en buscar_movimientos."
+                },
+                "categorias": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Nombre o referencia (cat_…)."
+                  },
+                  "description": "Como en buscar_movimientos."
+                },
+                "personas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Nombre o referencia (per_…)."
+                  },
+                  "description": "Como en buscar_movimientos."
+                },
+                "tipos": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "entrada",
+                      "salida",
+                      "transferencia",
+                      "saldo_inicial"
+                    ],
+                    "description": "entrada: dinero que entró. salida: dinero que salió. transferencia: entre cuentas propias. saldo_inicial: lo que ya había al abrir la cuenta."
+                  },
+                  "description": "Como en buscar_movimientos."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "responder_al_contador",
+      "title": "Preguntas del contador",
+      "description": "Las preguntas sobre movimientos entre quien lleva el negocio y su contador: preguntar, contestar (y ponerles la categoría si la respuesta la dice), cerrar y reabrir. Las que hay salen en ver_pendientes, tema preguntas_del_contador. La respuesta es la de la persona: no la inventes. Contestar siempre queda en propuesta.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "preguntar",
+                    "contestar",
+                    "cerrar",
+                    "reabrir"
+                  ],
+                  "description": "cerrar: quien preguntó ya vio la respuesta. reabrir: volver sobre una cerrada."
+                },
+                "pregunta": {
+                  "type": "string",
+                  "description": "Cuál: su referencia (pre_…), lo que dice o el concepto preguntado. Sin ella, la única que sirva."
+                },
+                "movimientos": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Referencia del movimiento (mov_…)."
+                  },
+                  "description": "En preguntar: por cuáles."
+                },
+                "texto": {
+                  "type": "string",
+                  "description": "La pregunta nueva, o la respuesta tal como la dio la persona."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "En contestar: si la respuesta dice de qué categoría fue, se le pone."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 20 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "abrir_en_pantalla",
       "title": "Abrir en Cuadra",
       "description": "Abre una pantalla de Cuadra para que la persona haga allí lo que solo se hace a mano: emitir o anular una factura, cerrar un mes, conciliar, los impuestos, juntar fichas, ajustes. No cambia nada del libro. Úsala solo si la persona lo pide o si otra herramienta dijo que algo se hace en su pantalla.",
