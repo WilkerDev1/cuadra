@@ -1562,6 +1562,8 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
 - `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). `dismiss` recuerda la `key` de lo que se descartó.
 - `forecast.get({ trying })` proyecta un fijo cambiado (regla o monto) sin guardarlo, con la misma `patchRule` que usa `update`: lo que se prueba es lo que sale.
+- `forecast.get` da de cada cosa cuánto mueve el saldo (`netMinor`: lo que solo cambia de cuenta, cero) y `crowded`, el día de más adelante en que se junta más de lo que sale: dos cosas o más y al menos un cuarto del tramo.
+- `schedules.settled(ws, { from, to })` es lo ya resuelto, de lo último a lo primero: fechas de fijos, abonos y pagos de tarjeta. Cada cosa de la agenda dice de quién es (`contactId`) o que es de un san.
 - `services/allocation.ts` (`cuadra.allocation`) reparte lo que llegó: aparta y pasa a ahorros en una sola acción, y `undo` la devuelve entera. La cifra de partida es la de `payday`. La última vez queda en el ajuste `allocation.last`.
 
 **Revisión adversarial (cierre de la Oleada 2).** Pruebas en `src/test/adversarial.test.ts` y `src/test/identity.random.test.ts` (modelo independiente con BigInt sobre operaciones aleatorias deterministas). Cambios de contrato que salieron de ahí:
