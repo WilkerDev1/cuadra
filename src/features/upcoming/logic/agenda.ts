@@ -1,5 +1,8 @@
 // La Agenda: qué grupo toca, qué se puede contestar en cada fila y qué entra en «Registrar los 6».
-import { addDays, type AgendaReason, type Id, type IsoDate, type OccurrenceRef, type PaydayView, type ScheduleAgendaItem } from '../../../core';
+import { blockOf } from '../../../app/data/agendaBlock';
+import { addDays, type Id, type IsoDate, type OccurrenceRef, type PaydayView, type ScheduleAgendaItem } from '../../../core';
+
+export { blockOf };
 
 export type GroupId = 'overdue' | 'today' | 'before' | 'after';
 export interface AgendaGroup<T extends ScheduleAgendaItem = ScheduleAgendaItem> {
@@ -17,11 +20,6 @@ export function groupAgenda<T extends ScheduleAgendaItem>(items: readonly T[], s
   for (const i of items) groups[i.state === 'overdue' ? 'overdue' : i.state === 'today' ? 'today' : i.date < split ? 'before' : 'after'].push(i);
   return (['overdue', 'today', 'before', 'after'] as const).flatMap((id) => (groups[id].length === 0 ? [] : [{ id, items: groups[id] }]));
 }
-
-/** Lo que solo espera un sí. Con cualquier otro motivo, registrarlo fallaría: se dice antes de tocar. */
-const WAITING: readonly (AgendaReason | null)[] = [null, 'confirm', 'estimate', 'held'];
-export const blockOf = (item: Pick<ScheduleAgendaItem, 'reason'>): Exclude<AgendaReason, 'confirm' | 'estimate' | 'held'> | null =>
-  WAITING.includes(item.reason) ? null : (item.reason as Exclude<AgendaReason, 'confirm' | 'estimate' | 'held'>);
 
 export type Answer = 'post' | 'ask' | 'pay_card' | 'collect' | null;
 

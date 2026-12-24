@@ -1,9 +1,10 @@
-// Paleta de comandos (Ctrl/⌘+K, DESIGN §5). Lógica pura: construye las entradas a partir del registro, del índice de
-// Ajustes y de los espacios, y las encuentra igual que el buscador de Ajustes. El componente solo pinta y ejecuta `run`.
-import type { LucideIcon } from 'lucide-react';
+// Lo de la app que se encuentra en Buscar (DESIGN §5): acciones, pantallas, ajustes, espacios, tema, bloquear y atajos.
+// Lógica pura: sale del registro, del índice de Ajustes y de los espacios, y se encuentra como en el buscador de Ajustes.
+// Lo del libro no pasa por aquí: lo trae `useSearch`, y `searchView` los junta.
+import { House, Keyboard, LayoutGrid, Lock, Monitor, Moon, Plus, Sun, type LucideIcon } from 'lucide-react';
 import type { Currency, Id, Minor, WorkspaceSummary } from '../../core';
 import { normalizeSearch } from '../../core/text';
-import { matchScore, rank } from '../registry/match';
+import { matchReason, matchScore, type Reason } from '../registry/match';
 import type { ModuleId } from '../registry/modules';
 import type { NavEntry, QuickAction } from '../registry/types';
 import type { SettingsHit } from '../settings/index-model';
@@ -26,11 +27,15 @@ export interface PaletteItem {
   section: PaletteSection;
   /** Ya traducido. */
   label: string;
-  /** Texto a la derecha: tecla de atajo, saldo… */
-  hint?: string;
-  /** Palabras extra que también encuentran la entrada (ya traducidas o fijas). */
+  /** Dónde está o qué hace falta: «La app», «Activar Facturas». */
+  where?: string;
+  /** La tecla que hace lo mismo: solo se enseña a quien tiene teclado. */
+  keys?: string;
+  /** El saldo de un espacio. */
+  amount?: { minor: Minor; currency: Currency };
+  /** Otras maneras de decirlo (ya traducidas o fijas). */
   keywords?: string[];
-  icon?: LucideIcon;
+  icon: LucideIcon;
   /** Un espacio lleva su distintivo en lugar de icono. */
   space?: Pick<WorkspaceSummary, 'id' | 'name' | 'color'>;
   tone?: QuickAction['tone'];
@@ -50,10 +55,11 @@ export interface PaletteSources {
   /** Los módulos puestos: los demás se activan desde aquí. */
   on?: readonly ModuleId[];
   workspaces: readonly WorkspaceSummary[];
-  formatMoney: (minor: Minor, currency: Currency) => string;
   authEnabled: boolean;
   theme: ThemeChoice;
 }
+
+const THEME_ICON: Record<ThemeChoice, LucideIcon> = { system: Monitor, light: Sun, dark: Moon };
 
 export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
   const { t, wsId } = src;
@@ -65,8 +71,8 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
         id: `quick:${action.id}`,
         section: 'actions',
         label: t(action.labelKey),
-        ...(action.shortcut === undefined ? {} : { hint: action.shortcut.toUpperCase() }),
-        keywords: [t('common.fab.label')],
+        where: t('common.fab.label'),
+        ...(action.shortcut === undefined ? {} : { keys: action.shortcut.toUpperCase() }),
         icon: action.icon,
         tone: action.tone,
         run: { type: 'navigate', to: resolveTo('workspace', action.to, wsId) },
@@ -83,8 +89,8 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       id: `go:${entry.id}`,
       section: 'go',
       label: t(entry.labelKey),
-      ...(entry.goKey === undefined ? {} : { hint: `G ${entry.goKey.toUpperCase()}` }),
-      keywords: [t('common.palette.section.go')],
+      ...(entry.goKey === undefined ? {} : { keys: `G ${entry.goKey.toUpperCase()}` }),
+      keywords: [t('common.palette.go')],
       icon: entry.icon,
       run: { type: 'navigate', to },
     });
@@ -97,6 +103,7 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
         id: `module:${hit.module.id}`,
         section: 'settings',
         label: t(on ? 'common.module.turnOff' : 'common.module.turnOn', { name: hit.label }),
+        where: hit.path,
         keywords: [hit.words],
         icon: hit.icon,
         run: { type: 'module', id: hit.module.id, on: !on },
@@ -109,7 +116,7 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
         id: hit.key,
         section: 'settings',
         label: hit.label,
-        hint: t('common.module.turnOn', { name: t(`common.module.${hit.missing}`) }),
+        where: t('common.module.turnOn', { name: t(`common.module.${hit.missing}`) }),
         keywords: [hit.words],
         icon: hit.icon,
         run: { type: 'module', id: hit.missing, on: true },
@@ -122,7 +129,7 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       id: hit.key,
       section: 'settings',
       label: hit.label,
-      hint: hit.path,
+      where: hit.path,
       keywords: [hit.words],
       icon: hit.icon,
       run: { type: 'navigate', to, ...(hit.kind === 'setting' ? { setting: hit.def.id } : {}) },
@@ -135,16 +142,18 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       id: `ws:${ws.id}`,
       section: 'workspaces',
       label: ws.name,
+      ...(ws.ownerName === '' || ws.ownerName === ws.name ? {} : { where: ws.ownerName }),
+      icon: House,
       space: { id: ws.id, name: ws.name, color: ws.color },
-      hint: src.formatMoney(ws.balanceMinor, ws.currency),
-      keywords: [ws.ownerName, t('common.palette.space')],
+      amount: { minor: ws.balanceMinor, currency: ws.currency },
+      keywords: [t('common.palette.space')],
       run: { type: 'navigate', to: `/e/${ws.id}` },
     });
   }
 
   items.push(
-    { id: 'app:new-space', section: 'app', label: t('common.palette.newSpace'), keywords: [t('common.palette.space')], run: { type: 'navigate', to: '/bienvenida' } },
-    { id: 'app:all-spaces', section: 'app', label: t('common.palette.allSpaces'), keywords: [t('common.palette.space')], run: { type: 'navigate', to: '/' } },
+    { id: 'app:new-space', section: 'app', label: t('common.palette.newSpace'), icon: Plus, keywords: [t('common.palette.space')], run: { type: 'navigate', to: '/bienvenida' } },
+    { id: 'app:all-spaces', section: 'app', label: t('common.palette.allSpaces'), icon: LayoutGrid, keywords: [t('common.palette.space')], run: { type: 'navigate', to: '/' } },
   );
   for (const value of ['system', 'light', 'dark'] as const) {
     if (value === src.theme) continue;
@@ -152,50 +161,45 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       id: `theme:${value}`,
       section: 'app',
       label: t('common.palette.theme', { name: t(`common.theme.${value}`) }),
-      keywords: [t('common.theme.label'), 'tema', 'apariencia'],
+      icon: THEME_ICON[value],
+      keywords: ['tema', t(`common.palette.themeWords.${value}`)],
       run: { type: 'theme', value },
     });
   }
-  items.push({ id: 'app:help', section: 'app', label: t('common.palette.shortcuts'), hint: '?', keywords: ['atajos', 'teclado'], run: { type: 'help' } });
+  items.push({ id: 'app:help', section: 'app', label: t('common.palette.shortcuts'), icon: Keyboard, keys: '?', run: { type: 'help' } });
   if (src.authEnabled) {
-    items.push({ id: 'app:lock', section: 'app', label: t('common.palette.lock'), keywords: ['bloquear', 'contraseña', 'salir'], run: { type: 'lock' } });
+    items.push({ id: 'app:lock', section: 'app', label: t('common.palette.lock'), icon: Lock, keywords: ['contraseña', 'salir'], run: { type: 'lock' } });
   }
   return items;
 }
 
-const matchable = (item: PaletteItem) => ({ label: item.label, words: (item.keywords ?? []).join(', '), ...(item.section === 'settings' ? { path: item.hint } : {}) });
-/** Puntuación: más alta = mejor. 0 = no coincide. */
-export const scoreItem = (item: PaletteItem, query: string): number => matchScore(matchable(item), query);
+const matchable = (item: PaletteItem) => ({ label: item.label, words: (item.keywords ?? []).join(', '), path: item.where });
 
-export const MAX_RESULTS = 12;
-/** Espacios que se ven en la paleta sin búsqueda. */
-export const MAX_IDLE_WORKSPACES = 5;
-
-/** Sin búsqueda: todo agrupado por sección. Con búsqueda: mejor puntuación primero, y a igualdad el orden de sección. */
-export function filterPalette(items: readonly PaletteItem[], query: string, limit = MAX_RESULTS): PaletteItem[] {
-  const sectionRank = (s: PaletteSection) => SECTION_ORDER.indexOf(s);
-  const q = normalizeSearch(query);
-  if (q === '') {
-    const sorted = [...items].sort((a, b) => sectionRank(a.section) - sectionRank(b.section));
-    // Sin búsqueda se muestran todas las acciones y pantallas y pocos espacios; los ajustes y lo demás salen al buscar.
-    let spaces = 0;
-    return sorted.filter((i) => {
-      if (i.section === 'workspaces') return ++spaces <= MAX_IDLE_WORKSPACES;
-      if (i.section === 'settings') return false;
-      return i.section !== 'app' || i.id === 'app:new-space' || i.id === 'app:help';
-    });
-  }
-  const inOrder = [...items].sort((a, b) => sectionRank(a.section) - sectionRank(b.section));
-  return rank(inOrder, query, matchable, limit);
+export interface AppHit extends Reason {
+  item: PaletteItem;
+  /** Se llama exactamente así: va por delante de lo del libro. */
+  whole: boolean;
 }
 
-/** Secuencia visible de secciones, para pintar encabezados: agrupa consecutivos de la misma sección. */
-export function groupBySection(items: readonly PaletteItem[]): Array<{ section: PaletteSection; items: PaletteItem[] }> {
-  const groups: Array<{ section: PaletteSection; items: PaletteItem[] }> = [];
-  for (const item of items) {
-    const last = groups.at(-1);
-    if (last !== undefined && last.section === item.section) last.items.push(item);
-    else groups.push({ section: item.section, items: [item] });
-  }
-  return groups;
+/** Con dos o tres letras, otra manera de decirlo cuenta si es la palabra entera: «iva» sí; «pan» no trae lo de «pantalla». */
+const SHORT = 3;
+const isWord = (said: string, phrase: string) => normalizeSearch(phrase).split(/[^\p{L}\p{N}]+/u).includes(said);
+
+/**
+ * Lo de la app que coincide. Primero lo que se llama como lo escrito, luego lo que lo dice en su nombre o en su sitio y,
+ * al final, lo que solo coincide por otra manera de decirlo, que lleva cuál (`via`).
+ */
+export function findInApp(items: readonly PaletteItem[], query: string, limit = Infinity): AppHit[] {
+  const said = normalizeSearch(query);
+  if (said === '') return [];
+  const weight = (h: AppHit) => (h.whole ? 0 : h.named ? 1 : h.via === null ? 2 : 3);
+  const order = (h: AppHit) => SECTION_ORDER.indexOf(h.item.section);
+  return items
+    .map((item) => ({ item, score: matchScore(matchable(item), query) }))
+    .filter((x) => x.score > 0)
+    .map(({ item, score }) => ({ score, hit: { item, whole: normalizeSearch(item.label) === said, ...matchReason(matchable(item), query) } satisfies AppHit }))
+    .filter(({ hit }) => hit.via === null || said.length > SHORT || isWord(said, hit.via))
+    .sort((a, b) => weight(a.hit) - weight(b.hit) || b.score - a.score || order(a.hit) - order(b.hit))
+    .slice(0, limit)
+    .map((x) => x.hit);
 }

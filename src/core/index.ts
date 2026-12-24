@@ -59,6 +59,7 @@ import { createFiscalService, type FiscalService } from './services/fiscal';
 import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createSearchService, type SearchService } from './services/search';
 import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
@@ -99,6 +100,8 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  /** Cualquier cosa del libro, dicha como se dice. */
+  readonly search: SearchService;
   readonly rhythm: RhythmService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
@@ -208,6 +211,7 @@ function createServices(core: CoreDeps): Services {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    search: createSearchService(core),
     rhythm: createRhythmService(core),
     reports,
     views: createViewsService(core),
@@ -469,6 +473,8 @@ export {
   type StatementTextFormat,
 } from './contacts';
 export { groupFilter } from './services/queries';
+export { SEARCH_KINDS, SEARCH_LIMIT, searchFilter, type Namesake, type SearchGroup, type SearchHit, type SearchInput, type SearchKind, type SearchRef, type SearchResults, type SearchService } from './services/search';
+export { mayBeName, readAsName, readQuery, saysName, saysWords, withoutPiece, type QueryPiece } from './search/read';
 export type { SpaceClock } from './services/space-clock';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
@@ -808,7 +814,7 @@ export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
 export type { SmallMovement, SmallSpendView } from './services/small-spend';
 export { isOpenAccount } from './accounts';
-export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export { invalidSanField, MAX_SAN_NUMBERS, roundOf, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';

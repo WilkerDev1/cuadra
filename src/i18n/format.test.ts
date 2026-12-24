@@ -3,6 +3,8 @@ import { Money } from '../core';
 import { t } from './index';
 import {
   amountExample,
+  formatCount,
+  shortMonth,
   formatDate,
   formatDayHeader,
   formatDayTitle,
@@ -60,6 +62,15 @@ describe('formatMoney', () => {
 describe('fechas', () => {
   it('formatDate', () => {
     expect(formatDate('2026-11-26')).toBe('26 nov 2026');
+  });
+  it('el mes corto, el mismo en toda la app', () => {
+    expect(['2026-09', '2026-12-24'].map((key) => shortMonth(key))).toEqual(['sept', 'dic']);
+    expect(shortMonth('2026-01', true)).toBe('ene 26');
+  });
+  it('los contadores de Buscar, con separador de miles', () => {
+    expect(t('common.search.all.m', { n: 3844, name: 'Movimientos' })).toBe('Ver los 3,844 en Movimientos');
+    expect(t('common.search.these.f', { n: 1200 })).toBe('Ver las 1,200');
+    expect(formatCount(3874)).toBe('3,874');
   });
   it('formatShortDate calla el año mientras no haga falta', () => {
     expect(formatShortDate('2026-01-05', '2026-12-23')).toBe('5 ene');

@@ -1141,8 +1141,9 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
   const { driver, clock } = deps;
 
   /** El reloj con el que se mira un periodo: el del espacio si el periodo depende de cuándo empieza el mes o la semana. */
-  const clockFor = async (workspaceId: Id, period: TxFilter['period']): Promise<Clock> =>
-    isRuled(period) ? spaceClock(driver, clock, workspaceId) : clock;
+  // Lo escrito también cuenta meses y semanas («este mes»): con texto, las reglas del espacio.
+  const clockFor = async (workspaceId: Id, { period, text }: Pick<TxFilter, 'period' | 'text'>): Promise<Clock> =>
+    isRuled(period) || text !== undefined ? spaceClock(driver, clock, workspaceId) : clock;
 
   // Totales del filtro completo para listTransactions. La primera página siempre los calcula; las siguientes
   // (con cursor: scroll infinito, exportar «Todo» en páginas de 500) reutilizan los de la primera si el filtro
@@ -1202,7 +1203,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     const order = orderFor({ by: 'date', dir: 'desc' }, single !== null);
     const sig = `day:${single !== null ? 1 : 0}`;
     const after = decodeCursor(input.cursor, sig, order.columns.length);
-    const own = await clockFor(workspaceId, filter.period);
+    const own = await clockFor(workspaceId, filter);
     const compiled = compileFilter(filter, { workspaceId, clock: own });
     const rows = await selectRows(driver, { ...compiled, order, after, limit: limit + 1, runningAccountId: single });
     const items = rows.slice(0, limit);
@@ -1262,7 +1263,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     const shape = checkFilter({ period: input.period, ...(input.accountIds ? { accountIds: input.accountIds } : {}) });
     if (input.unit !== 'day' && input.unit !== 'month') throw new DomainError('invalid_recipe', { path: 'unit' });
     const byMonth = input.unit === 'month';
-    const own = byMonth ? await spaceClock(driver, clock, workspaceId) : await clockFor(workspaceId, shape.period);
+    const own = byMonth ? await spaceClock(driver, clock, workspaceId) : await clockFor(workspaceId, shape);
     const range = resolvePeriod(shape.period, own);
     const params: Record<string, SqlValue> = { ws: workspaceId };
     const conds = ["t.workspace_id = :ws", "t.status = 'active'"];
@@ -1679,7 +1680,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     listByDay,
     totals: async (workspaceId, filter, opts = {}) => {
       const checked = checkFilter(filter);
-      const own = await clockFor(workspaceId, checked.period);
+      const own = await clockFor(workspaceId, checked);
       return queryTotals(driver, workspaceId, opts.untilToday === true ? untilToday(checked, own) : checked, own);
     },
     balances,

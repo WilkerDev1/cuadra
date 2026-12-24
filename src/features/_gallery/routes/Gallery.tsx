@@ -9,10 +9,10 @@ import {
   Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker,
-  PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand,
-  SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
-  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker, PersonMark, Piece,
+  Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand, SumBands, Switch, Table,
+  Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Trend, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart,
+  type TableColumn, type TableSort, LinkTile, LinkTiles, Slider, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -999,6 +999,12 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
       </Card>
       <Card>
         <Line currency={DOP} title="Saldo por mes" points={LINE} step />
+      </Card>
+      <Card style={{ display: 'grid', blockSize: '14rem' }}>
+        <MonthBars glance currency={DOP} title="Luz, las últimas veces" months={LINE.map((p) => ({ id: p.label, label: p.label, tick: p.label, minor: p.minor }))} tone="out" />
+      </Card>
+      <Card style={{ display: 'grid', blockSize: '14rem' }}>
+        <Trend currency={DOP} title="Lo que falta por pagar" points={LINE.map((p, i) => ({ label: p.label, minor: p.minor, at: i / LINE.length }))} step start={LINE[0]!.label} end="hoy" />
       </Card>
       <Card>
         <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={LOWEST} floorMinor={300_000} />

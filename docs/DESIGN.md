@@ -35,7 +35,7 @@ Cada fondo tiene su color de texto: `--c-X` lleva `--c-on-X`, y `--c-X-container
 | Aviso / error | `--c-warn-container`, `--c-error-container` | su `on-` |
 
 - `--c-in`, `--c-out`, `--c-transfer` y `--c-warn` son para texto, iconos y gráficas sobre página o tarjeta.
-- `--c-highlight` es **solo relleno**: nunca texto, nunca borde, nunca gráfica.
+- `--c-highlight` es **solo relleno**: nunca texto, nunca borde, nunca gráfica. En Buscar es el trazo bajo lo que coincide (`<mark>`), y ahí no hay otro lima.
 - Bordes: `--c-outline` en campos; `--c-outline-variant` en separadores dentro de una tabla. Nada más lleva borde.
 - `--tint-1…8` (y `-container`) distinguen espacios y opciones de lista. No significan nada más.
 - El tema sale de `light-dark()`: no escribas reglas para el oscuro.
@@ -157,6 +157,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
+| Un dibujo de un vistazo, dentro de una ficha | `MonthBars` con `glance`, `Trend` | Sin ejes ni tabla: llenan el alto que les den. Una columna en color, las demás apagadas; señalar una dice su monto |
 | Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
 | Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y sus números los da la pantalla como tabla (`?vista=tabla`) |
 
@@ -220,7 +221,19 @@ Los nombres de las pestañas tienen todo el ancho: un botón al lado las tapa en
 
 Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
 
-**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Un monto o una fecha escritos al buscar salen cada uno en su ficha, que se quita sola; una fecha de fuera del periodo lo pone en «Todo», a la vista, y al quitarla vuelve. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+
+**Buscar.** Llega a cualquier cosa del libro, y lo que sale se reconoce sin leerlo: cada resultado se pinta con las piezas de su pantalla.
+
+- **Nace de su botón**, con la lupa en el mismo punto. Hasta que llega lo nuevo se queda lo anterior.
+- **Mide lo que lleva:** crece en cuanto hace falta y encoge una vez, al parar de escribir. Ni en cada letra ni al ir de una fila a otra.
+- **Sin escribir:** «Lo último» y «Lo que más mueves». Libro nuevo: las maneras de anotar. Sin espacio abierto: los espacios.
+- **Al escribir:** primero lo que se llama justo así, luego tres de cada clase y «Ver los 352». Los espacios van en su grupo. «En la app», detrás de todo, es solo para pantallas y ajustes, con icono sin tinta; lo que coincide solo por otra palabra dice por cuál.
+- **Desde 1024**, al lado de la lista va la ficha de lo marcado: qué es, cuánto, qué se hace y, al pie, **sus datos dibujados**. Uno por clase: las últimas veces de un movimiento o de un fijo, los meses de una categoría, el saldo de una cuenta, de una deuda o de una persona, cuánto va de un apartado o de un san. Sin título ni leyenda; señalar una parte dice su monto. Las columnas son `MonthBars` con `glance`; las de una persona van con su color (`personTint`), como su cara y su año en Personas. Llega el último, en un sitio que ya tenía. Sin nada que dibujar, la ficha es más baja, no más vacía. Más estrecho, esa pieza la lleva solo lo que se llama justo así, y con dibujo cuando no hay nada más debajo. El saldo de una cuenta que cambió más de 40 veces se dibuja por semanas, con hoy al final. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
+- **Lo que se hace** con cada cosa: cada botón se llama como en su ficha y solo sale si allí saldría (ni «Editar» en un saldo inicial o en un periodo cerrado). La primera es la que más se usa: en una tarjeta, «Pagar»; en una persona sin nada pendiente con la que casi todo es al contado, «Anotar» con ella puesta. A un proveedor (lo es por su ficha, o sin ella porque casi todo es compra) no se le fía: se le queda debiendo. «Pagado», «Llegó» o «Hecho» en un fijo sale solo si toca una sola fecha, de este mes y de monto sabido; si no, «Abrir». Dos toques son uno.
+- **Lo marcado** (donde está Enter) lleva un tono neutro, no el verde de lo elegido. Solo hay algo marcado si hay teclado.
+- **En el teléfono** ocupa la pantalla y las fichas para quedarse con una clase van al pie, junto al pulgar. Salen solo si algo se queda sin enseñar; la elegida se queda a la vista aunque no tenga nada, con «Buscar en todo». Atrás cierra.
+- **Nada encontrado** no es un callejón: lo mismo sin el trozo que sobra, anotarlo, y lo que más se mueve.
 
 **El pulso.** `RhythmBars` es la cabecera de Movimientos: por cada día, lo que entró hacia arriba y lo que salió hacia abajo. Tocar un día o estirar un tramo filtra la lista; el tramo no cambia el periodo, y con ‹ › se corrige sin arrastrar. La altura va por raíz cuadrada para que un gasto pequeño se vea al lado de un sueldo: enseña el ritmo, no mide, y por eso la cifra va siempre escrita. Pasado mes y medio, cada barra es una semana; después, un mes o un año (`cuadra.rhythm`). Tocar «Entró» o «Salió» deja ese lado y apaga el otro, sin ponerlo a cero.
 
@@ -369,7 +382,7 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 - Desde 600: riel con icono y nombre, Ajustes al pie. Desde 1024 se abre y se cierra, y se recuerda.
 - **Insignia:** un número sobre el destino cuando algo espera ahí hoy (un fijo sin registrar, una cuenta en negativo). Lo que puede esperar sale en Inicio, sin número: uno que nunca baja a cero se deja de mirar. «Más» suma los suyos.
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
-- Buscar (`Ctrl K`, `/` o la lupa) llega a todo.
+- Buscar (`Ctrl K`, `/` o su botón) llega a todo. En el riel va bajo «Anotar», con forma de campo; en el teléfono es la lupa de arriba.
 
 **Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente.
 

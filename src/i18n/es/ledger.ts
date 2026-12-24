@@ -75,7 +75,7 @@ export default {
   'ledger.totals.count': '{n, plural, one {# movimiento} other {# movimientos}}',
   'ledger.totals.voided': '{n, plural, one {# anulado} other {# anulados}}',
 
-  'ledger.search.label': 'Buscar en concepto y notas',
+  'ledger.search.label': 'Buscar movimientos',
   'ledger.search.placeholder': 'Buscar',
   'ledger.filter.title': 'Filtros',
   'ledger.filter.button': 'Filtros',

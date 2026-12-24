@@ -92,8 +92,8 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
 test('buscar lleva a cualquier pantalla y cambiar de espacio conserva el marco', async ({ page, colmado, mobile }) => {
   if (mobile) await page.getByRole('button', { name: 'Buscar' }).click();
   else await page.keyboard.press('Control+k');
-  await page.getByRole('combobox', { name: /^Buscar una pantalla/ }).fill('histor');
-  await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'Buscar' }).fill('historial');
+  await page.getByRole('option', { name: /^Historial/ }).first().click();
   await expect(page).toHaveURL(/\/historial$/);
 
   if (mobile) await (await openDoor(page)).getByRole('link', { name: /^Mis finanzas/ }).click();
