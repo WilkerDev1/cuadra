@@ -1,8 +1,8 @@
 // Buscar: llegar a cualquier cosa del libro sin saber en qué pantalla está. Con teclado en el escritorio, con el pulgar en
 // el teléfono, y sin que cerrar cambie de sitio.
 import type { Page } from '@playwright/test';
-import { expect, go, minorOf, test } from './fixtures';
-import { keypad, sheet } from './helpers';
+import { allBooks, expect, go, loadDemo, minorOf, test } from './fixtures';
+import { concept, keypad, sheet } from './helpers';
 
 /** Los botones de la pieza de una cosa: la de lo que se llama justo así o, en ancho, la de lo marcado. */
 const actions = (page: Page, name: string) => page.getByRole('group', { name, exact: true }).getByRole('button');
@@ -184,10 +184,11 @@ test('lo que se hace con cada cosa: editar un movimiento, anotar con una persona
   await go(page, `/e/${colmado}`);
   await button(page).click();
   await box(page).fill('recogida de basura del local');
-  if (mobile) await expect(page.locator('.search__best .search__draw')).toBeVisible();
   const doing = page.getByRole('group', { name: 'Recogida de basura del local' }).getByRole('button');
   // Su monto cambia cada vez: no se da por hecho sin verlo, así que solo se abre.
   await expect(doing).toHaveText(['Abrir']);
+  // Empezó hace dos días y aún no ha registrado nada: la ficha queda sin dibujo, y sin hueco guardado.
+  if (mobile) await expect(page.locator('.search__best .search__draw')).toHaveCount(0);
   await doing.click();
   await expect(page).toHaveURL(/\/fijos\/[\w-]+$/);
   await expect(page.getByRole('button', { name: 'Pagado: Recogida de basura del local' })).toBeVisible();
@@ -302,7 +303,7 @@ test('cobrar una factura desde la ficha', async ({ page, colmado, mobile }) => {
   await task.getByRole('combobox', { name: 'Descripción' }).or(task.getByRole('textbox', { name: 'Descripción' })).first().fill('Encargo de prueba');
   await task.getByRole('textbox', { name: 'Precio' }).first().fill('1200');
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
+  await expect(page.locator('.ui-detail').getByText('Factura n.º 1', { exact: true }).first()).toBeVisible();
   const paper = page.url().split('#')[1]!;
 
   await go(page, `/e/${colmado}`);
@@ -315,8 +316,8 @@ test('cobrar una factura desde la ficha', async ({ page, colmado, mobile }) => {
   await put(page, mobile, form, '500', 'Cobrar');
   await expect(said(page, /^Cobraste RD\$500\.00/)).toBeVisible();
   await go(page, paper);
-  await expect(page.locator('.ppl-doc__sum')).toContainText('Cobrada en parte');
-  await expect(page.locator('.ppl-doc__sum')).toContainText('700.00');
+  await expect(page.locator('.ui-detail')).toContainText('Cobrada en parte');
+  await expect(page.locator('.ui-detail')).toContainText('700.00');
 });
 
 test('apartar desde la ficha', async ({ page, colmado: _ }) => {
@@ -339,18 +340,18 @@ test('apartar desde la ficha', async ({ page, colmado: _ }) => {
 test('editar desde Buscar con otra edición abierta enseña lo pedido, y pregunta si había algo escrito', async ({ page, colmado, mobile }) => {
   // En el teléfono la hoja tapa el botón de Buscar.
   test.skip(mobile);
-  const note = async (concept: string) => {
+  const note = async (text: string) => {
     await go(page, `/e/${colmado}/nuevo?tipo=salida`);
     const form = page.getByRole('region', { name: 'Nuevo movimiento' });
     await form.getByRole('textbox', { name: 'Monto' }).fill('120');
-    await form.getByRole('textbox', { name: 'Concepto' }).fill(concept);
-    await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await concept(form).fill(text);
+    await form.getByRole('button', { name: 'Anotar salida', exact: true }).click();
     await expect(form).toBeHidden();
   };
   await note('Escoba de prueba');
   await note('Cubeta de prueba');
   await go(page, `/e/${colmado}`);
-  const concept = page.getByRole('textbox', { name: 'Concepto' });
+  const written = concept(page.locator('body'));
   const edit = async (name: string) => {
     await button(page).click();
     await box(page).fill(name);
@@ -359,13 +360,13 @@ test('editar desde Buscar con otra edición abierta enseña lo pedido, y pregunt
   };
   for (const name of ['Escoba de prueba', 'Cubeta de prueba', 'Escoba de prueba']) {
     await edit(name);
-    await expect(concept).toHaveValue(name);
+    await expect(written).toHaveValue(name);
   }
-  await concept.fill('Sin guardar');
+  await written.fill('Sin guardar');
   await edit('Cubeta de prueba');
   const ask = page.getByRole('dialog', { name: '¿Descartar los cambios?' });
   await ask.getByRole('button', { name: 'Descartar' }).click();
-  await expect(concept).toHaveValue('Cubeta de prueba');
+  await expect(written).toHaveValue('Cubeta de prueba');
 });
 
 test('lo que no es de nadie no se toca: un saldo inicial no se edita ni se duplica', async ({ page, colmado: _, mobile }) => {
@@ -414,12 +415,9 @@ test('en ancho: el puntero que cruza filas no cambia lo marcado, las clases cabe
 
 test('en ancho: lo relacionado ocupa el ancho de la ficha', async ({ page, mobile }) => {
   test.skip(mobile);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Ver un ejemplo' }).click();
-  await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 90_000 });
-  // Con el inicio ya pintado: antes, el ejemplo aún podía llevar la página de vuelta.
-  await expect(page.getByRole('heading', { level: 1, name: /^Inicio de/ })).toBeAttached();
-  await go(page, '/');
+  await loadDemo(page);
+  // El despacho llega detrás del colmado: hasta que esté, su fila no se abre.
+  await allBooks(page);
   await page.getByRole('main').getByText('Estudio Creativo Brisa').first().click();
   await page.waitForURL(/#\/e\/[^/]+$/);
   await button(page).click();
@@ -439,11 +437,11 @@ test('con una hoja ya abierta, «Anotar» y «Transferir» desde Buscar hacen lo
     await box(page).fill(text);
   };
   await go(page, `/e/${colmado}/nuevo`);
-  const concept = page.getByRole('textbox', { name: 'Concepto' });
-  await expect(concept).toHaveValue('');
+  const written = concept(page.locator('body'));
+  await expect(written).toHaveValue('');
   await open('420 de funda');
   await option(page, 'Anotar «420 de funda»').click();
-  await expect(concept).toHaveValue(/funda/i);
+  await expect(written).toHaveValue(/funda/i);
   await expect(page.getByRole('textbox', { name: 'Monto' })).toHaveValue('420');
 
   await go(page, `/e/${colmado}`);
@@ -452,5 +450,5 @@ test('con una hoja ya abierta, «Anotar» y «Transferir» desde Buscar hacen lo
   await open('tarjeta de crédito');
   await page.getByRole('group', { name: 'Tarjeta de crédito', exact: true }).getByRole('button', { name: 'Pagar' }).click();
   await expect(page).toHaveURL(/\/transferencia\?hacia=/);
-  await expect(page.getByRole('region', { name: /[Tt]ransfer/ })).toContainText('Tarjeta de crédito');
+  await expect(page.getByRole('region', { name: /[Tt]ransfer/ }).getByRole('combobox', { name: 'Hacia' })).toHaveValue('Tarjeta de crédito');
 });
