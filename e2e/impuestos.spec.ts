@@ -47,7 +47,9 @@ async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entra
 /** Abre «Por arreglar» de este mes y pasa hasta ese paso de ese papel. */
 async function fixStep(page: Page, ws: string, title: string | RegExp, what: string): Promise<void> {
   await go(page, `/e/${ws}/impuestos/arreglar?${monthBack(0).query}`);
-  const heading = page.locator('.tx-fix h3');
+  // Por su papel y no solo por la clase: mientras la hoja entra, el título está pintado pero aún no se puede preguntar
+  // por él, y se pasaba de largo el paso que se buscaba.
+  const heading = sheet(page).locator('.tx-fix').getByRole('heading', { level: 3 });
   const wanted = sheet(page).getByRole('heading', { name: title, exact: true });
   const paper = sheet(page).locator('.tx-fix').getByText(what).first();
   for (let i = 0; i < 20; i += 1) {
@@ -384,6 +386,8 @@ test('pago al exterior: se pregunta el concepto, y el documento que había vuelv
   // Primero el tipo de gasto del 606, con el propuesto; detrás salen los datos de fuera.
   await fixStep(page, ws, /^¿Qué tipo de gasto/, 'Anuncios en internet');
   await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  // Con lo anterior ya guardado: si no, se vuelve a ver el paso viejo.
+  await expect(page.getByText(/ya tiene su tipo/)).toBeVisible();
   await fixStep(page, ws, 'Faltan los datos del pago al exterior', 'Anuncios en internet');
   const concept = sheet(page).getByRole('combobox', { name: 'Para el IR-17, fue' });
   await expect(concept).toBeVisible();
@@ -395,6 +399,7 @@ test('pago al exterior: se pregunta el concepto, y el documento que había vuelv
   await expect(sheet(page).getByText('Elige a qué corresponde lo retenido.')).toBeVisible();
   await choose(concept, 'Programas, publicidad');
   await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(page.getByText('Datos del pago al exterior guardados')).toBeVisible();
   await go(page, `/e/${ws}/impuestos/ir17?${monthBack(0).query}`);
   await expect(box(page, '23').locator('.ui-amount')).toContainText('11,764.70');
 
