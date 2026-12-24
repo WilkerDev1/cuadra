@@ -10,8 +10,8 @@ import {
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
-  PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
+  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  StartLead, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -173,10 +173,6 @@ function Choices() {
         Respuestas a pantalla completa
       </h3>
       <ChoiceTiles multiple labelledBy={`${name}-tiles`} columns={3} value={tiles} onChange={setTiles} options={[{ value: 'casa', label: 'Alquiler', icon: House }, { value: 'agua', label: 'Agua', icon: Droplets }, { value: 'tel', label: 'Teléfono', icon: Smartphone }]} />
-      <h3 id={`${name}-starts`} className="t-title-sm">
-        Por dónde empezar
-      </h3>
-      <StartTiles labelledBy={`${name}-starts`} items={[{ id: 'casa', label: 'Alquiler', icon: House, tint: 7, href: '#/galeria', onOpen: noop }, { id: 'agua', label: 'Agua', icon: Droplets, tint: 3, href: '#/galeria', onOpen: noop }, { id: 'tel', label: 'Teléfono', icon: Smartphone, tint: 2, href: '#/galeria', onOpen: noop }, { id: 'letra', label: 'Con una letra', children: 'C', tint: 5, href: '#/galeria', onOpen: noop }]} />
       <Row label="Grupo conectado: una entre pocas">
         <ButtonGroup label="Periodo" value={period} onChange={setPeriod} options={[{ value: 'mes', label: 'Mes' }, { value: 'tri', label: 'Trimestre' }, { value: 'ano', label: 'Año' }]} />
       </Row>
@@ -662,6 +658,13 @@ function Overlays() {
   );
 }
 
+const STARTS: StartTile[] = [
+  { id: 'casa', label: 'Alquiler', icon: House, tint: 7, href: '#/galeria', onOpen: noop },
+  { id: 'agua', label: 'Agua', icon: Droplets, tint: 3, href: '#/galeria', onOpen: noop },
+  { id: 'tel', label: 'Teléfono', icon: Smartphone, tint: 2, href: '#/galeria', onOpen: noop },
+  { id: 'letra', label: 'Con una letra', children: 'C', tint: 5, href: '#/galeria', onOpen: noop },
+];
+
 function States() {
   return (
     <>
@@ -670,8 +673,14 @@ function States() {
       <Banner tone="error" title="No se pudo leer el archivo">
         La hoja «Ventas» no tiene fecha.
       </Banner>
-      <EmptyState message="Anota tu primer movimiento." action={<Button variant="primary">Anotar</Button>} />
-      <EmptyState variant="no-results" message="Nada coincide con estos filtros." action={<Button variant="ghost">Quitar filtros</Button>} rows={2} />
+      <EmptyState kind="start" ask="¿Qué pagas todos los meses?" items={STARTS} lead={<StartLead label="Alquiler" icon={House} tint={7} href="#/galeria" onOpen={noop}><Skeleton delay={0} rows={2} /></StartLead>} />
+      <EmptyState kind="start" more ask="¿Qué más pagas?" items={STARTS} />
+      <EmptyState message="Nada coincide con estos filtros." action={<Button variant="ghost">Quitar filtros</Button>} />
+      <EmptyState kind="clear" message="Todo al día" />
+      <Pieces label="Lo poco que hay">
+        <Piece tint={7} mark={<TintMark tint={7} icon={House} />} name="Alquiler" href="#/galeria" onOpen={noop} amount={<AmountText minor={1850000} currency={DEFAULT_CURRENCY} size="m" neutral />} of="Cada día 5" facts={[{ id: 'from', label: 'Sale de', value: 'Efectivo' }]} actions={<Button size="sm" variant="secondary">Pagar</Button>} />
+        <Piece tint={1} mark={<TintMark tint={1} icon={House} />} name="Efectivo" href="#/galeria" onOpen={noop} amount={<Hole symbol="RD$" label="Poner cuánto hay en Efectivo" onOpen={noop} />} />
+      </Pieces>
       <Skeleton delay={0} />
       <Row>
         <LoadingIndicator label="Cargando" />

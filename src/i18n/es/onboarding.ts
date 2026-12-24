@@ -92,6 +92,10 @@ export default {
 
   // Lo que queda por poner
   'onboarding.setup.title': 'Para empezar',
+  'onboarding.setup.more': '¿Qué más?',
+  'onboarding.setup.owed': 'Quién te debe',
+  'onboarding.setup.bring': 'Traer un archivo',
+  'onboarding.setup.demo': 'Ver un ejemplo',
   'onboarding.setup.have': '¿Cuánto hay?',
   'onboarding.setup.owe': '¿Cuánto debes?',
   'onboarding.setup.howMuch': '¿Cuánto es?',

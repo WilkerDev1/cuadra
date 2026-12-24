@@ -7,11 +7,12 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, HeroAmount, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { Start } from '../../../app/registry/start';
+import { AmountText, Banner, Button, FEW, HeroAmount, List, ListItem, PageHeader, Pieces, Skeleton } from '../../../ui';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { GoalCard } from '../components/goals';
 import { GoalMark, goalIcon } from '../components/looks';
-import { FEW, MORE, Starts } from '../components/Starts';
+import { MORE } from '../components/Ideas';
 import { useWords } from '../components/words';
 import { GOAL_STARTS, goalTint, startsLeft, type GoalKind } from '../logic/goalLook';
 import '../upcoming.css';
@@ -31,17 +32,19 @@ export function Component() {
     />
   );
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
-  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
+  if (q.data === undefined) return <div className="up"><PageHeader title={t('upcoming.goals')} /><Skeleton rows={6} /></div>;
   const { savedMinor, availableMinor, open, closed } = q.data;
   const start = (kind: GoalKind) => {
     const name = t(`upcoming.goal.common.${kind}`);
     return { id: kind, label: name, icon: goalIcon(name), tint: goalTint({ name, color: null }), to: `${fresh}?cual=${encodeURIComponent(name)}` };
   };
+  const alone = open.length === 1;
   return (
     <div className="up">
       {/* Sin ninguno, se crea desde las sugerencias. */}
       {open.length === 0 ? <PageHeader title={t('upcoming.goals')} /> : header}
-      {open.length === 0 ? null : (
+      {/* Con uno solo, lo apartado es él: va en su pieza, con lo que queda disponible. */}
+      {open.length === 0 || alone ? null : (
         <HeroAmount
           label={t('upcoming.goal.saved')}
           minor={savedMinor}
@@ -56,11 +59,11 @@ export function Component() {
       )}
       <ArrivalLine />
       {open.length === 0 ? (
-        <Starts ask={t('upcoming.goal.empty')} items={[...GOAL_STARTS.map(start), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: fresh }]} />
+        <Start ask={t('upcoming.goal.empty')} said={t('upcoming.goal.none')} items={[...GOAL_STARTS.map(start), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: fresh }]} />
       ) : (
-        <ul className="up-goals" aria-label={t('upcoming.goals')}>{open.map((g) => <GoalCard key={g.id} g={g} />)}</ul>
+        <Pieces label={t('upcoming.goals')}>{open.map((g) => <GoalCard key={g.id} g={g} {...(alone ? { availableMinor } : {})} />)}</Pieces>
       )}
-      {open.length === 0 || open.length > FEW ? null : <Starts more ask={t('upcoming.goal.more')} items={startsLeft(open.map((g) => g.name), MORE).map(start)} />}
+      {open.length === 0 || open.length > FEW ? null : <Start more ask={t('upcoming.goal.more')} items={startsLeft(open.map((g) => g.name), MORE).map(start)} />}
       {closed.length === 0 ? null : (
         <section className="up-part" aria-labelledby="up-closed">
           <h2 id="up-closed" className="t-title-lg">{t('upcoming.goal.closedOnes')}</h2>

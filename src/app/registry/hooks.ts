@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { Cuadra, Mutation, Profile, ProfileChange, SpacePlan } from '../../core';
 import { t } from '../../i18n';
 import { useCuadra } from '../data/CuadraProvider';
-import { useOptionalWorkspaceId, useSpaceProfile, useWorkspaceId } from '../data/hooks';
+import { useOptionalWorkspaceId, useSpaceProfile, useWorkspace, useWorkspaceId } from '../data/hooks';
 import type { SpaceChoices } from '../data/spaceProfile';
 import { useReversible, type Undo } from '../data/useReversible';
 import { features } from './collect';
@@ -55,8 +55,12 @@ export function useNav(wsId?: string): NavEntry[] {
   return useRegistry('nav', selectNav, wsId);
 }
 
+const NO_ACTIONS: QuickAction[] = [];
+
+/** Las formas de anotar de este espacio. En uno archivado no hay ninguna: allí no se puede escribir. */
 export function useQuickActions(wsId?: string): QuickAction[] {
-  return useRegistry('quick', selectQuickActions, wsId);
+  const actions = useRegistry('quick', selectQuickActions, wsId);
+  return useWorkspace(wsId).data?.archivedAt != null ? NO_ACTIONS : actions;
 }
 
 /** Todas las tarjetas que este espacio puede llevar, puestas o no. */

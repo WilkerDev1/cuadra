@@ -250,4 +250,5 @@ a.wsp-lomo:active {
 .wsp-clients__table tbody tr:has(.wsp-client:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: -3px; }
 .wsp-clients__table .wsp-client:focus-visible { outline: none; }
 .wsp-client__menu { position: relative; z-index: 1; }
-.wsp-first { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
+.wsp-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s-3); }
+.wsp-next a { color: inherit; font: var(--type-title-md); }

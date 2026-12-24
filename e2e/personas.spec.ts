@@ -85,7 +85,7 @@ test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla co
   await page.getByRole('switch', { name: /^Facturas/ }).check();
 
   await go(page, `/e/${colmado}/facturas`);
-  await page.getByRole('button', { name: 'Hacer la primera factura' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Una factura' }).click();
   const task = page.getByRole('dialog');
   // Falta todo: lo dice en su sitio y lleva allí, sin perder nada.
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
@@ -140,6 +140,31 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await annul.getByRole('textbox', { name: 'Motivo' }).fill('Se arrepintió');
   await annul.getByRole('button', { name: 'Anular', exact: true }).click();
   await expect(money(page)).toContainText('Anulada');
+});
+
+test('con los montos escondidos, el papel que se ve en la pantalla tampoco los enseña', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/modulos`);
+  await page.getByRole('switch', { name: /^Facturas/ }).check();
+  await go(page, `/e/${colmado}/facturas/nueva?tipo=cotizacion`);
+  const task = page.getByRole('dialog');
+  await pick(task, 'Doña Carmen');
+  await describe(task).fill('Picadera para veinte');
+  await task.getByRole('textbox', { name: 'Precio' }).first().fill('4500');
+  await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cotización n.º 1' })).toBeVisible();
+  const at = page.url().split('#')[1]!;
+  const paper = page.locator('.paper');
+  await expect(paper).toContainText('4,500.00');
+
+  await go(page, '/seguridad');
+  await page.getByRole('switch', { name: 'Esconder los montos' }).click();
+  // La cotización, y la lista, que con una sola enseña su papel.
+  for (const path of [at, `/e/${colmado}/facturas`]) {
+    await go(page, path);
+    await expect(paper).toContainText('Picadera para veinte');
+    await expect(paper).toContainText('••••');
+    await expect(paper).not.toContainText('500.00');
+  }
 });
 
 test('en ancho, el concepto con impuesto va en un solo renglón', async ({ page, colmado: _, mobile }) => {

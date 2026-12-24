@@ -141,6 +141,9 @@
 
 /* ───────────────────────── Anotar ───────────────────────── */
 .anotar--float { position: fixed; z-index: var(--z-fab); inset: auto var(--gutter) calc(var(--nav-h) + var(--s-4) + env(safe-area-inset-bottom)) auto; view-transition-name: cuadra-fab; }
+/* Mientras la pantalla invita con piezas, «Anotar» se queda en su icono para no taparlas; el nombre sigue para el lector */
+.shell:has(.shell-main .ui-empty--start) .anotar--float .ui-fab--extended { padding-inline: var(--s-4); }
+.shell:has(.shell-main .ui-empty--start) .anotar--float .ui-fab--extended > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ───────────────────────── Encabezado móvil ───────────────────────── */
 .topbar {
@@ -161,6 +164,12 @@
 .topbar__actions:empty { display: none; }
 .topbar__actions .ui-btn:has(.ui-btn__icon) { inline-size: var(--touch); block-size: var(--touch); padding: 0; background: none; color: var(--c-on-surface); }
 .topbar__actions .ui-btn:has(.ui-btn__icon) .ui-btn__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* En el teléfono con la letra al doble no caben tres botones de ancho entero: se estrechan (siguen pasando de 48 px) */
+@container page (width < 13rem) {
+  .topbar { gap: 0; }
+  .topbar .ui-iconbtn, .topbar__actions .ui-btn:has(.ui-btn__icon) { inline-size: 2.25rem; }
+  .ws-trigger__caret { display: none; }
+}
 
 /* Disparador del cambio de espacio */
 .ws-trigger {

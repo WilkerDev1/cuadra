@@ -51,7 +51,7 @@ function Of() {
   useEffect(() => {
     if (when !== '') setTitle(t('taxes.file.title', { name: words.name({ key: obligation }), month: when }));
   }, [setTitle, t, words, obligation, when]);
-  if (!known) return <EmptyState variant="no-results" message={t('taxes.form.unknown')} />;
+  if (!known) return <EmptyState message={t('taxes.form.unknown')} />;
   if (q.isError || filings.isError) return <Failed retry={() => { void q.refetch(); void filings.refetch(); }} />;
   if (m === undefined || filed === undefined || period === undefined || of === undefined) return <Skeleton rows={3} />;
   const o = m.obligations.find((x) => x.key === obligation && x.period === period);
@@ -59,7 +59,7 @@ function Of() {
   if (filing !== undefined && !again) return <Done filing={filing} redo={() => setAgain(true)} />;
   // Sin datos fiscales no se sabe si toca: primero eso.
   if (m.profile === null) return <NoProfile month={of} />;
-  if (period > today.slice(0, period.length)) return <EmptyState variant="no-results" message={t('taxes.file.future')} />;
+  if (period > today.slice(0, period.length)) return <EmptyState message={t('taxes.file.future')} />;
   return <Mark obligation={obligation} period={period} {...(o === undefined ? {} : { o })} {...(filing === undefined ? {} : { filing })} m={m} />;
 }
 

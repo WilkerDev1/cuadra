@@ -1,14 +1,18 @@
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { BriefcaseBusiness, House, MapPin, NotebookPen } from 'lucide-react';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import type { SanView } from '../../../core';
+import { Start } from '../../../app/registry/start';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, EmptyState, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, FEW, List, ListItem, PageHeader, Pieces, Skeleton } from '../../../ui';
 import { NumberMark, useSanLine } from '../components/parts';
-import { roundOf } from '../logic';
+import { SanPiece } from '../components/SanPiece';
+import { PickNumber } from '../components/Ten';
+import { newSanPath, roundOf } from '../logic';
 import '../sans.css';
 
 /** Personas → Sanes: cada uno con su ronda y lo que me deben o debo. */
@@ -24,11 +28,11 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('sans.title')}
-      create={{ label: t('sans.add'), onSelect: () => go(`${base}/nuevo`) }}
+      create={{ label: t('sans.add'), onSelect: () => go(newSanPath(ws)) }}
     />
   );
   if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('sans.retry')}</Button>}>{t('sans.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={4} /></>;
+  if (q.data === undefined) return <><PageHeader title={t('sans.title')} /><Skeleton rows={4} /></>;
   const open = q.data.filter((s) => s.closedAt === null);
   const closed = q.data.filter((s) => s.closedAt !== null);
 
@@ -51,8 +55,25 @@ export function Component() {
 
   return (
     <div className="sans">
-      {header}
-      {open.length === 0 ? closed.length === 0 ? <EmptyState message={t('sans.empty')} /> : null : <List label={t('sans.title')}>{open.map(row)}</List>}
+      {/* Sin ninguno, se crea desde las piezas: la cabecera no lo repite. */}
+      {open.length === 0 ? <PageHeader title={t('sans.title')} /> : header}
+      {open.length === 0 ? (
+        <Start
+          ask={t('sans.start')}
+          said={t('sans.empty')}
+          lead={<PickNumber />}
+          items={[
+            { id: 'work', label: t('sans.start.work'), icon: BriefcaseBusiness, tint: 3, to: newSanPath(ws, { name: t('sans.start.name.work') }) },
+            { id: 'family', label: t('sans.start.family'), icon: House, tint: 1, to: newSanPath(ws, { name: t('sans.start.name.family') }) },
+            { id: 'street', label: t('sans.start.street'), icon: MapPin, tint: 7, to: newSanPath(ws, { name: t('sans.start.name.street') }) },
+            { id: 'mine', label: t('sans.start.mine'), icon: NotebookPen, tint: 4, to: newSanPath(ws, { organizer: true }) },
+          ]}
+        />
+      ) : open.length <= FEW ? (
+        <Pieces label={t('sans.title')}>{open.map((s) => <SanPiece key={s.id} san={s} />)}</Pieces>
+      ) : (
+        <List label={t('sans.title')}>{open.map(row)}</List>
+      )}
       {closed.length === 0 ? null : (
         <section className="sans-part" aria-labelledby="sans-closed">
           <h2 id="sans-closed" className="t-title-lg">

@@ -505,9 +505,6 @@ a.pend-first__text:hover .pend-first__title { text-decoration: underline; text-u
   .pend-first__text { grid-row: 2; grid-column: 1 / -1; }
 }
 
-.pend-alldone { display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-8) var(--s-4); border-radius: var(--shape-xl); background: var(--card); text-align: center; }
-.pend-alldone p { margin: 0; }
-
 /* Cuentas */
 .home-acc { display: grid; gap: var(--s-2); }
 .home-acc__list { display: grid; margin: 0; padding: 0; list-style: none; border-block-start: var(--bw) solid var(--rule-strong); }
@@ -597,6 +594,45 @@ a.pend-first__text:hover .pend-first__title { text-decoration: underline; text-u
   color: var(--on-forest);
 }
 .home-mslab[aria-busy='true'] { min-block-size: 9rem; }
+
+/* El libro empieza: la pizarra con un renglón por cuenta, escrito o con su hueco */
+.home-open { align-content: start; gap: var(--s-4) var(--s-10); }
+.home-open__main { container-type: inline-size; display: grid; align-content: start; gap: var(--s-2); min-inline-size: 0; }
+.home-open__main > .ui-amount { justify-self: start; align-items: flex-start; }
+/* La única cuenta escrita: toda su cifra la abre */
+.home-open__main:has(> .home-slab__label > a) { position: relative; border-radius: var(--shape-md); }
+.home-open__only { display: inline-flex; align-items: center; gap: var(--s-1); color: inherit; text-decoration: none; }
+.home-open__only::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; }
+.home-open__only svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.home-open__main:has(.home-open__only:hover) .home-open__only { text-decoration: underline; text-underline-offset: 0.2em; }
+.home-open__main:has(.home-open__only:focus-visible) { outline: 3px solid var(--c-on-forest); outline-offset: 4px; }
+.home-open__only:focus-visible { outline: none; }
+.home-open__ask { font: var(--type-display-sm-em); letter-spacing: var(--track-display); text-wrap: balance; }
+.home-open__rows { container: slots / inline-size; display: grid; align-content: start; margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
+.home-open__rows > li { border-block-start: 1px solid color-mix(in srgb, var(--c-on-forest) 22%, transparent); }
+.home-open__row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-3);
+  inline-size: 100%; min-block-size: 4rem; padding: var(--s-2) 0; border: 0; border-radius: var(--shape-xs); background-color: transparent;
+  color: var(--c-on-forest); font: var(--type-title-md); text-align: start; text-decoration: none; cursor: pointer;
+}
+.home-open__row > svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-forest-variant); }
+.home-open__row:focus-visible { outline-color: var(--c-on-forest); }
+.home-open__name { overflow-wrap: anywhere; }
+.home-open__rest { grid-template-columns: 1fr; color: var(--c-on-forest-variant); }
+.home-open { --hole-bg: var(--c-forest-high); --hole-ink: var(--c-on-forest-variant); }
+.home-open__row:active > .ui-hole { border-radius: var(--shape-xl); }
+@container home (width >= 56rem) { .home-open--blank { align-items: center; } .home-open__ask { font: var(--type-display-md-em); } }
+@container slots (width < 17rem) {
+  .home-open__row { grid-template-columns: auto minmax(0, 1fr); }
+  .home-open__row > :is(.ui-hole, .ui-amount) { grid-column: 2; }
+}
+/* Los pocos que hay, a la par; lo que falta por poner, a todo el ancho */
+.home-few { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-8); align-items: start; }
+@container home (width >= 60rem) {
+  .home-few { grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); }
+  .home-few > .ui-empty { grid-column: 1 / -1; }
+}
+.home-leaf { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); padding: var(--s-5) var(--s-4) var(--s-4); border-radius: var(--shape-xl); background: var(--card); }
 .home-mslab__spark { display: flex; inline-size: 100%; margin-block-start: var(--s-2); }
 .home-mslab__spark .ui-spark { overflow: visible; }
 .home-mslab__spark .ui-spark__path { stroke-width: 2; }

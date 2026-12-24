@@ -1,17 +1,21 @@
 // /e/:wsId/movimientos: todos los movimientos del espacio, con su total, sus filtros y sus vistas.
 import { useEffect, useRef, useState } from 'react';
 import { CheckCheck, Layers } from 'lucide-react';
-import type { DateRange } from '../../../core';
+import type { DateRange, TransactionRow, TxFilter } from '../../../core';
 import { ExportButton } from '../../../app/data/ExportButton';
-import { useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useInfiniteTransactions, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { normalizeFilter } from '../../../app/data/txFilterUrl';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
+import { useCanStart } from '../../../app/registry/start';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
-import { Banner, Menu } from '../../../ui';
+import { Banner, FEW, Menu, PageHeader } from '../../../ui';
 import { FilterBar } from '../components/FilterBar';
 import type { FilterSection } from '../components/FilterSheet';
-import { LedgerView } from '../components/LedgerView';
+import { StartLedger } from '../components/Leaf';
+import { LedgerView, PAGE } from '../components/LedgerView';
 import { useExportSource, useUrlFilter } from '../data';
 import { filterChips } from '../logic/filterChips';
 import '../ledger.css';
@@ -41,10 +45,20 @@ export function Component() {
   const filtered =
     filterChips(filter, { accounts: [], fields: [], money: String, date: String, t }).length > 0 ||
     JSON.stringify(filter.period) !== JSON.stringify(DEFAULT_PERIOD);
+  const leaf = useLeaf(filter, filtered);
+  const batches = { id: 'batches', label: t('ledger.batches.title'), icon: Layers, onSelect: () => go(`/e/${ws}/lotes`) };
+  if (leaf != null)
+    return (
+      <div className="lg">
+        <PageHeader title={t('ledger.title')} {...(leaf.length === 0 ? {} : { actions: <Menu label={t('ledger.more')} items={[batches]} /> })} />
+        <StartLedger written={leaf} />
+      </div>
+    );
 
   return (
     <div className="lg">
-      <FilterBar
+      {/* Hasta saber si hay algo, sin filtros: aparecían y se iban al abrir un libro sin estrenar. */}
+      {leaf === undefined ? <PageHeader title={t('ledger.title')} /> : <FilterBar
         title={t('ledger.title')}
         filter={filter}
         setFilter={setFilter}
@@ -57,12 +71,12 @@ export function Component() {
               label={t('ledger.more')}
               items={[
                 ...(compact ? [{ id: 'pick', label: t('ledger.pickMany'), icon: CheckCheck, onSelect: () => pick.current() }] : []),
-                { id: 'batches', label: t('ledger.batches.title'), icon: Layers, onSelect: () => go(`/e/${ws}/lotes`) },
+                batches,
               ]}
             />
           </>
         }
-      />
+      />}
       {invalid ? <Banner tone="info">{t('ledger.filter.invalidLink')}</Banner> : null}
       <LedgerView
         filter={filter}
@@ -75,4 +89,19 @@ export function Component() {
       />
     </div>
   );
+}
+
+const EVERYTHING: TxFilter = { period: { preset: 'all' }, status: 'all' };
+
+/** Los del libro entero cuando caben en una hoja, ninguno incluido. `null` si son más; `undefined` mientras no se sabe. */
+function useLeaf(filter: TxFilter, filtered: boolean): readonly TransactionRow[] | null | undefined {
+  // La misma consulta que la lista: si ya trae de sobra, no hay que esperar a la otra.
+  const here = useInfiniteTransactions(filter, { limit: PAGE }).data?.pages[0]?.items.length ?? 0;
+  const all = useCuadraQuery(queryDefs.transactions(useWorkspaceId(), EVERYTHING, { limit: FEW + 1 })).data;
+  // A quien no se le invita a anotar, la lista de siempre.
+  const can = useCanStart();
+  if (filtered || here > FEW) return null;
+  if (all === undefined || can === null) return undefined;
+  if (all.items.length === 0) return [];
+  return !can || all.items.length > FEW || all.totals.voidedCount > 0 ? null : all.items;
 }

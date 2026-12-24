@@ -18,7 +18,7 @@ import { PaperActions } from '../components/PaperActions';
 import { StateWord } from '../components/StateWord';
 import { dueText } from '../logic/people';
 import { invoicePaper, invoiceTitle } from '../paper/invoicePaper';
-import { usePaperWords, usePlace } from '../use';
+import { usePaperWords, usePlace, useScreenPaperWords } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -40,6 +40,8 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
   const currency = useCurrency();
   const words = usePaperWords();
   const paper = useMemo(() => invoicePaper(doc, words), [doc, words]);
+  const seen = useScreenPaperWords();
+  const onScreen = useMemo(() => invoicePaper(doc, seen), [doc, seen]);
   const title = invoiceTitle(i, t);
   const live = i.status === 'issued';
   const owed = i.kind === 'invoice' && live && i.pendingMinor > 0;
@@ -108,7 +110,7 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
           <EntityHistory entityType="invoice" id={i.id} />
         </section>
         <div className="ppl-doc__paper">
-          <PaperView paper={paper} label={t('invoices.paper.says', { title, name: i.contact?.name ?? t('invoices.noCustomer'), amount: money(i.totalMinor) })} />
+          <PaperView paper={onScreen} label={t('invoices.paper.says', { title, name: i.contact?.name ?? t('invoices.noCustomer'), amount: money(i.totalMinor) })} />
         </div>
       </div>
     </div>

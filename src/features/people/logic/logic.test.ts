@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { afterCharge, type ContactSummary, type DebtStatus, type InvoiceDetail, type Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { afterText, balanceAfter, creditTexts, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { afterText, balanceAfter, creditTexts, crowdOf, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -189,5 +189,27 @@ describe('la última vez', () => {
     expect(lastText('2026-12-20', '2026-12-23')).toBe('Hace 3 días');
     expect(lastText('2026-10-12', '2026-12-23')).toBe('12 oct');
     expect(lastText(null, '2026-12-23')).toBeNull();
+  });
+});
+
+describe('Cuánto hay en Personas', () => {
+  const none = person('', {});
+  const used = (name: string, b: Partial<ContactSummary> = {}) => person(name, { movementCount: 1, ...b });
+  const fresh = person('Cliente al contado', { movementCount: 0 });
+
+  it('las fichas que trae la plantilla no son nadie todavía', () => {
+    expect(crowdOf([], none, 3)).toBe('blank');
+    expect(crowdOf([fresh], none, 3)).toBe('blank');
+  });
+  it('quien ya pagó, pagó de más o tiene una deuda sin nombre cuenta', () => {
+    expect(crowdOf([used('Ana')], none, 3)).toBe('many');
+    expect(crowdOf([person('Ana', { movementCount: 0, owedCreditMinor: 100 })], none, 3)).toBe('many');
+    expect(crowdOf([fresh], person('', { oweMinor: 100 }), 3)).toBe('many');
+  });
+  it('hasta tres con algo pendiente, cada uno en su pieza; con cuatro, lista', () => {
+    const owing = ['Ana', 'Beto', 'Caro', 'Dany'].map((n) => used(n, { owedMinor: 100 }));
+    expect(crowdOf([...owing.slice(0, 3), used('Eva'), fresh], none, 3)).toBe('few');
+    expect(crowdOf(owing, none, 3)).toBe('many');
+    expect(crowdOf(owing.slice(0, 1), person('', { owedMinor: 100 }), 3)).toBe('many');
   });
 });

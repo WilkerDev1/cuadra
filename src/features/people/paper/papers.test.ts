@@ -3,8 +3,9 @@ import { textWidth } from '../../../app/paper/metrics';
 import { PAGE, type Mark, type Paper } from '../../../app/paper/paper';
 import { computeLine, paperOf, type Contact, type ContactStatement, type Currency, type InvoiceDocument, type Issuer, type PaperInput } from '../../../core';
 import { t } from '../../../i18n';
+import { setAmountsHidden } from '../../../ui/domain/hidden';
 import { invoicePaper } from './invoicePaper';
-import { BOTTOM, MARGIN, type PaperWords } from './sheet';
+import { BOTTOM, MARGIN, paperWords, type PaperWords } from './sheet';
 import { statementPaper } from './statementPaper';
 
 const dop: Currency = { code: 'DOP', symbol: 'RD$', minorDigits: 2 } as Currency;
@@ -44,6 +45,20 @@ describe('el papel de una factura', () => {
     expect(texts(p).join(' ')).not.toMatch(/NCF|comprobante|fiscal/i);
     expect(p.title).toBe('Factura n.º 43');
     fits(p);
+  });
+
+  it('escondidos, los montos se tapan en el papel de la pantalla y no en el que se entrega', () => {
+    const figure = /\d[.,]\d{2}$/;
+    const seen = invoicePaper(doc({}), paperWords(t, dop, true));
+    expect(texts(seen).filter((x) => figure.test(x))).toEqual([]);
+    expect(texts(seen)).toContain('RD$••••');
+    fits(seen);
+    setAmountsHidden(true);
+    try {
+      expect(texts(invoicePaper(doc({}), paperWords(t, dop)))).toContain('RD$590,000.00');
+    } finally {
+      setAmountsHidden(false);
+    }
   });
 
   it('con comprobante lleva su número', () => {
