@@ -23,7 +23,7 @@ const { icon, tint } = thingMark('invoice');
 
 /** La parte de arriba de la hoja: quién, a quién y cuánto. El resto sigue por debajo. Mientras llega, la hoja en blanco. */
 export const PaperSheet = ({ paper, label }: { paper: Paper | null; label: string }) => (
-  <div className="ppl-sheet">
+  <div className="ppl-mini">
     {paper === null ? <div className="paper__page" /> : <PaperView paper={{ ...paper, pages: paper.pages.slice(0, 1) }} label={label} />}
   </div>
 );

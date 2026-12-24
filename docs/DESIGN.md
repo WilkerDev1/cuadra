@@ -98,6 +98,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Necesitas | Usa | Regla |
 |---|---|---|
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
+| El título es también un menú: lo que se está viendo y lo que se puede ver en su lugar | `PageHeader titleMenu` | Las vistas guardadas de Movimientos. En el teléfono va en la fila del título, que la pinta el marco |
 | Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more`. Con `at: 'title'`, en ancho va en la línea del título: donde la esquina taparía lo que se mira (Deudas, Facturas, Sanes). Si se hace a diario (fiar), no flota: `SplitButton` junto a buscar, y solo ahí |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |

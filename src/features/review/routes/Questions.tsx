@@ -27,8 +27,9 @@ export function Component() {
   const [editing, setEditing] = useState<string | null>(null);
   const close = useCuadraMutation((c, ids: string[]) => c.questions.close(ids), { successToast: (r) => ({ key: 'review.questions.closed', params: { n: r.closed } }) });
 
-  if (query.isError) return <Banner tone="error" title={errorMessage(query.error, t)} action={<Button onClick={() => void query.refetch()}>{t('review.retry')}</Button>} />;
-  if (query.data === undefined || !book.ready) return <Skeleton rows={5} />;
+  const bare = <PageHeader title={t('review.questions.title')} />;
+  if (query.isError) return <div className="rev rev--narrow">{bare}<Banner tone="error" title={errorMessage(query.error, t)} action={<Button onClick={() => void query.refetch()}>{t('review.retry')}</Button>} /></div>;
+  if (query.data === undefined || !book.ready) return <div className="rev rev--narrow">{bare}<Skeleton rows={5} /></div>;
   const open = query.data.filter((q) => questionState(q) === 'open' || q.id === editing);
   const answered = query.data.filter((q) => questionState(q) === 'answered' && q.id !== editing);
   const currency = workspace.data?.currency ?? DEFAULT_CURRENCY;

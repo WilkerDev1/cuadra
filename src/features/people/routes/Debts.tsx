@@ -68,8 +68,8 @@ export function Component() {
   // Otra vez lo mismo, lo quita.
   const look = (s: DebtSide, next: DebtView) => (side === s && view === next ? set({ lado: null, ver: null }) : set({ lado: s, ver: next === null ? null : VIEWS[next] }));
 
-  if (outlook.isError || list.isError) return <><PageHeader title={t('debts.title')} /><Banner tone="error" action={<Button onClick={() => void Promise.all([outlook.refetch(), list.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></>;
-  if (outlook.data === undefined || list.data === undefined) return <><PageHeader title={t('debts.title')} /><Skeleton rows={6} /></>;
+  if (outlook.isError || list.isError) return <div className="ppl"><PageHeader title={t('debts.title')} /><Banner tone="error" action={<Button onClick={() => void Promise.all([outlook.refetch(), list.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></div>;
+  if (outlook.data === undefined || list.data === undefined) return <div className="ppl"><PageHeader title={t('debts.title')} /><Skeleton rows={6} /></div>;
   // Vacío, lo que se crea va en el sitio y no dos veces.
   if (real.length === 0) return <div className="ppl"><PageHeader title={t('debts.title')} /><StartDebts /></div>;
 
@@ -102,7 +102,7 @@ export function Component() {
     <div className="ppl">
       <PageHeader
         title={t('debts.title')}
-        create={{ label: t('debts.new.title'), short: t('debts.new.short'), at: 'title', onSelect: () => go('deudas/nueva') }}
+        create={{ label: t('debts.new.title'), short: t('debts.new.short'), at: 'title', onSelect: () => go(side === 'owe' ? 'deudas/nueva?lado=owe' : 'deudas/nueva') }}
         actions={<>{table ? <DebtExport debts={own} plans={sums.plans} /> : null}<IconButton icon={table ? ListIcon : Table2} label={t(table ? 'contacts.table.off' : 'contacts.table')} onClick={() => set({ vista: table ? null : 'tabla' })} /></>}
       />
       {/* Con una sola, el total es su cifra otra vez. */}
