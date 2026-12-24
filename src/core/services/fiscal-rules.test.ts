@@ -546,7 +546,10 @@ describe('anular algo de un papel unido', () => {
         for (const leave of ['separar', 'número'] as const) {
           const { k, pays, id, paper, clean } = await halves({ parts });
           const whole = await paper();
-          const tx = (await k.cuadra.transactions.moveToAccount(pays[moved]!, k.acc['caja']!)).value.id;
+          // Suelta o en lote: es la misma herencia.
+          if (leave === 'separar') await k.cuadra.transactions.moveToAccount(pays[moved]!, k.acc['caja']!);
+          else await k.cuadra.bulk.move({ workspaceId: k.ws, select: { ids: [pays[moved]!] }, change: { op: 'account', accountId: k.acc['caja']! }, dryRun: false });
+          const tx = (await k.driver.get<{ id: Id }>("SELECT id FROM transactions WHERE workspace_id = ? AND account_id = ? AND status = 'active' AND kind = 'expense'", [k.ws, k.acc['caja']!]))!.id;
           const own = moved === 0 ? [30_000, 500_000, 3_000] : [50_000, 500_000, 5_000];
           if (leave === 'separar') await k.cuadra.vouchers.unlink(id, { transactionId: tx });
           else await k.cuadra.transactions.update(tx, { values: { [k.field.reference]: { type: 'text', value: ncf('B01', 2) } } });
