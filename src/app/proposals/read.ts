@@ -41,6 +41,8 @@ export interface ProposedThing {
   accountType: AccountType | null;
   /** Lo que se crea o se toca es una categoría. */
   category: boolean;
+  /** Lo propuesto no cabe entero en el formulario de siempre: no se ofrece cambiarlo, se perdería algo. */
+  wontFit: boolean;
   kind: TxKind | null;
   minor: Minor | null;
   /** Lo que decía antes, si el monto cambia. */
@@ -107,6 +109,7 @@ function read(e: AuditEntry, balances: readonly BalanceChange[], ctx: ChangeCont
     person: null,
     accountType: null,
     category: false,
+    wontFit: false,
     kind,
     minor: minorOf(amount?.new) ?? minorOf(p['amountMinor']) ?? minorOf(p['totalMinor']) ?? first?.amountMinor ?? null,
     wasMinor: amount === undefined ? null : minorOf(amount.old),

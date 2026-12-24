@@ -49,7 +49,8 @@ function useLook(t: ProposedThing, brief = false) {
       contact === undefined || contact.label === t.title || t.debt !== null ? null : contact.label,
       // En una categoría, el nombre ya es el título.
       category === null || category.label === t.title ? null : category.label,
-      from !== undefined && to !== undefined ? `${from} → ${to}` : from,
+      // De una cuenta, y de lo que lleva su nombre, el título ya la dice.
+      from !== undefined && to !== undefined ? `${from} → ${to}` : t.entityType === 'account' || from === t.title ? null : from,
       ...t.extra,
       date === null || (brief && date === today) ? null : cap(formatRelativeDay(date, today)).replaceAll(' ', '\u00a0'),
     ].filter((x): x is string => x != null && x !== ''),

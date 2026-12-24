@@ -8,6 +8,7 @@ import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { bornOf, useProposed, type Proposed } from '../../../app/proposals/useProposed';
 import { PaperView } from '../../../app/paper/PaperView';
 import { useModule } from '../../../app/registry/hooks';
 import { useSheet } from '../../../app/registry/sheet';
@@ -34,26 +35,43 @@ export function Component() {
   const taxes = useCuadraQuery(queryDefs.taxes(ws)).data;
   const kind: InvoiceKind = saved.data?.kind ?? (params.get('tipo') === 'cotizacion' ? 'quote' : 'invoice');
   const person = params.get('persona');
+  // «Cambiar» en una propuesta: el borrador llega con lo propuesto puesto.
+  const { pending, proposed, onSaved } = useProposed();
   const start = useCuadraQuery({ ...queryDefs.invoiceDefaults(ws, { kind, contactId: saved.data?.contactId ?? person, date: saved.data?.issueDate ?? today }), enabled: invoiceId === undefined || saved.data !== undefined }).data;
   // El borrador se lee una vez: lo que se está escribiendo no lo pisa nada.
   const first = useRef<{ draft: Draft; saved: InvoiceDetail | null } | null>(null);
   if (saved.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
   if (first.current === null) {
-    if (taxes === undefined || start === undefined || (invoiceId !== undefined && saved.data === undefined)) return <Skeleton rows={8} />;
+    if (pending || taxes === undefined || start === undefined || (invoiceId !== undefined && saved.data === undefined)) return <Skeleton rows={8} />;
+    const sent = proposed === null ? null : proposedDraft(proposed, saved.data);
     first.current = {
       saved: saved.data ?? null,
-      draft: saved.data !== undefined
+      draft: sent ?? (saved.data !== undefined
         ? draftOf(saved.data)
-        : { contactId: person, issueDate: start.issueDate, dueDate: start.dueDate, categoryOptionId: start.categoryOptionId, fiscalNumber: '', notes: '', taxIncluded: false, lines: [newLine(start.taxId)] },
+        : { contactId: person, issueDate: start.issueDate, dueDate: start.dueDate, categoryOptionId: start.categoryOptionId, fiscalNumber: '', notes: '', taxIncluded: false, lines: [newLine(start.taxId)] }),
     };
   }
   if (first.current.saved !== null && first.current.saved.status !== 'draft') return <Banner tone="info">{t('errors.invoice_issued')}</Banner>;
-  return <Editor kind={kind} initial={first.current.draft} saved={first.current.saved} taxes={taxes ?? []} start={start} />;
+  return <Editor kind={kind} initial={first.current.draft} saved={first.current.saved} taxes={taxes ?? []} start={start} onSent={onSaved} />;
 }
+
+/** El borrador que propone una IA: el nuevo entero, o el guardado con lo que cambia. */
+function proposedDraft(p: Proposed, saved: InvoiceDetail | undefined): Draft | null {
+  if (saved === undefined) {
+    const born = bornOf<InvoiceDetail>(p, /^audit\.(invoice|quote)\.create$/)?.born;
+    return born === undefined ? null : draftOf(born);
+  }
+  const changes = CHANGED.flatMap(([path, key]) => {
+    const value = p.changeOf(saved.id, path);
+    return value === undefined ? [] : [[key, value]];
+  });
+  return draftOf({ ...saved, ...(Object.fromEntries(changes) as Partial<InvoiceDetail>) });
+}
+const CHANGED = [['lines', 'lines'], ['notes', 'notes'], ['issue_date', 'issueDate'], ['due_date', 'dueDate'], ['contact_option_id', 'contactId'], ['category_option_id', 'categoryOptionId'], ['fiscal_number', 'fiscalNumber']] as const;
 
 const STEPS = ['escribir'] as const;
 
-function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; initial: Draft; saved: InvoiceDetail | null; taxes: readonly Tax[]; start: InvoiceDefaults | undefined }) {
+function Editor({ kind, initial, saved, taxes, start, onSent }: { kind: InvoiceKind; initial: Draft; saved: InvoiceDetail | null; taxes: readonly Tax[]; start: InvoiceDefaults | undefined; onSent: () => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
@@ -150,6 +168,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
     if (found[0] !== undefined) return focusFirst(found[0]);
     issue.mutate(undefined, {
       onSuccess: (r) => {
+        onSent();
         sheet.setDirty(false);
         go(`facturas/${r.value.id}`, true);
       },
@@ -172,6 +191,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
     }
     keep.mutate(undefined, {
       onSuccess: () => {
+        onSent();
         sheet.setDirty(false);
         sheet.back();
       },

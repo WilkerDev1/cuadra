@@ -124,6 +124,7 @@ export const OPERATIONS: readonly Operation[] = [
   { book: 'colmado', tool: 'organizar_libro', name: 'crear_cuenta (tarjeta)', input: { que: 'crear_cuenta', nombre: 'Tarjeta del proveedor', tipo_cuenta: 'tarjeta', saldo: '3200.00', fecha: '2026-06-01' } },
   { book: 'colmado', tool: 'organizar_libro', name: 'cambiar_cuenta', input: { que: 'cambiar_cuenta', cuenta: 'Caja', nombre: 'Caja del mostrador' } },
   { book: 'colmado', tool: 'organizar_libro', name: 'saldo_inicial', input: { que: 'saldo_inicial', cuenta: 'Caja chica', saldo: '1500.00', fecha: '2026-06-01' } },
+  { book: 'colmado', tool: 'organizar_libro', name: 'saldo_inicial (cambiar)', input: { que: 'saldo_inicial', cuenta: 'Caja', saldo: '9000.00' } },
   { book: 'colmado', tool: 'organizar_libro', name: 'recuperar_cuenta', input: { que: 'recuperar_cuenta', cuenta: 'Cuenta de ahorro anterior' } },
   { book: 'colmado', tool: 'organizar_libro', name: 'crear_opcion', input: { que: 'crear_opcion', nombre: 'Decoración', lado: 'gasto' } },
   { book: 'colmado', tool: 'organizar_libro', name: 'cambiar_opcion', input: { que: 'cambiar_opcion', opcion: 'Transporte y combustible', nombre: 'Combustible' } },

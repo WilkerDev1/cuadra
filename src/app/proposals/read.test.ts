@@ -97,6 +97,19 @@ describe('cada operación se lee en su tarjeta', () => {
     expect(word).not.toMatch(/^(Aceptar|Crear)$|⟦|\{/);
   });
 
+  it('ofrece «Cambiar» donde hay un formulario que llegue relleno, y solo ahí', async () => {
+    const changeable: string[] = [];
+    for (const o of OPERATIONS) if (editPath(bench.ws[o.book], 'p', (await seen(o)).view) !== null) changeable.push(`${o.tool.split('_')[0]} · ${o.name}`);
+    expect(changeable).toEqual([
+      'fijos · crear', 'fijos · crear (se anota solo, con fin)', 'fijos · crear (transferencia)', 'fijos · crear (suscripción con prueba)', 'fijos · cambiar',
+      'planificar · tope', 'planificar · crear_meta',
+      'organizar · crear_cuenta', 'organizar · crear_cuenta (tarjeta)', 'organizar · cambiar_cuenta', 'organizar · saldo_inicial', 'organizar · saldo_inicial (cambiar)',
+      'sanes · crear',
+      'facturar · crear', 'facturar · crear (cotización sin cliente)', 'facturar · cambiar', 'facturar · duplicar',
+      'contar · cuadra', 'contar · dejar', 'contar · ajustar',
+    ]);
+  }, 60_000);
+
   const lines = (s: Seen) => s.view.things.flatMap((x) => x.lines.map((l) => `${l.label}: ${l.new ?? ''}`));
 
   it('un fijo nuevo dice cada cuánto, desde cuándo y si se anota solo', async () => {

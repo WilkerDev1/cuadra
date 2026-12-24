@@ -4,10 +4,11 @@ import { useAccounts, useCurrency, useFields, useWorkspaceId } from '../../../ap
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { bornOf, useProposed } from '../../../app/proposals/useProposed';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { MAX_SAN_NUMBERS, sanPot, sanTurns, type AccountWithBalance, type CreateSanInput, type Field as SpaceField, type Id, type Minor } from '../../../core';
+import { MAX_SAN_NUMBERS, sanPot, sanTurns, type AccountWithBalance, type CreateSanInput, type Field as SpaceField, type Id, type Minor, type SanTerms } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { Banner, Button, ButtonGroup, Checkbox, ctrlEnterSaves, DateField, Field, FieldGroup, focusFirstInvalid, Input, SheetSave, Skeleton, ToggleGrid, Total } from '../../../ui';
@@ -21,13 +22,20 @@ export function Component() {
   const t = useT();
   const accounts = useAccounts();
   const fields = useFields();
-  if (accounts.isPending || fields.isPending) return <Skeleton rows={7} />;
+  // «Cambiar» en una propuesta: llega con lo propuesto puesto.
+  const { pending, proposed, onSaved } = useProposed();
+  if (pending || accounts.isPending || fields.isPending) return <Skeleton rows={7} />;
   const usable = (accounts.data ?? []).filter((a) => a.type !== 'card');
   if (usable.length === 0) return <Banner tone="info">{t('sans.form.accountNone')}</Banner>;
-  return <Form accounts={usable} contacts={fields.data?.find((f) => f.role === 'contact')} />;
+  const sent = proposed === null ? null : (bornOf<Sent>(proposed, /^audit\.san\.create$/)?.born ?? null);
+  return <Form accounts={usable} contacts={fields.data?.find((f) => f.role === 'contact')} sent={sent} onSent={onSaved} />;
 }
 
-function Form({ accounts, contacts }: { accounts: readonly AccountWithBalance[]; contacts: SpaceField | undefined }) {
+type Sent = SanTerms & { name: string; organizer: boolean; holderId: Id | null; accountId: Id | null };
+/** Con qué botón se dice cada cuánto: los cuatro del formulario. */
+const everyOf = (t: Pick<SanTerms, 'freq' | 'days'>): SanEvery => (t.days !== null && t.freq === 'month' ? 'fortnight' : (t.freq as SanEvery));
+
+function Form({ accounts, contacts, sent, onSent }: { accounts: readonly AccountWithBalance[]; contacts: SpaceField | undefined; sent: Sent | null; onSent: () => void }) {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
@@ -37,16 +45,16 @@ function Form({ accounts, contacts }: { accounts: readonly AccountWithBalance[];
   const [params] = useSearchParams();
   // Desde una pieza de Sanes llega con lo que ya se sabe: el nombre, el número o que lo lleva quien la abre.
   const [ask] = useState(() => askOf(params));
-  const [name, setName] = useState(ask.name);
-  const [quota, setQuota] = useState<Minor | null>(null);
-  const [every, setEvery] = useState<SanEvery>('fortnight');
-  const [count, setCount] = useState('10');
-  const [mine, setMine] = useState<number[]>(ask.number === null ? [] : [ask.number]);
-  const [startDate, setStart] = useState(today);
-  const [organizer, setOrganizer] = useState(ask.organizer);
-  const [holderId, setHolder] = useState<Id | null>(null);
-  const [allPut, setAllPut] = useState(true);
-  const [accountId, setAccountId] = useState<Id | null>(null);
+  const [name, setName] = useState(sent?.name ?? ask.name);
+  const [quota, setQuota] = useState<Minor | null>(sent?.quotaMinor ?? null);
+  const [every, setEvery] = useState<SanEvery>(sent === null ? 'fortnight' : everyOf(sent));
+  const [count, setCount] = useState(String(sent?.numbers ?? 10));
+  const [mine, setMine] = useState<number[]>(sent !== null ? [...sent.mine] : ask.number === null ? [] : [ask.number]);
+  const [startDate, setStart] = useState(sent?.startDate ?? today);
+  const [organizer, setOrganizer] = useState(sent?.organizer ?? ask.organizer);
+  const [holderId, setHolder] = useState<Id | null>(sent?.holderId ?? null);
+  const [allPut, setAllPut] = useState(sent === null || sent.priorRounds > 0);
+  const [accountId, setAccountId] = useState<Id | null>(sent?.accountId ?? null);
   const [wrong, setWrong] = useState<Wrong[]>([]);
   const create = useCuadraMutation((c, input: CreateSanInput) => c.sans.create(input), { successToast: (s) => ({ key: 'sans.toast.created', params: { name: s.name } }) });
 
@@ -75,7 +83,7 @@ function Form({ accounts, contacts }: { accounts: readonly AccountWithBalance[];
         workspaceId: ws, name: name.trim(), quotaMinor, numbers: n, mine, ...ruleOf(every), startDate, priorRounds: allPut ? passed : 0,
         organizer, holderId: organizer ? null : holderId, ...(mine.length > 0 ? { accountId: account } : {}),
       },
-      { onSuccess: (r) => { sheet.setDirty(false); go(`/e/${ws}/personas/sanes/${r.value.id}`, { replace: true }); } },
+      { onSuccess: (r) => { onSent(); sheet.setDirty(false); go(`/e/${ws}/personas/sanes/${r.value.id}`, { replace: true }); } },
     );
   };
 

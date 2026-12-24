@@ -95,7 +95,8 @@ function budget(e: AuditEntry, ctx: ChangeContext, income: boolean, off: boolean
   const only = second !== undefined && num(second.new) === old;
   const what = w.t(income ? 'assistant.what.incomeGoal' : 'assistant.what.cap');
   const when = w.t(only ? 'assistant.extra.onlyMonth' : 'assistant.extra.fromMonth', { month: formatMonthOf(month, e.at.slice(0, 10) as IsoDate) });
-  const base: Reading = { ...plainThing(what), title: String(p['label'] ?? ''), extra: [when], values: asCategory(ctx, e.entityId), accountId: null };
+  // La hoja del tope lo pone de ese mes en adelante: uno de un solo mes no cabe.
+  const base: Reading = { ...plainThing(what), title: String(p['label'] ?? ''), extra: [when], values: asCategory(ctx, e.entityId), accountId: null, wontFit: only };
   if (off) return { ...base, lines: [{ label: what, old: w.money(old), new: w.t(income ? 'assistant.fact.noGoal' : 'upcoming.budget.loose'), path: 'fact:cap' }] };
   return { ...base, minor: num(p['amountMinor']), wasMinor: old === 0 ? null : old };
 }
@@ -126,8 +127,11 @@ function newSan(e: AuditEntry, ctx: ChangeContext): Reading {
   const members = (d['members'] as { number: number; name: string }[] | undefined) ?? [];
   const holder = optionLabel(ctx, d['holderId']);
   const turns = sanTurns({ ...terms, priorRounds: 0 }).filter((x) => x.mine);
+  // El formulario solo sabe de diario, semanal, quincena y mensual, y los nombres se ponen después.
+  const usual = rule.every === 1 && (terms.days === null || (terms.freq === 'month' && terms.days.join() === '15,31'));
   return {
     ...plainThing(w.t('assistant.what.newSan')),
+    wontFit: !usual || members.length > 0,
     minor: terms.quotaMinor,
     accountId: str(d['accountId']),
     extra: [w.t('assistant.extra.quota', { when: low(ruleWords(rule, ctx.t)) }), ...(d['organizer'] === true ? [w.t('assistant.extra.organizer')] : [])],
@@ -173,6 +177,8 @@ function newInvoice(e: AuditEntry, ctx: ChangeContext): Reading {
   const client = optionLabel(ctx, d['contactId']);
   return {
     ...plainThing(w.t(`assistant.what.${String(d['kind'])}`)),
+    // Desde el formulario en blanco se perdería de qué cotización o de qué factura viene.
+    wontFit: str(d['quoteId']) !== null || d['kind'] === 'credit_note',
     minor: num(e.params?.['totalMinor']),
     date: str(d['issueDate']) as IsoDate | null,
     accountId: null,
@@ -213,8 +219,9 @@ function count(e: AuditEntry, ctx: ChangeContext): Reading {
   const category = fix === undefined ? null : optionLabel(ctx, Object.values(obj(fix['values'])).map((v) => obj(v)['optionId']).find((id) => asCategory(ctx, id) !== null && Object.keys(asCategory(ctx, id)).length > 0));
   return {
     ...plainThing(w.t('assistant.what.count')),
+    // La venta del día y lo vendido por otra cuenta se preguntan al guardar.
+    wontFit: sale !== 0,
     minor: counted,
-    accountId: null,
     date: str(record['date']) as IsoDate | null,
     extra: difference === 0 && sale === 0 ? [w.t('cash.matched')] : [],
     lines: [
@@ -307,13 +314,12 @@ const READINGS: Readonly<Record<string, Read>> = {
     return {
       ...plainThing(ctx.t('assistant.what.newAccount')),
       accountType: type,
-      accountId: null,
       minor: when === null ? null : num(opening['amountMinor']),
       extra: [ctx.t(`accounts.type.${type}`), ...(when === null ? [] : [ctx.t(opening['direction'] === 'out' ? 'assistant.extra.owedOn' : 'assistant.extra.balanceOn', { date: writer(ctx).day(when) })])],
     };
   },
-  'audit.account.rename': (_e, ctx) => ({ what: ctx.t('assistant.what.account'), accountId: null, kind: null, date: null }),
-  'audit.account.edit': (_e, ctx) => ({ what: ctx.t('assistant.what.account'), accountId: null, kind: null, date: null }),
+  'audit.account.rename': noun('account'),
+  'audit.account.edit': noun('account'),
   'audit.account.unarchive': (e, ctx) => ({ ...plainThing(ctx.t('assistant.what.archived')), accountId: null, extra: [ctx.t('assistant.extra.since', { date: writer(ctx).day(new Date(String(e.changes[0]?.old)).toLocaleDateString('en-CA')) })] }),
   'audit.opening.create': (e, ctx) => {
     const [d = {}] = born(e);
@@ -322,10 +328,12 @@ const READINGS: Readonly<Record<string, Read>> = {
       title: ctx.nameOf?.('account', String(d['accountId'])) ?? ctx.t('assistant.what.opening'),
       minor: num(d['amountMinor']),
       date: str(d['date']) as IsoDate | null,
-      accountId: null,
+      accountId: str(d['accountId']),
       extra: d['direction'] === 'out' ? [ctx.t('assistant.extra.owed')] : [],
     };
   },
+
+  'audit.opening.edit': (e, ctx) => ({ what: ctx.t('assistant.what.opening'), title: ctx.nameOf?.('account', String(e.accountId)) ?? ctx.t('assistant.what.opening'), kind: null }),
 
   'audit.option.create': (e, ctx) => {
     const [d = {}] = born(e);
