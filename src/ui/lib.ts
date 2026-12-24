@@ -40,7 +40,7 @@ export function enterFocus(body: Element | null | undefined, title: HTMLElement 
 
 /** En un formulario, Ctrl Enter (⌘ Enter en Mac) guarda: pulsa su botón, así vale lo mismo que tocarlo, y no dos veces. */
 export function ctrlEnterSaves(e: ReactKeyboardEvent<HTMLFormElement>): void {
-  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return;
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
   e.preventDefault();
   e.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
 }
