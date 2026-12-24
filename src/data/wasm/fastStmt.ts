@@ -239,17 +239,25 @@ export function createWasmRunner(sqlite3: Sqlite3Static, getDb: () => Database):
             if (rc !== 0) throwRc(rc);
             continue;
           }
-          let written = slen;
-          let ascii = true;
+          let out = pos;
+          let surrogate = false;
           for (let j = 0; j < slen; j++) {
             const c = s.charCodeAt(j);
-            if (c > 0x7f) {
-              ascii = false;
+            if (c < 0x80) {
+              heap[out++] = c;
+            } else if (c < 0x800) {
+              heap[out++] = 0xc0 | (c >> 6);
+              heap[out++] = 0x80 | (c & 0x3f);
+            } else if (c < 0xd800 || c > 0xdfff) {
+              heap[out++] = 0xe0 | (c >> 12);
+              heap[out++] = 0x80 | ((c >> 6) & 0x3f);
+              heap[out++] = 0x80 | (c & 0x3f);
+            } else {
+              surrogate = true;
               break;
             }
-            heap[pos + j] = c;
           }
-          if (!ascii) written = encoder.encodeInto(s, heap.subarray(pos)).written;
+          const written = surrogate ? encoder.encodeInto(s, heap.subarray(pos)).written : out - pos;
           const rc = bindText(pStmt, i + 1, pos, written, SQLITE_STATIC);
           if (rc !== 0) throwRc(rc);
           pos += written;

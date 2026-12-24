@@ -29,12 +29,12 @@ import { chainHash, chainHead, groupBy, sealOf, type SealedTax, type SealedValue
 import { Money } from '../money';
 import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import { COLUMNS, multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
+import { COLUMNS, multiInsertColumnsSteps, multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
 import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter, type AuditRecordInput } from './audit';
-import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, LOCAL_ONLY_SQL, readTables, type BackupFile } from './backup';
+import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, LOCAL_ONLY_SQL, readTables, type BackupFile, type BackupTable } from './backup';
 import { captureAuditEntry, createBatchesService, parseCaptureInContext, type CaptureInput } from './batches';
 import { createDebtsService } from './debts';
 import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
@@ -107,6 +107,8 @@ export interface DemoBook {
   tables: BackupFile['tables'];
   /** Imagen SQLite lista para adjuntar con `withAttachedImage` (WASM): evita leer y volver a enlazar filas por JS. */
   image?: Uint8Array;
+  /** Tablas de `BACKUP_TABLES` que contienen al menos una fila en `image` (permite omitir las vacías al copiar). */
+  nonEmptyTables?: readonly BackupTable[];
   /** La marca de «último respaldo comprobado» que deja la carga; solo se pone si el libro de destino no tiene una. */
   backupVerified: { value: string; updatedAt: Timestamp } | null;
 }
@@ -490,7 +492,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
           let head = await chainHead(tx, workspaceId);
           const batchRows: SqlValue[][] = [];
           const txRows: SqlValue[][] = [];
-          const fvRows: SqlValue[][] = [];
+          const fvOptRows: SqlValue[][] = [];
+          const fvOtherRows: SqlValue[][] = [];
           const taxRows: SqlValue[][] = [];
           const allVouchers: NewVoucher[] = [];
           const auditLogRows: SqlValue[][] = [];
@@ -505,7 +508,19 @@ export function createDemoService(deps: CoreDeps): DemoService {
           ) => {
             batchRows.push(recordValues('batches', prepared.batchRecord));
             for (const r of prepared.records) txRows.push(recordValues('transactions', r));
-            for (const v of prepared.fieldValues) fvRows.push(recordValues('transaction_field_values', v));
+            for (const v of prepared.fieldValues) {
+              if (
+                v.value_option_id !== null &&
+                v.value_text === null &&
+                v.value_number === null &&
+                v.value_date === null &&
+                v.value_bool === null
+              ) {
+                fvOptRows.push([v.transaction_id, v.field_id, v.value_option_id]);
+              } else {
+                fvOtherRows.push(recordValues('transaction_field_values', v));
+              }
+            }
             for (const x of prepared.taxes) taxRows.push(recordValues('transaction_taxes', x));
             for (const v of prepared.vouchers) allVouchers.push({ ...v, at });
             for (const accId of prepared.touchedAccounts) touchedAccounts.add(accId);
@@ -586,7 +601,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
               params: [Number(wsCtx.accounts.get(id)!.next_seq), id] as SqlValue[],
             })),
             ...multiInsertSteps('transactions', txRows, 500),
-            ...multiInsertSteps('transaction_field_values', fvRows, 500),
+            ...multiInsertColumnsSteps('transaction_field_values', ['transaction_id', 'field_id', 'value_option_id'], fvOptRows, 1000),
+            ...multiInsertSteps('transaction_field_values', fvOtherRows, 500),
             ...multiInsertSteps('transaction_taxes', taxRows, 500),
           ];
           for (let at = 0; at < steps.length; at += 20) await runSeries(tx, steps.slice(at, at + 20));
@@ -941,9 +957,16 @@ export function createDemoService(deps: CoreDeps): DemoService {
   }
 
   /** Copia todas las tablas del libro desde una imagen SQLite adjunta bajo `alias` dentro de la misma transacción. */
-  async function copyFromAttached(tx: SqlExecutor, alias: string, workspaceId: Id, sortOrder: number): Promise<void> {
+  async function copyFromAttached(
+    tx: SqlExecutor,
+    alias: string,
+    workspaceId: Id,
+    sortOrder: number,
+    nonEmpty?: ReadonlySet<BackupTable>,
+  ): Promise<void> {
     const steps: SqlStep[] = [];
     for (const table of BACKUP_TABLES) {
+      if (nonEmpty !== undefined && !nonEmpty.has(table)) continue;
       const cols = COLUMNS[table];
       const colList = cols.join(', ');
       if (table === 'workspaces') {
@@ -1043,7 +1066,8 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
       await enterMaintenance(tx, now);
       const next = Number((await tx.get<{ n: number }>('SELECT COALESCE(MAX(sort_order) + 1, 0) AS n FROM workspaces'))?.n ?? 0);
       if (useImage) {
-        await copyFromAttached(tx, 'demo_src', workspaceId, next);
+        const nonEmpty = book.nonEmptyTables === undefined ? undefined : new Set(book.nonEmptyTables);
+        await copyFromAttached(tx, 'demo_src', workspaceId, next, nonEmpty);
       } else {
         const { columns, rows } = book.tables.workspaces;
         const at = columns.indexOf('sort_order');
@@ -1053,7 +1077,7 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
             Promise.reject(new DomainError('not_found', { entity: 'attachment' })));
         }
       }
-      await leaveMaintenance(tx, [workspaceId]);
+      await leaveMaintenance(tx, [workspaceId], { foreignKeysDeferred: useImage });
       if (book.backupVerified !== null) {
         await tx.run(
           "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'backup.lastVerifiedAt', ?, ?) ON CONFLICT (scope_id, key) DO NOTHING",
@@ -1163,6 +1187,15 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
           const verified = await deps.driver.get<{ value: string; updated_at: Timestamp }>(
             "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
           );
+          const presence = await deps.driver.get<Record<string, number>>(
+            `SELECT ${BACKUP_TABLES.map((t, i) => `EXISTS(SELECT 1 FROM ${t}) AS t${i}`).join(', ')}`,
+          );
+          const nonEmptyTables: BackupTable[] = [];
+          if (presence !== undefined) {
+            for (let i = 0; i < BACKUP_TABLES.length; i++) {
+              if (Number(presence[`t${i}`] ?? 0) !== 0) nonEmptyTables.push(BACKUP_TABLES[i]!);
+            }
+          }
           const tables = {} as BackupFile['tables'];
           for (const table of BACKUP_TABLES) {
             tables[table] = { columns: table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]], rows: [] };
@@ -1171,6 +1204,7 @@ const SCRATCH_INDEX_DDL: ReadonlyArray<{ name: string; create: string }> = [
             result,
             tables,
             image: await deps.driver.exportBytes(),
+            nonEmptyTables,
             backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
           };
         }

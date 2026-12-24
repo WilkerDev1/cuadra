@@ -348,6 +348,185 @@ export async function profileBookSql(engine: 'wasm' | 'node', profile: DemoProfi
   }
 }
 
+/** Mide `demo.seedAll` real: los 4 libros construidos e instalados en la MISMA base destino (el 1.º adopta imagen, 2–4 con ATTACH). */
+export async function measureSeedAll(engine: 'wasm' | 'node'): Promise<{
+  totalMs: number;
+  books: BookTimings[];
+}> {
+  const target = await openEngine(engine);
+  try {
+    const books: BookTimings[] = [];
+    let currentStart = 0;
+    let currentOpen = 0;
+    let currentBuild = 0;
+    let currentSend = 0;
+    let currentBuildDone = 0;
+    let currentTxCount = 0;
+    let currentRowCount = 0;
+    let currentProfile: DemoProfileId = 'colmado';
+
+    const builder: DemoBuilder = async (req, onProgress) => {
+      currentStart = performance.now();
+      currentProfile = req.profile;
+      currentRowCount = 0;
+      const tOpen = performance.now();
+      const scratch = await openEngine(engine);
+      currentOpen = performance.now() - tOpen;
+      try {
+        const clock = new FixedClock(req.now);
+        const cuadra = createCuadra({ driver: scratch.driver, clock, locale: 'es-DO', schemaVersion: scratch.schemaVersion });
+        const tBuild = performance.now();
+        const book = await cuadra.demo.build(req.profile, {
+          anchor: req.anchor,
+          ...(engine === 'wasm' ? { image: true } : {}),
+          ...(req.seed === undefined ? {} : { seed: req.seed }),
+          ...(req.months === undefined ? {} : { months: req.months }),
+          onProgress,
+        });
+        currentBuild = performance.now() - tBuild;
+        currentTxCount = book.result.value.transactions;
+        const tSend = performance.now();
+        const reassembled: DemoBook = await new Promise((resolve) => {
+          const acc = new Map<string, DemoBook['tables'][keyof DemoBook['tables']]['rows']>();
+          sendBook(book, (reply) => {
+            if (reply.type === 'rows') {
+              const list = acc.get(reply.table) ?? [];
+              list.push(...reply.rows);
+              acc.set(reply.table, list);
+              currentRowCount += reply.rows.length;
+            } else if (reply.type === 'done') {
+              const tables = { ...reply.book.tables };
+              for (const [k, rows] of acc) {
+                const key = k as keyof DemoBook['tables'];
+                tables[key] = { columns: tables[key].columns, rows };
+              }
+              resolve({ ...reply.book, tables });
+            }
+          });
+        });
+        currentSend = performance.now() - tSend;
+        currentBuildDone = performance.now();
+        return reassembled;
+      } finally {
+        await scratch.driver.close();
+      }
+    };
+
+    const userClock = new FixedClock(NOW);
+    const userCuadra = createCuadra({
+      driver: target.driver,
+      clock: userClock,
+      locale: 'es-DO',
+      schemaVersion: target.schemaVersion,
+      demoBuilder: builder,
+    });
+    const tTotal = performance.now();
+    await userCuadra.demo.seedAll({
+      anchor: ANCHOR,
+      onBook: () => {
+        const now = performance.now();
+        books.push({
+          profile: currentProfile,
+          openMs: currentOpen,
+          buildMs: currentBuild,
+          sendMs: currentSend,
+          installMs: now - currentBuildDone,
+          totalMs: now - currentStart,
+          txCount: currentTxCount,
+          rowCount: currentRowCount,
+        });
+      },
+    });
+    return { totalMs: performance.now() - tTotal, books };
+  } finally {
+    await target.driver.close();
+  }
+}
+
+export async function profileSeedAll(engine: 'wasm' | 'node'): Promise<{
+  totalMs: number;
+  books: BookTimings[];
+  installStats: SqlStat[];
+  installTrips: number;
+  installSqlMs: number;
+}> {
+  const rawTarget = await openEngine(engine);
+  const targetProf = wrapProfiler(rawTarget.driver);
+  try {
+    const books: BookTimings[] = [];
+    let currentStart = 0;
+    let currentOpen = 0;
+    let currentBuild = 0;
+    let currentSend = 0;
+    let currentBuildDone = 0;
+    let currentTxCount = 0;
+    let currentProfile: DemoProfileId = 'colmado';
+
+    const builder: DemoBuilder = async (req, onProgress) => {
+      currentStart = performance.now();
+      currentProfile = req.profile;
+      const tOpen = performance.now();
+      const scratch = await openEngine(engine);
+      currentOpen = performance.now() - tOpen;
+      try {
+        const clock = new FixedClock(req.now);
+        const cuadra = createCuadra({ driver: scratch.driver, clock, locale: 'es-DO', schemaVersion: scratch.schemaVersion });
+        const tBuild = performance.now();
+        const book = await cuadra.demo.build(req.profile, {
+          anchor: req.anchor,
+          ...(engine === 'wasm' ? { image: true } : {}),
+          ...(req.seed === undefined ? {} : { seed: req.seed }),
+          ...(req.months === undefined ? {} : { months: req.months }),
+          onProgress,
+        });
+        currentBuild = performance.now() - tBuild;
+        currentTxCount = book.result.value.transactions;
+        currentSend = 0;
+        currentBuildDone = performance.now();
+        return book;
+      } finally {
+        await scratch.driver.close();
+      }
+    };
+
+    const userClock = new FixedClock(NOW);
+    const userCuadra = createCuadra({
+      driver: targetProf.driver,
+      clock: userClock,
+      locale: 'es-DO',
+      schemaVersion: rawTarget.schemaVersion,
+      demoBuilder: builder,
+    });
+    const tTotal = performance.now();
+    await userCuadra.demo.seedAll({
+      anchor: ANCHOR,
+      onBook: () => {
+        const now = performance.now();
+        books.push({
+          profile: currentProfile,
+          openMs: currentOpen,
+          buildMs: currentBuild,
+          sendMs: currentSend,
+          installMs: now - currentBuildDone,
+          totalMs: now - currentStart,
+          txCount: currentTxCount,
+          rowCount: 0,
+        });
+      },
+    });
+    const sortDesc = (m: Map<string, SqlStat>) => [...m.values()].sort((a, b) => b.ms - a.ms);
+    return {
+      totalMs: performance.now() - tTotal,
+      books,
+      installStats: sortDesc(targetProf.stats),
+      installTrips: targetProf.totalTrips,
+      installSqlMs: targetProf.totalSqlMs,
+    };
+  } finally {
+    await rawTarget.driver.close();
+  }
+}
+
 export async function warmupWasm(): Promise<void> {
   await loadSqlite();
 }

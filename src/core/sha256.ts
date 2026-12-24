@@ -29,16 +29,25 @@ export function sha256Hex(input: string | Uint8Array): string {
   if (typeof input === 'string') {
     const strLen = input.length;
     if (strLen * 3 + 9 <= SCRATCH_SIZE) {
-      let ascii = true;
+      let out = 0;
+      let surrogate = false;
       for (let i = 0; i < strLen; i++) {
         const c = input.charCodeAt(i);
-        if (c > 0x7f) {
-          ascii = false;
+        if (c < 0x80) {
+          SCRATCH[out++] = c;
+        } else if (c < 0x800) {
+          SCRATCH[out++] = 0xc0 | (c >> 6);
+          SCRATCH[out++] = 0x80 | (c & 0x3f);
+        } else if (c < 0xd800 || c > 0xdfff) {
+          SCRATCH[out++] = 0xe0 | (c >> 12);
+          SCRATCH[out++] = 0x80 | ((c >> 6) & 0x3f);
+          SCRATCH[out++] = 0x80 | (c & 0x3f);
+        } else {
+          surrogate = true;
           break;
         }
-        SCRATCH[i] = c;
       }
-      dataLen = ascii ? strLen : encoder.encodeInto(input, SCRATCH).written;
+      dataLen = surrogate ? encoder.encodeInto(input, SCRATCH).written : out;
       paddedLength = ((dataLen + 9 + 63) >> 6) << 6;
       bytes = SCRATCH;
       bytes.fill(0, dataLen + 1, paddedLength - 8);

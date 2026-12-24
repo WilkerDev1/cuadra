@@ -133,16 +133,16 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
           withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
             return mutex.run(async () => {
               guard();
-              await call(() => backend.exec('PRAGMA foreign_keys = OFF'));
+              await call(() => backend.attachImage!(alias, image));
               try {
-                await call(() => backend.attachImage!(alias, image));
-                try {
-                  return await runInTransaction(fn);
-                } finally {
-                  await backend.detachImage!(alias).catch(() => undefined);
-                }
+                // foreign_keys sigue ON y defer_foreign_keys = ON comprueba al COMMIT solo las filas nuevas (O(nuevas),
+                // no toda la base) permitiendo autorreferencias dentro del mismo lote.
+                return await runInTransaction(async (tx) => {
+                  await call(() => backend.exec('PRAGMA defer_foreign_keys = ON'));
+                  return fn(tx);
+                });
               } finally {
-                await backend.exec('PRAGMA foreign_keys = ON').catch(() => undefined);
+                await backend.detachImage!(alias).catch(() => undefined);
               }
             });
           },

@@ -220,14 +220,16 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
     async withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
       if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw new Error(`Alias de base inválido: ${alias}`);
       const current = requireDb();
-      current.exec('PRAGMA foreign_keys = OFF');
       try {
         current.exec(`ATTACH DATABASE ':memory:' AS ${alias}`);
         try {
           const p = sqlite3.wasm.allocFromTypedArray(image);
           const flags = sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE;
           current.checkRc(sqlite3.capi.sqlite3_deserialize(current.pointer!, alias, p, image.byteLength, image.byteLength, flags));
-          return await driver.transaction(fn);
+          return await driver.transaction(async (tx) => {
+            current.exec('PRAGMA defer_foreign_keys = ON');
+            return fn(tx);
+          });
         } finally {
           for (const [sql, stmt] of cached) {
             if (sql.includes(alias)) {
@@ -243,12 +245,6 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
         }
       } catch (err) {
         throw normalizeSqlError(err);
-      } finally {
-        try {
-          current.exec('PRAGMA foreign_keys = ON');
-        } catch {
-          // base cerrada
-        }
       }
     },
     async replaceEmptyWithImage(image: Uint8Array, after: (tx: SqlExecutor) => Promise<void>): Promise<boolean> {

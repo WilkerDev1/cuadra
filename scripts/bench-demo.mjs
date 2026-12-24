@@ -61,6 +61,20 @@ if (has('solo-cpu')) {
 
 if (has('perfil')) {
   const engine = engineArg === 'ambos' ? 'wasm' : engineArg;
+  if (has('seed-all')) {
+    const p = await mod.profileSeedAll(engine);
+    console.log(`\n=== PERFIL SQL seedAll (${engine}) ===`);
+    console.log(`Total: ${fmt(p.totalMs)} | Install SQL: ${p.installTrips} idas, ${fmt(p.installSqlMs)}`);
+    for (const b of p.books) {
+      console.log(`  ${b.profile.padEnd(9)} open ${fmt(b.openMs)}, build ${fmt(b.buildMs)}, install ${fmt(b.installMs)}, total ${fmt(b.totalMs)}`);
+    }
+    console.log('\nTop 20 sentencias en INSTALL (seedAll):');
+    for (const s of p.installStats.slice(0, 20)) {
+      const pct = ((s.ms / p.installSqlMs) * 100).toFixed(1).padStart(5);
+      console.log(`  ${pct}% | ${s.ms.toFixed(1).padStart(7)} ms | ${String(s.calls).padStart(5)}x | ${String(s.rows).padStart(6)} rows | ${s.op.padEnd(9)} ${s.sql.slice(0, 100)}`);
+    }
+    process.exit(0);
+  }
   const profile = bookArg === 'todos' ? 'colmado' : bookArg;
   const p = await mod.profileBookSql(engine, profile);
   const t = p.timings;
@@ -109,6 +123,15 @@ for (const engine of engines) {
     console.log(
       `${'LOS 4'.padEnd(9)} | mediana ${fmt(median(totalsPerLap)).padStart(7)} | mejor ${fmt(best(totalsPerLap)).padStart(7)} ` +
       `| vueltas: ${totalsPerLap.map((x) => Math.round(x)).join(' · ')}`,
+    );
+    const seedAllRuns = [];
+    for (let i = 0; i < laps; i++) seedAllRuns.push(await mod.measureSeedAll(engine));
+    const saTot = seedAllRuns.map((r) => r.totalMs);
+    const byIns = (idx) => median(seedAllRuns.map((r) => r.books[idx]?.installMs ?? 0));
+    console.log(
+      `${'seedAll'.padEnd(9)} | mediana ${fmt(median(saTot)).padStart(7)} | mejor ${fmt(best(saTot)).padStart(7)} ` +
+      `(instalar: ${[0, 1, 2, 3].map((i) => fmt(byIns(i))).join(' / ')}) ` +
+      `| vueltas: ${saTot.map((x) => Math.round(x)).join(' · ')}`,
     );
   }
 }

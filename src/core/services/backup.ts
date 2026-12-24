@@ -726,9 +726,10 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   );
   if (badDate !== undefined) throw invalid('integrity', { problem: 'date', transactionId: badDate.id });
   const tv = scope('t.workspace_id');
+  // CROSS JOIN fija el orden: cuando se comprueba un solo espacio se recorren solo sus movimientos, no toda la base.
   const badValueDate = await tx.get<{ id: string }>(
-    `SELECT v.transaction_id AS id FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
-     WHERE v.value_date IS NOT NULL AND date(v.value_date) IS NOT v.value_date AND ${tv.sql} LIMIT 1`,
+    `SELECT v.transaction_id AS id FROM transactions t CROSS JOIN transaction_field_values v ON v.transaction_id = t.id
+     WHERE ${tv.sql} AND v.value_date IS NOT NULL AND date(v.value_date) IS NOT v.value_date LIMIT 1`,
     tv.params,
   );
   if (badValueDate !== undefined) throw invalid('integrity', { problem: 'date', transactionId: badValueDate.id });
@@ -742,8 +743,8 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   if (badWs !== undefined) throw invalid('integrity', { problem: 'workspace_mismatch', transactionId: badWs.id });
   const badTfv = await tx.get<{ id: string }>(
     `SELECT v.transaction_id AS id
-     FROM transaction_field_values v
-     JOIN transactions t ON t.id = v.transaction_id
+     FROM transactions t
+     CROSS JOIN transaction_field_values v ON v.transaction_id = t.id
      JOIN fields f ON f.id = v.field_id
      LEFT JOIN field_options o ON o.id = v.value_option_id
      WHERE ${tv.sql}
@@ -773,9 +774,15 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   }
 }
 
-export async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | null): Promise<void> {
-  const fk = await tx.all('PRAGMA foreign_key_check');
-  if (fk.length > 0) throw invalid('foreign_keys', { violations: fk.slice(0, 5) });
+export async function leaveMaintenance(
+  tx: SqlExecutor,
+  workspaceIds: readonly Id[] | null,
+  opts?: { foreignKeysDeferred?: boolean },
+): Promise<void> {
+  if (opts?.foreignKeysDeferred !== true) {
+    const fk = await tx.all('PRAGMA foreign_key_check');
+    if (fk.length > 0) throw invalid('foreign_keys', { violations: fk.slice(0, 5) });
+  }
   await assertLedgerIntegrity(tx, workspaceIds);
   await tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [MAINTENANCE_KEY]);
 }
