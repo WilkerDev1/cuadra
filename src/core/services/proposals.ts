@@ -155,14 +155,6 @@ export async function insertProposal(tx: SqlExecutor, id: Id, input: NewAgentPro
 /** Lo que se iba a aceptar no escribe nada. */
 class Nothing extends Error {}
 
-/** Las que esperan en un libro, para Pendientes. */
-export const waitingProposals = (tx: SqlExecutor, workspaceId: Id, now: Date): Promise<Array<{ id: Id; connectionId: Id | null; actor: string; tool: string; createdAt: Timestamp }>> =>
-  tx.all(
-    `SELECT id, connection_id AS connectionId, actor, tool, created_at AS createdAt FROM agent_proposals
-     WHERE workspace_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC, id DESC`,
-    [workspaceId, now.toISOString()],
-  );
-
 export function createAgentProposalsService(deps: CoreDeps, compose: Compose<Services>): AgentProposalsService {
   const now = () => deps.clock.now();
   const read = <T>(json: string): T => JSON.parse(json) as T;

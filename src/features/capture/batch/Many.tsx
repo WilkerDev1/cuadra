@@ -227,7 +227,8 @@ export function Many({ drafts, accountId, kind, incoming, onRead, asked = null, 
         const reason = isDomainError(e) ? e.details?.['reason'] : undefined;
         if (reason !== 'password' && reason !== 'wrong_password') {
           unlock(file);
-          return unread(e);
+          unread(e);
+          return;
         }
         const ask: Locked = { file, wrong: reason === 'wrong_password', busy: false };
         setLocked((all) => (all.some((l) => l.file === file) ? all.map((l) => (l.file === file ? ask : l)) : [...all, ask]));
