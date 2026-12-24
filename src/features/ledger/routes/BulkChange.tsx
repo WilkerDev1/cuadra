@@ -72,7 +72,7 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
   const t = useT();
   const ws = useWorkspaceId();
   const currency = useCurrency();
-  const { close } = useSheet();
+  const { back } = useSheet();
   const apply = useBulkApply();
   // Una sola fila se nombra; varias se cuentan.
   const only = 'ids' in select && select.ids.length === 1 ? select.ids[0]! : null;
@@ -105,7 +105,8 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
     const rest = seen.skipped.reduce((n, s) => n + s.count, 0);
     const ok = await apply(select, draft.call, { key: draft.done, params: { ...draft.params, n: seen.changed, rest: rest === 0 ? '' : t('ledger.bulk.left', { n: rest }) } }, { reconciled });
     setBusy(false);
-    if (ok) close();
+    // Desde la ficha de un movimiento se vuelve a ella; desde la lista, a la lista.
+    if (ok) back();
   };
 
   return (

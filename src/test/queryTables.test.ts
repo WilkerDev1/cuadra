@@ -255,6 +255,8 @@ function casesFor(): Cases {
       transactionHistory: forTx((w, id) => queryDefs.transactionHistory(w.id, id)),
       totals: each((w) => filters(w).map((f) => queryDefs.totals(w.id, f))),
       summary: each((w) => [...groupings(w).map((groupBy) => queryDefs.summary(w.id, { filter: {}, groupBy, split: { by: 'account' } })), ...filters(w).map((f) => queryDefs.summary(w.id, { filter: f, groupBy: { by: 'kind' } }))]),
+      rhythm: each((w) => filters(w).map((f) => queryDefs.rhythm(w.id, f))),
+      rhythmSplit: each((w) => filters(w).map((f) => queryDefs.rhythmSplit(w.id, f, { by: 'field', fieldId: field(w, 'category').id }))),
       home: each((w) => [queryDefs.home(w.id), queryDefs.home(w.id, { month: MONTH })]),
       dashboard: each((w) => [queryDefs.dashboard(w.id), queryDefs.dashboard(w.id, { months: 6 })]),
       attention: each((w) => queryDefs.attention(w.id)),

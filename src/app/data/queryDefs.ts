@@ -215,6 +215,9 @@ export const queryDefs = {
     def(['queries.totals', ws, filter], filteredTables(filter), (c) => c.queries.totals(ws, filter)),
   summary: (ws: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }) =>
     def(['queries.summary', ws, input], filteredTables(input.filter), (c) => c.queries.summarize(ws, input)),
+  /** Cuánto entró y salió en cada paso del periodo de un filtro, y en qué. */
+  rhythm: (ws: Id, filter: TxFilter) => def(['rhythm.of', ws, filter], filteredTables(filter), (c) => c.rhythm.of(ws, filter)),
+  rhythmSplit: (ws: Id, filter: TxFilter, groupBy: GroupBy) => def(['rhythm.split', ws, filter, groupBy], filteredTables(filter), (c) => c.rhythm.split(ws, { filter, groupBy })),
   home: (ws: Id, input?: { month?: string }) =>
     def(['queries.home', ws, input?.month ?? null], tablesOf(TX_TABLES, GOAL_TABLES), (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */

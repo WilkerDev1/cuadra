@@ -1,6 +1,6 @@
-// Los movimientos de un filtro: su total y sus filas, por día. En pantallas estrechas, una lista con acciones al
-// deslizar (`LedgerRows`); a lo ancho, una tabla (`LedgerTable`). Se pueden marcar varias y cambiarlas juntas.
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+// Los movimientos de un filtro: qué días y cuánto, en qué, y sus filas. Por días (`LedgerDays`) o, a lo ancho y si se pide,
+// en tabla (`LedgerTable`). Se pueden marcar varias y cambiarlas juntas.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Id, TransactionRow, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useInfiniteTransactions, useWorkspaceId } from '../../../app/data/hooks';
@@ -9,25 +9,30 @@ import { useOpenDetail } from '../../../app/registry/inspector';
 import { useGo } from '../../../app/registry/navigation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useListKeys } from '../../../app/state/useListKeys';
+import { useUiStore } from '../../../app/state/uiStore';
 import { useSelection, type Selection } from '../../../app/state/useSelection';
 import { useT } from '../../../i18n';
 import { Banner, Button, Skeleton } from '../../../ui';
 import { useCurrency, useLookups } from '../data';
-import { collapseTransfers, groupByDay, withParts, type LedgerItem } from '../logic/days';
+import { collapseTransfers, groupByDay, inARow, withParts, type LedgerItem } from '../logic/days';
+import { byDays, ORDERS, type Order } from '../logic/order';
+import { within, type Stretch } from '../logic/rhythm';
 import { rowItems } from '../logic/select';
 import { EmptyLedger } from './EmptyLedger';
 import type { FilterSection } from './FilterSheet';
-import { LedgerRows } from './LedgerRows';
+import { LedgerDays } from './LedgerDays';
+import { LedgerHead } from './LedgerHead';
 import { LedgerTable } from './LedgerTable';
 import { ListTools } from './ListTools';
 import { useMarked } from './Marked';
 import type { RowCtx } from './rowParts';
-import { TotalsBar } from './TotalsBar';
 import { useVoid } from './useVoid';
+import { WhatFor } from './WhatFor';
 
 export const PAGE = 200;
-/** Desde cuántos rem es una tabla. */
+/** Desde cuántos rem cabe la tabla, y la fecha en el margen. */
 const TABLE_MIN = 40;
+const ASIDE_MIN = 40;
 
 export interface LedgerViewProps {
   filter: TxFilter;
@@ -36,8 +41,15 @@ export interface LedgerViewProps {
   onClearFilters?: () => void;
   /** Quita solo el límite de fechas (conserva los demás filtros). Sin él no se ofrece. */
   onAllDates?: () => void;
-  /** Muestra la barra de totales del filtro. */
+  /** La cabecera (qué días, cuánto) y «En qué». */
   totals?: boolean;
+  /** El tramo elegido en el dibujo: estrecha la lista, no el dibujo. */
+  stretch?: Stretch | null;
+  onStretch?: (stretch: Stretch | null) => void;
+  order?: Order;
+  onOrder?: (order: Order) => void;
+  /** Entre la cabecera y la lista: los criterios puestos. */
+  children?: ReactNode;
   /** Tocar «Entró» o «Salió» deja solo eso, y tocarlo otra vez lo quita. */
   onFilter?: (filter: TxFilter) => void;
   /** Abre los filtros por uno: las cabeceras de la tabla. */
@@ -62,7 +74,9 @@ export interface LedgerListProps {
   onEnd: () => void;
 }
 
-export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, onFilter, onFilterBy, emptyMessage, pick }: LedgerViewProps) {
+const STAY = () => undefined;
+
+export function LedgerView({ filter: whole, filtered, onClearFilters, onAllDates, totals = true, stretch = null, onStretch = STAY, order = 'recientes', onOrder, onFilter, onFilterBy, emptyMessage, pick, children }: LedgerViewProps) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
@@ -70,23 +84,26 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   const { accounts, fields } = useLookups();
   // Tabla solo si cabe: con la ficha al lado o la letra grande puede no llegar.
   const [box, width] = useWidthRem();
-  const wide = atLeast(useBreakpoint(), 'expanded') && width >= TABLE_MIN;
-  const query = useInfiniteTransactions(filter, { limit: PAGE });
+  const asTable = useUiStore((s) => s.movementsAs) === 'table' || !totals;
+  const size = useBreakpoint();
+  const wide = asTable && atLeast(size, 'expanded') && width >= TABLE_MIN;
+  const filter = useMemo(() => within(whole, stretch), [whole, stretch]);
+  const query = useInfiniteTransactions(filter, { limit: PAGE, sort: ORDERS[order] });
   const { askVoid, voidDialog } = useVoid();
   const beside = useOpenDetail() !== null;
 
   const rows = useMemo(() => collapseTransfers(query.data?.pages.flatMap((p) => p.items) ?? [], filter.accountIds), [query.data, filter.accountIds]);
   // Solo lo que se ve: un día a medias por la paginación todavía no está en la lista.
-  const days = useMemo(() => groupByDay(rows, { hasMore: query.hasNextPage }), [rows, query.hasNextPage]);
+  const days = useMemo(() => (byDays(order) ? groupByDay(rows, { hasMore: query.hasNextPage }) : inARow(rows)), [rows, order, query.hasNextPage]);
   const [openParts, setOpenParts] = useState<ReadonlySet<Id>>(() => new Set());
   const items = useMemo(() => withParts(days, openParts), [days, openParts]);
   const ids = useMemo(() => rowItems(days).map((it) => it.row.id), [days]);
   const first = query.data?.pages[0];
   const total = Math.max(first?.totals.count ?? 0, ids.length);
-  const selection = useSelection(ids, { total, resetKey: JSON.stringify(filter) });
+  const selection = useSelection(ids, { total, resetKey: JSON.stringify([filter, order]) });
   useStaleMarks(selection, ids, total);
   // En el teléfono, «Elegir» va en el ⋯ de la pantalla: aquí gastaba un renglón antes del primer movimiento.
-  const compact = useBreakpoint() === 'compact';
+  const compact = size === 'compact';
   useEffect(() => {
     pick.current = selection.start;
   }, [pick, selection.start]);
@@ -134,14 +151,16 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
     onOpen: open,
     onEnd: more,
   };
+  const tools = <ListTools selection={selection} columns={wide} compact={compact} order={order} onOrder={onOrder} />;
   return (
-    <div ref={box} className="lg-view">
-      {items.length === 0 || (compact && !totals) ? null : (
-        <div className="lg-over">
-          {totals && first !== undefined ? <TotalsBar cash={first.cash} totals={first.totals} currency={currency} filter={filter} {...(onFilter === undefined ? {} : { onFilter })} /> : null}
-          {compact ? null : <ListTools selection={selection} columns={wide} />}
-        </div>
+    <div ref={box} className="lg-view" data-table={wide || undefined}>
+      {first === undefined || (items.length === 0 && stretch === null) ? null : totals ? (
+        <LedgerHead filter={whole} stretch={stretch} onStretch={onStretch} cash={first.cash} totals={first.totals} currency={currency} tools={tools} {...(onFilter === undefined ? {} : { onFilter })} />
+      ) : compact ? null : (
+        tools
       )}
+      {children}
+      {totals && !wide && items.length > 0 && onFilter !== undefined ? <WhatFor filter={whole} seen={filter} category={fields.find((f) => f.role === 'category' && f.active)} currency={currency} ready={query.isFetched} onFilter={onFilter} /> : null}
       {items.length === 0 ? (
         <EmptyLedger
           filter={filter}
@@ -153,7 +172,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       ) : wide ? (
         <LedgerTable {...list} width={width} {...(onFilterBy === undefined ? {} : { onFilter: onFilterBy })} />
       ) : (
-        <LedgerRows {...list} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
+        <LedgerDays {...list} beside={width >= ASIDE_MIN} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
       )}
       {isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
       {voidDialog}
