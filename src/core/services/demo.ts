@@ -298,7 +298,7 @@ export function buildStatementSheet(
 interface Scratch {
   txIndexes: readonly string[];
 }
-const SCRATCH_TX_INDEXES = ['tx_ws_date', 'tx_ws_status', 'tx_ws_book'];
+const SCRATCH_TX_INDEXES = ['tx_ws_date', 'tx_ws_status', 'tx_ws_book', 'tx_concept'];
 const SCRATCH_OTHER_INDEXES = ['tfv_field_option', 'tfv_option', 'audit_ws_at', 'audit_entity', 'audit_account', 'audit_action', 'audit_changes_entity'];
 
 export function createDemoService(deps: CoreDeps): DemoService {

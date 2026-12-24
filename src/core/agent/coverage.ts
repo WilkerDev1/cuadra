@@ -316,7 +316,7 @@ export const COVERAGE = {
     list: lee('consultar_impuestos', 'calcular', 'buscar_movimientos'),
     position: DE_OTRO_MODO('fiscal.month, que dice de dónde sale la diferencia con la hoja'),
     documents: DE_OTRO_MODO('fiscal.documents'),
-    suggest: escribe('anotar_movimientos'),
+    suggest: prepara('anotar_movimientos'),
     defaults: escribe('anotar_movimientos'),
     enable: FISCAL,
     create: FISCAL,

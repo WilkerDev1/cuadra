@@ -19,7 +19,7 @@ import { fold } from './quicktext/text';
 import type { Confidence } from './quicktext/types';
 import { matchSchedules, type PendingDate } from './schedule-match';
 import { sharedWords, wordsOf } from './statements/match';
-import { usualTaxes, type TaxDefaults } from './tax-defaults';
+import { usualTaxes, type TaxDefaults, type TaxHint } from './tax-defaults';
 import { normalizeSearch } from './text';
 import type { AgendaItem, AppliesTo, DebtSummary, Field, FieldOption, FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleKind } from './types';
 
@@ -214,6 +214,18 @@ function usualCategory(contactId: Id, category: Field, kind: 'income' | 'expense
 
 // ── Rellenar ─────────────────────────────────────────────────────────────────────────
 
+/** Lo que se pregunta de impuestos sobre un movimiento ya relleno. null: sin tipo, o entre cuentas propias. */
+export function taxHintOf(filled: Pick<FillResult, 'kind' | 'values'>, fields: readonly Field[], date: IsoDate | null): TaxHint | null {
+  const kind = filled.kind?.value ?? null;
+  if (kind === null || kind === 'transfer') return null;
+  const of = (role: 'category' | 'contact'): Id | null => {
+    const field = fieldsFor(fields, kind).find((f) => f.type === 'list' && f.role === role);
+    const value = field === undefined ? undefined : filled.values[field.id]?.value;
+    return value?.type === 'list' ? value.optionId : null;
+  };
+  return { direction: kind === 'income' ? 'in' : 'out', date, categoryOptionId: of('category'), contactId: of('contact') };
+}
+
 export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
   const said = <T>(value: T): Filled<T> => ({ value, source: 'said', confidence: 'high', why: 'said' });
   const out: FillResult = {
@@ -288,10 +300,7 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
   }
   if (ctx.taxes !== undefined && known !== null) {
     const chosen = category === undefined ? undefined : out.values[category.id];
-    const taxIds = usualTaxes(ctx.taxes, {
-      direction: known === 'income' ? 'in' : 'out', date: draft.date,
-      categoryOptionId: chosen?.value.type === 'list' ? chosen.value.optionId : null, contactId: who?.type === 'list' ? who.optionId : null,
-    });
+    const taxIds = usualTaxes(ctx.taxes, taxHintOf(out, ctx.fields, draft.date)!);
     if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen?.confidence === 'low' ? 'low' : 'medium', why: 'usual_tax' };
   }
   return out;
