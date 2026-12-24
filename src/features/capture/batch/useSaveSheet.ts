@@ -14,6 +14,7 @@ import { t as tGlobal } from '../../../i18n';
 import { rowErrorText } from '../components/rowError';
 import { defaultBatchLabel } from '../logic/batchLabel';
 import { batchInput, readyRows, type ReadyRow } from '../logic/send';
+import { proposalsIn } from '../logic/proposed';
 import { isBlank } from '../logic/sheet';
 import type { ManySheet } from './useManySheet';
 import type { Papers } from './usePapers';
@@ -131,6 +132,8 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
       });
       sheet.refuse(reasonsOf(value.rows, sent));
       const kept = value.savedRowIndexes.map((i) => sent[i]!);
+      const from = proposalsIn(kept.map((r) => r.row));
+      if (from.length > 0) void cuadra.agentProposals.discard(from);
       const gone = new Map(kept.map((r) => [r.row.id, r.row]));
       sheet.setResumed(false);
       sheet.change((d) => {

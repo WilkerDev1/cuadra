@@ -5,6 +5,9 @@ import { useT } from '../../../i18n';
 import { Button, Chip, Sheet } from '../../../ui';
 import { ACTION_GROUP_KEYS, NO_FILTERS, offeredAccounts, offeredThings, VIA_KEYS, type AuditFilters } from '../model';
 
+/** Cualquier asistente, venga por donde venga. */
+const ANY = 'any';
+
 export interface HistoryFiltersProps {
   open: boolean;
   filters: AuditFilters;
@@ -37,8 +40,14 @@ export function HistoryFilters({ open, filters, accounts, modules, assisted, onC
       <div className="aud-filters">
         <Choice title={t('filter.action')} options={ACTION_GROUP_KEYS.map((g) => ({ id: g, label: t(`group.${g}`) }))} value={filters.group} onChange={(group) => onChange({ ...filters, group })} />
         <Choice title={t('filter.thing')} options={offeredThings(modules, filters.thing).map((k) => ({ id: k, label: t(`thing.${k}`) }))} value={filters.thing} onChange={(thing) => onChange({ ...filters, thing })} />
-        {assisted ? <Choice title={t('filter.who')} options={[{ id: 'assistant', label: t('who.assistant') }]} value={filters.assisted ? 'assistant' : null} onChange={(who) => onChange({ ...filters, assisted: who !== null, via: null })} /> : null}
-        {filters.assisted ? <Choice title={t('filter.via')} options={VIA_KEYS.map((v) => ({ id: v, label: t(`via.${v}`) }))} value={filters.via} onChange={(via) => onChange({ ...filters, via })} /> : null}
+        {assisted ? (
+          <Choice
+            title={t('filter.who')}
+            options={[{ id: ANY, label: t('who.assistant') }, ...VIA_KEYS.map((v) => ({ id: v, label: t(`via.${v}`) }))]}
+            value={!filters.assisted ? null : (filters.via ?? ANY)}
+            onChange={(who) => onChange({ ...filters, assisted: who !== null, via: who === ANY ? null : who })}
+          />
+        ) : null}
         <Choice
           title={t('filter.account')}
           options={offeredAccounts(accounts, filters.accountId).map((a) => ({ id: a.id, label: a.archivedAt === null ? a.name : t('filter.archived', { name: a.name }) }))}

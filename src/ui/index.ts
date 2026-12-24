@@ -96,6 +96,8 @@ export type { YearStripProps, YearMonth, YearState } from './domain/YearStrip';
 export type { DayStripProps, StripDay } from './domain/DayStrip';
 export { RhythmBars } from './domain/RhythmBars';
 export type { RhythmBarsProps, RhythmColumn, RhythmRange } from './domain/RhythmBars';
+export { PencilCard, PencilEntry, PencilOpen, PencilRow, PencilRows } from './domain/Pencil';
+export type { PencilCardProps, PencilChange, PencilEntryProps, PencilOpenProps, PencilRowProps, PencilState } from './domain/Pencil';
 export { SumBand, SumBands } from './domain/SumBand';
 export type { SumBandProps, SumPart, SumPiece, SumTone } from './domain/SumBand';
 export { WideRow } from './domain/WideRow';

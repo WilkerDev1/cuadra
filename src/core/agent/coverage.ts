@@ -532,7 +532,7 @@ export const COVERAGE = {
     markWritten: CONEXION, renewKey: CONEXION, setGrant: CONEXION, setLimit: CONEXION, startEditing: CONEXION, stopEditing: CONEXION, levelOf: CONEXION,
   },
   agentProposals: {
-    list: ACEPTAR, get: ACEPTAR, review: ACEPTAR, accept: ACEPTAR, discard: ACEPTAR, save: ACEPTAR, recording: ACEPTAR, setReply: ACEPTAR, recent: ACEPTAR, spent: ACEPTAR, usualLimit: ACEPTAR,
+    list: ACEPTAR, get: ACEPTAR, review: ACEPTAR, accept: ACEPTAR, discard: ACEPTAR, save: ACEPTAR, recording: ACEPTAR, setReply: ACEPTAR, recent: ACEPTAR, spent: ACEPTAR, usualLimit: ACEPTAR, restore: ACEPTAR, entered: ACEPTAR,
   },
   backup: {
     export: RESPALDO, copyBefore: RESPALDO, read: RESPALDO, markVerified: RESPALDO, inspect: RESPALDO, restoreAll: RESPALDO, copies: RESPALDO, copyFile: RESPALDO,

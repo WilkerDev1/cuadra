@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, CalendarDays, StickyNote, Tag } from 'lucide-react';
-import { useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { useFields, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { OptionPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -43,6 +43,7 @@ function Charge() {
   const [date, setDate] = useState(today);
   const [due, setDue] = useState<string | null>(null);
   const category = useListField('category');
+  const fieldsPending = useFields().isPending;
   const sale = side === 'owed' ? category?.options.find((o) => o.key === 'ventas' && o.active)?.id : undefined;
   const [chosen, setChosen] = useState<Id | null | undefined>(undefined);
   const categoryId = chosen === undefined ? (sale ?? null) : chosen;
@@ -84,8 +85,9 @@ function Charge() {
       </div>
     );
   }
-  // Sin su ficha no se sabe cuánto debe: mejor esperar que decir «No te debe nada».
-  if (who !== null && contact === undefined && !asked.isError) return <Skeleton rows={4} />;
+  // Sin su ficha no se sabe cuánto debe: mejor esperar que decir «No te debe nada». Y sin las categorías, un Enter rápido
+  // lo anotaba sin la de ventas.
+  if (fieldsPending || (who !== null && contact === undefined && !asked.isError)) return <Skeleton rows={4} />;
   const extras: Extra[] = [
     { id: 'note', label: t(side === 'owed' ? 'contacts.note.owed' : 'contacts.note.owe'), value: note.trim() === '' ? t('contacts.note.short') : note, icon: StickyNote, field: <Input value={note} maxLength={200} autoComplete="off" onChange={(e) => { setNote(e.currentTarget.value); sheet.setDirty(true); }} /> },
     { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatShortDate(date, today), icon: CalendarDays, half: debtId === null, field: <DateField value={date} today={today} posting onChange={(d) => d !== '' && setDate(d)} /> },

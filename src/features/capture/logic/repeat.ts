@@ -38,6 +38,7 @@ export function repeatedRows(rows: readonly RepeatRow[], ctx: RepeatContext): Sh
       const value = r.values?.[field.id];
       if (value !== undefined && value !== null) cells[field.id] = cellOf(field, value, ctx.yes, ctx.no);
     }
-    return { id: ctx.makeId(), cells, ask: true, ...(r.taxes === undefined ? {} : { taxes: r.taxes }) };
+    // Los de la otra vez, también cuando no llevaba: repetir no le añade impuestos.
+    return { id: ctx.makeId(), cells, ask: true, ...(r.kind === 'transfer' ? {} : { taxes: r.taxes ?? [] }) };
   });
 }

@@ -212,6 +212,25 @@ function usualCategory(contactId: Id, category: Field, kind: 'income' | 'expense
   return null;
 }
 
+// ── Impuestos ────────────────────────────────────────────────────────────────────────
+
+/**
+ * Los impuestos de siempre para un movimiento tal como está puesto: su categoría, su persona y su comprobante. Lo mismo
+ * para quien lo anota a mano, en lote o trayendo un archivo: nadie los calcula sobre un dato que no se ve.
+ */
+export function taxesOf({ fields, taxes }: Pick<FillContext, 'fields' | 'taxes'>, kind: 'income' | 'expense', date: IsoDate | null, values: FieldValues): Id[] {
+  if (taxes === undefined) return [];
+  const here = fieldsFor(fields, kind);
+  const picked = (role: Field['role']) => {
+    const id = here.find((f) => f.role === role && f.type === 'list')?.id;
+    const v = id === undefined ? undefined : values[id];
+    return v?.type === 'list' ? v.optionId : null;
+  };
+  const reference = here.find((f) => f.role === 'reference')?.id;
+  const voucher = reference === undefined ? undefined : values[reference];
+  return usualTaxes(taxes, { direction: kind === 'income' ? 'in' : 'out', date, categoryOptionId: picked('category'), contactId: picked('contact'), voucher: voucher?.type === 'text' ? voucher.value : null });
+}
+
 // ── Rellenar ─────────────────────────────────────────────────────────────────────────
 
 export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
@@ -286,12 +305,9 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
     }
     if (past !== null) put(category, past.habit.lastValues[category.id], { source: 'habit', confidence: 'low', why: 'alike' });
   }
-  if (ctx.taxes !== undefined && known !== null) {
+  if (known !== null) {
+    const taxIds = taxesOf(ctx, known, draft.date, Object.fromEntries(Object.entries(out.values).map(([id, v]) => [id, v.value])));
     const chosen = category === undefined ? undefined : out.values[category.id];
-    const taxIds = usualTaxes(ctx.taxes, {
-      direction: known === 'income' ? 'in' : 'out', date: draft.date,
-      categoryOptionId: chosen?.value.type === 'list' ? chosen.value.optionId : null, contactId: who?.type === 'list' ? who.optionId : null,
-    });
     if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen?.confidence === 'low' ? 'low' : 'medium', why: 'usual_tax' };
   }
   return out;

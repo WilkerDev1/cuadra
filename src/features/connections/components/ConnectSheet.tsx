@@ -11,7 +11,7 @@ import { Button, Checkbox, Disclosure, Field, FieldGroup, FieldNote, Input, Shee
 import { useConnections } from '../data';
 import { connectKey, cover, linesOf, OTHER, SAMPLE_KEY, wayOf } from '../logic';
 import { CopyButton, Lines, Path } from './Lines';
-import { ProgramMark } from './ProgramMark';
+import { ProgramMark } from '../../../app/proposals/ProgramMark';
 import { SpaceName } from './SpaceName';
 
 export interface Here {

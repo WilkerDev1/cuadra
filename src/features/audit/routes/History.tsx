@@ -12,14 +12,12 @@ import { exportTranslate } from '../../../app/data/sheets';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useChangeContext } from '../../../app/record/ChangeHistory';
+import { useRefused, useUndoGroup } from '../../../app/record/useUndoGroup';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { placeOf } from '../../../app/state/dayList';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
-import { useGo } from '../../../app/registry/navigation';
-import { errorMessage } from '../../../app/data/errorMessage';
-import { useUiStore } from '../../../app/state/uiStore';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDayTitle } from '../../../i18n/format';
@@ -28,7 +26,7 @@ import { HistoryFilters } from '../components/HistoryFilters';
 import { auditDefs } from '../data';
 import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
 import { historySheet } from '../exportAudit';
-import { AUDIT_PERIODS, changedSince, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoReport, groupUndone, WHOLE_GROUP, type AuditFilters, type ChangeContext, type Quick } from '../model';
+import { AUDIT_PERIODS, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoReport, type AuditFilters, type ChangeContext, type Quick } from '../model';
 import { flatten, tell, type Story, type StoryItem } from '../story';
 import '../audit.css';
 
@@ -179,8 +177,8 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
   const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd: loadMore });
   const toggle = useCallback((key: string) => setOpen((now) => new Set(now.has(key) ? [...now].filter((k) => k !== key) : [...now, key])), []);
   // El botón se apaga mientras deshace y luego se va: el foco vuelve a la entrada que se deshizo.
-  const onUndo = (story: Story) => undo.mutate(story, { onSuccess: () => { if (document.activeElement === document.body) keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(story.key)}"] .ui-row__main`)?.focus({ preventScroll: true }); } });
-  const ctx: RowContext = { ...row, undoing: undo.isPending ? undo.variables.key : null, onUndo };
+  const onUndo = (story: Story) => undo.run(story, () => { if (document.activeElement === document.body) keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(story.key)}"] .ui-row__main`)?.focus({ preventScroll: true }); });
+  const ctx: RowContext = { ...row, undoing: undo.doing, onUndo };
 
   return (
     <>
@@ -215,36 +213,30 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
 
 const rowId = (it: StoryItem): string => (it.type === 'day' ? it.key : it.story.key);
 
-/** Deshacer lo que se hizo de una vez. Lo que se tocó después se respeta: eso lo decide el núcleo. */
+/** Deshacer lo que se hizo de una vez: el grupo entero de un asistente, o un cambio en bloque de la persona. */
 function useUndo(ws: string, ctx: ChangeContext) {
   const t = useT();
-  const go = useGo();
-  const pushToast = useUiStore((s) => s.pushToast);
-  const refused = (error: unknown, whole: readonly AuditEntry[]) => {
-    const what = changedSince(error, whole, ctx, ws);
-    if (what === null) return void pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
-    const to = what.to;
-    pushToast({ message: 'auditlog.undo.changed', params: { what: what.name }, tone: 'warn', ...(to === null ? {} : { action: { label: 'auditlog.undo.see', run: () => go(to) } }) });
-  };
-  return useCuadraMutation(
-    async (c, story: Story) => {
-      const { id, group } = story.head;
-      // El grupo entero, no lo que la fila enseña: de ahí salen lo que queda a la vista y lo que cambió.
-      let whole: readonly AuditEntry[] = [];
+  const refused = useRefused(ws, ctx);
+  const group = useUndoGroup(ws, ctx);
+  const action = useCuadraMutation(
+    async (c, id: string) => {
       try {
-        if (group === undefined) {
-          const done = await c.undo.action(id);
-          return { ...done, value: undoReport(done.value.done, done.value.kept, t) };
-        }
-        whole = (await c.audit.list(ws, { group, limit: WHOLE_GROUP })).items;
-        const { filed } = await c.undo.outlook(ws, group);
-        const run = await c.undo.group(null, ws, group);
-        return { value: run.status === 'already' ? undoReport(0, [], t) : groupUndone(whole, t, filed), warnings: [], auditActionId: null };
+        const done = await c.undo.action(id);
+        return { ...done, value: undoReport(done.value.done, done.value.kept, t) };
       } catch (error) {
-        refused(error, whole);
+        refused(error, []);
         throw error;
       }
     },
     { successToast: (said) => said, errorToast: false },
   );
+  const [doing, setDoing] = useState<string | null>(null);
+  return {
+    doing: group.isPending || action.isPending ? doing : null,
+    run({ key, head }: Story, onDone: () => void) {
+      setDoing(key);
+      if (head.group === undefined) action.mutate(head.id, { onSuccess: onDone });
+      else group.mutate(head.group, { onSuccess: onDone });
+    },
+  };
 }

@@ -12,13 +12,13 @@ export interface ReadyRow {
 export const readyRows = (rows: readonly SheetRow[], results: readonly SheetResult[]): ReadyRow[] =>
   results.flatMap((result, i) => (result.state === 'ok' && result.draft !== null ? [{ row: rows[i]!, result }] : []));
 
-export function batchRow({ row, result }: ReadyRow): BatchRow {
+export function batchRow({ result }: ReadyRow): BatchRow {
   const common = { amount: result.minor!, date: result.date, description: result.description, accountId: result.accountId };
   if (result.kind === 'transfer') return { kind: 'transfer', toAccountId: result.toId!, ...common };
   return {
     kind: result.kind, ...common,
     ...(Object.keys(result.values).length === 0 ? {} : { values: result.values }),
-    ...(row.taxes === undefined ? {} : { taxes: row.taxes }),
+    ...(result.taxes === undefined ? {} : { taxes: result.taxes }),
   };
 }
 
