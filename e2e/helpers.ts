@@ -8,6 +8,17 @@ export function accountChip(page: Page, name: string) {
   return main.getByRole('link', { name: label, exact: true }).or(main.getByRole('button', { name: label, exact: true }));
 }
 
+/** El botón del espacio, arriba a la izquierda en el teléfono: detrás están los espacios y lo que no cabe en la barra. */
+export const door = (page: Page) => page.getByRole('button', { name: /: cambiar de espacio y lo demás$/ });
+
+/** Abre la puerta del teléfono y devuelve su hoja. */
+export async function openDoor(page: Page): Promise<Locator> {
+  await door(page).click();
+  const behind = page.getByRole('dialog', { name: 'Tus espacios' });
+  await expect(behind).toBeVisible();
+  return behind;
+}
+
 /** Saldo de una cuenta leído en la tira de cuentas de Inicio. */
 export async function balanceOf(page: Page, ws: string, name: string): Promise<number> {
   await go(page, `/e/${ws}`);

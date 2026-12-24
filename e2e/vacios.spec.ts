@@ -92,19 +92,21 @@ test('una cuenta nueva: la pieza trae la clase puesta, y lo que hay en ella se v
 });
 
 test('al final de la pantalla ninguna pieza queda bajo «Anotar»', async ({ page, mobile }) => {
-  test.skip(!mobile, 'el botón flotante solo está en el teléfono');
+  test.skip(!mobile, 'la barra de abajo solo está en el teléfono');
   await page.setViewportSize({ width: 360, height: 740 });
   const ws = await fresh(page);
   for (const path of ['', '/movimientos', '/por-venir/fijos', '/cuentas']) {
     await go(page, `/e/${ws}${path}`);
     await expect(page.locator('.shell-main .ui-start').first()).toBeVisible();
-    // En su forma corta: cuadrado, y con su nombre para quien no lo ve.
-    const button = page.locator('.anotar--float .ui-fab');
-    await expect(button).toHaveAccessibleName('Anotar');
-    await expect.poll(async () => { const box = (await button.boundingBox())!; return box.width - box.height; }).toBeLessThanOrEqual(1);
-    await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); });
+    // «Anotar» va en la barra, con su nombre a la vista.
+    const bar = page.getByRole('navigation', { name: 'Navegación principal' });
+    const button = bar.getByRole('button', { name: 'Anotar', exact: true });
+    await expect(button).toHaveText('Anotar');
+    await expect(button).toBeInViewport({ ratio: 1 });
+    // Ni bajo él ni bajo el resto de la barra. Se baja en cada intento: lo que llega tarde alarga la página.
     await expect.poll(() => page.evaluate(() => {
-      const over = document.querySelector('.anotar--float .ui-fab')!.getBoundingClientRect();
+      scrollTo(0, document.documentElement.scrollHeight);
+      const over = document.querySelector('.shell > .navbar')!.getBoundingClientRect();
       return [...document.querySelectorAll('.shell-main :is(.ui-start, .ui-lead, .ui-piece)')]
         .filter((el) => { const r = el.getBoundingClientRect(); return r.right > over.left && r.left < over.right && r.bottom > over.top && r.top < over.bottom; })
         .map((el) => el.textContent);
