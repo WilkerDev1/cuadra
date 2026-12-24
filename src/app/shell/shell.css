@@ -124,6 +124,20 @@
 /* «Movimientos» cabe entero en los cinco sitios a 320 px */
 @container page (width < 30rem) { .navbar .navitem .navitem__label { font-stretch: var(--wd-table); } }
 @container page (width < 23.4375rem) { .navbar .navitem .navitem__label { font-size: 0.75rem; font-stretch: var(--wd-tight); } }
+/* Con la letra grande ya no caben cinco nombres: se escribe el del sitio donde estás y los demás quedan en su icono */
+@container page (width < 19rem) {
+  .shell { --nav-h: 3.75rem; }
+  .navbar { --icon-nav: min(1.5rem, 9cqi); }
+  .navbar ul { display: flex; }
+  .navbar li { flex: 1 1 0; }
+  .navbar li:has([aria-current]) { flex: none; max-inline-size: 45%; }
+  .navbar .navitem { min-block-size: 0; }
+  .navbar .navitem[aria-current] { padding-inline: var(--s-1); }
+  .navbar .navitem__pill { inline-size: min(3.5rem, 100%); block-size: 1.75rem; }
+  .navbar .navitem:not([aria-current]) .navitem__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .navbar .navitem .navitem__badge { inset-block-start: calc(50% - 1.25rem); inset-inline-start: 50%; min-inline-size: 1rem; block-size: 1rem; padding-inline: calc(var(--s-1) / 2); font-size: 0.625rem; }
+  .navbar .navitem[aria-current] .navitem__badge { inset-block-start: 0; }
+}
 
 /* ───────────────────────── Anotar ───────────────────────── */
 .anotar--float { position: fixed; z-index: var(--z-fab); inset: auto var(--gutter) calc(var(--nav-h) + var(--s-4) + env(safe-area-inset-bottom)) auto; view-transition-name: cuadra-fab; }

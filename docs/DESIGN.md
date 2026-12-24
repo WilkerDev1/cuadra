@@ -311,7 +311,7 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 | Control (`control`) | Señales, Cierres, Verificación, Historial | |
 | Ajustes (`settings`) | Ajustes | |
 
-- Móvil (< 600): barra inferior con cinco sitios como mucho: **Inicio · Movimientos · Por venir · Análisis · Más**. En un negocio el cuarto sitio es **Personas**: lo dice la plantilla (`navBar`), no un ajuste. «Más» enseña el resto con todas sus pantallas. «Anotar» flota encima.
+- Móvil (< 600): barra inferior con cinco sitios como mucho: **Inicio · Movimientos · Por venir · Análisis · Más**. En un negocio el cuarto sitio es **Personas**: lo dice la plantilla (`navBar`), no un ajuste. «Más» enseña el resto con todas sus pantallas. «Anotar» flota encima. Con la letra grande no caben cinco nombres: se escribe el del sitio donde estás y los demás quedan en su icono, con su nombre para el lector.
 - Desde 600: riel con icono y nombre, Ajustes al pie. Desde 1024 se abre y se cierra, y se recuerda.
 - **Insignia:** un número sobre el destino cuando algo espera ahí hoy (un fijo sin registrar, una cuenta en negativo). Lo que puede esperar sale en Inicio, sin número: uno que nunca baja a cero se deja de mirar. «Más» suma los suyos.
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
