@@ -49,6 +49,18 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     }
   });
 
+  it('lo comprado a crédito sin comprobante es su propio renglón, y lleva donde se pone', () => {
+    const facts = { from: '2026-06-01', to: '2026-06-30' };
+    const [movements, credit] = lines([
+      item('receipt_missing', { key: 'receipt_missing:2026-06', destination: 'movements', count: 3, amountMinor: 900, facts }),
+      item('receipt_missing', { key: 'receipt_missing:2026-06:credit', destination: 'movements', count: 2, amountMinor: 500, facts: { ...facts, credit: '2026-06' } }),
+    ]);
+    expect([movements!.title, credit!.title]).toEqual(['3 gastos sin comprobante', '2 compras a crédito sin comprobante']);
+    expect(credit!.href).toBe('/e/w/impuestos/arreglar?periodo=2026-06-01..2026-06-30');
+    expect(registered(credit!.href)).toBe(true);
+    expect(movements!.href.startsWith('/e/w/movimientos?')).toBe(true);
+  });
+
   it('con muchas facturas, deudas o cuentas con apartados de más, la lista ya filtrada', () => {
     const five = (kind: AttentionKind, patch: Partial<AttentionItem>) => lines([1, 2, 3, 4, 5].map(() => item(kind, patch)))[0]!;
     const found = [

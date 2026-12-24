@@ -5,7 +5,7 @@ import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
 import { clientName } from '../proposals/who';
 import { hasScreen } from '../registry/entities';
-import { hrefFor, payCardPath } from '../registry/links';
+import { hrefFor, payCardPath, taxFixPath } from '../registry/links';
 import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
 import { blockText } from './blockText';
@@ -120,6 +120,8 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
       return plain(it.facts['daysSince'] === undefined ? t(`${key}.never`) : t(`${key}.last`, { age: ageText(Number(it.facts['daysSince'])).toLocaleLowerCase(getLocale()) }));
     case 'filing_due':
       return plain(it.facts['confirmed'] === 1 ? dueText(it.date, today, t) : t(`${key}.confirm`), t(key, { name: items.length === 1 ? t(`fiscal.obligation.${it.facts['obligation']}`) : names(items.map(obligationName)), period: monthLabel(String(it.facts['period']), today) }));
+    case 'receipt_missing':
+      return plain(null, t(it.facts['credit'] === undefined ? key : `${key}.credit`, facts(it)));
     case 'proposal_waiting':
       return plain(null, t(key, { ...facts(it), name: clientName(String(it.facts['name']), t) || t('assistant.someone') }));
     default:
@@ -170,8 +172,9 @@ export function attentionFilter(it: AttentionItem): TxFilter | null {
       return isRepeatedBatch(it) ? null : { ids: everySide([it]), period: { preset: 'all' } };
     case 'movement_unclassified':
       return { incomplete: true, period };
+    // Lo comprado a crédito no son movimientos.
     case 'receipt_missing':
-      return { receiptMissing: true, period };
+      return it.facts['credit'] === undefined ? { receiptMissing: true, period } : null;
     default:
       return null;
   }
@@ -181,6 +184,8 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
   const filter = attentionFilter(it);
   if (filter !== null) return movementsHref(ws, filter);
   switch (it.kind) {
+    case 'receipt_missing':
+      return taxFixPath(ws, String(it.facts['credit']));
     case 'duplicate':
       return `/e/${ws}/lotes/${it.facts['batchId']}`;
     case 'backup_overdue':
