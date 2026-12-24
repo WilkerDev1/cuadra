@@ -27,6 +27,9 @@ export interface TwoSidesProps {
   className?: string;
 }
 
+/** Lo que se vino a mirar va en lima, que pone la hoja de estilos: un color puesto en la línea le ganaría. */
+const colour = (p: SidePart): Record<string, string> => (p.strong === true ? {} : { '--part': p.tint });
+
 /** Lo que ocupan el nombre y la cifra dentro de su trozo. La cifra lleva una coma cada tres dígitos. */
 const roomFor = (name: string, value: number) => Math.max(116, Math.min(name.length, 22) * 7.5 + 32, String(value).length * 11.5 + 36);
 
@@ -66,7 +69,7 @@ export function TwoSides({ label, sides, heads, onOpen, className }: TwoSidesPro
               {parts.map((p) => {
                 const fits = !out.includes(p);
                 return (
-                  <li key={p.id} style={{ '--w': p.value / total, '--part': p.tint } as CSSProperties} data-strong={p.strong === true || undefined}>
+                  <li key={p.id} style={{ '--w': p.value / total, ...colour(p) } as CSSProperties} data-strong={p.strong === true || undefined}>
                     {fits ? body(p, { className: 'ui-sides__part' }, words(p)) : <i aria-hidden="true" className="ui-sides__part" />}
                   </li>
                 );
@@ -75,7 +78,7 @@ export function TwoSides({ label, sides, heads, onOpen, className }: TwoSidesPro
             {out.length === 0 ? null : (
               <ul className="ui-sides__rest">
                 {out.map((p) => (
-                  <li key={p.id} style={{ '--part': p.tint } as CSSProperties} data-strong={p.strong === true || undefined}>
+                  <li key={p.id} style={colour(p) as CSSProperties} data-strong={p.strong === true || undefined}>
                     {body(p, { className: 'ui-sides__name' }, words(p))}
                   </li>
                 ))}
