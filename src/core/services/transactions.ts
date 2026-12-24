@@ -586,9 +586,14 @@ export async function insertBatch(
   ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
   input: Omit<CreateManyInput, 'audit'>,
   pace?: Pace,
+  /**
+   * Lo que quien llama ya tiene: el contexto del espacio leído en esta misma transacción y, si avisa fila por fila,
+   * que aquí no haga falta mirar los saldos finales. Cada cosa es una ida menos a la base.
+   */
+  has: { ws?: WorkspaceContext; rowWarnings?: boolean } = {},
 ): Promise<InsertBatchResult> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
-  const ws = await loadWorkspaceContext(ctx.tx, input.workspaceId);
+  const ws = has.ws ?? (await loadWorkspaceContext(ctx.tx, input.workspaceId));
   if (input.batch.accountId !== null) {
     await resolveForeignAccounts(ctx.tx, ws, [input.batch.accountId]);
     assertAccount(ws, input.batch.accountId, { isNew: true });
@@ -644,7 +649,7 @@ export async function insertBatch(
 
   // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
   const deltas = new Map<Id, Minor>();
-  for (const r of rows) {
+  for (const r of has.rowWarnings === true ? [] : rows) {
     if (r.status !== 'active' || r.date > ctx.clock.today()) continue;
     deltas.set(r.accountId, Money.add(deltas.get(r.accountId) ?? 0, Money.signed(r.amountMinor, r.direction)));
   }

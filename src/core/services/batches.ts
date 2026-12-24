@@ -325,6 +325,8 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
             },
             drafts: parsed.valid.map((v) => v.draft),
           },
+          undefined,
+          { ws: parsed.ws, rowWarnings: true },
         );
         await ctx.audit.record(ctx.tx, {
           workspaceId: input.workspaceId,
