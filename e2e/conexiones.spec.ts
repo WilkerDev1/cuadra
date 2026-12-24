@@ -10,7 +10,7 @@ const sheet = (page: Page) => page.getByRole('dialog');
 const COLMADO = 'Colmado La Esquina';
 const STUDIO = 'Estudio Creativo Brisa, SRL';
 
-test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobile }) => {
+test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page }) => {
   const desktop = await asDesktop(page);
   const ws = /\/e\/([\w-]+)/.exec(page.url())![1]!;
   // Nadie ha conectado nada: la puerta ni se abre.
@@ -48,8 +48,8 @@ test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobil
   // Qué salió: una línea por pregunta, con lo que se llevó.
   await main(page).getByRole('link', { name: /^Claude\s*Conectada/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Claude' })).toBeVisible();
-  // El marco de Ajustes sigue ahí, con su menú.
-  await expect(page.getByRole('navigation').getByRole('link', { name: mobile ? 'Más' : 'Ajustes' })).toBeVisible();
+  // El marco sigue en Ajustes, también en la barra del teléfono.
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Ajustes' })).toBeVisible();
   const out = main(page).getByRole('region', { name: 'Qué salió' });
   // El día también es un elemento de la lista y lleva dentro sus filas: la fila es el último que lo contiene.
   const row = (text: string) => out.getByRole('listitem').filter({ hasText: text }).last();
