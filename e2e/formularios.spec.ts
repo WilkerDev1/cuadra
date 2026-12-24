@@ -137,3 +137,25 @@ test('factura nueva: la hoja donde se escribe no se recorta', async ({ page, col
   await notes.scrollIntoViewIfNeeded();
   await expect(notes).toBeInViewport();
 });
+
+test('lo escrito en una factura y en los datos del negocio no se corta', async ({ page, colmado: _, mobile }) => {
+  const ws = await space(page, 'Estudio Creativo Brisa, SRL');
+  const whole = (el: Element) => [el, ...el.querySelectorAll('*')].every((n) => n.scrollWidth <= n.clientWidth + 1);
+  await go(page, `/e/${ws}/facturas/nueva`);
+  await page.getByRole('combobox', { name: 'Descripción' }).first().fill('Logo nuevo');
+  await page.getByRole('textbox', { name: 'Precio' }).first().fill('2450');
+  const tax = page.getByRole('group', { name: 'Concepto 1' }).getByRole('button', { name: /ITBIS/ });
+  await expect(tax).toContainText('Exento de ITBIS');
+  expect(await tax.evaluate(whole)).toBe(true);
+
+  await go(page, `/e/${ws}/ajustes/documentos`);
+  const address = page.getByRole('textbox', { name: 'Dirección' });
+  await expect(address).toHaveValue(/Santiago de los Caballeros/);
+  expect(await address.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  if (!mobile) return;
+  // Intro guarda: la dirección es un solo texto, aunque ocupe dos renglones.
+  await address.press('End');
+  await address.press('Enter');
+  await expect(address).not.toHaveValue(/\n/);
+});
+

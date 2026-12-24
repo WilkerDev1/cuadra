@@ -299,8 +299,9 @@
   /* La última, el importe: caben nueve cifras y sus centavos sin pisar la × de la fila. */
   .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 8rem; align-items: start; }
   .ppl-lines[data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
-  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 8.5rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 6.5rem 3.5rem 8.5rem; gap: var(--s-3); }
+  /* La del impuesto, lo que ocupa «Exento de ITBIS» con su flecha. */
+  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 11rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 6.5rem 3.5rem 11rem; gap: var(--s-3); }
   /* La clase repetida: sin ella, el sitio del impuesto en estrecho gana también aquí y lo baja de renglón. */
   .ppl-lines .ppl-item.ppl-item > * { grid-column: auto; order: 0; }
   /* Que el aro de la × no toque la cifra. */
@@ -326,8 +327,8 @@
 /* Con descuento o impuesto, el concepto necesita su renglón hasta que hay sitio de verdad. */
 @container ppllines (40rem <= width < 50rem) {
   .ppl-lines[data-discounts] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 5rem; }
-  .ppl-lines[data-taxes] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 8.5rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: 3rem minmax(0, 1fr) 3.5rem 8.5rem; }
+  .ppl-lines[data-taxes] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 11rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: 3rem minmax(0, 1fr) 3.5rem 11rem; }
   .ppl-lines:is([data-taxes], [data-discounts]) .ppl-item:not([data-folded]) > .ppl-item__what { grid-column: 1 / -1; }
 }
 .ppl-sums { margin: 0; justify-content: end; gap: var(--s-1); }
