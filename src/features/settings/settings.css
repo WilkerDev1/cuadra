@@ -75,6 +75,8 @@
 .set-home__card { position: relative; border-radius: var(--shape-md); transition: border-radius var(--motion-spatial-fast); }
 .set-home__card { box-shadow: 0 0 0 1px var(--c-outline-variant); }
 .set-home__row[data-off] .ajmini__live { opacity: .55; filter: saturate(.3); }
+/* En la miniatura no se va a ninguna parte, y «Ver todo» quedaba tapado a medias por el botón de quitar. */
+.set-home__card .home-link { visibility: hidden; }
 .set-home__tap {
   position: absolute; inset: 0; border: 0; padding: 0; border-radius: inherit; cursor: pointer;
   background: color-mix(in srgb, var(--c-on-surface) var(--state, 0%), transparent); transition: --state var(--motion-effects-fast);
