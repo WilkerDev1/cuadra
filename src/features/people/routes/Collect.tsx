@@ -52,7 +52,7 @@ function Collect() {
   if (invoiceId !== null) {
     if (invoice.data === undefined) return <Skeleton rows={4} />;
     const i = invoice.data;
-    if (i.pendingMinor <= 0) return <EmptyState rows={2} message={t('invoices.nothingPending', { number: i.number ?? '' })} />;
+    if (i.pendingMinor <= 0) return <EmptyState message={t('invoices.nothingPending', { number: i.number ?? '' })} />;
     return <Pay side="owed" subject={{ type: 'invoice', id: i.id, number: i.number }} who={i.contact?.id ?? i.id} name={i.contact?.name ?? t('invoices.numbered', { kind: t('invoices.kind.invoice'), number: i.number ?? '' })} meta={t('invoices.numbered', { kind: t('invoices.kind.invoice'), number: i.number ?? '' })} pendingMinor={i.pendingMinor} />;
   }
   if (all.data === undefined) return <Skeleton rows={4} />;
@@ -60,7 +60,7 @@ function Collect() {
   const theirs = target.debt !== null ? open.filter((d) => d.id === target.debt) : target.contact === null ? [] : open.filter((d) => d.contactId === target.contact && d.side === side);
   if (target.contact === null && target.debt === null) {
     const loose = open.filter((d) => d.contactId === null && d.side === side);
-    if (!open.some((d) => d.side === side)) return <EmptyState rows={2} message={t(side === 'owed' ? 'contacts.none.owed' : 'contacts.none.owe')} />;
+    if (!open.some((d) => d.side === side)) return <EmptyState message={t(side === 'owed' ? 'contacts.none.owed' : 'contacts.none.owe')} />;
     return (
       <div className="ppl-pick">
         <PersonPick
@@ -72,7 +72,7 @@ function Collect() {
       </div>
     );
   }
-  if (theirs.length === 0) return <EmptyState rows={2} message={t(mine === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing')} />;
+  if (theirs.length === 0) return <EmptyState message={t(mine === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing')} />;
   return <Debts side={mine} debts={theirs} named={target.contact === null} />;
 }
 
@@ -128,7 +128,7 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [] }: { sid
       },
     },
   );
-  if (accounts.length === 0) return <EmptyState rows={2} message={t('contacts.noAccount')} />;
+  if (accounts.length === 0) return <EmptyState message={t('contacts.noAccount')} />;
   const loan = subject.type === 'debt' && (side === 'owe' || subject.debt.scheduleIds.length > 0);
   const extras: Extra[] = [
     ...first,

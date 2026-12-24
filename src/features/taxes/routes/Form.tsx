@@ -21,7 +21,7 @@ export function Component() {
   const words = useTaxWords();
   const { month, last, setMonth } = useFiscalMonth();
   const q = useTax(taxDefs.month(ws, month ?? last), month !== undefined);
-  if (!isForm(form)) return <EmptyState variant="no-results" message={t('taxes.form.unknown')} />;
+  if (!isForm(form)) return <EmptyState message={t('taxes.form.unknown')} />;
   const header = month === undefined ? null : <PageHeader className="tx-formhead" lead={<BackToMonth month={month} />} title={words.name({ key: form })} tools={<MonthStepper label={monthText(month)} onStep={(by) => setMonth(shiftMonth(month, by))} nextDisabled={month >= last} />} />;
   if (q.isError) return <div className="tx">{header}<Failed retry={() => void q.refetch()} /></div>;
   if (q.data === undefined) return <div className="tx">{header}<Skeleton rows={6} /></div>;
@@ -44,7 +44,7 @@ export function Component() {
 function Sheet({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthObligation | undefined }) {
   const t = useT();
   const exempt = m.exemptions.find((e) => e.key === form);
-  if (o === undefined && exempt !== undefined) return <EmptyState variant="no-results" message={t(`taxes.exempt.${exempt.reason}`)} />;
+  if (o === undefined && exempt !== undefined) return <EmptyState message={t(`taxes.exempt.${exempt.reason}`)} />;
   return (
     <div className="tx-form">
       <Steps form={form} m={m} o={o} />

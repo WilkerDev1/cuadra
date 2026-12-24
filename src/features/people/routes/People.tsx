@@ -135,7 +135,7 @@ export function Component() {
       </div>
       <div ref={keys.ref}>
         {items.length === 0 && looseRow === null ? (
-          <EmptyState variant="no-results" rows={2} message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} />
+          <EmptyState message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} />
         ) : wide ? (
           items.length === 0 ? null : <Table variant="summary" caption={t('contacts.title')} columns={columns} rows={items} rowKey={(c) => c.id} selectedKey={opened} scroll={false} footer={query === '' && looseRow === null} onRowClick={(c) => go(`personas/${c.id}`)} />
         ) : (

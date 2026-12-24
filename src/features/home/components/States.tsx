@@ -67,7 +67,6 @@ export function HomeEmpty({ heading, recordHref }: { heading: ReactNode; recordH
       {cards}
       <EmptyState
         message={t('home.empty.message')}
-        rows={6}
         action={
           <div className="home-state__actions">
             {/* El relleno lima ya lo lleva el botón Anotar del shell (DESIGN §6: una acción principal por pantalla). */}

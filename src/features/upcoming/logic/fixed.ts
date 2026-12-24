@@ -21,3 +21,9 @@ export function groupFixed(list: readonly ScheduleView[]): FixedGroup[] {
 
 /** Una vez al mes: lo que cuesta y lo que pesa al mes son lo mismo, y no se dice dos veces. */
 export const isMonthly = (s: Pick<ScheduleView, 'amountMinor' | 'monthlyMinor'>): boolean => s.amountMinor === s.monthlyMinor;
+
+/** En pausa o terminado: ya no le toca nada. */
+export const resting = (s: Pick<ScheduleView, 'status'>): boolean => s.status !== 'active';
+
+/** Los días del mes en que cae, si es de los que se dicen por su día («cada 15 y último»). */
+export const monthDays = (rule: Pick<ScheduleView['rule'], 'freq' | 'every' | 'days'>): readonly number[] | null => (rule.freq === 'month' && rule.every === 1 && rule.days !== null && rule.days.length > 0 ? rule.days : null);

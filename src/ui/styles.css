@@ -4,5 +4,6 @@
 @import './primitives/primitives.css';
 @import './primitives/fields.css';
 @import './primitives/pieces.css';
+@import './primitives/empty.css';
 @import './domain/domain.css';
 @import './charts/charts.css';

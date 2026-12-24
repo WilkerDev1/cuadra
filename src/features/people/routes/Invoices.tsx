@@ -95,7 +95,7 @@ export function Component() {
       </div>
       <div ref={keys.ref}>
         {items.length === 0 ? (
-          <EmptyState variant="no-results" rows={2} message={query === '' ? t(`invoices.none.${view}`) : t('invoices.none.search', { text: query })} />
+          <EmptyState message={query === '' ? t(`invoices.none.${view}`) : t('invoices.none.search', { text: query })} />
         ) : wide ? (
           <Table variant="summary" caption={t('invoices.title')} columns={columns} rows={items} rowKey={(i) => i.id} isVoided={(i) => i.state === 'voided'} scroll={false} onRowClick={(i) => go(invoicePath(i))} />
         ) : (

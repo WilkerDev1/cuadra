@@ -30,7 +30,7 @@ export function Component() {
   if (contact.isError || q.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
   if (contact.data === undefined || q.data === undefined) return <Skeleton rows={8} />;
   const s = q.data;
-  if (s.lines.length === 0 && s.openingMinor === 0) return <EmptyState rows={2} message={t('contacts.account.none')} />;
+  if (s.lines.length === 0 && s.openingMinor === 0) return <EmptyState message={t('contacts.account.none')} />;
   const both = (['owed', 'owe'] as const).every((x) => contact.data.debts.some((d) => d.side === x));
   return (
     <Share

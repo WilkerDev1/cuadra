@@ -107,7 +107,7 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
 
         {empty ? (
           <>
-            <EmptyState variant="no-results" message={t('doc.empty')} rows={3} />
+            <EmptyState message={t('doc.empty')} />
             {/* Puede que lo único del periodo sea lo ya fechado. */}
             {doc.scheduled === null ? null : <MoneyNotes todayMinor={0} scheduledMinor={doc.scheduled.balanceMinor} currency={currency} notation="parens" />}
           </>

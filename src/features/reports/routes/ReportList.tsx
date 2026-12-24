@@ -78,7 +78,7 @@ export function Component() {
         ) : views.data === undefined ? (
           <Skeleton rows={3} />
         ) : views.data.length === 0 ? (
-          <EmptyState message={t('list.savedEmpty')} rows={2} />
+          <EmptyState message={t('list.savedEmpty')} />
         ) : (
           <ReportShelf label={t('list.saved')}>
             {views.data.map((v) => {

@@ -25,11 +25,10 @@ export function EmptyLedger({ filter, filtered, message, onClearFilters, onAllDa
   if (elsewhere !== null && elsewhere.isPending) return <Skeleton rows={3} />;
   const others = elsewhere?.data?.count ?? 0;
   if (others > 0 && onAllDates !== undefined)
-    return <EmptyState variant="no-results" message={t('ledger.empty.otherDates', { n: others })} action={<Button onClick={onAllDates}>{t('ledger.empty.allDates')}</Button>} />;
+    return <EmptyState message={t('ledger.empty.otherDates', { n: others })} action={<Button onClick={onAllDates}>{t('ledger.empty.allDates')}</Button>} />;
   if (filtered)
     return (
       <EmptyState
-        variant="no-results"
         message={t('ledger.empty.filtered')}
         {...(onClearFilters === undefined ? {} : { action: <Button onClick={onClearFilters}>{t('ledger.filter.clear')}</Button> })}
       />

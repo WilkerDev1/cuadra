@@ -177,7 +177,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
           }
         />
       ) : shown.length === 0 ? (
-        <EmptyState variant="no-results" message={t('workspaces.noMatch')} rows={3} />
+        <EmptyState message={t('workspaces.noMatch')} />
       ) : (
         <ul className="wsp-list" role="list">
           {shown.map((ws) => (

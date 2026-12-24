@@ -78,7 +78,7 @@ export function Component() {
       <Owed payday={payday.data} />
       <ArrivalLine />
       <div className="up-two">
-        {groups.length === 0 ? <EmptyState variant="no-results" message={t('upcoming.nothing', { days: far ? FAR : NEAR })} /> : <Groups groups={groups} payday={payday.data} day={day} />}
+        {groups.length === 0 ? <EmptyState message={t('upcoming.nothing', { days: far ? FAR : NEAR })} /> : <Groups groups={groups} payday={payday.data} day={day} />}
         {wide ? <Side view={forecast.data} day={day} onDay={setDay} /> : null}
       </div>
     </div>
