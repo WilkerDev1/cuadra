@@ -5,14 +5,15 @@ import type {
   Field,
   FieldValue,
   FieldValues,
+  FillContext,
   Id,
   QuickDraft,
   QuickKind,
-  QuickSuggestion,
+  QuickTextContext,
   QuickTextResult,
   Span,
 } from '../../../core';
-import { normalizeSearch } from '../../../core';
+import { parseQuickText } from '../../../core';
 import { exprFromMinor } from './amount';
 import { fieldValueEquals, type EntryKind, type EntryState } from './entry';
 import { choose, type TransferPair } from './transfer';
@@ -102,19 +103,22 @@ export function valueFits(fields: readonly Field[], id: Id, value: FieldValue, k
   return o !== undefined && o.active && fits(o.appliesTo, kind);
 }
 
-/** El formulario con lo entendido encima. Lo que el texto no dice (notas incluidas) se queda como estaba. */
+/**
+ * El formulario con lo que el texto dice encima. Lo que no dice (notas incluidas) se queda como estaba, y lo que salió de
+ * la costumbre no se escribe aquí: lo propone el formulario (`propose`), que lo marca y lo deja quitar.
+ */
 export function fillEntry(state: EntryState, d: QuickDraft, fields: readonly Field[], minorDigits: number): EntryState {
   const kind: EntryKind = d.kind === null || d.kind.value === 'transfer' ? state.kind : d.kind.value;
   // Como al cambiar el tipo a mano: las categorías de un tipo no sirven para el otro.
   const values: FieldValues = kind === state.kind ? { ...state.values } : {};
-  for (const [id, v] of Object.entries(d.values)) if (valueFits(fields, id, v.value, kind)) values[id] = v.value;
+  for (const [id, v] of Object.entries(d.values)) if (v.source === 'text' && valueFits(fields, id, v.value, kind)) values[id] = v.value;
   return {
     ...state,
     kind,
     values,
     ...(d.amountMinor === null ? {} : { expr: exprFromMinor(d.amountMinor.value, minorDigits) }),
     ...(d.date === null ? {} : { date: d.date.value }),
-    ...(d.accountId === null ? {} : { accountId: d.accountId.value }),
+    ...(d.accountId?.source !== 'text' ? {} : { accountId: d.accountId.value }),
     ...(d.description === null ? {} : { description: d.description.value }),
   };
 }
@@ -159,32 +163,15 @@ export function unfill<S extends object>(current: S, before: S, after: S): S {
   return { ...out, values };
 }
 
-// ── Costumbres ───────────────────────────────────────────────────────────────────────
+// ── Leer ─────────────────────────────────────────────────────────────────────────────
 
-export const MAX_LOOKUPS = 12;
-
-/** Conceptos leídos cuyo uso anterior no está entre las sugerencias que ya se tenían. */
-export function conceptsToLookUp(result: QuickTextResult, known: readonly QuickSuggestion[]): string[] {
-  const seen = new Set(known.map((s) => normalizeSearch(s.description)));
-  const out: string[] = [];
-  for (const d of result.drafts) {
-    const concept = d.description?.value ?? '';
-    const key = normalizeSearch(concept);
-    if (key === '' || seen.has(key)) continue;
-    seen.add(key);
-    out.push(concept);
-    if (out.length >= MAX_LOOKUPS) break;
-  }
-  return out;
-}
-
-export function mergeSuggestions(...lists: ReadonlyArray<readonly QuickSuggestion[]>): QuickSuggestion[] {
-  const byKey = new Map<string, QuickSuggestion>();
-  for (const s of lists.flat()) {
-    const key = `${s.kind}|${normalizeSearch(s.description)}`;
-    if (!byKey.has(key)) byKey.set(key, s);
-  }
-  return [...byKey.values()];
+/**
+ * Lo que dice un texto con las cuentas del espacio y con `transactions.fillContext`, lo mismo que rellena el formulario y
+ * lo que se trae de un archivo: así el mismo texto propone lo mismo entre por donde entre.
+ */
+export function readQuick(text: string, ctx: Pick<QuickTextContext, 'today' | 'currency' | 'accounts'> & { fill: FillContext }): Reading {
+  const { today, currency, accounts, fill } = ctx;
+  return { result: parseQuickText(text, { today, currency, accounts, fields: fill.fields, suggestions: fill.habits }), fields: fill.fields };
 }
 
 /** A qué pantalla va lo leído desde el formulario `form`. `null`: a ninguna, no hay nada que rellenar. */

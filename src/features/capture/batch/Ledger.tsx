@@ -9,7 +9,7 @@ import { AmountText, CategoryMark, IconButton, KIND_ICON, KindBadge, Menu, RowMa
 import { withThousands } from '../../../ui/domain/amountText';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, completeChoice, completeOption, normalizeCell, resolveOption, type GridColumn } from '../logic/grid';
-import { COL_ACCOUNT, COL_KIND, LACKS, isBlank, narrow, splitRoute, spread, tidyAmount, writeCell, type ListField, type SheetResult, type SheetRow } from '../logic/sheet';
+import { COL_ACCOUNT, COL_KIND, LACKS, isBlank, narrow, readRow, splitRoute, spread, tidyAmount, writeCell, type ListField, type SheetResult, type SheetRow } from '../logic/sheet';
 import { useRowNote } from './Lines';
 import type { PickWhat } from './PickSheet';
 import { ReceiptMark } from './ReceiptMark';
@@ -160,8 +160,9 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
     const stop = () => e.preventDefault();
     if (ctrl && e.key === 'Enter') {
       stop();
-      settle(row);
-      onSave();
+      const taxesOf = (r: SheetRow) => (readRow(r, sheet.ctx).taxes ?? []).map((x) => x.taxId).join();
+      // Un impuesto que trae el concepto recién escrito se ve en la fila antes de guardar con él.
+      if (taxesOf(settle(row)) === taxesOf(row)) onSave();
     } else if (ctrl && !e.shiftKey && e.key.toLowerCase() === 'z') {
       stop();
       sheet.setWriting(null);

@@ -21,7 +21,7 @@ export function SharedSlots({ sheet, onMark }: { sheet: ManySheet; /** Con sitio
   const free = fields.filter((f) => !repeated.includes(f));
   const put = (id: Id, text: string) => {
     const { [id]: _, ...rest } = data.values;
-    sheet.set('values', text === '' ? rest : { ...rest, [id]: text });
+    sheet.share(text === '' ? rest : { ...rest, [id]: text });
   };
   const what = open?.on === 'field' ? open.field : null;
   return (

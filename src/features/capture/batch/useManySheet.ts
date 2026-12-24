@@ -2,6 +2,7 @@
 // pintan esto. Lo que se escribe queda en el borrador; deshacer vuelve a la hoja de antes del último cambio.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccounts, useFields, useWorkspaceId } from '../../../app/data/hooks';
+import { useModule } from '../../../app/registry/hooks';
 import { isOpenAccount, type AccountWithBalance, type CaptureDrafts, type CaptureSheetDraft, type Id, type Minor, type PaperItem, type PaperMode, type QuickKind } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatMoney, getLocale } from '../../../i18n/format';
@@ -59,6 +60,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
   const fields = useMemo(() => (fieldData ?? []).filter((f) => f.active) as ListField[], [fieldData]);
   const { required, pending } = useRequiredFields();
   const { ctx: fill } = useFillContext(true);
+  const taxes = useModule('taxes') ? fill?.taxes : undefined;
   const seq = useRef(0);
   const makeId = useCallback(() => `f${(seq.current += 1)}`, []);
   const money = useCallback((minor: Minor) => formatMoney(minor, { decimals: currency.minorDigits, hideSymbol: true }), [currency.minorDigits]);
@@ -101,7 +103,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     const { rows, papers, ...rest } = data;
     const written = rows.filter((r) => !isBlank(r));
     const nothing = written.length === 0 && papers.length === 0 && data.paper.trim() === '';
-    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, ask, photo, line, paper, taxes }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }), ...(taxes === undefined ? {} : { taxes }) })) });
+    onDraft(nothing ? undefined : { ...rest, papers, rows: written.map(({ cells, usual, declined, ask, photo, line, paper, taxes }) => ({ cells: { ...cells }, ...(usual === undefined ? {} : { usual: [...usual] }), ...(declined === undefined ? {} : { declined: [...declined] }), ...(ask === undefined ? {} : { ask }), ...(photo === undefined ? {} : { photo }), ...(line === undefined ? {} : { line }), ...(paper === undefined ? {} : { paper }), ...(taxes === undefined ? {} : { taxes }) })) });
   }, [data, onDraft]);
 
   const yes = tGlobal('ui.yes');
@@ -110,14 +112,15 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     () => ({
       today, locale, minorDigits: currency.minorDigits, required, accounts, fields,
       shared: { accountId: data.accountId, date: data.date, values: data.values },
+      ...(taxes === undefined ? {} : { taxes }),
       kindWord: (k) => tGlobal(`ui.kind.${k}`),
       transferWord: (from, to) => t('transfer.defaultDescription', { from, to }),
     }),
-    [today, locale, currency.minorDigits, required, accounts, fields, data.accountId, data.date, data.values, t],
+    [today, locale, currency.minorDigits, required, accounts, fields, data.accountId, data.date, data.values, taxes, t],
   );
   const line: LineContext = useMemo(
-    () => ({ today, currency, accounts, fields, fill, accountId: data.accountId, kind: data.kind, money, yes, no }),
-    [today, currency, accounts, fields, fill, data.accountId, data.kind, money, yes, no],
+    () => ({ today, currency, accounts, fields, fill, accountId: data.accountId, shared: data.values, kind: data.kind, money, yes, no }),
+    [today, currency, accounts, fields, fill, data.accountId, data.values, data.kind, money, yes, no],
   );
   // Con 300 filas, cada tecla cambia una: las demás conservan lo leído.
   const readRows = useMemo(() => {
@@ -218,6 +221,18 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     /** La fila como está ahora, aunque la pantalla no se haya vuelto a pintar. */
     peek: (id: string) => latest.current.rows.find((r) => r.id === id),
     set: <K extends keyof SheetData>(key: K, value: SheetData[K], opts?: { quiet?: boolean }) => change((d) => (d[key] === value ? d : { ...d, [key]: value }), opts),
+    /** Lo de todas por campo. Lo que la costumbre hubiera puesto en una fila cede: lo dijo la persona. */
+    share: (values: Record<Id, string>) =>
+      change((d) => ({
+        ...d, values,
+        rows: d.rows.map((r) => {
+          const over = r.usual?.filter((id) => (values[id] ?? '') !== '') ?? [];
+          if (over.length === 0) return r;
+          const { usual, ...row } = r;
+          const left = usual!.filter((id) => !over.includes(id));
+          return { ...row, cells: Object.fromEntries(Object.entries(r.cells).filter(([key]) => !over.includes(key))), ...(left.length === 0 ? {} : { usual: left }) };
+        }),
+      })),
     writeCell: (id: string, key: string, value: string, opts?: { quiet?: boolean }) => edit(id, (r) => writeCell(r, key, value), opts),
     writeKind: (ids: readonly string[], kind: QuickKind) => change((d) => ({ ...d, rows: d.rows.map((r) => (ids.includes(r.id) ? writeKind(r, kind, fields, ctx) : r)) })),
     /** Lo mismo en varias filas a la vez. */

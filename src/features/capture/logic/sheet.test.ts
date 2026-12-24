@@ -4,7 +4,7 @@ import { countSheet, gapOf, partsOf } from './count';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from './grid';
 import { repeatName, repeatedRows } from './repeat';
 import { batchInput, readyRows, withCheck } from './send';
-import { COL_ACCOUNT, COL_KIND, aboutAll, commonOf, readLine, readRow, rowsOf, spread, splitRoute, tidyAmount, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
+import { COL_ACCOUNT, COL_KIND, aboutAll, commonOf, readLine, readRow, rowsOf, spread, splitRoute, tidyAmount, usualFor, writeCell, writeKind, type LineContext, type ListField, type SheetContext, type SheetRow } from './sheet';
 
 const TODAY = '2026-12-24';
 const list = (id: string, label: string, role: string, options: Array<[string, string, ('in' | 'out')?]>): ListField =>
@@ -119,6 +119,39 @@ describe('cambiar una fila', () => {
   it('el monto queda como se lee', () => {
     expect(tidyAmount('1500+350', 'es-DO', 2, money)).toBe('1,850.00');
     expect(tidyAmount('dos mil', 'es-DO', 2, money)).toBe('dos mil');
+  });
+});
+
+describe('lo que se propone en la hoja, igual que al traer', () => {
+  const rule = { id: 'itbis', kind: 'vat' as const, appliesTo: 'both' as const, active: true, from: null, to: null, sortOrder: 0 };
+  const taxes = { rules: new Map([['itbis', rule]]), own: new Map([['out|suministros|', ['itbis']]]), last: new Map() } as unknown as FillContext['taxes'];
+  const taxed: SheetContext = { ...ctx, taxes };
+  const typed = (concept: string, cells: Record<string, string> = {}) => spread(row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: concept, [COL_AMOUNT]: '350', ...cells }), line);
+
+  it('el concepto que cambia se lleva lo que proponía y trae lo del nuevo', () => {
+    const first = typed('hielo para la nevera');
+    expect(first).toMatchObject({ cells: { cat: 'Suministros' }, usual: ['cat'] });
+    const next = spread({ ...first, cells: { ...first.cells, [COL_DESCRIPTION]: 'otra cosa' } }, line);
+    expect(next.cells.cat).toBeUndefined();
+    expect(next.usual ?? []).toEqual([]);
+  });
+  it('lo que la persona quitó no vuelve en esa fila', () => {
+    const gone = writeCell(typed('hielo para la nevera'), 'cat', '');
+    expect(gone.declined).toEqual(['cat']);
+    expect(spread(gone, line).cells.cat).toBe('');
+    expect(usualFor(gone, line).cells.cat).toBe('');
+  });
+  it('a una fila de una tabla le llega lo habitual de su concepto, sin pisar lo que trae ni lo de todas', () => {
+    const pasted = row({ [COL_KIND]: 'expense', [COL_DESCRIPTION]: 'Hielo para la nevera', [COL_AMOUNT]: '90' });
+    expect(usualFor(pasted, line)).toMatchObject({ cells: { cat: 'Suministros' }, usual: ['cat'] });
+    expect(usualFor({ ...pasted, cells: { ...pasted.cells, cat: 'Mercancía' } }, line).cells.cat).toBe('Mercancía');
+    expect(usualFor(pasted, { ...line, shared: { cat: 'Mercancía' } }).cells.cat).toBeUndefined();
+  });
+  it('la fila lleva el impuesto de su categoría; quitada la categoría, se va con ella', () => {
+    const r = typed('hielo para la nevera');
+    expect(readRow(r, taxed).taxes).toEqual([{ taxId: 'itbis' }]);
+    expect(readRow(writeCell(r, 'cat', ''), taxed).taxes ?? []).toEqual([]);
+    expect(readRow(r, ctx).taxes ?? []).toEqual([]);
   });
 });
 
