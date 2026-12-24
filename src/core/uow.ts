@@ -22,6 +22,8 @@ export interface CoreDeps {
   /** Escritor del historial (services/audit.ts). `mutate` lo envuelve para imponer una acción por guardado. */
   audit: AuditWriter;
   locale: string;
+  /** Solo dentro de `compose`: los avisos de todo lo que se hizo, los mire o no quien compone. */
+  onWarn?: (w: Warning) => void;
 }
 
 export interface UowCtx {
@@ -104,6 +106,7 @@ export async function mutate<T>(
     return result;
   });
 
+  if (deps.onWarn !== undefined) warnings.forEach(deps.onWarn);
   if (touched.size > 0) {
     deps.events.emit({ workspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
   }

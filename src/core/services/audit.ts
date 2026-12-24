@@ -29,6 +29,10 @@ export interface AuditService {
       entityType?: string;
       /** Alguno de estos tipos de cosa. */
       entityTypes?: readonly string[];
+      /** Solo lo que hizo el asistente o un programa conectado. */
+      assisted?: boolean;
+      /** Solo lo de un grupo. */
+      group?: Id;
       limit?: number;
       cursor?: string;
     },
@@ -36,7 +40,7 @@ export interface AuditService {
   forEntity(entityType: string, entityId: Id): Promise<AuditEntry[]>;
 }
 
-export type AuditRecordInput = Omit<AuditEntry, 'id' | 'at' | 'changes' | 'reverted'> & {
+export type AuditRecordInput = Omit<AuditEntry, 'id' | 'at' | 'changes' | 'reverted' | 'author' | 'group' | 'undoes'> & {
   changes: Array<{ entityId?: Id; path: string; old?: unknown; new?: unknown }>;
 };
 
@@ -45,8 +49,8 @@ export interface AuditWriter {
   record(tx: SqlExecutor, entry: AuditRecordInput): Promise<Id>;
 }
 
-/** Escribe audit_log + audit_log_changes con el tx recibido. `old`/`new` undefined → NULL. */
-export function createAuditWriter(deps: { clock: Clock; ids: IdGen }): AuditWriter {
+/** Escribe audit_log + audit_log_changes con el tx recibido. `old`/`new` undefined → NULL. `meta`, de author.ts. */
+export function createAuditWriter(deps: { clock: Clock; ids: IdGen; meta?: string }): AuditWriter {
   return {
     async record(tx, entry) {
       const id = deps.ids.next();
@@ -63,7 +67,7 @@ export function createAuditWriter(deps: { clock: Clock; ids: IdGen }): AuditWrit
           batch_id: entry.batchId,
           message: entry.message,
           params: entry.params === null ? null : toJson(entry.params),
-          meta: null,
+          meta: deps.meta ?? null,
         }),
       );
       if (entry.changes.length > 0) {
@@ -137,7 +141,7 @@ const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const BATCH_CREATE_ACTIONS: readonly AuditAction[] = ['batch_create', 'import', 'demo_seed', 'template_apply'];
 
 /** Entradas con sus líneas (opcionalmente solo las de ciertas entidades). Orden de `records`. */
-async function withChanges(
+export async function withChanges(
   ex: SqlExecutor,
   records: readonly AuditLogRecord[],
   onlyEntities?: readonly Id[],
@@ -185,6 +189,16 @@ export async function transactionHistory(ex: SqlExecutor, id: Id): Promise<Audit
   return withChanges(ex, records, sides);
 }
 
+/** De estos grupos, los que ya se deshicieron. */
+export async function undoneGroups(ex: SqlExecutor, workspaceId: Id, groups: readonly Id[]): Promise<Set<Id>> {
+  const rows = await ex.all<{ id: Id }>(
+    `SELECT DISTINCT meta ->> '$.deshace' AS id FROM audit_log
+     WHERE workspace_id = ? AND meta ->> '$.deshace' IN (SELECT value FROM json_each(?))`,
+    [workspaceId, JSON.stringify(groups)],
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Lo que otra acción ya deshizo. Se mira en todo el historial: ni los filtros ni las páginas lo cambian. */
 async function withReverted(ex: SqlExecutor, workspaceId: Id, items: AuditEntry[]): Promise<AuditEntry[]> {
   const rows = await ex.all<{ id: Id; rest: number | null }>(
@@ -195,6 +209,12 @@ async function withReverted(ex: SqlExecutor, workspaceId: Id, items: AuditEntry[
   );
   // La última vuelta atrás dice cómo quedó.
   const by = new Map(rows.map((r) => [r.id, r.rest === null ? ('all' as const) : ('part' as const)]));
+  // Un grupo se deshace entero. Solo se pregunta si la página trae alguno.
+  const groups = [...new Set(items.flatMap((e) => e.group ?? []))];
+  if (groups.length > 0) {
+    const undone = await undoneGroups(ex, workspaceId, groups);
+    for (const e of items) if (e.group !== undefined && undone.has(e.group)) by.set(e.id, 'all');
+  }
   return items.map((e) => (by.has(e.id) ? { ...e, reverted: by.get(e.id)! } : e));
 }
 
@@ -248,6 +268,11 @@ export function createAuditService(deps: CoreDeps): AuditService {
           return `:et${i}`;
         });
         where.push(`a.entity_type IN (${keys.join(', ')})`);
+      }
+      if (input.assisted === true) where.push("a.meta ->> '$.via' IS NOT NULL");
+      if (input.group !== undefined) {
+        where.push("a.meta ->> '$.grupo' = :grp");
+        params['grp'] = input.group;
       }
       if (input.accountId !== undefined) {
         // La cuenta de la acción, la de cualquier movimiento que la acción tocó (otro lado de una
