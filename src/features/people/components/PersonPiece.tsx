@@ -25,6 +25,7 @@ export function PersonPiece({ c, alone }: { c: ContactSummary; alone: boolean })
   const p = positionOf(c);
   const page = useCuadraQuery({ ...queryDefs.contactStatement(ws, c.id, p === null ? {} : { side: p.side }), enabled: alone && p !== null }).data;
   if (p === null) return null;
+  const lines = page?.lines ?? [];
   const { href, onOpen } = open(`personas/${c.id}`);
   const due = dueText(c.nextDueDate, today, t);
   const asked = p.side === 'owed' ? remindedText(reminded?.[c.id], today, t) : null;
@@ -40,20 +41,21 @@ export function PersonPiece({ c, alone }: { c: ContactSummary; alone: boolean })
       of={sideWord(p.side)}
       meta={[due, asked, also].filter((x) => x !== null)}
       warn={p.overdue}
-      {...(page === undefined || page.lines.length === 0
+      {...(!alone
         ? {}
         : {
+            // Mientras llega, los renglones en blanco: la pieza no cambia de tamaño al llenarse.
             drawing: (
               <div className="ui-piece__page">
                 <LeafRows
                   label={t('contacts.account')}
-                  rows={page.lines.slice(-LINES).map((l, i) => ({
+                  rows={lines.slice(-LINES).map((l, i) => ({
                     id: `${l.date}-${i}`,
                     title: statementLabel(l, t),
                     meta: formatShortDate(l.date, today),
                     amount: <AmountText minor={l.chargeMinor === 0 ? -l.paymentMinor : l.chargeMinor} currency={currency} neutral />,
                   }))}
-                  blank={Math.max(3 - page.lines.length, 0)}
+                  blank={Math.max(3 - lines.length, 0)}
                 />
               </div>
             ),

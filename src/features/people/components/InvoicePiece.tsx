@@ -21,10 +21,10 @@ import { StateWord } from './StateWord';
 
 const { icon, tint } = thingMark('invoice');
 
-/** La parte de arriba de la hoja: quién, a quién y cuánto. El resto sigue por debajo. */
-const Sheet = ({ paper, label }: { paper: Paper; label: string }) => (
+/** La parte de arriba de la hoja: quién, a quién y cuánto. El resto sigue por debajo. Mientras llega, la hoja en blanco. */
+const Sheet = ({ paper, label }: { paper: Paper | null; label: string }) => (
   <div className="ppl-sheet">
-    <PaperView paper={{ ...paper, pages: paper.pages.slice(0, 1) }} label={label} />
+    {paper === null ? <div className="paper__page" /> : <PaperView paper={{ ...paper, pages: paper.pages.slice(0, 1) }} label={label} />}
   </div>
 );
 
@@ -46,7 +46,6 @@ export function StartInvoices() {
           ),
     [sets, currency, words],
   );
-  if (paper === null) return null;
   const at = (path: string) => `/e/${ws}/${path}`;
   return (
     <Start
@@ -89,7 +88,7 @@ export function InvoicePiece({ i, alone }: { i: InvoiceSummary; alone: boolean }
       of={<StateWord state={i.state} kind={i.kind} />}
       meta={[title, owed ? (dueText(i.dueDate, today, t) ?? formatShortDate(i.issueDate, today)) : formatShortDate(i.issueDate, today)]}
       warn={i.state === 'overdue'}
-      {...(paper === null ? {} : { drawing: <Sheet paper={paper} label={t('invoices.paper.says', { title, name: who, amount: money(i.totalMinor) })} /> })}
+      {...(!alone ? {} : { drawing: <Sheet paper={paper} label={t('invoices.paper.says', { title, name: who, amount: money(i.totalMinor) })} /> })}
       actions={owed ? <Button size="sm" variant="secondary" onClick={() => go(`personas/cobrar?factura=${i.id}`)} aria-label={t('contacts.collectFrom', { name: who })}>{t('contacts.collect')}</Button> : null}
     />
   );
