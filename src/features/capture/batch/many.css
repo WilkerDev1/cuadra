@@ -63,7 +63,8 @@
 .bt-hint p { margin: 0; min-inline-size: 0; font: var(--type-body-md); overflow-wrap: anywhere; }
 .bt-hint .ui-btn { flex: none; background-color: var(--c-on-forest); color: var(--c-forest); }
 .bt-paper { display: grid; justify-items: end; position: relative; }
-.bt-paper .ui-input { --in-h: 2rem; background: none; gap: var(--s-1); padding: 0; color: var(--c-on-forest); }
+/* El campo del papel va sin la caja de los demás: su fondo le ganaba a este y salía un marco claro alrededor. */
+.bt-paper .ui-input:not([data-bare]), .bt-paper .ui-input:not([data-bare]):has(> [data-control]:focus-visible) { --in-h: 2rem; gap: var(--s-1); padding: 0; border-radius: 0; background: none; color: var(--c-on-forest); }
 .bt-paper .ui-input::before, .bt-paper .ui-input::after { content: none; }
 .bt-paper .ui-input__control { inline-size: auto; field-sizing: content; max-inline-size: 9rem; min-inline-size: 6rem; block-size: 2rem; min-block-size: 0; padding: 0 var(--s-2); border: 0; border-radius: var(--shape-sm); background: var(--c-forest-high); color: inherit; font: var(--type-title-sm); text-align: end; font-variant-numeric: var(--num); }
 .bt-paper .ui-input__control::placeholder { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
@@ -71,7 +72,7 @@
 .bt-paper__bad { font: var(--type-label-sm); color: var(--c-highlight); }
 .bt-paper--big { flex: 1; justify-items: stretch; }
 .bt-paper--big label { font: var(--type-title-md); color: var(--c-on-forest-variant); }
-.bt-paper--big .ui-input { --in-h: 3rem; }
+.bt-paper--big .ui-input:not([data-bare]) { --in-h: 3rem; }
 .bt-paper--big .ui-input__prefix { font: var(--type-display-sm-em); color: var(--c-on-forest-variant); }
 .bt-paper--big .ui-input__control { flex: 1; field-sizing: fixed; inline-size: 100%; max-inline-size: none; min-inline-size: 0; block-size: 3rem; padding: 0; border-radius: 0; background: none; font: var(--type-display-sm-em); text-align: start; }
 .bt-paper--big .ui-input__control::placeholder { color: var(--c-on-forest-variant); text-decoration: none; }
@@ -102,7 +103,8 @@ button.bt-line__open { cursor: pointer; }
 .bt-line__note[data-bad] { color: var(--c-error); }
 .bt-line__amount { flex: none; font: var(--type-title-sm); }
 .bt-line__none { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
-.bt-line__amount.is-ask .ui-amount { color: var(--c-on-surface-variant); text-decoration: underline dotted 2px; text-underline-offset: 0.3em; }
+/* Una sola raya de puntos: el subrayado del texto se repetía por cada trozo de la cifra y se montaba. */
+.bt-line__amount.is-ask .ui-amount { color: var(--c-on-surface-variant); border-block-end: 2px dotted currentColor; }
 .bt-line.is-now { background: color-mix(in srgb, var(--c-secondary-container) 45%, transparent); }
 .bt-line.is-marked { background: var(--c-secondary-container); }
 .bt-line.is-hint, .bt-table tr.is-hint { background: var(--c-warn-container); }
@@ -258,7 +260,7 @@ button.bt-line__open { cursor: pointer; }
 .bt-cell__pick svg { inline-size: 1rem; }
 .bt-td:is(:hover, :focus-within) .bt-cell__pick { opacity: 1; }
 .bt-td .bt-line__note { padding: 0 var(--s-2) var(--s-2); }
-.bt-td-more { text-align: center; }
+.bt-td-more { text-align: center; white-space: nowrap; }
 .bt-td-more > * { opacity: 0; }
 .bt-table tr:is(:hover, :focus-within) .bt-td-more > *, .bt-td-more > .ui-iconbtn--secondary { opacity: 1; }
 .bt-table tr.is-on, .bt-table tr.is-next { background: color-mix(in srgb, var(--c-secondary-container) 40%, transparent); }

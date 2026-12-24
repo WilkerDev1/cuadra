@@ -13,6 +13,8 @@ export function Parts({ sheet, onMark, summed = true }: { sheet: ManySheet; onMa
   const away = (side: 'in' | 'out' | 'moved') => mode !== 'net' && mode !== side;
   const nameOf = (p: Part) =>
     p.side === 'moved' ? t(p.minor > 0 ? 'many.movedFrom' : 'many.movedTo', { name: accounts.find((a) => a.id === p.toId)?.name ?? '' }) : (category?.options.find((o) => o.id === p.optionId)?.label ?? t('many.noCategory'));
+  // Sin nada que repartir (todo por confirmar) no se pinta una tarjeta vacía.
+  if (parts.length === 0) return null;
   return (
     <div className="bt-parts">
       {sides.map(({ side, parts: list }) => (
@@ -40,7 +42,7 @@ export function Parts({ sheet, onMark, summed = true }: { sheet: ManySheet; onMa
         </section>
       ))}
       {/* Con el lote guardado a medias, qué se compara ya está dicho. */}
-      {parts.length === 0 || sheet.completing || (sheet.paper.minor === null && mode === 'net') ? null : (
+      {sheet.completing || (sheet.paper.minor === null && mode === 'net') ? null : (
         <div className="bt-parts__mode">
           <span>{t('many.compare')}</span>
           <ButtonGroup<PaperMode>

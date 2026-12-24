@@ -206,7 +206,7 @@ export function useManySheet({ drafts, accountId: firstAccount, kind: firstKind,
     ws, ready: !pending && fieldData !== undefined && all !== undefined && !completing.pending,
     data, results, count, gap, live, ghost, setWriting, parts, common, paper, resumed, setResumed,
     /** La cuenta y el modo con los que se lee el papel; los del lote, si se está completando uno. */
-    accountId, mode, completing: batch !== undefined, hint, settled,
+    accountId, mode, completing: batch !== undefined, batchName: batch?.label, hint, settled,
     /** El total y el modo que se le dicen al guardar. */
     required: must, taxLabel,
     /** Lo que el libro no admitió: se enseña en su fila hasta que se cambie. */

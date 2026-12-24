@@ -77,7 +77,8 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
     saving.current = true;
     setError(null);
     const written = data.rows.filter((row) => !isBlank(row));
-    const label = data.label.trim() === '' ? defaultBatchLabel() : data.label.trim();
+    // Completando un lote, el nombre es el del lote; uno nuevo sin nombre lleva el de siempre, sin ponérselo a la hoja.
+    const label = sheet.batchName ?? (data.label.trim() === '' ? defaultBatchLabel() : data.label.trim());
     try {
       // El borrador, al día antes de guardar: lo que el núcleo quite de él es lo que se manda.
       await flush();
@@ -100,7 +101,7 @@ export function useSaveSheet(sheet: ManySheet, papers: Papers, receipts: Receipt
       sheet.setResumed(false);
       sheet.change((d) => {
         const rows = d.rows.filter((row) => !gone.has(row.id) && !isBlank(row));
-        if (rows.length > 0) return { ...d, rows, batchId: value.batchId, label: d.label.trim() === '' ? label : d.label };
+        if (rows.length > 0) return { ...d, rows, batchId: value.batchId };
         const { batchId: _, ...rest } = d;
         return { ...rest, rows, label: '', paper: '', mode: 'net', values: {}, papers: [] };
       });

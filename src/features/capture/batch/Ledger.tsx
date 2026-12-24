@@ -29,6 +29,8 @@ const KIND_SIDE: Record<QuickKind, Side> = { income: 'in', transfer: 'moved', ex
 /** El ancho mínimo de cada columna, en rem. Lo que sobra se reparte en la misma proporción. */
 const LEAD = [2.5, 2.25] as const;
 const TAIL = 2.5;
+/** Con montos por confirmar, la última columna lleva dos botones, uno al lado del otro. */
+const TAIL_ASK = 5.25;
 const widthOf = (c: Col, figures: number): number => (c.side !== undefined ? Math.max(6.5, figures * 0.56 + 1.1) : c.key === COL_DATE ? 6.25 : c.key === COL_DESCRIPTION ? 11 : c.field?.role === 'category' ? 9.5 : 8);
 
 /** La columna de dinero de una fila: la de su tipo. */
@@ -220,7 +222,8 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
   const figures = Math.max(...Object.values(sums).map((n) => sheet.money(n).length), ...rows.map((r) => (r.cells[COL_AMOUNT] ?? '').length));
   const widths = columns.map((c) => widthOf(c, figures));
   const add = (list: readonly number[]) => list.reduce((n, w) => n + w, 0);
-  const all = add([...LEAD, ...widths, TAIL]);
+  const tail = results.some((r) => r.state === 'ask') ? TAIL_ASK : TAIL;
+  const all = add([...LEAD, ...widths, tail]);
   const part = (rem: number): CSSProperties => ({ inlineSize: `${(rem / all) * 100}%` });
   return (
     <div className="bt-ledger" data-picking={selection.active || undefined}>
@@ -229,7 +232,7 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
           <colgroup>
             {LEAD.map((w, i) => <col key={i} style={part(w)} />)}
             {columns.map((c, i) => <col key={c.key} style={part(widths[i]!)} />)}
-            <col style={part(TAIL)} />
+            <col style={part(tail)} />
           </colgroup>
           <thead>
             <tr>
@@ -269,7 +272,7 @@ export function Ledger({ sheet, selection, repeated, chosen, onPick, onActive, o
         </table>
         <div className="bt-ledger__blank" aria-hidden="true" onClick={() => root.current?.querySelector<HTMLElement>('[data-write]')?.focus()} />
         {foot === null || foot === undefined ? (
-        <dl className="bt-ledger__foot" style={{ minInlineSize: `${all}rem`, gridTemplateColumns: [add([...LEAD, ...widths.slice(0, lead)]), ...widths.slice(lead), TAIL].map((w) => `minmax(0, ${w}fr)`).join(' ') }}>
+        <dl className="bt-ledger__foot" style={{ minInlineSize: `${all}rem`, gridTemplateColumns: [add([...LEAD, ...widths.slice(0, lead)]), ...widths.slice(lead), tail].map((w) => `minmax(0, ${w}fr)`).join(' ') }}>
           <div className="bt-ledger__sum">{t('many.sums')}</div>
           {columns.slice(lead).map((c) => (
             <div key={c.key}>
