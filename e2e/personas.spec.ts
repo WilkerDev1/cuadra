@@ -246,19 +246,18 @@ test('con los montos escondidos, el papel que se ve en la pantalla tampoco los e
   await describe(task).fill('Picadera para veinte');
   await task.getByRole('textbox', { name: 'Precio' }).first().fill('4500');
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Cotización n.º 1' })).toBeVisible();
+  await expect(card(page).getByText('Cotización n.º 1', { exact: true }).first()).toBeVisible();
   const at = page.url().split('#')[1]!;
-  const paper = page.locator('.paper');
-  await expect(paper).toContainText('4,500.00');
+  const papers = page.locator('.paper');
+  await expect(papers.filter({ hasText: '4,500.00' })).not.toHaveCount(0);
 
   await go(page, '/seguridad');
   await page.getByRole('switch', { name: 'Esconder los montos' }).click();
-  // La cotización, y la lista, que con una sola enseña su papel.
-  for (const path of [at, `/e/${colmado}/facturas`]) {
+  // La cotización, su papel en grande, y la lista, que con una sola enseña el suyo.
+  for (const path of [at, `${at}/papel`, `/e/${colmado}/facturas`]) {
     await go(page, path);
-    await expect(paper).toContainText('Picadera para veinte');
-    await expect(paper).toContainText('••••');
-    await expect(paper).not.toContainText('500.00');
+    await expect(papers.filter({ hasText: 'Picadera para veinte' }).filter({ hasText: '••••' })).not.toHaveCount(0);
+    await expect(papers.filter({ hasText: '500.00' })).toHaveCount(0);
   }
 });
 
