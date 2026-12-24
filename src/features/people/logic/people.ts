@@ -1,4 +1,4 @@
-// Lo que decide la zona Personas sin pintar nada: en qué grupo va cada quien, qué dice su fila, y los mensajes que se
+// Lo que decide la zona Personas sin pintar nada: cuántos hay, qué dice cada deuda, y los mensajes que se
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
 import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtStatus, type IsoDate, type Minor, type ScheduleRule, type SideBalance } from '../../../core';
 import type { TFunction } from '../../../i18n';
@@ -21,11 +21,6 @@ export function positionOf(c: ContactBalance, side: DebtSide | null = null): Pos
   const of = (s: DebtSide): Position => (s === 'owed' ? { side: s, minor: c.owedMinor, overdue: c.owedOverdueMinor > 0 } : { side: s, minor: c.oweMinor, overdue: c.oweOverdueMinor > 0 });
   if (side !== null) return of(side).minor > 0 ? of(side) : null;
   return c.owedMinor > 0 ? of('owed') : c.oweMinor > 0 ? of('owe') : null;
-}
-
-export function standingOf(c: ContactBalance): Standing {
-  if (c.owedOverdueMinor > 0 || c.oweOverdueMinor > 0) return 'overdue';
-  return c.owedMinor > 0 || c.oweMinor > 0 ? 'pending' : 'clear';
 }
 
 /** Lo pagado de más, dicho: a favor de quien lo pagó. `amount` llega ya escrito. */
@@ -54,16 +49,6 @@ export function crowdOf(everyone: readonly ContactSummary[], unnamed: ContactBal
   const open = everyone.filter((c) => positionOf(c) !== null).length;
   if (open === 0) return !loose && everyone.every((c) => c.movementCount === 0 && c.owedCreditMinor === 0 && c.oweCreditMinor === 0) ? 'blank' : 'many';
   return !loose && open <= few ? 'few' : 'many';
-}
-
-export interface PeopleGroup {
-  id: Standing;
-  items: ContactSummary[];
-}
-
-/** En el orden que trae el núcleo (vencido, monto, última vez), partido en grupos. Los vacíos no salen. */
-export function groupPeople(items: readonly ContactSummary[]): PeopleGroup[] {
-  return (['overdue', 'pending', 'clear'] as const).map((id) => ({ id, items: items.filter((c) => standingOf(c) === id) })).filter((g) => g.items.length > 0);
 }
 
 /** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */

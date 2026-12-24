@@ -1,10 +1,9 @@
 /* Personas, Deudas y Facturas. Las piezas son las comunes; aquí solo cómo se colocan. */
 .ppl { display: grid; gap: var(--section-gap); min-inline-size: 0; }
 .ppl > * { min-inline-size: 0; }
-.ppl-late { color: var(--c-warn); }
+.ppl-late, .ppl-late .ui-amount { color: var(--c-warn); }
 .ppl-link { color: inherit; text-decoration: none; display: block; }
 .ppl-link:hover { text-decoration: underline; }
-.ppl-loose { margin-block-start: var(--s-3); }
 .ppl-search { max-inline-size: 28rem; }
 
 /* En blanco: las dos mitades de siempre, con sus renglones por llenar. Cada una abre lo suyo. */
@@ -50,7 +49,6 @@
 /* La cuenta: lo que baja lleva su signo, sin color de alarma. */
 .ppl-line { display: inline-flex; align-items: baseline; gap: 0.15em; }
 .ppl-line[data-down], .ppl-line[data-down] .ui-amount { color: var(--c-in); }
-.ppl-badge { inline-size: 1.5rem; block-size: 1.5rem; }
 .ppl-state { color: var(--c-on-surface-variant); }
 .ppl-state[data-state="overdue"] { color: var(--c-warn); }
 .ppl-state[data-state="paid"] { color: var(--c-in); }
@@ -71,8 +69,59 @@
 /* La lista de facturas: qué ver, de quién y buscar, en una línea que baja si no cabe. */
 .ppl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .ppl-bar .ppl-search { flex: 1 1 16rem; }
-/* Junto a «Fiar», en el teléfono cabe en la misma fila. */
-.ppl-bar--find .ppl-search { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 24rem; }
+/* Buscar ocupa lo que deja el botón de empezar algo: en el teléfono caben en la misma fila. */
+.ppl-bar--find .ppl-search { flex: 1 1 9rem; min-inline-size: 0; max-inline-size: none; }
+
+/* Personas: lo que urge por cuándo y, al final, quien está al día, a dos o tres por renglón si hay sitio. */
+.ppl-group { container: pplgroup / inline-size; }
+.ppl-group h2 { font: inherit; }
+.ppl-bar--find + div { margin-block-start: calc(var(--s-3) * -1); }
+@container pplgroup (width >= 38rem) {
+  .ppl-group[data-tiles] > .ui-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1); }
+  .ppl-group[data-tiles] > .ui-list > * { --seg-t: var(--shape-lg); --seg-b: var(--shape-lg); }
+}
+@container pplgroup (width >= 62rem) { .ppl-group[data-tiles] > .ui-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ppl-table .is-grow { min-inline-size: 13rem; }
+
+/* El panel en reposo: a quién primero, en grande y con su cuenta, y lo que viene después con su día. */
+.ppl-today { display: grid; gap: var(--s-6); }
+.ppl-today h3 { padding-inline: var(--s-2); font: var(--type-title-sm); }
+.ppl-today__none { padding-inline: var(--s-1); font: var(--type-title-lg); }
+.ppl-first { container-type: inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s-3); align-items: center; padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
+.ppl-first > * { grid-column: 1 / -1; }
+.ppl-first > :is(.ui-person, .ui-tint) { grid-area: 1 / 1 / 3 / 2; --mark-size: 3rem; --size: 3rem; }
+.ppl-first__name { grid-area: 1 / 2; align-self: end; font: var(--type-title-lg-em); color: inherit; text-decoration: none; overflow-wrap: break-word; }
+.ppl-first__name:hover { text-decoration: underline; }
+.ppl-first__when { grid-area: 2 / 2; align-self: start; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+[data-late] { color: var(--c-warn); }
+.ppl-first__sum { margin-block: var(--s-3) var(--s-2); }
+.ppl-first > .ui-btn { margin-block-start: var(--s-4); }
+.ppl-agenda { display: grid; margin: 0; padding: 0; list-style: none; }
+.ppl-agenda a { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); min-block-size: 3.5rem; padding: var(--s-1) var(--s-2); border-radius: var(--shape-lg); color: inherit; text-decoration: none; }
+.ppl-agenda li + li { border-block-start: 1px solid var(--c-outline-variant); }
+.ppl-agenda time { display: grid; justify-items: center; font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.ppl-agenda time strong { font: var(--type-title-lg-em); line-height: 1.1; color: var(--c-on-surface); font-variant-numeric: var(--num); }
+.ppl-agenda time[data-late], .ppl-agenda time[data-late] strong { color: var(--c-warn); }
+.ppl-agenda__who { display: grid; font: var(--type-title-sm); overflow-wrap: break-word; }
+.ppl-agenda__who small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+
+/* Su ficha. */
+/* La raya del dinero baja derecha: la columna es una para todos los renglones. */
+:is(.ppl-account, .ppl-habit > .ui-leaf, .ppl-first > .ui-leaf) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--leaf-sum), auto); }
+:is(.ppl-account, .ppl-habit > .ui-leaf, .ppl-first > .ui-leaf) :is(li, .ui-leaf__row) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+/* A 360 px no caben a la par sin partir los dos: el monto va debajo del concepto. */
+@container leafrows (width < 19rem) {
+  .ppl-account > li > .ui-leaf__row.ui-leaf__row { grid-template-columns: minmax(0, 1fr); padding-block: var(--s-1); }
+  .ppl-account .ui-leaf__sum { padding: 0; border: 0; }
+}
+.ppl-account, .ppl-habit { padding-inline: var(--s-4); }
+.ppl-habit { display: grid; gap: var(--s-4); }
+.ppl-habit > ul:first-child { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; font: var(--type-title-md); }
+.ppl-habit [data-warn] { color: var(--c-warn); }
+.ppl-habit__year { display: grid; justify-items: start; gap: var(--s-1); }
+.ppl-habit__year > p { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.ppl-habit__year > .ui-chart { inline-size: 100%; margin-block-start: var(--s-2); }
+.ppl-add { justify-self: start; block-size: auto; min-block-size: var(--touch); text-align: start; white-space: normal; }
 
 /* Una factura. El papel manda en ancho; en estrecho o con un panel al lado, primero lo que falta y qué hacer. */
 .ppl-doc { container: ppldoc / inline-size; display: grid; gap: var(--section-gap); inline-size: 100%; max-inline-size: var(--content-max); margin-inline: auto; }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { afterCharge, type ContactSummary, type DebtStatus, type InvoiceDetail, type Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { afterText, balanceAfter, creditTexts, crowdOf, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { afterText, balanceAfter, creditTexts, crowdOf, dueCell, dueText, firstDate, groupDebts, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -19,17 +19,11 @@ describe('personas', () => {
     expect(creditTexts(clear, money, t)).toEqual([]);
   });
 
-  it('parte la lista en vencido, pendiente y al día, en el orden que trae', () => {
-    expect(groupPeople([late, both, clear]).map((g) => [g.id, g.items.map((c) => c.name)])).toEqual([['overdue', ['Ana']], ['pending', ['Beto']], ['clear', ['Caro']]]);
-    expect(groupPeople([clear]).map((g) => g.id)).toEqual(['clear']);
-  });
-
   it('quien debe y a quien se le debe enseña lo que debe, o el lado que se mira', () => {
     expect(positionOf(both)).toEqual({ side: 'owed', minor: 300, overdue: false });
     expect(positionOf(both, 'owe')).toEqual({ side: 'owe', minor: 900, overdue: false });
     expect(positionOf(late)).toMatchObject({ overdue: true });
     expect(positionOf(clear)).toBeNull();
-    expect(standingOf(person('x', { oweMinor: 5, oweOverdueMinor: 5 }))).toBe('overdue');
   });
 
   it('dice cuándo vence como se dice', () => {

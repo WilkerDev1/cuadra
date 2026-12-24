@@ -10,7 +10,7 @@ import { Halves } from './Halves';
 /** Un negocio fía; en una casa se presta. */
 const pathOf = (home: boolean, side: DebtSide): string => (home ? `deudas/nueva?lado=${side}` : `personas/fiar?lado=${side}`);
 
-function useHome(): boolean {
+export function useHome(): boolean {
   const { templateId } = useSpaceProfile();
   return templateId === 'personal' || templateId === 'blanco' || templateId === null;
 }

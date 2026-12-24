@@ -84,7 +84,7 @@ describe('su costumbre', () => {
   it('con cuánta diferencia paga lo que tiene fecha, desde dos veces', () => {
     const paid = (dueDate: string, paidDate: string) => ({ side: 'owed' as const, dueDate, paidDate });
     expect(of([], [paid('2026-10-01', '2026-10-11')]).delay).toBeNull();
-    expect(of([], [paid('2026-10-01', '2026-10-11'), paid('2026-11-01', '2026-11-13'), paid('2026-12-01', '2026-11-30')]).delay).toEqual({ days: 10, times: 3 });
+    expect(of([], [paid('2026-10-01', '2026-10-11'), paid('2026-11-01', '2026-11-13'), paid('2026-12-01', '2026-11-30')]).delay).toEqual({ way: 'in', days: 10, times: 3 });
   });
 
   it('piezas: lo de en medio y el nombre que sobra', () => {

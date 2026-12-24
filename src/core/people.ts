@@ -171,7 +171,7 @@ export interface ContactHabits {
   /** Cada cuánto paga, o cada cuánto le pagas. */
   rhythm: Rhythm | null;
   /** Con cuántos días de diferencia paga lo que tiene fecha: más de cero, tarde. */
-  delay: { days: number; times: number } | null;
+  delay: { way: 'in' | 'out'; days: number; times: number } | null;
   /** Lo que más se repite, por veces. */
   usual: UsualThing[];
   /** Lo que te compró o le compraste este año, hasta hoy: de contado, fiado y facturado, una sola vez cada cosa. */
@@ -261,7 +261,7 @@ export function habitsOf(events: readonly HabitEvent[], paid: readonly PaidCharg
   return {
     way,
     rhythm,
-    delay: lags.length < 2 ? null : { days: middle(lags), times: lags.length },
+    delay: lags.length < 2 ? null : { way: payWay, days: middle(lags), times: lags.length },
     usual,
     yearMinor: sum(own.filter((e) => e.date.startsWith(today.slice(0, 4)))),
     months: months.map((month) => ({ month, amountMinor: byMonth.get(month)! })),

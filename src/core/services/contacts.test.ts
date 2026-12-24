@@ -374,7 +374,7 @@ describe('la costumbre de una persona', () => {
       const { id } = await invoice(ana.id, 1_000, { issueDate: '2026-02-01', dueDate });
       await t.cuadra.invoices.collect(id, { accountId: caja, date: paid });
     }
-    expect((await C().habits(ana.id)).delay).toEqual({ days: 10, times: 3 });
+    expect((await C().habits(ana.id)).delay).toEqual({ way: 'in', days: 10, times: 3 });
   });
 
   it('de quien no hay nada, nada; de quien no existe, un error', async () => {
