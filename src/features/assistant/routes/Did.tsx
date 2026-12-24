@@ -54,7 +54,7 @@ export function Component() {
   const before = list.filter((e) => e.createdAt <= since);
   return (
     <div className="as-page">
-      <UndoAll list={fresh.length > 0 ? fresh : []} />
+      <UndoAll list={fresh.length > 0 ? fresh : list.filter((e) => toIsoDate(new Date(e.createdAt)) === toIsoDate(new Date(list[0]!.createdAt)))} />
       <Days list={fresh} />
       {before.length === 0 ? null : fresh.length === 0 ? <Days list={before} /> : (
         <Disclosure label={t('did.before')} aside={before.length}>
@@ -88,7 +88,7 @@ function Done({ entered: e }: { entered: AgentEntered }) {
   return <Ink ws={e.workspaceId} preview={{ ...e.preview, entries }} group={e.group} undone={e.undone} said={clockTime(e.createdAt)} />;
 }
 
-/** Todo lo nuevo, de lo último a lo primero: lo que se hizo encima de otra cosa se quita antes. */
+/** Todo lo nuevo, o lo del último día si ya se había mirado; de lo último a lo primero: lo que se hizo encima de otra cosa se quita antes. */
 function UndoAll({ list }: { list: readonly AgentEntered[] }) {
   const t = useT('assistant');
   const ws = useWorkspaceId();

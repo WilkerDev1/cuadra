@@ -64,7 +64,6 @@ describe('funciones', () => {
     cards: ['list'],
     cash: ['last'],
     closings: ['preview'],
-    connections: ['setGrant', 'setLimit', 'startEditing', 'stopEditing'], // permisos y «dejar editar»
     demo: ['plan'],
     fiscal: ['profileHistory'],
     goals: ['propose', 'putMany', 'reorder'],

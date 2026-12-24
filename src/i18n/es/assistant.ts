@@ -58,5 +58,6 @@ export default {
   editing: '{name} está editando',
   'editing.left': '{n, plural, one {# minuto} other {# minutos}}',
   'editing.stop': 'Parar',
+  'editing.stopIt': 'Parar a {name}',
   'editing.stopped': '{name} ya no puede editar',
 } as const;

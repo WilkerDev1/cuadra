@@ -520,7 +520,7 @@ export type { AccountsOverview, AccountStanding } from './services/account-overv
 export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
-export { MAX_OUTGOING, type Connection, type ConnectionsService, type Face, type Grant, type Outgoing } from './services/connections';
+export { MAX_OUTGOING, type Connection, type ConnectionLevel, type ConnectionsService, type Face, type Grant, type Outgoing } from './services/connections';
 export type {
   BackupExport,
   BackupFile,

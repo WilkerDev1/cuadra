@@ -50,7 +50,7 @@ export function useProposed(): { pending: boolean; proposed: Proposed | null; on
   // Al guardar la propuesta se quita, y el formulario todavía está delante: se queda con la que leyó.
   const kept = useRef<Proposed | null>(null);
   const p = q.data;
-  if (kept.current === null && p != null && p.workspaceId === ws && p.status === 'pending') {
+  if (kept.current === null && p != null) {
     const { entries } = p.preview;
     kept.current = { proposal: p, things: read(p.preview).things, changeOf: (entityId, path) => changeIn(entries, entityId, path) };
   }

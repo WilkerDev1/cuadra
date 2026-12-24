@@ -48,3 +48,14 @@
   @keyframes cx-arrive {}
   .cx-hero[data-on] .cx-mark { animation: none; }
 }
+
+/* ---------- Qué puede hacer: tres renglones y lo que les pasa ---------- */
+.cx-can .ui-tile:not([aria-checked="true"]) { background-color: var(--card); }
+.cx-limit { white-space: nowrap; }
+@container ajpage (width >= 38rem) { .cx-can { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cx-draw { inline-size: 4.5rem; block-size: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.cx-draw__row { opacity: .38; }
+.cx-draw__draft { stroke-width: 2.5; stroke-dasharray: 3 4; }
+.cx-draw__ink { stroke-width: 4; }
+.cx-draw__ink rect { fill: currentColor; stroke-width: 2; }
+.cx-left { display: block; font: var(--type-body-md); }

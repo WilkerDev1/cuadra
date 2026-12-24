@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useT } from '../../i18n';
 import { Banner, Button } from '../../ui';
+import { EditingStrip } from '../proposals/EditingStrip';
 import { useBootInfo } from '../data/bootInfo';
 import { useUiStore } from '../state/uiStore';
 import { CopyStrip } from './CopyStrip';
@@ -29,12 +30,14 @@ export function ShellBanners() {
   if (storage.persistent && !showUpdate && book === null)
     return (
       <>
+        <EditingStrip />
         <CopyStrip />
         <IntegrityBanner />
       </>
     );
   return (
     <div className="shell-banners">
+      <EditingStrip />
       <CopyStrip />
       {storage.persistent ? null : (
         <Banner tone="warn" title={t('common.storage.memoryOnly.title')}>

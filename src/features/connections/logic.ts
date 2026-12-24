@@ -1,4 +1,4 @@
-import type { AgentProgram, AgentTerminal, Connection, Outgoing } from '../../core';
+import type { AgentProgram, AgentTerminal, Connection, ConnectionLevel, Grant, Id, Outgoing } from '../../core';
 import { TERMINAL } from '../../app/proposals/who';
 import { toIsoDate } from '../../core/dates';
 import { getLocale } from '../../i18n/format';
@@ -58,6 +58,19 @@ export function wayOf(program: string, programs: readonly AgentProgram[], termin
 }
 /** Las líneas de un programa. Cualquier otro lleva las de Claude, que son las que admite casi todo el mundo. */
 export const linesOf = (program: string, programs: readonly AgentProgram[]): string => (programs.find((p) => p.id === program) ?? programs.find((p) => p.id === 'claude'))?.lines ?? '';
+
+/** Cuánto dura editar. `off`: hasta que se quite. */
+export const EDIT_TIMES = ['30', '60', '240', 'off'] as const;
+export type EditTime = (typeof EDIT_TIMES)[number];
+
+/** Lo que puede en un espacio, sin contar la edición. */
+export const grantIn = (c: Pick<Connection, 'grant' | 'grants'>, space: Id): Grant => c.grants?.[space] ?? c.grant;
+/** Lo que puede ahora. Editar no sube un espacio que se dejó más bajo que los demás a propósito. */
+export function levelIn(c: Pick<Connection, 'grant' | 'grants'>, space: Id, editing: boolean): ConnectionLevel {
+  const own = grantIn(c, space);
+  const order: readonly Grant[] = ['read', 'propose', 'record'];
+  return editing && own !== 'read' && order.indexOf(own) >= order.indexOf(c.grant) ? 'edit' : own;
+}
 
 /** Cómo se dice conectar cada uno: en su botón y arriba en la hoja. */
 export const connectKey = (program: string): string => `connections.connect.${program === OTHER ? 'other' : program === TERMINAL ? 'terminal' : 'name'}`;

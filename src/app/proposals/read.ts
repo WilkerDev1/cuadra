@@ -107,6 +107,17 @@ export function readProposal(preview: AgentProposalPreview, ctx: ChangeContext, 
   return { things, doubts: [...preview.unsure.map(unmark), ...warnings], notes: preview.notes.map(unmark) };
 }
 
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
+/** Lo que haría, sin lo que cambia de un ensayo a otro: los ids de lo nuevo, su número y la hora. */
+function whatItDoes({ entries }: Pick<AgentProposalPreview, 'entries'>): string {
+  const order = new Map<string, number>();
+  return JSON.stringify(entries.map((e) => [e.message, e.params, e.changes]), (key, v: unknown) => (key === 'seq' ? undefined : v))
+    .replace(UUID, (id) => { if (!order.has(id)) order.set(id, order.size); return `#${order.get(id)!}`; })
+    .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '@');
+}
+/** ¿Sigue haciendo lo mismo que cuando se propuso? Que entre tanto se moviera la cuenta no cuenta: su saldo ya se dice aparte. */
+export const sameDeed = (a: Pick<AgentProposalPreview, 'entries'>, b: Pick<AgentProposalPreview, 'entries'>): boolean => whatItDoes(a) === whatItDoes(b);
+
 /** Lo que le pasa al dinero: lo que suben o bajan las cuentas. Pasar de una a otra no mueve nada. */
 export const moneyMoved = (balances: readonly BalanceChange[]): Minor =>
   balances.reduce((n, b) => (b.type === 'account' ? n + b.afterMinor - (b.beforeMinor ?? 0) : n), 0);

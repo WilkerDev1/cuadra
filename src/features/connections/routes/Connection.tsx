@@ -5,6 +5,8 @@ import { agentLink, hasAgentLink } from '../../../app/data/agentLink';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { usePushToast, useWorkspaces } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
+import { didPath } from '../../../app/proposals/Waiting';
+import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { SettingGroup, SettingsPage, SwitchRow } from '../../../app/settings';
 import { useToday } from '../../../app/state/day';
@@ -14,6 +16,7 @@ import { useT } from '../../../i18n';
 import { formatDayHeader, getLocale } from '../../../i18n/format';
 import { Button, Dialog, EmptyState, List, ListGroup, ListItem, setNavDirection, Skeleton, SpaceMark } from '../../../ui';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { Can } from '../components/Can';
 import { ConnectSheet, type Made } from '../components/ConnectSheet';
 import { ProgramMark } from '../../../app/proposals/ProgramMark';
 import { SpaceName } from '../components/SpaceName';
@@ -51,9 +54,26 @@ export function Component() {
         </p>
       </div>
       {live && c.seenAt === null && !c.written && c.program !== TERMINAL ? <Unpasted connection={c} /> : null}
+      {live ? <Can connection={c} /> : null}
       <Spaces connection={c} live={live} />
+      <Did connection={c} />
       <Out connection={c} />
     </SettingsPage>
+  );
+}
+
+/** Lo que hizo, en cada espacio. Con uno solo, una fila. */
+function Did({ connection: c }: { connection: Connection }) {
+  const t = useT();
+  const all = useWorkspaces({ includeArchived: true }).data ?? [];
+  const mine = all.filter((w: WorkspaceSummary) => c.spaces.includes(w.id));
+  if (c.grant === 'read' && c.grants === undefined && c.editing === undefined && c.removedAt === null) return null;
+  return (
+    <SettingGroup {...(mine.length > 1 ? { title: t('assistant.did') } : {})}>
+      {mine.map((w) => (
+        <ListItem key={w.id} {...(mine.length > 1 ? { lead: <SpaceMark id={w.id} name={w.name} color={w.color} size="2rem" /> } : {})} title={mine.length > 1 ? w.name : t('assistant.did')} chevron href={hrefOf(didPath(w.id, c.id))} />
+      ))}
+    </SettingGroup>
   );
 }
 

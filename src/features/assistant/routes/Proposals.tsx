@@ -54,7 +54,7 @@ export function Component() {
   if (group === undefined) return <EmptyState kind="clear" message={t('clear')} />;
 
   const doubtful = (p: AgentProposal): boolean =>
-    p.preview.unsure.length > 0 || p.preview.warnings.length > 0 || sweep?.broken.includes(p.id) === true || sweep?.ready?.changed.includes(p.id) === true;
+    p.preview.unsure.length > 0 || p.preview.warnings.length > 0 || sweep?.broken.includes(p.id) === true || sweep?.doubtful.includes(p.id) === true;
   const doubts = group.list.filter(doubtful);
   const sure = group.list.filter((p) => !doubtful(p));
   const things = thingsIn(mine.map((p) => p.preview));

@@ -16,6 +16,7 @@ import { proposalDefs } from './data';
 import { editPath } from './edit';
 import { Ink } from './Ink';
 import { ThingEntry, ThingRow } from './Thing';
+import { sameDeed } from './read';
 import { titleOf, useActionWord, useReader } from './words';
 
 export interface ProposalCardProps {
@@ -69,7 +70,7 @@ export function ProposalCard({ proposal: p, onHold, onRelease }: ProposalCardPro
 
   const broken = again === null && review?.status === 'broken' ? errorMessage(review.error, tAll) : null;
   const same = again === null && review?.status === 'nothing';
-  const changed = again !== null || (ready?.changed.length ?? 0) > 0;
+  const changed = again !== null || ((ready?.changed.length ?? 0) > 0 && !sameDeed(p.preview, preview));
   const to = editPath(p.workspaceId, p.id, view);
 
   const accept = async () => {

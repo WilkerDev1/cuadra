@@ -7,18 +7,22 @@ import { def } from '../data/queryDefs';
 import { useWorkspaceSetting } from '../data/hooks';
 import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useConnections } from './connections';
+import { sameDeed } from './read';
 import { INSIDE, whoIs, type Who } from './who';
 
 const EVERY: TableName[] = [...TABLE_NAMES];
 
 export interface Sweep {
   broken: Id[];
-  ready: { print: string; preview: AgentProposalPreview; changed: Id[] } | null;
+  /** Las que ya no hacen lo mismo, o ahora avisan de algo. */
+  doubtful: Id[];
+  ready: { print: string; preview: AgentProposalPreview } | null;
 }
 
 export const proposalDefs = {
   waiting: (ws: Id) => def(['agentProposals.list', ws], ['agent_proposals'], (c) => c.agentProposals.list(ws)),
-  one: (ws: Id, id: Id) => def(['agentProposals.get', ws, id], ['agent_proposals'], (c) => c.agentProposals.get(id)),
+  /** Una que espera; `null` si ya no. */
+  one: (ws: Id, id: Id) => def<AgentProposal | null>(['agentProposals.one', ws, id], ['agent_proposals'], async (c) => (await c.agentProposals.list(ws)).find((p) => p.id === id) ?? null),
   review: (ws: Id, ids: readonly Id[]) => def(['agentProposals.review', ws, ids], EVERY, (c) => c.agentProposals.review(ids)),
   /** Todas juntas. Una que ya no se puede no estropea las demás: se aparta y se dice cuál. */
   sweep: (ws: Id, ids: readonly Id[]) =>
@@ -26,11 +30,19 @@ export const proposalDefs = {
       const broken: Id[] = [];
       for (let left = [...ids]; left.length > 0; ) {
         const r = await c.agentProposals.review(left);
-        if (r.status !== 'broken') return { broken, ready: r.status === 'ready' ? r : null };
+        if (r.status === 'ready') {
+          const doubtful: Id[] = [];
+          for (const id of r.changed) {
+            const [was, now] = [await c.agentProposals.get(id), await c.agentProposals.review([id])];
+            if (now.status !== 'ready' || now.preview.warnings.length > 0 || !sameDeed(was.preview, now.preview)) doubtful.push(id);
+          }
+          return { broken, doubtful, ready: r };
+        }
+        if (r.status !== 'broken') return { broken, doubtful: [], ready: null };
         broken.push(r.id);
         left = left.filter((id) => id !== r.id);
       }
-      return { broken, ready: null };
+      return { broken, doubtful: [], ready: null };
     }),
   entered: (ws: Id) => def(['agentProposals.entered', ws], ['agent_proposals', 'audit_log'], (c) => c.agentProposals.entered(ws)),
   usual: (ws: Id) => def<Minor | null>(['agentProposals.usualLimit', ws], ['transactions'], (c) => c.agentProposals.usualLimit(ws)),
