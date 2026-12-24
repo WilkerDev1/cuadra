@@ -70,13 +70,13 @@ export class WorkerClient {
     return () => this.#listeners.delete(listener);
   }
 
-  request<K extends Op>(body: Extract<WorkerRequestBody, { op: K }>): Promise<WorkerResultMap[K]> {
+  request<K extends Op>(body: Extract<WorkerRequestBody, { op: K }>, transfer?: Transferable[]): Promise<WorkerResultMap[K]> {
     if (this.#dead) return Promise.reject(this.#dead);
     const id = this.#nextId++;
     return new Promise<WorkerResultMap[K]>((resolve, reject) => {
       this.#pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
       try {
-        this.#port.postMessage({ ...body, id } as WorkerRequest);
+        this.#port.postMessage({ ...body, id } as WorkerRequest, transfer);
       } catch (err) {
         this.#pending.delete(id);
         reject(new DataError('worker_failed', err instanceof Error ? err.message : String(err)));
@@ -149,6 +149,11 @@ export async function openWasmDriver(
     runSeries: (steps) => client.request({ op: 'runSeries', steps }),
     exec: (sql) => client.request({ op: 'exec', sql }),
     exportBytes: () => client.request({ op: 'export' }),
+    attachImage: (alias, image) => {
+      const own = image.byteOffset === 0 && image.byteLength === image.buffer.byteLength ? image : image.slice();
+      return client.request({ op: 'attachImage', alias, image: own }, [own.buffer]);
+    },
+    detachImage: (alias) => client.request({ op: 'detachImage', alias }),
     close: async () => {
       try {
         await client.request({ op: 'close' });

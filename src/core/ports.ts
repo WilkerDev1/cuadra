@@ -81,6 +81,11 @@ export interface SqlDriver extends SqlExecutor {
   transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T>;
   /** Archivo SQLite completo (copias automáticas antes de migrar/restaurar). */
   exportBytes(): Promise<Uint8Array>;
+  /**
+   * Opcional (WASM): adjunta una imagen SQLite en memoria bajo `alias`, ejecuta `fn` en una transacción atómica
+   * sobre la base principal y desadjunta al terminar. Permite copiar tablas enteras dentro de SQLite sin pasar filas por JS.
+   */
+  withAttachedImage?<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 

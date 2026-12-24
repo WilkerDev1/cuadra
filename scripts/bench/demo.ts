@@ -126,6 +126,24 @@ export function wrapProfiler(driver: SqlDriver): ProfiledDriver {
       record('COMMIT', 'COMMIT', performance.now() - innerEnd, 1);
       return out;
     },
+    ...(driver.withAttachedImage
+      ? {
+          async withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+            const t0 = performance.now();
+            let innerStart = 0;
+            let innerEnd = 0;
+            const out = await driver.withAttachedImage!(alias, image, async (tx) => {
+              innerStart = performance.now();
+              record('ATTACH', `ATTACH+BEGIN ${alias}`, innerStart - t0, 1);
+              const res = await fn(wrapExec(tx));
+              innerEnd = performance.now();
+              return res;
+            });
+            record('DETACH', `COMMIT+DETACH ${alias}`, performance.now() - innerEnd, 1);
+            return out;
+          },
+        }
+      : {}),
     exportBytes: () => driver.exportBytes(),
     close: () => driver.close(),
   };
@@ -187,6 +205,7 @@ export async function measureFullBook(engine: 'wasm' | 'node', profile: DemoProf
         const tBuild = performance.now();
         const book = await cuadra.demo.build(req.profile, {
           anchor: req.anchor,
+          ...(engine === 'wasm' ? { image: true } : {}),
           ...(req.seed === undefined ? {} : { seed: req.seed }),
           ...(req.months === undefined ? {} : { months: req.months }),
           onProgress,
@@ -271,6 +290,7 @@ export async function profileBookSql(engine: 'wasm' | 'node', profile: DemoProfi
         const tBuild = performance.now();
         const book = await cuadra.demo.build(req.profile, {
           anchor: req.anchor,
+          ...(engine === 'wasm' ? { image: true } : {}),
           ...(req.seed === undefined ? {} : { seed: req.seed }),
           ...(req.months === undefined ? {} : { months: req.months }),
           onProgress,

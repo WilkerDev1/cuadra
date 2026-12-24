@@ -14,7 +14,13 @@ export type BuildReply =
   | { type: 'done'; book: DemoBook }
   | { type: 'error'; message: string };
 
-export function sendBook(book: DemoBook, send: (reply: BuildReply) => void): void {
+export function sendBook(book: DemoBook, send: (reply: BuildReply, transfer?: Transferable[]) => void): void {
+  if (book.image !== undefined) {
+    const img = book.image;
+    const transfer = img.byteOffset === 0 && img.byteLength === img.buffer.byteLength ? [img.buffer] : undefined;
+    send({ type: 'done', book }, transfer);
+    return;
+  }
   const tables = {} as Tables;
   for (const [name, { columns, rows }] of Object.entries(book.tables) as Array<[TableName, Tables[TableName]]>) {
     tables[name] = { columns, rows: [] };

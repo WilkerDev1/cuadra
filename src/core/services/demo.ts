@@ -29,12 +29,12 @@ import { chainHash, chainHead, groupBy, sealOf, type SealedTax, type SealedValue
 import { Money } from '../money';
 import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import { multiInsertSteps, recordValues, toJson, type AuditLogRecord } from '../sql/rows';
+import { COLUMNS, multiInsertSteps, recordValues, toJson, type AuditLogRecord } from '../sql/rows';
 import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter, type AuditRecordInput } from './audit';
-import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, readTables, type BackupFile } from './backup';
+import { BACKUP_TABLES, DEMO_PENDING_KEY, enterMaintenance, insertRows, leaveMaintenance, LOCAL_ONLY_SQL, readTables, type BackupFile } from './backup';
 import { captureAuditEntry, createBatchesService, parseCaptureInContext, type CaptureInput } from './batches';
 import { createDebtsService } from './debts';
 import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
@@ -101,10 +101,12 @@ export interface DemoSeedOptions {
   onBook?: (made: Mutation<DemoSeedResult>) => void;
 }
 
-/** Un libro de ejemplo ya armado en otra base: sus filas, con sus ids, listas para entrar de una vez. */
+/** Un libro de ejemplo ya armado en otra base: sus filas (o su imagen SQLite entera), listas para entrar de una vez. */
 export interface DemoBook {
   result: Mutation<DemoSeedResult>;
   tables: BackupFile['tables'];
+  /** Imagen SQLite lista para adjuntar con `withAttachedImage` (WASM): evita leer y volver a enlazar filas por JS. */
+  image?: Uint8Array;
   /** La marca de «último respaldo comprobado» que deja la carga; solo se pone si el libro de destino no tiene una. */
   backupVerified: { value: string; updatedAt: Timestamp } | null;
 }
@@ -132,8 +134,8 @@ export interface DemoService {
    * ninguno. Con constructor, los que ya entraron se quedan (puede que alguien los esté usando) y los demás no llegan.
    */
   seedAll(opts?: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>>;
-  /** Para el constructor: lo anota en esta base, que debe estar en blanco, y devuelve sus filas. */
-  build(profile: DemoProfileId, opts?: DemoSeedOptions): Promise<DemoBook>;
+  /** Para el constructor: lo anota en esta base, que debe estar en blanco, y devuelve sus filas (o la imagen SQLite). */
+  build(profile: DemoProfileId, opts?: DemoSeedOptions & { image?: boolean }): Promise<DemoBook>;
   /** Los que todavía están por llegar, en el orden en que llegan. */
   pending(): Promise<DemoProfile[]>;
   /** Al abrir: trae lo que se quedó a medias; sin constructor, lo olvida. No falla. */
@@ -866,10 +868,57 @@ export function createDemoService(deps: CoreDeps): DemoService {
     return out;
   }
 
+  /** Copia todas las tablas del libro desde una imagen SQLite adjunta bajo `alias` dentro de la misma transacción. */
+  async function copyFromAttached(tx: SqlExecutor, alias: string, workspaceId: Id, sortOrder: number): Promise<void> {
+    const steps: SqlStep[] = [];
+    for (const table of BACKUP_TABLES) {
+      const cols = COLUMNS[table];
+      const colList = cols.join(', ');
+      if (table === 'workspaces') {
+        const selectList = cols.map((c) => (c === 'sort_order' ? '?' : c)).join(', ');
+        steps.push({
+          sql: `INSERT INTO main.workspaces (${colList}) SELECT ${selectList} FROM ${alias}.workspaces WHERE id = ?`,
+          params: [sortOrder, workspaceId],
+        });
+      } else if (table === 'settings') {
+        steps.push({
+          sql: `INSERT INTO main.settings (${colList}) SELECT ${colList} FROM ${alias}.settings WHERE scope_id = ? AND ${LOCAL_ONLY_SQL}`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_chain') {
+        steps.push({
+          sql: `INSERT INTO main.audit_chain (${colList}) SELECT ${colList} FROM ${alias}.audit_chain WHERE scope = ?`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_log') {
+        steps.push({
+          sql: `INSERT INTO main.audit_log (${colList}) SELECT ${colList} FROM ${alias}.audit_log WHERE workspace_id = ?`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_log_changes') {
+        steps.push({
+          sql: `INSERT INTO main.audit_log_changes (${colList}) SELECT ${colList} FROM ${alias}.audit_log_changes WHERE action_id IN (SELECT id FROM ${alias}.audit_log WHERE workspace_id = ?)`,
+          params: [workspaceId],
+        });
+      } else if (table === 'audit_seals') {
+        steps.push({
+          sql: `INSERT INTO main.audit_seals (${colList}) SELECT ${colList} FROM ${alias}.audit_seals WHERE action_id IN (SELECT id FROM ${alias}.audit_log WHERE workspace_id = ?)`,
+          params: [workspaceId],
+        });
+      } else {
+        steps.push({
+          sql: `INSERT INTO main.${table} (${colList}) SELECT ${colList} FROM ${alias}.${table}`,
+        });
+      }
+    }
+    await runSeries(tx, steps);
+  }
+
   /** Mete un libro armado aparte, entero o nada. null: ya no se esperaba (otro lo trajo, o se restauró un respaldo). */
   async function install(book: DemoBook, turn: Turn): Promise<Mutation<DemoSeedResult> | null> {
     const workspaceId = book.result.value.workspace.id;
-    const sortOrder = await deps.driver.transaction(async (tx) => {
+    const useImage = book.image !== undefined && deps.driver.withAttachedImage !== undefined;
+    const body = async (tx: SqlExecutor): Promise<number | null> => {
       let after = turn !== null && 'queue' in turn ? turn.queue : null;
       if (turn !== null && 'claim' in turn) {
         const pending = await readPending(tx);
@@ -880,12 +929,16 @@ export function createDemoService(deps: CoreDeps): DemoService {
       // No es un guardado de `mutate`: el libro ya se guardó, acción por acción, donde se armó. Aquí se copia tal cual.
       await enterMaintenance(tx, now);
       const next = Number((await tx.get<{ n: number }>('SELECT COALESCE(MAX(sort_order) + 1, 0) AS n FROM workspaces'))?.n ?? 0);
-      const { columns, rows } = book.tables.workspaces;
-      const at = columns.indexOf('sort_order');
-      const workspaces = { columns, rows: rows.map((r) => r.map((v: SqlValue, i) => (i === at ? next : v))) };
-      for (const table of BACKUP_TABLES) {
-        await insertRows(tx, table, table === 'workspaces' ? workspaces : book.tables[table], () =>
-          Promise.reject(new DomainError('not_found', { entity: 'attachment' })));
+      if (useImage) {
+        await copyFromAttached(tx, 'demo_src', workspaceId, next);
+      } else {
+        const { columns, rows } = book.tables.workspaces;
+        const at = columns.indexOf('sort_order');
+        const workspaces = { columns, rows: rows.map((r) => r.map((v: SqlValue, i) => (i === at ? next : v))) };
+        for (const table of BACKUP_TABLES) {
+          await insertRows(tx, table, table === 'workspaces' ? workspaces : book.tables[table], () =>
+            Promise.reject(new DomainError('not_found', { entity: 'attachment' })));
+        }
       }
       await leaveMaintenance(tx, [workspaceId]);
       if (book.backupVerified !== null) {
@@ -896,7 +949,10 @@ export function createDemoService(deps: CoreDeps): DemoService {
       }
       if (after !== null) await writePending(tx, after, now);
       return next;
-    });
+    };
+    const sortOrder = useImage
+      ? await deps.driver.withAttachedImage!('demo_src', book.image!, body)
+      : await deps.driver.transaction(body);
     if (sortOrder === null) return null;
     deps.events.emit({ workspaceId, tables: [...TABLE_NAMES], reason: 'demo.seed' });
     const { value } = book.result;
@@ -997,6 +1053,21 @@ export function createDemoService(deps: CoreDeps): DemoService {
         `);
       }
       const [result] = (await seedHere([profile], opts)) as [Mutation<DemoSeedResult>];
+      if (opts.image === true) {
+        const verified = await deps.driver.get<{ value: string; updated_at: Timestamp }>(
+          "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",
+        );
+        const tables = {} as BackupFile['tables'];
+        for (const table of BACKUP_TABLES) {
+          tables[table] = { columns: table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]], rows: [] };
+        }
+        return {
+          result,
+          tables,
+          image: await deps.driver.exportBytes(),
+          backupVerified: verified === undefined ? null : { value: verified.value, updatedAt: verified.updated_at },
+        };
+      }
       return readTx(deps, async (tx) => {
         const verified = await tx.get<{ value: string; updated_at: Timestamp }>(
           "SELECT value, updated_at FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'",

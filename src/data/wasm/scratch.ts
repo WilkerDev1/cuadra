@@ -217,6 +217,31 @@ function createScratchDriver(sqlite3: Sqlite3Static, db: Database): SqlDriver {
         return Promise.reject(normalizeSqlError(err));
       }
     },
+    async withAttachedImage<T>(alias: string, image: Uint8Array, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+      if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw new Error(`Alias de base inválido: ${alias}`);
+      const current = requireDb();
+      current.exec(`ATTACH DATABASE ':memory:' AS ${alias}`);
+      try {
+        const p = sqlite3.wasm.allocFromTypedArray(image);
+        const flags = sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE;
+        current.checkRc(sqlite3.capi.sqlite3_deserialize(current.pointer!, alias, p, image.byteLength, image.byteLength, flags));
+        return await driver.transaction(fn);
+      } catch (err) {
+        throw normalizeSqlError(err);
+      } finally {
+        for (const [sql, stmt] of cached) {
+          if (sql.includes(alias)) {
+            stmt.finalize();
+            cached.delete(sql);
+          }
+        }
+        try {
+          current.exec(`DETACH DATABASE ${alias}`);
+        } catch {
+          // nada que desadjuntar
+        }
+      }
+    },
     close(): Promise<void> {
       if (!closed) {
         closed = true;

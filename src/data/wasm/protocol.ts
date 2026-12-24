@@ -19,6 +19,8 @@ export type WorkerRequestBody =
   | { op: 'runSeries'; steps: readonly SqlStep[] }
   | { op: 'exec'; sql: string }
   | { op: 'export' }
+  | { op: 'attachImage'; alias: string; image: Uint8Array }
+  | { op: 'detachImage'; alias: string }
   /** Vuelca ya a IndexedDB (modo memory-idb). En OPFS no hace nada. */
   | { op: 'flush' }
   /** Cierra la conexión y libera los access handles de OPFS (pauseVfs) para cederla a otra pestaña. */
@@ -45,6 +47,8 @@ export interface WorkerResultMap {
   runSeries: { changes: number[] };
   exec: undefined;
   export: Uint8Array;
+  attachImage: undefined;
+  detachImage: undefined;
   flush: undefined;
   pause: undefined;
   close: undefined;

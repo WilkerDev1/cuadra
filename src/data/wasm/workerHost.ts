@@ -454,6 +454,35 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         const bytes = sqlite3!.capi.sqlite3_js_db_export(requireDb().pointer!);
         return { result: bytes, transfer: [bytes.buffer] };
       }
+      case 'attachImage': {
+        if (!/^[a-z][a-z0-9_]*$/.test(body.alias)) throw new SqlError(`Alias de base inválido: ${body.alias}`);
+        const current = requireDb();
+        current.exec(`ATTACH DATABASE ':memory:' AS ${body.alias}`);
+        try {
+          const p = sqlite3!.wasm.allocFromTypedArray(body.image);
+          const flags = sqlite3!.capi.SQLITE_DESERIALIZE_FREEONCLOSE;
+          current.checkRc(sqlite3!.capi.sqlite3_deserialize(current.pointer!, body.alias, p, body.image.byteLength, body.image.byteLength, flags));
+        } catch (err) {
+          try {
+            current.exec(`DETACH DATABASE ${body.alias}`);
+          } catch {
+            // nada que desadjuntar
+          }
+          throw err;
+        }
+        return { result: undefined };
+      }
+      case 'detachImage': {
+        if (!/^[a-z][a-z0-9_]*$/.test(body.alias)) throw new SqlError(`Alias de base inválido: ${body.alias}`);
+        for (const [sql, stmt] of cached) {
+          if (sql.includes(body.alias)) {
+            stmt.finalize();
+            cached.delete(sql);
+          }
+        }
+        requireDb().exec(`DETACH DATABASE ${body.alias}`);
+        return { result: undefined };
+      }
       case 'flush':
         await flush();
         return { result: undefined };
