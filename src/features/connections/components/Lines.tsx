@@ -1,7 +1,8 @@
 import { Check, Copy, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../../i18n';
 import { Button } from '../../../ui';
+import { shortPath } from '../logic';
 
 /** El último recurso si el navegador no deja usar el portapapeles. Tiene que correr dentro del clic. */
 function copyByHand(text: string, near: Element): boolean {
@@ -66,3 +67,17 @@ export function Lines({ where, action, children }: { where: ReactNode; action?: 
     </figure>
   );
 }
+
+/** Una ruta: si no cabe, se parte entre carpetas. */
+export const Path = ({ path }: { path: string }) => (
+  <>
+    {shortPath(path)
+      .split(/(?<=[/\\])/)
+      .map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          <wbr />
+        </Fragment>
+      ))}
+  </>
+);

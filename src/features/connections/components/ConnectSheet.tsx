@@ -9,8 +9,8 @@ import type { AgentProgram, AgentTerminal, AgentWritten, Connection } from '../.
 import { useT } from '../../../i18n';
 import { Button, Checkbox, Field, FieldGroup, FieldNote, Input, Sheet, SheetSave } from '../../../ui';
 import { useConnections } from '../data';
-import { connectKey, cover, linesOf, OTHER, SAMPLE_KEY, shortPath, wayOf } from '../logic';
-import { CopyButton, Lines } from './Lines';
+import { connectKey, cover, linesOf, OTHER, SAMPLE_KEY, wayOf } from '../logic';
+import { CopyButton, Lines, Path } from './Lines';
 import { ProgramMark } from './ProgramMark';
 import { SpaceName } from './SpaceName';
 
@@ -121,7 +121,7 @@ const Where = ({ label, paths }: { label: string; paths: readonly string[] }) =>
     {label}
     {paths.map((path) => (
       <span key={path} className="cx-path">
-        {shortPath(path)}
+        <Path path={path} />
       </span>
     ))}
   </>
@@ -171,11 +171,11 @@ function Wait({ made: { connection, done }, onClose }: { made: Made; onClose: ()
       ) : (
         <dl className="cx-saved">
           <dt>{t('connections.wait.saved')}</dt>
-          <dd className="cx-path">{shortPath(done.file)}</dd>
+          <dd className="cx-path"><Path path={done.file} /></dd>
           {done.backup === null ? null : (
             <>
               <dt>{t('connections.wait.backup')}</dt>
-              <dd className="cx-path">{shortPath(done.backup)}</dd>
+              <dd className="cx-path"><Path path={done.backup} /></dd>
             </>
           )}
         </dl>

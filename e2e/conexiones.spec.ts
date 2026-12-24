@@ -10,7 +10,7 @@ const sheet = (page: Page) => page.getByRole('dialog');
 const COLMADO = 'Colmado La Esquina';
 const STUDIO = 'Estudio Creativo Brisa, SRL';
 
-test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page }) => {
+test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobile }) => {
   const desktop = await asDesktop(page);
   // Nadie ha conectado nada: la puerta ni se abre.
   expect(desktop.listening()).toBe(false);
@@ -45,6 +45,8 @@ test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page }) => 
   // Qué salió: una línea por pregunta, con lo que se llevó.
   await main(page).getByRole('link', { name: /^Claude\s*Conectada/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Claude' })).toBeVisible();
+  // El marco de Ajustes sigue ahí, con su menú.
+  await expect(page.getByRole('navigation').getByRole('link', { name: mobile ? 'Más' : 'Ajustes' })).toBeVisible();
   const out = main(page).getByRole('region', { name: 'Qué salió' });
   await expect(out.getByRole('listitem').filter({ hasText: 'Estado' })).toContainText('1 dato');
 

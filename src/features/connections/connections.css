@@ -26,8 +26,6 @@
 /* ---------- La hoja de conectar ---------- */
 .cx-form, .cx-wait { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); align-content: start; }
 .cx-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
-/* Al pasar por encima, el papel del campo se queda debajo */
-.cx-pick .ui-choice:hover { background-color: color-mix(in srgb, currentColor var(--state-hover), var(--field-bg)); }
 .cx-note { margin: 0; padding-inline: var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); text-wrap: pretty; }
 
 .cx-lines { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--shape-lg-inc); overflow: clip; background: var(--c-surface-container-high); }
