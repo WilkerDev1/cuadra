@@ -343,8 +343,10 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     const errs = validateEntry(state, amount, fields, editing ? [] : divided ? required.filter((id) => id !== category?.id) : required);
     setErrors(errs);
     if (errs.length > 0) {
-      if (errs.includes('account')) setPanel('account');
-      else if (missingOf(errs).size > 0) {
+      if (errs.includes('account')) {
+        setPanel('account');
+        requestAnimationFrame(() => focusPart(root.current, 'account'));
+      } else if (missingOf(errs).size > 0) {
         const first = errs.find((e) => e.startsWith('field:')) as QuickPart;
         // La categoría ya está a la vista, en sus piezas; lo demás, en «Más campos».
         if (keypad) setPanel(first === `field:${category?.id}` ? null : 'fields');
@@ -357,6 +359,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       setTried(true);
       setPanel('split');
       setSaveError(tGlobal(`common.split.${problem}`, { amount: money(-restOf(amount, lines!)) }));
+      // A la parte que falla; si ninguna está marcada (se pasa del total), a la primera.
+      requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>('.cap-split [aria-invalid="true"]') ?? root.current?.querySelector<HTMLElement>('.cap-split input'))?.focus());
       return;
     }
     setSaveError(null);

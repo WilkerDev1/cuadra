@@ -141,7 +141,12 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
     if (saving.current) return;
     setShowErrors(true);
     const errs = validateTransfer(pair, amount);
-    if (errs.length > 0 || pair.fromId === null || pair.toId === null) return;
+    if (errs.length > 0 || pair.fromId === null || pair.toId === null) {
+      // El monto lo señala quien lo pide; aquí se lleva el foco a la cuenta que falta o sobra.
+      const side = errs.includes('from') ? 'account' : errs.includes('to') || errs.includes('same') ? 'to_account' : null;
+      if (side !== null) requestAnimationFrame(() => focusPart(root.current, side));
+      return;
+    }
     setSaveError(null);
     saving.current = true;
     try {
@@ -388,13 +393,14 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
   return (
     <div className={keypad ? 'cap-entry cap-entry--keypad cap-xfer' : 'cap-entry cap-entry--form cap-xfer'} data-kind="transfer" ref={root}>
       {keypad ? null : quickView}
-      {editing ? (
+      {!editing ? (
+        <ButtonGroup<SegValue> label={t('kind.label')} options={kindOptions} value="transfer" onChange={changeKind} fullWidth />
+      ) : keypad ? null : (
+        // En el teléfono ya lo dice el visor, junto al monto.
         <p className="cap-xfer__head">
           <ArrowLeftRight aria-hidden="true" />
           {tGlobal('ui.kind.transfer')}
         </p>
-      ) : (
-        <ButtonGroup<SegValue> label={t('kind.label')} options={kindOptions} value="transfer" onChange={changeKind} fullWidth />
       )}
       {keypad ? quickView : null}
       <AmountEntry
