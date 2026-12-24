@@ -2,7 +2,7 @@
 // técnico: se elige viendo el campo, con el nombre que se le acaba de poner. Lo demás se afina en su pantalla.
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Calendar, ChevronDown } from 'lucide-react';
-import type { Field, FieldType } from '../../../core';
+import type { Field, FieldRole, FieldType } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
@@ -16,6 +16,8 @@ import { useRun } from '../lib/useRun';
 export interface FieldStart {
   label: string;
   type: FieldType;
+  /** Para qué lo usa la app: «Quién» llena Personas. */
+  role?: FieldRole | undefined;
 }
 
 export function NewFieldDialog({ open, onClose, fields, initial }: { open: boolean; onClose: () => void; fields: readonly Field[]; initial?: FieldStart | undefined }) {
@@ -50,6 +52,8 @@ function NewField({ onClose, onDirty, fields, initial }: { onClose: () => void; 
   const duplicate = findDuplicateLabel(label, fields);
   const nameError = duplicate ? t('new.duplicate') : submitted && missing ? t('new.nameRequired') : undefined;
 
+  // Con otro tipo ya no es el campo que se propuso: queda como uno cualquiera.
+  const role = type === initial?.type ? initial.role : undefined;
   const create = async () => {
     setSubmitted(true);
     if (missing || duplicate) {
@@ -57,7 +61,7 @@ function NewField({ onClose, onDirty, fields, initial }: { onClose: () => void; 
       return;
     }
     const r = await run(
-      (c) => c.fields.create({ workspaceId: wsId, label: label.trim(), type, ...(type === 'list' && options.length > 0 ? { options: options.map((o) => ({ label: o })) } : {}) }),
+      (c) => c.fields.create({ workspaceId: wsId, label: label.trim(), type, ...(role === undefined ? {} : { role }), ...(type === 'list' && options.length > 0 ? { options: options.map((o) => ({ label: o })) } : {}) }),
       (m) => ({ key: 'settings.new.created', params: { label: m.value.label } }),
     );
     if (!r.ok) return;

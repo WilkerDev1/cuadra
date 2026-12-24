@@ -186,6 +186,47 @@ test('un tope: se toca la categoría, se escribe en las teclas y queda en grande
   await expect(main.getByRole('heading', { name: '¿En qué quieres gastar menos?' })).toBeVisible();
 });
 
+test('Presupuesto: a cualquier categoría se le pone tope, no solo a las que caben en las piezas', async ({ page }) => {
+  const ws = await fresh(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  const tiles = main.locator('.ui-start');
+  await expect(tiles).toHaveCount(6);
+  await main.getByRole('button', { name: /^Ver las \d+ categorías$/ }).press('Enter');
+  await expect.poll(() => tiles.count()).toBeGreaterThan(12);
+  // Quien va con teclado sigue donde estaba, en la primera de las que salieron.
+  await expect(tiles.nth(5)).toBeFocused();
+  const name = await tiles.last().innerText();
+  await tiles.last().click();
+  await keypad(page, '900');
+  await page.getByRole('button', { name: 'Poner tope', exact: true }).click();
+  await expect(main.getByRole('article').filter({ hasText: name })).toContainText('900.00');
+  // Con uno puesto, a las demás se llega igual.
+  await main.getByRole('region', { name: '¿Qué más limitas?' }).getByRole('button', { name: /^Ver las \d+ categorías$/ }).click();
+  await expect.poll(() => tiles.count()).toBeGreaterThan(12);
+});
+
+test('«Quién», creado desde su pieza, es el campo de Personas', async ({ page, mobile }) => {
+  await fresh(page);
+  await go(page, '/bienvenida/plantillas');
+  await page.getByRole('main').getByRole('button', { name: 'En blanco' }).click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  await go(page, `/e/${ws}/ajustes/campos`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Quién', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Nuevo campo' }).getByRole('button', { name: 'Crear campo' }).click();
+  await page.waitForURL(/\/ajustes\/campos\/[^/]+$/);
+  await go(page, `/e/${ws}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Carmen Peralta');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  // Va a ese campo: no se crea otro aparte.
+  await go(page, `/e/${ws}/ajustes/campos`);
+  await expect(main.getByRole('link', { name: /^Quién/ })).toContainText('1 opción');
+});
+
 test('un campo: la pieza lo trae nombrado y, creado, se abre el suyo', async ({ page }) => {
   const ws = await fresh(page);
   await go(page, `/e/${ws}/ajustes/campos`);

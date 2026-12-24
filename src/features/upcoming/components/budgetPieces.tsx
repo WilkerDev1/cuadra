@@ -1,4 +1,6 @@
 // El presupuesto sin topes, o con pocos: las categorías de este libro, con su icono y su color, y cada tope en su pieza.
+import { useState } from 'react';
+import { LayoutGrid } from 'lucide-react';
 import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
@@ -21,14 +23,23 @@ import { useWords } from './words';
 const LINES = 3;
 const MOST_LINES = 6;
 const TILES = 6;
+const MORE_TILES = 4;
 
+/** Hasta `max` piezas; si hay más categorías, la última las enseña todas. */
 function useTiles(b: BudgetMonth, onAsk: (asked: Asked) => void) {
+  const t = useT();
   const options = useFieldOptions(b.field?.id).data;
-  return (rows: readonly UnbudgetedRow[]): StartItem[] =>
-    rows.map((r) => {
+  const [all, setAll] = useState(false);
+  return (rows: readonly UnbudgetedRow[], max: number): StartItem[] => {
+    const tile = (r: UnbudgetedRow): StartItem => {
       const name = r.label ?? '';
       return { id: r.optionId!, label: name, ...categoryMark(options?.find((o) => o.id === r.optionId)), onOpen: () => onAsk({ optionId: r.optionId!, name, minor: 0, direction: 'out' }) };
-    });
+    };
+    const next = rows[max - 1];
+    if (all || rows.length <= max || next === undefined) return rows.map(tile);
+    // Lleva la clave de la categoría cuyo sitio ocupa: al abrirse, el foco se queda en ella.
+    return [...rows.slice(0, max - 1).map(tile), { id: next.optionId!, label: t('upcoming.budget.all', { n: rows.length }), icon: LayoutGrid, tint: 8, onOpen: () => setAll(true) }];
+  };
 }
 
 function useSpentHref(b: BudgetMonth) {
@@ -48,12 +59,12 @@ export function StartBudget({ b, loose, rest, onAsk }: { b: BudgetMonth; loose: 
   // En la hoja, lo que ya se gastó, de más a menos; en las piezas, lo que aún no.
   const spent = loose.filter((r) => r.optionId !== null && r.active).sort((a, b) => b.usedMinor - a.usedMinor);
   const written = [...spent, ...rest].slice(0, Math.min(Math.max(spent.length, LINES), MOST_LINES));
-  const others = [...spent, ...rest].slice(written.length, written.length + TILES);
+  const others = [...spent, ...rest].slice(written.length);
   return (
     <Start
       ask={t('upcoming.budget.start')}
       said={t('upcoming.budget.start.said')}
-      items={tiles(others)}
+      items={tiles(others, TILES)}
       lead={
         <div className="up-caps">
           <LeafRows
@@ -84,7 +95,7 @@ export function StartBudget({ b, loose, rest, onAsk }: { b: BudgetMonth; loose: 
 export function MoreBudget({ b, rest, onAsk }: { b: BudgetMonth; rest: readonly UnbudgetedRow[]; onAsk: (asked: Asked) => void }) {
   const t = useT();
   const tiles = useTiles(b, onAsk);
-  return rest.length === 0 ? null : <Start more ask={t('upcoming.budget.start.more')} items={tiles(rest.slice(0, 4))} />;
+  return rest.length === 0 ? null : <Start more ask={t('upcoming.budget.start.more')} items={tiles(rest, MORE_TILES)} />;
 }
 
 /** Una categoría con sitio de sobra: lo gastado contra su tope y lo más grande del mes. */
