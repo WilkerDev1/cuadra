@@ -22,17 +22,17 @@ const ACCEPT = 'image/*,application/pdf';
 const hasCamera = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /**
- * Guarda archivos en un movimiento: los prepara de uno en uno, dice los que no sirven y deja deshacer. `quiet`: van con un
- * movimiento recién anotado, cuyo aviso ya deshace todo.
+ * Guarda archivos en un movimiento ya anotado: los prepara de uno en uno, dice los que no sirven y deja deshacer. Los de uno
+ * que se está anotando entran con él (`withPaper`).
  */
-export function useAttach(): { attach: (transactionId: Id, files: readonly File[], opts?: { quiet?: boolean }) => Promise<void>; busy: boolean } {
+export function useAttach(): { attach: (transactionId: Id, files: readonly File[]) => Promise<void>; busy: boolean } {
   const cuadra = useCuadra();
   const t = useT();
   const run = useReversible();
   const pushToast = usePushToast();
   const [busy, setBusy] = useState(false);
   const attach = useCallback(
-    async (transactionId: Id, files: readonly File[], { quiet = false }: { quiet?: boolean } = {}) => {
+    async (transactionId: Id, files: readonly File[]) => {
       if (files.length === 0) return;
       setBusy(true);
       try {
@@ -53,7 +53,7 @@ export function useAttach(): { attach: (transactionId: Id, files: readonly File[
               for (const a of added) await cuadra.attachments.remove(a.id);
             };
           },
-          quiet ? undefined : { key: 'common.receipt.added', params: { n: ready.length } },
+          { key: 'common.receipt.added', params: { n: ready.length } },
         );
       } finally {
         setBusy(false);

@@ -131,3 +131,37 @@ describe('dejar el papel listo', () => {
     expect(tries).toBe(2);
   });
 });
+
+describe('«Anotar varios» con fotos', () => {
+  /** Como la hoja: el lote, y detrás la foto de cada fila que la tiene. */
+  const save = (rows: number[], batchId?: string) =>
+    atOnce(k.cuadra, k.ws, async (c) => {
+      const { value } = await c.batches.save({
+        workspaceId: k.ws, accountId: k.acc['banco']!, kind: 'expense', date: '2026-06-05', label: 'Del día', acceptControlMismatch: true,
+        rows: rows.map((amount) => ({ amount, description: `Fila ${amount}` })), ...(batchId === undefined ? {} : { batchId }),
+      });
+      if (value.status !== 'saved') throw new Error(value.status);
+      for (const [n, id] of value.ids.entries()) await c.attachments.add(id, [{ name: `${n}.jpg`, bytes: JPG(rows[n]!) }]);
+      return value;
+    });
+
+  it('es un grupo, y deshacerlo quita las filas y sus fotos', async () => {
+    const before = await seen();
+    const { group } = (await save([1, 2])).value;
+    expect((await history(group)).map((e) => e.message).sort()).toEqual(['audit.attachment.add', 'audit.attachment.add', 'audit.batch.capture']);
+    await k.cuadra.undo.group(null, k.ws, group);
+    expect(await seen()).toEqual(before);
+    await clean();
+  });
+
+  it('completar el lote después no impide deshacer lo primero, y cada uno se lleva lo suyo', async () => {
+    const before = await seen();
+    const first = (await save([1])).value;
+    const second = (await save([2], first.result.batchId)).value;
+    await k.cuadra.undo.group(null, k.ws, first.group);
+    expect((await seen()).files.files).toBe(1);
+    await k.cuadra.undo.group(null, k.ws, second.group);
+    expect(await seen()).toEqual(before);
+    await clean();
+  });
+});
