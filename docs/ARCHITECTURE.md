@@ -289,6 +289,8 @@ Reglas adicionales:
   El coste (una fila por valor, joins) es irrelevante con decenas de miles de movimientos.
 - **Campos de tipo número** se guardan en `REAL`: son cantidades (unidades, kilómetros), no dinero. El dinero solo vive en `amount_minor`. Si un día hace falta un campo "monto", se añade el tipo `money` con `INTEGER`.
 - **Búsqueda de texto:** columna `search_text` normalizada (minúsculas, sin tildes, descripción + notas) que mantiene el núcleo; `LIKE` sobre ella. "cafe" encuentra "Café". FTS5 queda para después.
+  - Lo escrito se lee con `readQuery` (`core/search/read.ts`) en trozos: palabras, montos y fechas. Cada trozo acota.
+  - `core/sql/text-filter.ts` es la única regla de qué coincide, y la comparten la lista, los totales, los informes, las acciones en bloque y el buscador. Una palabra vale en el concepto y las notas, la cuenta, las categorías y personas (también por el nombre que tenían antes de fusionarse, razón social y RNC), los campos de texto y el número de comprobante; un monto, por la cifra o como texto; una fecha, por el día o como texto.
 
 ### 2.2 DDL completo
 
@@ -952,7 +954,7 @@ export interface TxFilter {
   accountIds?: Id[];
   kinds?: TxKind[];
   amount?: { min?: Minor; max?: Minor };
-  text?: string;                         // descripción + notas, normalizado
+  text?: string;                         // lo escrito en un buscador (ver «Búsqueda de texto», §2.1)
   status?: 'active' | 'voided' | 'all';  // por defecto 'active'
   batchId?: Id;
   // De una cifra a sus movimientos. Cada uno trae solo los suyos.
@@ -1463,6 +1465,8 @@ export interface DemoService {
     workspace: Workspace; transactions: number; batches: number; steps: number }>>;
 }
 ```
+
+**Buscador** (`core/services/search.ts`). `find(ws, { text, only?, skip? })` busca en todo el espacio y devuelve grupos por tipo, lo que va primero si un nombre coincide entero, qué trozo sobra cuando no hay nada y si lo escrito se lee como un movimiento. El total de movimientos es el de la lista con `searchFilter(text)`. Las cifras de cada resultado salen de las mismas funciones que las de su pantalla, y solo de los que se enseñan. `lookup(ws, refs)` y `frequent(ws)` sirven a lo que se ve sin escribir. En la interfaz, `app/data/search.ts` (`useSearch`, `useSearchStart`) lo dice en la lengua de la pantalla. Con 50 000 movimientos cada tecla responde en unos 100 ms (`search.perf.test.ts`).
 
 ### 3.6 Unidad de trabajo y eventos
 

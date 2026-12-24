@@ -1,7 +1,24 @@
 // Los criterios de un filtro, como trozos de una frase que se lee de corrido: «Este mes», «solo salidas», «de Caja»,
 // «en Comida», «desde RD$500.00», «por completar». Cada uno, con el filtro que quedaría sin él. El periodo no sale aquí:
 // tiene su propio selector.
-import { FILTER_FLAGS, FILTER_LINKS, type Account, type Field, type FieldCondition, type Minor, type TxFilter } from '../../../core';
+import {
+  FILTER_FLAGS,
+  FILTER_LINKS,
+  readQuery,
+  resolvePeriod,
+  withoutPiece,
+  type Account,
+  type Clock,
+  type Currency,
+  type DateRange,
+  type Field,
+  type FieldCondition,
+  type IsoDate,
+  type Minor,
+  type QueryPiece,
+  type TxFilter,
+} from '../../../core';
+import { dateLead, pieceLabel } from '../../../app/data/searchWords';
 import { getLocale } from '../../../i18n/format';
 
 export interface FilterChip {
@@ -20,6 +37,9 @@ export interface ChipsCtx {
   t: (key: string, params?: Record<string, string | number>) => string;
   /** Nombre de lo que no es cuenta ni campo (impuesto, deuda, factura, fijo…), si la pantalla lo sabe. */
   names?: ReadonlyMap<string, string>;
+  /** Con hoy y la moneda, cada monto o fecha dicho al buscar sale en su propia ficha. */
+  today?: IsoDate;
+  currency?: Currency;
 }
 
 /** «Categoría» en medio de una frase; «ITBIS» se queda igual. */
@@ -93,7 +113,7 @@ export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
     const { min, max } = filter.amount;
     add('amount', range(min === undefined ? undefined : ctx.money(min), max === undefined ? undefined : ctx.money(max), t));
   }
-  if (filter.text !== undefined && filter.text.trim() !== '') add('text', { lead: t('ledger.filter.with'), value: `«${filter.text.trim()}»` });
+  chips.push(...textChips(filter, ctx));
   if (filter.status !== undefined && filter.status !== 'active') add('status', { lead: t(filter.status === 'voided' ? 'ledger.filter.only' : 'ledger.filter.with'), value: t('ledger.filter.voided') });
   if (filter.ids !== undefined) add('ids', { lead: t('ledger.filter.only'), value: t('ledger.filter.chosen', { n: filter.ids.length }) });
   if (filter.taxIds !== undefined && filter.taxIds.length > 0) {
@@ -109,6 +129,61 @@ export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
   }
   for (const key of FILTER_FLAGS) if (filter[key] !== undefined) add(key, { lead: '', value: t(`ledger.filter.${key}.${filter[key] ? 'yes' : 'no'}`) });
   return chips;
+}
+
+/** El filtro con eso escrito en el buscador; sin nada, sin la clave. */
+function withText(filter: TxFilter, text: string): TxFilter {
+  const out: TxFilter = { ...filter, text };
+  if (text === '') delete out.text;
+  return out;
+}
+
+/**
+ * Lo buscado. Lo que se entendió como monto o fecha se ve aparte y se quita solo; las palabras van juntas. Todas las
+ * fichas tienen un `id` que empieza por `text`: tocarlas abre el buscador.
+ */
+function textChips(filter: TxFilter, { t, today, currency }: ChipsCtx): FilterChip[] {
+  const text = filter.text?.trim() ?? '';
+  if (text === '') return [];
+  const said = (value: string, rest: string): FilterChip => ({ id: 'text', lead: t('ledger.filter.with'), value: `«${value}»`, without: withText(filter, rest) });
+  const pieces = today === undefined || currency === undefined ? [] : readQuery(text, today);
+  const data = pieces.filter((p) => p.type !== 'word');
+  if (today === undefined || currency === undefined || data.length === 0) return [said(text, '')];
+  const words = pieces.filter((p) => p.type === 'word');
+  const raws = (list: readonly QueryPiece[]) => list.map((p) => p.raw).join(' ');
+  // Las palabras, como se escribieron («factura de luz»), si no hay un monto o una fecha en medio.
+  const [first, last] = [words[0], words.at(-1)];
+  const together = first !== undefined && !data.some((p) => p.start > first.start && p.end < last!.end);
+  return [
+    ...(first === undefined ? [] : [said(together ? text.slice(first.start, last!.end) : raws(words), raws(data))]),
+    ...data.map((p) => ({
+      id: `text:${p.start}`,
+      lead: p.type === 'amount' ? t('ledger.filter.of') : dateLead(p.from, p.to),
+      value: pieceLabel(p, currency, today),
+      without: withText(filter, withoutPiece(text, p)),
+    })),
+  ];
+}
+
+const isAllDates = (period: DateRange | undefined): boolean => period !== undefined && 'preset' in period && period.preset === 'all';
+
+/**
+ * Lo escrito en el buscador de la lista, con su periodo. Una fecha dicha que cae fuera del periodo abre «Todo», a la
+ * vista en su selector; al quitarla vuelve el periodo de antes (`before`), salvo que quien mira haya puesto otro.
+ */
+export function withSearchText(filter: TxFilter, text: string, clock: Clock, before: DateRange | null): { filter: TxFilter; before: DateRange | null } {
+  const next = withText(filter, text);
+  const dates = (value: string) => readQuery(value, clock.today()).flatMap((p) => (p.type === 'date' ? [p] : []));
+  const said = dates(text);
+  const key = (list: typeof said) => list.map((p) => `${p.from}/${p.to}`).join();
+  // Si la fecha dicha no cambia, el periodo no se toca.
+  if (key(said) === key(dates(filter.text ?? ''))) return { filter: next, before };
+  const base = before !== null && isAllDates(filter.period) ? before : filter.period;
+  const range = resolvePeriod(base, clock);
+  const outside = said.some((p) => (range.from !== null && p.from < range.from) || (range.to !== null && p.to > range.to));
+  if (outside) return { filter: { ...next, period: { preset: 'all' } }, before: base ?? null };
+  if (base !== undefined) next.period = base;
+  return { filter: next, before: null };
 }
 
 /** Cambia (o quita, con `null`) la condición de un campo. */

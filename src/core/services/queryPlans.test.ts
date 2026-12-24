@@ -322,4 +322,21 @@ describe('planes de consulta y viajes al motor', () => {
       expect(planOf(plans, 'attachments a')).toMatch(/SEARCH a USING INDEX attachments_tx \(transaction_id=\?\)/);
     }
   });
+
+  it('el buscador: lo escrito se cuenta de una pasada; las primeras salen por la fecha y con los mismos viajes haya lo que haya', async () => {
+    const few = await watch(() => cuadra.search.find(ws, { text: 'venta 5', only: 'transaction' }));
+    expect(planOf(few.plans, 'NOT INDEXED WHERE')).toMatch(/SCAN t/);
+    // Con pocas coincidencias las filas se piden por su id: no se vuelve a recorrer el libro.
+    expect(planOf(few.plans, 'AS category')).not.toMatch(FULL_SCAN);
+
+    const fx = ledgerFixture(h.driver, h.ids);
+    const other = await fx.workspace({ name: 'Grande' });
+    const till = await fx.account(other, 'Caja grande');
+    for (let i = 0; i < 1_100; i++) await fx.income(till, 100 + i, '2026-06-10', 'Venta repetida');
+    const many = await watch(() => cuadra.search.find(other, { text: 'repetida', only: 'transaction' }));
+    expect(planOf(many.plans, 'AS category')).toMatch(/SEARCH t USING INDEX tx_ws_date/);
+    // Una pasada de más para contar, y nada que crezca con lo encontrado.
+    expect(many.trips).toBe(few.trips + 1);
+    expect(many.trips).toBeLessThanOrEqual(8);
+  });
 });

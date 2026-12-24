@@ -42,7 +42,8 @@ function wordSql(term: string, { t, ws, add }: TextSql, names: boolean): string[
   if (names) {
     const contact = `SELECT k.option_id FROM contacts k WHERE k.workspace_id = ${ws} AND (${has('k.legal_name')}${ending === null ? '' : ` OR replace(replace(k.tax_id, '-', ''), ' ', '') LIKE ${ending}`})`;
     const options = `SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id LEFT JOIN field_options c ON c.id = o.merged_into_id
-      WHERE f.workspace_id = ${ws} AND (${has('o.label')} OR ${has('c.label')} OR o.id IN (${contact}))`;
+      WHERE f.workspace_id = ${ws} AND (${has('o.label')} OR ${has('c.label')} OR o.id IN (${contact}))
+      UNION SELECT m.merged_into_id FROM field_options m JOIN fields g ON g.id = m.field_id WHERE g.workspace_id = ${ws} AND m.merged_into_id IS NOT NULL AND ${has('m.label')}`;
     out.push(
       `${t}.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = ${ws} AND ${has('a.name')})`,
       `${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.value_option_id IN (${options}))`,

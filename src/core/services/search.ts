@@ -131,6 +131,9 @@ interface Scope {
   minorDigits: number;
 }
 
+/** Los nombres fusionados con la opción `o`: siguen valiendo para encontrarla. */
+const MERGED = "(SELECT group_concat(m.label, ' ') FROM field_options m WHERE m.merged_into_id = o.id)";
+
 export function createSearchService(deps: CoreDeps): SearchService {
   const { clock } = deps;
 
@@ -182,8 +185,8 @@ export function createSearchService(deps: CoreDeps): SearchService {
   // ── Lo que tiene nombre ────────────────────────────────────────────────────────────
 
   async function contacts(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
-    const rows = await tx.all<{ id: Id; label: string; legal_name: string | null; tax_id: string | null; phone: string | null; kind: ContactKind | null; off: string | null }>(
-      `SELECT o.id, o.label, c.legal_name, c.tax_id, c.phone, c.kind, o.deactivated_at AS off FROM fields f JOIN field_options o ON o.field_id = f.id
+    const rows = await tx.all<{ id: Id; label: string; legal_name: string | null; tax_id: string | null; phone: string | null; kind: ContactKind | null; off: string | null; merged: string | null }>(
+      `SELECT o.id, o.label, c.legal_name, c.tax_id, c.phone, c.kind, o.deactivated_at AS off, ${MERGED} AS merged FROM fields f JOIN field_options o ON o.field_id = f.id
        LEFT JOIN contacts c ON c.option_id = o.id WHERE f.workspace_id = :ws AND f.role = 'contact' AND o.merged_into_id IS NULL`,
       { ws: scope.workspaceId },
     );
@@ -193,7 +196,7 @@ export function createSearchService(deps: CoreDeps): SearchService {
       kind: 'contact',
       id: r.id,
       title: r.label,
-      also: `${r.kind === 'customer' || r.kind === 'both' ? 'cliente' : ''} ${r.kind === 'supplier' || r.kind === 'both' ? 'proveedor' : ''} ${r.legal_name ?? ''}`,
+      also: `${r.kind === 'customer' || r.kind === 'both' ? 'cliente' : ''} ${r.kind === 'supplier' || r.kind === 'both' ? 'proveedor' : ''} ${r.legal_name ?? ''} ${r.merged ?? ''}`,
       person: { name: r.label, legalName: r.legal_name ?? '', taxId: r.tax_id === null ? null : { value: r.tax_id }, phone: r.phone ?? '' },
       codes: [r.tax_id ?? ''],
       date: null,
@@ -356,14 +359,14 @@ export function createSearchService(deps: CoreDeps): SearchService {
   }
 
   async function categories(tx: SqlExecutor, scope: Scope): Promise<Named[]> {
-    const rows = await tx.all<{ id: Id; label: string; off: string | null; field: Id; name: string }>(
-      `SELECT o.id, o.label, o.deactivated_at AS off, f.id AS field, f.label AS name FROM fields f JOIN field_options o ON o.field_id = f.id
+    const rows = await tx.all<{ id: Id; label: string; off: string | null; field: Id; name: string; merged: string | null }>(
+      `SELECT o.id, o.label, o.deactivated_at AS off, f.id AS field, f.label AS name, ${MERGED} AS merged FROM fields f JOIN field_options o ON o.field_id = f.id
        WHERE f.workspace_id = :ws AND f.type = 'list' AND f.deactivated_at IS NULL AND (f.role IS NULL OR f.role <> 'contact') AND o.merged_into_id IS NULL`,
       { ws: scope.workspaceId },
     );
     return rows.map((r) => {
       const hit: SearchHit = { kind: 'category', id: r.id, title: r.label, date: null, amountMinor: null, state: r.off === null ? 'active' : 'archived', fieldId: r.field, field: r.name };
-      return { kind: 'category' as const, id: r.id, title: r.label, also: r.name, date: null, amounts: [], state: hit.state, finish: () => hit };
+      return { kind: 'category' as const, id: r.id, title: r.label, also: `${r.name} ${r.merged ?? ''}`, date: null, amounts: [], state: hit.state, finish: () => hit };
     });
   }
 
