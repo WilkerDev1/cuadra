@@ -8,10 +8,10 @@ import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  CategoryMark, categoryLook, IconButton, InfoTip, InOut, Input,
+  CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
   Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type SumPart, type TableColumn, type TableSort,
+  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -23,6 +23,7 @@ import '../gallery.css';
 const noop = () => {};
 const THOUSANDS = Array.from({ length: 2000 }, (_, i) => i);
 const DOP = DEFAULT_CURRENCY;
+const LOWEST = AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a));
 const MENU = [
   { id: 'v', label: 'Ver', icon: Eye, onSelect: noop },
   { id: 'e', label: 'Editar', icon: Pencil, onSelect: noop },
@@ -641,6 +642,18 @@ function Sums() {
   );
 }
 
+/** Lo que sale y lo que entra en la quincena, de la muestra. */
+const DAYS: readonly StripDay[] = AHEAD.slice(0, 21).map((p, i): StripDay => {
+  const of = ({ 0: [['Luz'], 0.12, 'late'], 3: [['Alquiler', 'Agua'], 0.6, 'now'], 6: [['Sueldo'], 0, 'next'], 9: [['Colegio', 'Internet', 'Teléfono'], 1, 'next'] } as const)[i];
+  const marks = of?.[0].map((label) => <CategoryMark key={label} category={{ label }} />) ?? [];
+  return { date: p.date, label: `${p.date}: ${of?.[0].join(', ') ?? ''}`, marks, weight: of?.[1] ?? 0, tone: of?.[2] ?? 'next', payday: i === 6 };
+});
+
+function Week() {
+  const [day, setDay] = useState<string | null>(null);
+  return <DayStrip label="Días con algo" days={DAYS} today={DAYS[1]!.date} first={DAYS[0]!.date} selected={day} onSelect={setDay} />;
+}
+
 function Amounts() {
   const [n, setN] = useState(34653000);
   return (
@@ -649,6 +662,7 @@ function Amounts() {
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
       <Sums />
+      <Week />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>
@@ -888,8 +902,14 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
         <Line currency={DOP} title="Saldo por mes" points={LINE} step />
       </Card>
       <Card>
-        <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />
+        <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={LOWEST} floorMinor={300_000} />
       </Card>
+      <HeroAmount currency={DOP} label="Lo más bajo" minor={LOWEST.balanceMinor}>
+        <Projection
+          currency={DOP} title="Saldo hasta el 24 dic, en la losa" tone="forest" points={AHEAD} lowest={LOWEST}
+          marks={[{ date: AHEAD[6]!.date, weight: 2, mark: <CategoryMark category={{ label: 'Sueldo' }} /> }, { date: AHEAD[14]!.date, weight: 1, mark: <CategoryMark category={{ label: 'Alquiler' }} /> }]}
+        />
+      </HeroAmount>
     </>
   )],
   ['Color', () => <Colors />],

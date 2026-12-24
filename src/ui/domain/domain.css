@@ -411,3 +411,57 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
   .ui-sum > * { grid-area: auto; }
 }
 @media (forced-colors: active) { .ui-sum__piece, .ui-sum__key { border: 1px solid CanvasText; } :is(.ui-sum__figure, .ui-sum__part-row)[aria-pressed="true"] { outline: 2px solid Highlight; } }
+
+/* ---------- Los días en fila (`DayStrip`) ---------- */
+.ui-days { container: days / inline-size; min-inline-size: 0; }
+/* Siete días y un trozo del que sigue: se ve que hay más. Con sitio, los que quepan. */
+.ui-days__scroll {
+  --day-w: max(2.75rem, (100cqi - var(--s-8)) / 7.4); --day-gap: var(--s-1);
+  display: flex; gap: var(--day-gap); overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none;
+  margin-inline: calc(var(--gutter) * -1); padding: 0 var(--gutter) var(--s-1); scroll-padding-inline: var(--gutter); scroll-snap-type: x proximity;
+}
+.ui-days__scroll:is([data-before], [data-after]) { --from: 0rem; --to: 0rem; mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
+.ui-days__scroll[data-before] { --from: var(--gutter); }
+.ui-days__scroll[data-after] { --to: var(--gutter); }
+.ui-days__month { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: var(--day-w); grid-template-rows: auto 1fr; gap: var(--s-1) var(--day-gap); }
+.ui-days__name { grid-area: 1 / 1 / auto / span 3; position: sticky; inset-inline-start: 0; justify-self: start; font: var(--type-title-sm); }
+.ui-days__name::first-letter { text-transform: uppercase; }
+.ui-day {
+  grid-row: 2; scroll-snap-align: start; position: relative; display: grid; grid-template-rows: auto auto 1fr; justify-items: center; align-content: start;
+  min-block-size: 8.75rem; padding: var(--s-2) 0; border-radius: var(--shape-xl); color: var(--c-on-surface-variant); background: transparent;
+}
+.ui-day__name { font: var(--type-label-sm); }
+.ui-day__num { display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; border-radius: 50%; font: var(--type-title-md); font-variant-numeric: var(--num); }
+.ui-day--on { color: var(--c-on-surface); background-color: var(--card); overflow: clip; isolation: isolate; cursor: pointer; transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast); }
+.ui-day--on .ui-day__num { font: var(--type-title-lg-em); }
+.ui-day[data-today] .ui-day__num { background: var(--c-primary); color: var(--c-on-primary); font: var(--type-title-md-em); }
+.ui-day[data-tone="late"]:not([aria-selected="true"]) .ui-day__num { color: var(--c-warn); }
+/* Lo que sale llena el día desde abajo: lo mínimo abraza una cara; el que más, entero. */
+.ui-day[data-weighs]::before {
+  content: ""; position: absolute; z-index: -1; inset: auto 0 0; block-size: calc(var(--day-w) + (100% - var(--day-w)) * var(--weight)); border-radius: inherit; background: var(--part, var(--band-next));
+  transition: block-size var(--motion-spatial-slow);
+}
+.ui-day[data-tone="late"] { --part: var(--band-late); }
+.ui-day[data-tone="now"] { --part: var(--band-now); }
+.ui-day[data-tone="next"] { --part: var(--band-next); }
+.ui-day[data-payday] { background-color: var(--c-in-container); color: var(--c-on-in-container); }
+.ui-day[data-done] { background-color: transparent; color: var(--c-on-surface-variant); }
+.ui-day__what { align-self: end; display: grid; justify-items: center; gap: var(--s-1); padding-block-end: calc((var(--day-w) - 1.875rem) / 2); }
+.ui-day__mark { display: grid; }
+.ui-day__mark > * { --size: 1.875rem; --mark-size: 1.875rem; }
+.ui-day__more { font: var(--type-label-sm-em); }
+.ui-day__sign { inline-size: 1.125rem; block-size: 1.125rem; stroke-width: 2.5; }
+.ui-day[aria-selected="true"] { --part: color-mix(in srgb, var(--c-on-primary) 18%, var(--c-primary)); background-color: var(--c-primary); color: var(--c-on-primary); border-radius: var(--shape-lg); }
+.ui-day[aria-selected="true"][data-today] .ui-day__num { background: var(--c-on-primary); color: var(--c-primary); }
+.ui-day--on:active { border-radius: var(--shape-md); }
+.ui-day--on:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+@media (hover: hover) { .ui-day--on:hover { background-image: linear-gradient(color-mix(in srgb, currentColor var(--state-hover), transparent) 0 0); } }
+.ui-days__turn { display: none; }
+@container days (width >= 38rem) {
+  .ui-days__scroll { --day-w: 3.125rem; }
+  .ui-days__turn { display: flex; inline-size: fit-content; margin-inline-start: auto; }
+  .ui-days__turn button { display: grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; border-radius: 50%; color: var(--c-on-surface-variant); background-color: transparent; }
+  .ui-days__turn svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+}
+@media (hover: none) { .ui-days__turn { display: none; } }
+@media (forced-colors: active) { .ui-day--on { border: 1px solid CanvasText; } .ui-day[aria-selected="true"] { outline: 2px solid Highlight; } }

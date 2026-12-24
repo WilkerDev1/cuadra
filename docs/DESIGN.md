@@ -105,6 +105,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Una cifra y de qué está hecha: lo que te deben, por cuándo y de quién | `SumBand`, y dos a la par en `SumBands` | Ver §4 «Cabecera que cuenta» |
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
+| Qué días pasa algo y cuánto pesa cada uno | `DayStrip` | Ver §4 «Los días en fila» |
 | Una lista de personas, cuentas o deudas, con su cifra | `WideRow` | Ver §4 «Fila ancha» |
 | Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
 | Una lista que puede traer miles dentro de una página | `LongList` | Hasta 60 filas es una `List`; con más, solo pinta lo que se ve. No sirve dentro de una hoja |
@@ -152,7 +153,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
 | Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
-| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y su tabla (`ProjectionTable`) va debajo, en la página |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
@@ -216,6 +217,10 @@ Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Con `face`, la de una persona o un negocio: la cara y el nombre arriba y la cifra debajo. Los campos vacíos no se enseñan; si faltan varios, una sola línea los ofrece («Añadir teléfono, cédula o correo»). Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
 
 **Cabecera que cuenta.** Lo que la pantalla sabe, dibujado con sus datos: `SumBand` es una cifra, una banda repartida y, debajo, cada parte con su nombre y su suma. **El color dice cuánto urge** (`late`, `now`, `next`, y rayado `open`, lo que no tiene fecha) y **la marca dice de quién es**; no se cruzan. `note` nombra la mayor parte solo si de verdad pesa (más de un tercio) y lleva a su ficha. Tocar la cifra o una parte filtra la lista, y **las filas que quedan suman esa cifra**; tocar otra vez lo quita. En el teléfono las partes salen al tocar su cifra. Lo que no se distinguiría en la banda va junto y sin marca. Las partes llegan sumadas del núcleo.
+
+**Los días en fila.** `DayStrip` enseña un día detrás de otro. **El relleno dice cuánto sale** al lado del día que más; **el color, cuánto urge** (los de `SumBand`); **las caras, de qué es**, la que más pesa delante. El día de cobro va entero en verde con su flecha y el resuelto, con su visto. Se abre en lo atrasado de hace poco o en hoy. Tocar un día cambia la cifra de arriba por la suya y deja abajo solo lo de ese día; tocarlo otra vez lo suelta. Un día sin nada no se toca. Es una sola parada del tabulador: dentro, flechas, Inicio y Fin.
+
+**Agenda y Proyección no se repiten.** La Agenda dice qué sale, qué día y si ya se pagó; la Proyección, hasta dónde baja el saldo y qué pasaría si se mueve algo. El camino del saldo solo se dibuja en Proyección, y la losa de Por venir es la suya. «Saldo» es lo que hay en total al acabar un día; «Te queda», lo que se puede gastar hasta cobrar: es de Inicio y de «Hasta que cobres», y la Agenda solo enlaza ahí. La cifra de la Agenda es la suma de las filas que se ven debajo.
 
 **Fila ancha.** `WideRow` es la fila de toda lista que se mira en ancho. `lead` es obligatorio: se reconoce sin leer (`PersonMark`, `TintMark`, el logotipo). `cells`, hasta tres datos, los mismos y en el mismo orden en todas las filas: en el teléfono van bajo el nombre y con sitio cada uno en su columna. Un dato que falta se pasa vacío y guarda su sitio; con `wide`, en el teléfono no sale. `minor`, su cifra; `action`, un solo botón, el de casi siempre. El nombre no se corta en ancho y, con letra grande o siete cifras, se queda con la línea entera y la cifra baja. No se ponen dos `WideRow` con formas distintas en la misma lista.
 

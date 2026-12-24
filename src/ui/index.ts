@@ -83,6 +83,8 @@ export type { AmountTextProps, AmountSize } from './domain/AmountText';
 export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
+export { DayStrip } from './domain/DayStrip';
+export type { DayStripProps, StripDay } from './domain/DayStrip';
 export { SumBand, SumBands } from './domain/SumBand';
 export type { SumBandProps, SumPart, SumPiece, SumTone } from './domain/SumBand';
 export { WideRow } from './domain/WideRow';
@@ -128,8 +130,8 @@ export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
 export { Bars, Ladder, Line, Sparkline, MonthBars } from './charts/Charts';
-export { Projection } from './charts/Projection';
-export type { ProjectionPoint, ProjectionProps } from './charts/Projection';
+export { Projection, ProjectionTable } from './charts/Projection';
+export type { ProjectionMark, ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';
 export type { DayFlow, LadderDay } from './charts/chartMath';
