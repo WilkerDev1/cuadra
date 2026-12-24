@@ -110,10 +110,14 @@ test('el Resumen se abre por dentro hasta los movimientos, y se vuelve', async (
   await expect(main.getByRole('list', { name: 'Movimientos' })).toBeVisible();
 });
 
-test('la tabla del Resumen, a un toque: cada fila abre los movimientos que suman eso', async ({ page, colmado }) => {
+test('la tabla del Resumen, a un toque: cada fila abre los movimientos que suman eso', async ({ page, colmado, isMobile }) => {
   await go(page, `/e/${colmado}/resumen?medida=salidas`);
   const main = page.getByRole('main');
-  await page.getByRole('button', { name: 'Ver la tabla' }).click();
+  // En el teléfono va en el ⋯.
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Más acciones del resumen' }).click();
+    await chooseItem(page, 'Ver la tabla');
+  } else await page.getByRole('button', { name: 'Ver la tabla' }).click();
   await expect(page).toHaveURL(/vista=tabla/);
   const table = main.getByRole('table', { name: 'Tabla del resumen' });
   const row = table.getByRole('row').filter({ hasText: 'Compra de mercancía' });

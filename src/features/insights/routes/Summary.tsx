@@ -188,6 +188,8 @@ export function Component() {
       </div>
     );
 
+  // En el teléfono la barra es del nombre del libro: la tabla y los filtros van en el ⋯.
+  const tableItem: MenuItem = { id: 'table', label: t(table ? 'insights.table.hide' : 'insights.table.show'), icon: table ? ChartNoAxesCombined : Table2, onSelect: () => update({}, { asTable: !table }) };
   const filterItem: MenuItem = { id: 'filters', label: t('insights.filters.edit'), icon: SlidersHorizontal, onSelect: () => setFiltersOpen(true) };
   // Dentro de algo que nadie llevaba con nombre («sin persona») no hay más que abrir: van los movimientos.
   const leaf = answer !== null && answer.state.path.length > 0 && (answer.state.groupBy === null || (answer.by !== null && parts.length <= 1 && (parts[0]?.key ?? null) === null));
@@ -200,9 +202,9 @@ export function Component() {
         title={title}
         actions={
           <>
-            <IconButton icon={table ? ChartNoAxesCombined : Table2} label={t(table ? 'insights.table.hide' : 'insights.table.show')} onClick={() => update({}, { asTable: !table })} />
+            {compact ? null : <IconButton icon={tableItem.icon!} label={tableItem.label} onClick={tableItem.onSelect} />}
             <ExportButton source={source} bare={!wide} disabled={answer === null || answer.flows.count === 0} />
-            <Menu label={t('insights.views.actions')} items={compact ? [filterItem, ...(dirty ? [{ id: 'keep', label: t('insights.views.saveChanges'), icon: Save, onSelect: saved.saveChanges }] : []), ...saved.items] : saved.items} />
+            <Menu label={t('insights.views.actions')} items={compact ? [tableItem, filterItem, ...(dirty ? [{ id: 'keep', label: t('insights.views.saveChanges'), icon: Save, onSelect: saved.saveChanges }] : []), ...saved.items] : saved.items} />
           </>
         }
       />
