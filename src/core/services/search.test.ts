@@ -68,6 +68,13 @@ describe('lo que encuentra cada frase', () => {
     expect(group(persona, 'contact')).toBeUndefined();
   });
 
+  // En el ejemplo, «Luz» se fusionó con «Electricidad» a mitad de año: lo anotado después lleva el nombre nuevo.
+  it('el nombre de una categoría fusionada encuentra también lo de después', async () => {
+    const r = await find('colmado', 'luz mes pasado');
+    expect(moves(r).map((h) => [h.title, h.date!.slice(0, 7)])).toContainEqual(['Factura de electricidad', '2026-11']);
+    expect(all(await find('colmado', 'luz'))).toContain('category:Electricidad');
+  });
+
   it('el número de movimientos es el de la lista con ese mismo filtro', async () => {
     for (const [book, text] of [['colmado', 'hielo'], ['colmado', 'almacenes noviembre'], ['despacho', 'cobro'], ['personal', 'colmado 2026'], ['iglesia', 'diezmos el mes pasado'], ['colmado', 'banco'], ['colmado', '35,000']] as const) {
       const r = await find(book, text);
