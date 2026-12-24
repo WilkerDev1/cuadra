@@ -115,7 +115,7 @@ export default {
   'settings.danger': 'Cerrar o borrar',
 
   // Apariencia
-  'settings.appearance.color': 'Color',
+  'settings.appearance.color': 'Aspecto',
   'settings.appearance.reading': 'Lectura',
   'settings.appearance.feel': 'Movimiento y tacto',
   'settings.theme': 'Tema',
@@ -124,6 +124,10 @@ export default {
   'settings.accent.cuadra': 'De Cuadra',
   'settings.accent.space': 'Del espacio',
   'settings.accent.words': 'verde, acento, color del espacio',
+  'settings.phoneBar': 'Barra del teléfono',
+  'settings.phoneBar.center': 'Al centro',
+  'settings.phoneBar.pill': 'Pastilla',
+  'settings.phoneBar.words': 'barra de abajo, menú, navegación, botón anotar, pestañas, disposición, marco',
   'settings.textSize': 'Tamaño del texto',
   'settings.textSize.normal': 'Normal',
   'settings.textSize.large': 'Grande',

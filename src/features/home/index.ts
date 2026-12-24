@@ -19,7 +19,7 @@ export const feature: FeatureModule = {
   ],
   nav: [
     { id: 'home', destination: 'home', to: '', labelKey: 'home.title', icon: House, order: 10, goKey: 'i' },
-    // Se llega desde su tarjeta de Inicio, desde Buscar y desde «Más»: no es una pestaña.
+    // Se llega desde su tarjeta de Inicio, desde Buscar y desde la puerta del espacio: no es una pestaña.
     { id: 'pending', destination: 'home', to: 'pendientes', labelKey: 'attention.title', icon: ListChecks, order: 20, within: 'home' },
   ],
   homeCards: [

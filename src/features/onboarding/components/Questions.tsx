@@ -1,4 +1,5 @@
 // Las preguntas, sueltas: las usan la bienvenida (una por pantalla) y «Para qué lo uso» en Ajustes (todas seguidas).
+import type { LucideIcon } from 'lucide-react';
 import { BUSINESS_SELLS, BUSINESS_TASKS, INCOME_SOURCES, PAY_CADENCES, SPENDING_AREAS, type BusinessAnswers, type PersonalAnswers } from '../../../core';
 import { useT } from '../../../i18n';
 import { ButtonGroup, ChoiceTiles, type TileOption } from '../../../ui';
@@ -6,7 +7,7 @@ import { ALONE_ICON, HELPERS_ICON, INCOME_ICON, SELLS_ICON, SPENDING_ICON, TASK_
 
 export function useTiles() {
   const t = useT();
-  return <V extends string>(values: readonly V[], icons: Record<V, TileOption<V>['icon']>, prefix: string): TileOption<V>[] => values.map((value) => ({ value, icon: icons[value], label: t(`${prefix}.${value}`) }));
+  return <V extends string>(values: readonly V[], icons: Record<V, LucideIcon>, prefix: string): TileOption<V>[] => values.map((value) => ({ value, icon: icons[value], label: t(`${prefix}.${value}`) }));
 }
 
 interface Props<A> {

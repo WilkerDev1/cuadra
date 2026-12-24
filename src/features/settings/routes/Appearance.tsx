@@ -17,6 +17,7 @@ export function AppearancePanel() {
       <SettingGroup title={t('appearance.color')}>
         <SettingRow id="appearance.theme" />
         <SettingRow id="appearance.accent" />
+        <SettingRow id="appearance.phoneBar" />
       </SettingGroup>
       <SettingGroup title={t('appearance.reading')}>
         <SettingRow id="appearance.text" />

@@ -133,11 +133,8 @@
 .topbar > * { transition: opacity var(--motion-effects-fast); }
 .shell[data-down] > .topbar:not(:has(:focus-visible)) > * { opacity: 0; }
 /* Al desplazarse toma un tono propio, sin línea */
-.topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c-surface-container); opacity: 0; }
-@supports (animation-timeline: scroll()) {
-  .topbar::before { animation: topbar-tone linear both; animation-timeline: scroll(root); animation-range: 0 3rem; }
-}
-@keyframes topbar-tone { to { opacity: 1; } }
+.topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c-surface-container); opacity: 0; transition: opacity var(--motion-effects-fast); }
+.shell[data-away] > .topbar::before { opacity: 1; }
 .topbar__book { display: flex; align-items: center; min-inline-size: 0; padding-inline: calc(var(--gutter) - var(--s-1)) var(--s-1); }
 /* Los botones de la pantalla: con icono, solo el icono; el nombre queda para el lector de pantalla */
 .topbar__actions { flex: none; display: flex; align-items: center; }
@@ -232,12 +229,10 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2); padding-inline: var(--s-3);
   background: var(--page); transition: translate var(--motion-spatial);
 }
-.dock .navbar { position: static; inset: auto; block-size: 4rem; padding: 0; border-radius: 2rem; background: var(--c-surface-container-highest); view-transition-name: none; transition: translate var(--motion-spatial), opacity var(--motion-effects); }
+.dock .navbar { position: static; inset: auto; block-size: 4rem; padding: 0; border-radius: 2rem; background: var(--card); view-transition-name: none; transition: translate var(--motion-spatial), opacity var(--motion-effects); }
 .dock .navbar ul { block-size: 100%; padding-inline: var(--s-1); }
 .dock .navitem__pill { inline-size: 3.25rem; }
 .dock .navbar .navitem .navitem__label { font-stretch: var(--wd-tight); }
-.dock .navitem[aria-current] .navitem__pill::before { background: var(--c-primary); }
-.dock .navitem[aria-current] svg { color: var(--c-on-primary); }
 .dock .anotar { block-size: 4rem; transition: block-size var(--motion-spatial); }
 .dock .anotar .ui-fab { display: grid; align-content: center; justify-items: center; gap: 0; inline-size: 4.5rem; border-radius: var(--shape-lg-inc); box-shadow: none; font: var(--type-label-md-em); }
 .dock .anotar .ui-fab svg { inline-size: 1.625rem; block-size: 1.625rem; stroke-width: 2.5; }
@@ -379,6 +374,24 @@
   .sections { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-6); margin-inline-end: 0; }
   .sections ul { padding-inline-end: 0; }
   .sections__actions { padding-inline: 0; }
+}
+
+/* Con poco alto (un teléfono de lado) los ocho sitios van de dos en dos: caben todos, con su nombre y sin desplazarse. */
+@media (height < 40rem) {
+  @container page (width >= 37.5rem) {
+    .shell[data-rail="closed"]:not(.shell--root) { --rail-w: 10.5rem; }
+    [data-rail="closed"] > .rail {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: auto; align-content: start; align-items: center; justify-items: center;
+      gap: var(--s-2) 0; padding: var(--s-2) var(--s-1);
+    }
+    [data-rail="closed"] .rail :is(.rail__brand, .rail__nav, .rail__foot) { grid-column: 1 / -1; }
+    [data-rail="closed"] .rail .ui-fab { min-block-size: 0; block-size: 3rem; inline-size: 4rem; }
+    [data-rail="closed"] .rail__nav { padding: 0; }
+    [data-rail="closed"] .rail__nav ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-block-size: 0; }
+    [data-rail="closed"] .rail__foot { display: flex; align-self: end; }
+    [data-rail="closed"] .rail__foot > * { flex: 1 1 0; min-inline-size: 0; }
+    .sections:is(*, [data-many]) { --tab-size: 1.25rem; }
+  }
 }
 
 /* ───────────────────────── Crear, en la esquina (≥ 600 px) ─────────────────────────

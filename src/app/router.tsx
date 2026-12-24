@@ -29,14 +29,13 @@ function toRoute(route: FeatureRoute): RouteObject {
     ready = (await route.lazy()).Component;
     return { Component: ready };
   };
-  const { titleKey, sheetHeight, fab, behind } = route;
+  const { titleKey, sheetHeight, behind } = route;
   const handle: RouteHandle = {
     presentation: route.presentation ?? 'page',
     // El mismo componente siempre: si cambiara de «por cargar» a «cargado», la página se volvería a montar.
     screen: () => (screen ??= ready ?? lazy(async () => ({ default: (await load()).Component }))),
     ...(titleKey === undefined ? {} : { titleKey }),
     ...(sheetHeight === undefined ? {} : { sheetHeight }),
-    ...(fab === undefined ? {} : { fab }),
     ...(behind === undefined ? {} : { behind }),
   };
   // El fallo de una pantalla se queda en su sitio: el marco sigue.

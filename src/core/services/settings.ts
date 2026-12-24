@@ -53,7 +53,7 @@ export interface WorkspaceSettingsMap {
   'books.fiscalYearStart': number;
   /** Destinos de la barra inferior del móvil; vacío: los de la plantilla. */
   'nav.bar': TemplateDestination[];
-  /** Orden de los destinos en el riel, la barra y «Más»; vacío: el de siempre. */
+  /** Orden de los destinos en el riel, la barra y lo que queda detrás del nombre del espacio; vacío: el de siempre. */
   'nav.order': TemplateDestination[];
   /** Módulos puestos o quitados a mano. Sin valor, el de la plantilla. Cuáles existen lo dice `app/registry/modules`. */
   modules: Record<string, boolean>;

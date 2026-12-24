@@ -4,9 +4,10 @@ import { useLocation } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
 import type { Id } from '../../core';
 import { useT } from '../../i18n';
-import { ButtonGroup, cx, List, Select, Switch, type GroupOption } from '../../ui';
+import { ButtonGroup, ChoiceTiles, cx, List, Select, Switch, type GroupOption } from '../../ui';
 import { settingDef } from '../registry/hooks';
 import type { SettingDef } from '../registry/types';
+import { useBreakpoint } from '../state/breakpoint';
 import { useSettingsSpace } from './space';
 
 export interface SettingGroupProps {
@@ -120,6 +121,7 @@ export function SettingRow({ id }: { id: string }) {
 
 export function DefRow({ def, wsId, path, anchor, icon }: { def: SettingDef; wsId: Id | undefined; path?: string; anchor?: string; icon?: LucideIcon }) {
   const t = useT();
+  useBreakpoint(); // `available` puede depender del ancho (la barra del teléfono)
   if (def.available?.() === false || def.control === undefined) return null;
   const hint = path ?? (def.hintKey === undefined ? undefined : t(def.hintKey));
   const row = { title: t(def.labelKey), hint, anchor, icon };
@@ -136,6 +138,15 @@ function DefChoice({ control, wsId, row }: { control: Extract<SettingDef['contro
   const t = useT();
   const { use: useControl } = control;
   const [value, set] = useControl(wsId);
+  const name = useId();
+  if (control.options.some((o) => o.picture !== undefined)) {
+    const tiles = control.options.map(({ value: v, labelKey, picture: Picture }) => ({ value: v, label: t(labelKey), ...(Picture === undefined ? {} : { picture: <Picture /> }) }));
+    return (
+      <ControlRow {...row} title={<span id={name}>{row.title}</span>} className="ajrow--choice ajrow--picture">
+        <ChoiceTiles labelledBy={name} options={tiles} value={value ?? null} onChange={set} />
+      </ControlRow>
+    );
+  }
   const options = control.options.map((o) => ({ value: o.value, label: t(o.labelKey), ...(o.icon === undefined ? {} : { icon: o.icon }) }));
   if (value !== undefined && control.otherKey !== undefined && !options.some((o) => o.value === value)) options.push({ value, label: t(control.otherKey, { n: Number(value) }) });
   return <ChoiceRow {...row} options={options} value={value} onChange={set} disabled={value === undefined} />;

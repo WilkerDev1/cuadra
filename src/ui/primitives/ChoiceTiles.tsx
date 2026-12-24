@@ -6,7 +6,9 @@ import { cx } from '../lib';
 export interface TileOption<V extends string> {
   value: V;
   label: ReactNode;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  /** En vez del icono, un dibujo de lo que se elige. No lleva texto: lo dice `label`. */
+  picture?: ReactNode;
   /** Ocupa la fila entera. */
   wide?: boolean;
 }
@@ -63,9 +65,16 @@ export function ChoiceTiles<V extends string>(props: ChoiceTilesProps<V>) {
             onClick={() => pick(o.value)}
             onKeyDown={(e) => onKey(e, i)}
           >
-            <span className="ui-tile__mark" aria-hidden="true">
-              <Icon />
-            </span>
+            {o.picture === undefined ? null : (
+              <span className="ui-tile__picture" aria-hidden="true">
+                {o.picture}
+              </span>
+            )}
+            {Icon === undefined ? null : (
+              <span className="ui-tile__mark" aria-hidden="true">
+                <Icon />
+              </span>
+            )}
             <span className="ui-tile__label">{o.label}</span>
           </button>
         );

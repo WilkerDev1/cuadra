@@ -72,7 +72,7 @@ export interface TemplateFile {
   color?: string;
   /** Moneda sugerida; el usuario la confirma al crear el espacio. */
   currency?: Currency;
-  /** Los cuatro sitios de la barra inferior del móvil, además de «Más». Sin él, los de la app. */
+  /** Los cuatro sitios de la barra inferior del móvil; el resto queda detrás del nombre del espacio. Sin él, los de la app. */
   navBar?: TemplateDestination[];
   /** Módulos puestos (`app/registry/modules`). Las de Cuadra no lo llevan: su valor está en ese registro. */
   modules?: string[];

@@ -7,7 +7,7 @@ const SETTLE_MS = 600;
 const STEP = 12;
 
 /**
- * Lo que el marco del teléfono hace solo. Al bajar se recoge (`data-down`) y al subir vuelve; en una pantalla nueva sale
+ * Lo que el marco del teléfono hace solo. Fuera del principio de la página toma tono (`data-away`), al bajar se recoge (`data-down`) y al subir vuelve; en una pantalla nueva sale
  * entero, y también si el foco del teclado entra en él (lo dice shell.css). Con el teclado abierto, la barra de abajo se
  * aparta (`data-keyboard`): donde la ventana se encoge quedaría flotando encima del campo.
  */
@@ -19,8 +19,11 @@ export function usePhoneFrame(shell: RefObject<HTMLElement | null>, on: boolean,
     mark(false);
     let last = window.scrollY;
     const since = performance.now();
+    const away = () => el.toggleAttribute('data-away', window.scrollY > 8);
+    away();
     const onScroll = () => {
       const y = window.scrollY;
+      away();
       if (performance.now() - since < SETTLE_MS) {
         last = y;
         return;
@@ -33,6 +36,7 @@ export function usePhoneFrame(shell: RefObject<HTMLElement | null>, on: boolean,
     return () => {
       window.removeEventListener('scroll', onScroll);
       mark(false);
+      el.removeAttribute('data-away');
     };
   }, [shell, on, page]);
 

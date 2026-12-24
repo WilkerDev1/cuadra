@@ -18,26 +18,27 @@ export function siblingNames(names: readonly string[], more: (n: number) => stri
 
 const MIN_GAP = 14;
 const PEEK_MIN = 14;
+const STRETCH = 14;
 
 /**
- * Separación entre pestañas. Si apretándolas un poco caben todas, caben; si no, la que queda en el borde se corta a media
- * palabra, para que se vea que hay más.
+ * Separación entre pestañas. Si apretándolas un poco caben todas, caben; si no, se aprietan o se separan hasta que la que queda en el borde se corta a
+ * media palabra, para que se vea que hay más.
  */
 export function tabGap(widths: readonly number[], room: number, gap: number): number {
   const total = widths.reduce((n, w) => n + w, 0);
   const free = widths.length < 2 ? 0 : (room - total) / (widths.length - 1);
   if (free >= MIN_GAP) return Math.min(gap, free);
-  for (let g = gap; g >= MIN_GAP; g -= 1) {
+  const cuts = (g: number): boolean => {
     let start = 0;
     for (const w of widths) {
       const end = start + w;
-      if (end > room) {
-        if (room - start >= PEEK_MIN && end - room >= PEEK_MIN) return g;
-        break;
-      }
+      if (end > room) return room - start >= PEEK_MIN && end - room >= PEEK_MIN;
       start = end + g;
     }
-  }
+    return false;
+  };
+  for (let g = gap; g >= MIN_GAP; g -= 1) if (cuts(g)) return g;
+  for (let g = gap + 1; g <= gap + STRETCH; g += 1) if (cuts(g)) return g;
   return gap;
 }
 
