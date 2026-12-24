@@ -1,4 +1,5 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useLayoutEffect } from 'react';
+import { useSearchParams } from 'react-router';
 
 /**
  * Lo que el shell ofrece a una pantalla con `presentation: 'sheet'` (hoja o inspector). Fuera de una hoja, los
@@ -39,4 +40,17 @@ export const SheetContext = createContext<SheetApi>({
 
 export function useSheet(): SheetApi {
   return useContext(SheetContext);
+}
+
+/**
+ * La clave de una hoja que lee lo que le piden de la dirección: con la lista al lado, o desde Buscar, se pide otra cosa sin
+ * cerrarla. Lo escrito era para la anterior (las que guardan borrador, `keepsDraft`, ya preguntaron), así que se empieza
+ * de cero.
+ */
+export function useAskedFor(): string {
+  const [params] = useSearchParams();
+  const { setDirty } = useSheet();
+  const asked = params.toString();
+  useLayoutEffect(() => setDirty(false), [asked]);
+  return asked;
 }

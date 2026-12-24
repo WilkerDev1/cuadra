@@ -8,7 +8,7 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useSheet } from '../../../app/registry/sheet';
+import { useAskedFor, useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type DebtSide, type DebtStatus, type Id, type Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
@@ -18,7 +18,6 @@ import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
 import { PersonLine } from '../components/PersonLine';
 import { balanceAfter, dueText } from '../logic/people';
-import { useAskedFor } from '../use';
 import '../people.css';
 
 /** Primero la que vence antes: es la que se cobra. */

@@ -103,10 +103,15 @@ export interface FeatureRoute {
   behind?: string;
   /** También se abre con el aparato prestado. No puede enseñar nada que no haya escrito quien lo tiene. */
   whileLent?: true;
+  /**
+   * Con algo escrito sin guardar, pedirle a la misma hoja otra cosa por la dirección (`?editar=`) pregunta antes. Sin esto
+   * se cambia sin más: cobrarle a otro desde la lista de al lado.
+   */
+  keepsDraft?: true;
 }
 
 /** Lo que cada ruta lleva en `handle` (lo pone `router.tsx` a partir de `FeatureRoute`). */
-export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'fab' | 'behind'> {
+export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'fab' | 'behind' | 'keepsDraft'> {
   presentation: 'page' | 'sheet' | 'task';
   /** La pantalla de una página, para pintarla también detrás de una hoja. */
   screen?: () => ComponentType;

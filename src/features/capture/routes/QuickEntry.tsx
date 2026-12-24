@@ -4,9 +4,9 @@
 import { isOpenAccount } from '../../../core';
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
-import { useSheet } from '../../../app/registry/sheet';
+import { useAskedFor, useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
-import { useAccounts, useAuth, useFormSchema, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useFields, useFormSchema, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { linesOfDraft } from '../../../app/record/split';
@@ -23,11 +23,15 @@ import { clearInbox, peekInbox } from '../logic/inbox';
 import '../capture.css';
 
 export function Component() {
+  return <Entry key={useAskedFor()} />;
+}
+
+function Entry() {
   const [search] = useSearchParams();
   const ws = useWorkspaceId();
   const asked = parseEntryParams(search);
   // Con el aparato prestado solo se anota: ni se abre lo que ya hay ni se pasa dinero entre cuentas.
-  const params = useAuth().lent === null ? asked : { ...asked, editId: null, fromTxId: null, kind: asked.kind === 'transfer' ? null : asked.kind };
+  const params = useAuth().lent === null ? asked : { ...asked, editId: null, fromTxId: null, contactId: null, kind: asked.kind === 'transfer' ? null : asked.kind };
   const t = useT();
   const { setTitle } = useSheet();
   const titleKey = params.editId !== null ? 'capture.entry.editTitle' : params.fromTxId !== null ? 'capture.entry.duplicateTitle' : 'capture.entry.newTitle';
@@ -56,16 +60,18 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
   const [incoming] = useState(() => (delivered === null ? (peekSharedText() ?? text) : null));
   useEffect(() => clearInbox(delivered), [delivered]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
-  if (accounts.isPending || defaults.isPending) return <Loading />;
+  const fields = useFields();
+  if (accounts.isPending || defaults.isPending || (params.contactId !== null && fields.isPending)) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, ...(defaults.data?.accountIds ?? [])]);
   if (accountId === null) return <NoAccounts />;
   const kind = params.kind === 'income' || params.kind === 'expense' ? params.kind : (defaults.data?.kind ?? 'expense');
   const expr = monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '';
+  const contact = params.contactId === null ? undefined : fields.data?.find((f) => f.role === 'contact' && f.type === 'list');
   return (
     <EntryForm
       key={textMode ? 'texto' : 'campos'}
-      initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
+      initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: contact === undefined ? {} : { [contact.id]: { type: 'list', optionId: params.contactId! } } }}
       accountSaid={params.accountId === accountId}
       quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, open: textMode }}
     />
