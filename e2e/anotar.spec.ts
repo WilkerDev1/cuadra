@@ -103,7 +103,9 @@ test('cambiar el ancho de la ventana a mitad de un formulario no borra lo escrit
     await expect(concept(form)).toHaveValue('Bombillos');
   }
   await expect(form.getByRole('textbox', { name: 'Monto' })).toHaveValue('450');
-  // Esc desde un campo sigue preguntando antes de cerrar.
-  await concept(form).press('Escape');
-  await expect(page.getByRole('dialog', { name: '¿Descartar los cambios?' })).toBeVisible();
+  // Esc desde un campo sigue preguntando antes de cerrar. Si las sugerencias están abiertas, el primero las cierra a ellas.
+  await expect(async () => {
+    await concept(form).press('Escape');
+    await expect(page.getByRole('dialog', { name: '¿Descartar los cambios?' })).toBeVisible({ timeout: 1_000 });
+  }).toPass();
 });
