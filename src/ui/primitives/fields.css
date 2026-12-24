@@ -76,6 +76,8 @@
   padding: 0; background: transparent; border: 0; border-radius: 0; outline: none; text-overflow: ellipsis;
 }
 .ui-input__control:focus-visible { outline: none; }
+/* El ojo es el nuestro: sin el que Edge pone por su cuenta. */
+.ui-input__control::-ms-reveal { display: none; }
 :is(.ui-input__control, .ui-textarea)::placeholder { color: var(--c-on-surface-variant); opacity: 1; font-weight: var(--w-regular); }
 .ui-input__prefix, .ui-input__suffix { flex: none; color: var(--c-on-surface-variant); font-variant-numeric: var(--num); white-space: nowrap; font-weight: var(--w-regular); }
 .ui-input__suffix { font: var(--type-body-md); }

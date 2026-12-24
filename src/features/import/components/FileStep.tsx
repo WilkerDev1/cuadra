@@ -1,5 +1,5 @@
 import { Download, FolderOpen, KeyRound, SquarePen } from 'lucide-react';
-import { useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { saveFileOrWarn } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -81,6 +81,12 @@ function Unlock({ name, wrong, reading, onUnlock }: { name: string; wrong: boole
   const t = useT();
   const field = useRef<HTMLInputElement>(null);
   const [empty, setEmpty] = useState(false);
+  // La que no era queda marcada: se escribe encima, o se mira con el ojo.
+  useEffect(() => {
+    if (!wrong || reading) return;
+    field.current?.focus();
+    field.current?.select();
+  }, [wrong, reading]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const password = field.current?.value ?? '';
@@ -90,7 +96,7 @@ function Unlock({ name, wrong, reading, onUnlock }: { name: string; wrong: boole
   };
   return (
     <form className="imp-unlock" onSubmit={submit}>
-      <Field label={t('import.unlock.label')} help={name} error={empty ? t('import.unlock.missing') : wrong && !reading ? t('import.unlock.wrong') : undefined}>
+      <Field label={t('import.unlock.label')} help={name} error={empty ? <span role="alert">{t('import.unlock.missing')}</span> : wrong && !reading ? <span role="alert">{t('import.unlock.wrong')}</span> : undefined}>
         <Input ref={field} type="password" name="file-password" autoComplete="off" autoFocus />
       </Field>
       <Button type="submit" variant="primary" size="lg" icon={KeyRound} loading={reading}>
