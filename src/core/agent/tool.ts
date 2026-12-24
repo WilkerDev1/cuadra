@@ -1,5 +1,6 @@
 // La forma de una herramienta y lo que tiene en la mano al correr. Es una por conjunto de verbos, no una por pantalla.
-import type { AuditEntry, Account, AccountWithBalance, Currency, EntityRef, Field, Id, IsoDate, Minor, TxFilter, Workspace } from '../types';
+import type { AuditEntry, Account, AccountWithBalance, Currency, EntityRef, Field, Id, IsoDate, Minor, TxFilter, Warning, Workspace } from '../types';
+import type { Plan } from './plan';
 import type { PeriodRules } from '../dates';
 import type { Clock } from '../ports';
 import type { PlanModule } from '../profile';
@@ -23,7 +24,12 @@ export interface Phrases {
   error(error: unknown): string;
   /** El nombre de un grupo conocido de gastos pequeños: «Café». */
   smallGroup(key: string): string;
+  /** Un aviso suave, como lo diría el formulario. Puede llevar un nombre dentro. null: no hay que decirlo. */
+  warning(warning: Warning, ctx: { currency: Currency; accounts: readonly Account[] }): string | null;
 }
+
+/** Llevar a la persona a una pantalla. Lo pone la app: el núcleo no conoce sus rutas. */
+export type OpenScreen = (space: Id, screen: string) => Promise<{ ok: true; name: string } | { ok: false; why: 'unknown'; names: readonly string[] } | { ok: false; why: 'busy' }>;
 
 export type FaultCode =
   | 'datos_invalidos'
@@ -32,6 +38,7 @@ export type FaultCode =
   | 'modulo_apagado'
   | 'libro_no_disponible'
   | 'bloqueada'
+  | 'sin_permiso'
   | 'no_se_puede'
   | 'fallo';
 /** Un error que el modelo puede corregir solo: qué dato, qué se esperaba y qué hay parecido. */
@@ -47,21 +54,42 @@ export class ToolFault extends Error {
 }
 export const badInput = (field: Said, said: Said): ToolFault => new ToolFault('datos_invalidos', said, { field });
 
-export interface AgentTool<I extends ObjectSchema = ObjectSchema, N extends string = string> {
+interface ToolHead<I extends ObjectSchema, N extends string> {
   readonly name: N;
   readonly title: string;
   readonly description: string;
   readonly input: I;
-  readonly risk: 'read' | 'write' | 'screen';
   /** Solo se ofrece con alguno de estos puesto. Sin decirlo, siempre. */
   readonly modules?: readonly ModuleId[];
   /** Vale sin decir de qué libro cuando hay varios. */
   readonly anySpace?: boolean;
   /** Pasa a la forma de hoy una entrada que antes valía, antes de validarla. */
   readonly adapt?: (input: Readonly<Record<string, unknown>>) => Record<string, unknown>;
+}
+/** Lee, o lleva a la persona a una pantalla: no cambia nada del libro. */
+export interface ReadingTool<I extends ObjectSchema = ObjectSchema, N extends string = string> extends ToolHead<I, N> {
+  readonly risk: 'read' | 'screen';
   run(desk: Desk, input: InputOf<I>): Promise<{ value: OutObject; show?: readonly Piece[] }>;
 }
-export const defineTool = <const I extends ObjectSchema, const N extends string>(tool: AgentTool<I, N>): AgentTool<I, N> => tool;
+/** Lo que una herramienta de escribir quiere hacer, ya resuelto contra el libro. */
+export interface Planned {
+  plan: Plan;
+  /** Lo que no se supo y va marcado. Con algo aquí no entra solo. */
+  unsure?: readonly Said[];
+  /** Lo que se rellenó por costumbre y lo demás que conviene decir. */
+  notes?: readonly Said[];
+}
+/**
+ * Escribe. Solo dice qué hay que hacer: quien ensaya, decide si entra solo y lo guarda es `write.ts`, igual para todas.
+ * Con el `desk` solo puede leer.
+ */
+export interface WritingTool<I extends ObjectSchema = ObjectSchema, N extends string = string> extends ToolHead<I, N> {
+  readonly risk: 'write';
+  plan(desk: Desk, input: InputOf<I>): Promise<Planned>;
+}
+export type AgentTool<I extends ObjectSchema = ObjectSchema, N extends string = string> = ReadingTool<I, N> | WritingTool<I, N>;
+export const defineTool = <const I extends ObjectSchema, const N extends string>(tool: ReadingTool<I, N>): ReadingTool<I, N> => tool;
+export const defineWrite = <const I extends ObjectSchema, const N extends string>(tool: WritingTool<I, N>): WritingTool<I, N> => tool;
 
 const MODULE_NAMES: Record<ModuleId, string> = {
   invoices: 'Facturas',
@@ -103,6 +131,8 @@ export class Desk {
     readonly modules: ReadonlySet<ModuleId>,
     readonly phrases: Phrases,
     private readonly baseClock: Clock,
+    /** De qué conexión es la llamada y cómo llevar a la persona a una pantalla, si la puerta sabe. */
+    readonly extra: { readonly connection?: Id; readonly openScreen?: OpenScreen } = {},
   ) {
     this.ws = space.id;
     this.currency = space.currency;

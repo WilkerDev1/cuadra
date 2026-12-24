@@ -29,25 +29,30 @@ impl Offer {
     }
     /// Los datos que admite, con lo que dice cada uno y si hace falta.
     pub fn fields(&self) -> Vec<(&str, &Value, bool)> {
-        let required: Vec<&str> = self
-            .schema
-            .get("required")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        self.schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .map(|(name, about)| (name.as_str(), about, required.contains(&name.as_str())))
-            .collect()
+        fields_of(&self.schema)
     }
 }
 
-/// Las de leer, sin saber qué espacios ni qué módulos hay: `espacio` se puede poner, y la app dice si hace falta.
+/// Los datos de un esquema de objeto. De otra cosa, ninguno.
+pub fn fields_of(schema: &Map<String, Value>) -> Vec<(&str, &Value, bool)> {
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(name, about)| (name.as_str(), about, required.contains(&name.as_str())))
+        .collect()
+}
+
+/// Todas, sin saber qué permiso hay, ni qué espacios ni qué módulos: la app decide al llamar. `espacio` se puede poner, y
+/// ella dice si hace falta.
 fn built_in() -> Vec<Offer> {
     let catalog: Value = serde_json::from_str(CATALOG).unwrap_or_default();
     let mut offers: Vec<Offer> = catalog["tools"]
@@ -55,7 +60,6 @@ fn built_in() -> Vec<Offer> {
         .into_iter()
         .flatten()
         .filter_map(Offer::read)
-        .filter(|o| o.risk == "read")
         .collect();
     for offer in &mut offers {
         if let Some(properties) = offer

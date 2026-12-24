@@ -6,9 +6,9 @@ import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
+  Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, CountHead, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
-  CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
+  CategoryMark, categoryLook, DayStrip, YearStrip, IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole,
   PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows,
   StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant,
@@ -703,6 +703,7 @@ function Lists() {
           <ListItem icon={Lock} title="Bloqueo" control={<Switch label={<span className="visually-hidden">Bloqueo</span>} defaultChecked />} />
           <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText currency={DOP} minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
+          <ListItem stacked wrap title="Compra de pan para reventa — Panadería El Sol (ejemplo)" meta="5.8 veces lo habitual en Otros gastos" trailing={<AmountText currency={DOP} minor={187000} neutral />} control={<Button size="sm" variant="secondary">Está bien</Button>} />
           <ListItem stacked wrap title="Panadería El Sol (ejemplo)" meta="Venció hace 4 días" trailing={<AmountText currency={DOP} minor={435000} neutral />} control={<Button size="sm" variant="secondary">Cobrar</Button>} />
           <ListItem icon={Tag} wrap title="Compra de harina (ejemplo)" meta="Se editó el n.º 12" extra="Motivo: el recibo decía otra cosa" trailingMeta="5:32 p. m." onOpen={noop} />
           <ListItem icon={Layers} title="Se crearon 6 fijos" meta="Luz, Agua y 4 más" trailingMeta="10:00 a. m." expanded={more} onOpen={() => setMore(!more)} />
@@ -758,6 +759,11 @@ function Week() {
   return <DayStrip label="Días con algo" days={DAYS} today={DAYS[1]!.date} first={DAYS[0]!.date} selected={day} onSelect={setDay} />;
 }
 
+const YEAR = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].map((short, i) => {
+  const state = i < 9 ? ('closed' as const) : i === 9 ? ('open' as const) : i === 10 ? ('due' as const) : ('running' as const);
+  return { id: short, short, label: short, state, level: [0.6, 0.55, 0.72, 0.8, 1, 0.9, 0.88, 0.7, 0.64, 0.58, 0.34, 0.75][i]!, ...(state === 'closed' ? { seal: 'seal' as const } : {}), href: '#/_ui' };
+});
+
 /** El monto cambia mientras se arrastra; la raya es donde se está hoy. */
 function Try() {
   const [n, setN] = useState(4);
@@ -806,6 +812,14 @@ function Amounts() {
       </SumBands>
       <Agenda label="Lo que viene" items={WAITING} />
       <Week />
+      <YearStrip year={2026} months={YEAR} note="Cerrado hasta el 30 sept" />
+      <CountHead n={3} label="por contestar" name="Preguntas sin contestar" />
+      <CountHead n={12} label="por revisar" name="Señales por revisar">
+        <Row>
+          <Chip selected onClick={noop}>Todas</Chip>
+          <Chip value="2" onClick={noop}>Dos iguales</Chip>
+        </Row>
+      </CountHead>
       <Try />
       <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
       <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />

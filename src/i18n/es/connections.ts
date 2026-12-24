@@ -102,4 +102,8 @@ export default {
   'audit.renewed': 'Clave nueva para {name}',
   'audit.granted': 'Se dio permiso de lectura a «{name}»',
   'audit.revoked': 'Se quitó el permiso de lectura a «{name}»',
+  'audit.level_read': '{name} ahora solo puede leer',
+  'audit.level_propose': '{name} ahora puede proponer cambios',
+  'audit.level_record': '{name} ahora puede anotar',
+  'audit.editing': '{name} puede editar',
 } as const;

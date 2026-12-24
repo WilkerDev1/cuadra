@@ -14,6 +14,7 @@ import { createAuditService, createAuditWriter, type AuditService } from './serv
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type BackupService } from './services/backup';
 import { createConnectionsService, type ConnectionsService } from './services/connections';
+import { createAgentProposalsService, type AgentProposalsService } from './services/proposals';
 import type { CopyStore } from './services/copies';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
@@ -110,6 +111,8 @@ export interface Cuadra {
   readonly auth: AuthService;
   /** Qué IA de fuera puede leer, de qué espacios, y qué se llevó. Del aparato: no viaja en un respaldo. */
   readonly connections: ConnectionsService;
+  /** Lo que una IA dejó esperando en una tarjeta. */
+  readonly agentProposals: AgentProposalsService;
   readonly settings: SettingsService;
   readonly templates: TemplatesService;
   readonly backup: BackupService;
@@ -189,7 +192,7 @@ export interface Cuadra {
 }
 
 /** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, conexiones, respaldos) y lo que siembra o sustituye uno entero. */
-export type Services = Omit<Cuadra, 'auth' | 'connections' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
+export type Services = Omit<Cuadra, 'auth' | 'connections' | 'agentProposals' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
 export type ComposedCuadra = Bound<Services>;
 
 /** Los servicios sobre un driver: el de verdad, o el atado a la transacción de `compose`. */
@@ -271,20 +274,23 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     ...(deps.demoBuilder === undefined ? {} : { demoBuilder: deps.demoBuilder }),
   };
   const iterations = deps.pbkdf2Iterations;
+  const auth = createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations });
   const backup = createBackupService(core, {
     ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
     ...(deps.copies === undefined ? {} : { copies: deps.copies }),
     ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
     ...(iterations === undefined ? {} : { encryption: { iterations } }),
   });
+  const compose = createCompose(core, createServices);
   return {
     ...createServices(core),
-    auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
-    connections: createConnectionsService(core),
+    auth,
+    connections: createConnectionsService(core, auth),
+    agentProposals: createAgentProposalsService(core, compose),
     backup,
     reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     demo: createDemoService(core),
-    compose: createCompose(core, createServices),
+    compose,
     undo: createUndo(core, createServices),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
@@ -296,7 +302,9 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
 export type * from './types';
 export type { AgentLink, AgentProgram, AgentRefusal, AgentTerminal, AgentWritten, Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
-export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
+export type { Also, BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference, WrittenMovement } from './compose';
+export type { Level, Verdict, Why } from './agent/decide';
+export type { AgentProposal, AgentProposalAccept, AgentProposalPreview, AgentProposalReview, AgentProposalStatus, AgentProposalsService } from './services/proposals';
 export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
 export { err, ok, type Result } from './result';
 export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type MoneyParseOptions } from './money';
@@ -549,7 +557,7 @@ export type {
 } from './services/budgets';
 export type { BulkChangeResult, BulkMove, BulkMoveInput, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
-export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type { ClosingMonth, ClosingMonthState, ClosingPreview, ClosingsService, ClosingSuggestion, ClosingYear } from './services/closings';
 export type {
   DebtChargeInput,
   DebtDetail,

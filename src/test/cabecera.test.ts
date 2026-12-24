@@ -158,7 +158,6 @@ describe('cabecera estable', () => {
 
   /** Las que aún la mueven. La lista es exacta: al arreglar una, se quita de aquí. */
   const PENDING = [
-    'features/closing/routes/Closings.tsx Component',
     'features/ledger/routes/Movements.tsx Component',
   ];
 

@@ -194,7 +194,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     const loose = item('movement_unclassified', { destination: 'movements', urgency: 'closing', count: 4, facts: { from: '2026-05-01', to: '2026-05-31' } });
     expect(lines([loose, ...signals])).toMatchObject([
       { title: '4 movimientos sin categoría', href: movementsHref('w', { incomplete: true, period: { from: '2026-05-01', to: '2026-05-31' } }) },
-      { title: '2 señales sin revisar', href: '/e/w/control' },
+      { title: '2 señales sin revisar', href: '/e/w/senales' },
     ]);
   });
 
@@ -241,7 +241,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
       invoice_overdue: ['', '.many'], account_negative: ['', '.detail', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.detail', '.many'], statement_open: ['', '.since', '.many'],
       batch_unbalanced: ['', '.detail', '.many'], duplicate: ['', '.detail', '.batch', '.batch.detail', '.many'], backup_overdue: ['', '.last', '.never'],
       account_unreconciled: ['', '.many'], cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: ['', '.many'], book_missing: [''],
-      question_open: [''], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: ['', '.detail'],
+      question_open: [''], proposal_waiting: ['', '.many'], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: ['', '.detail'],
     };
     for (const [kind, forms] of Object.entries(kinds)) for (const form of forms) expect(hasKey(`attention.${kind}${form}`), `${kind}${form}`).toBe(true);
   });

@@ -22,6 +22,11 @@ describe('restGroups', () => {
     const groups = restGroups([dest('accounts', 'cuentas'), dest('settings', 'ajustes')]);
     expect(groups.map((g) => g.items.map((i) => i.to))).toEqual([['cuentas', 'ajustes']]);
   });
+  it('la sección que aún no tiene nada tampoco sale en la lista', () => {
+    const control = dest('control', 'cierres', 'historial', 'preguntas');
+    control.sections[2]!.needs = 'questions';
+    expect(restGroups([control], new Set(['questions'] as const))[0]?.items.map((i) => i.to)).toEqual(['cierres', 'historial']);
+  });
   it('sin nada que mostrar devuelve una lista vacía', () => {
     expect(restGroups([])).toEqual([]);
   });

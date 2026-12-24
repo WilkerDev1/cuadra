@@ -10,12 +10,20 @@ import { DomainError } from '../errors';
 import { sha256Hex } from '../sha256';
 import { cleanText } from '../text';
 import type { SqlExecutor } from '../ports';
-import type { Id, Timestamp } from '../types';
+import type { Id, Minor, Timestamp } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import type { AuthService } from './auth';
 
-/** Lo que puede hacer una conexión. Los niveles que escriben se suman aquí y en `GRANT_RISKS` (agent/gateway.ts). */
-export const GRANTS = ['read'] as const;
+/**
+ * Lo que puede hacer una conexión: leer, además proponer (de fábrica: nada entra sin aceptarlo) o además anotar lo nuevo
+ * sin dudas. Editar no está aquí: no es un permiso que se guarde, es una sesión que caduca (`startEditing`). Lo que entra
+ * solo con cada uno lo dice agent/decide.ts.
+ */
+export const GRANTS = ['read', 'propose', 'record'] as const;
 export type Grant = (typeof GRANTS)[number];
+export type ConnectionLevel = Grant | 'edit';
+/** Lo que dura editar si no se dice otra cosa. */
+export const EDIT_MINUTES = 30;
 /** Por dónde llega: el protocolo de los programas de IA o el comando de la terminal. */
 export const FACES = ['mcp', 'cli'] as const;
 export type Face = (typeof FACES)[number];
@@ -26,6 +34,12 @@ export interface Connection {
   program: string;
   name: string;
   grant: Grant;
+  /** Los libros en que puede otra cosa que `grant`. */
+  grants?: Readonly<Record<Id, Grant>>;
+  /** El tope por movimiento que puso la persona en cada libro. Sin él, el que sale de lo normal del libro. */
+  limits?: Readonly<Record<Id, Minor>>;
+  /** Puede editar ahora. `until` null: hasta que se quite o se bloquee. Solo vive mientras Cuadra está abierta. */
+  editing?: { since: Timestamp; until: Timestamp | null };
   spaces: readonly Id[];
   createdAt: Timestamp;
   /** La última vez que llamó con su clave. null: todavía no. */
@@ -58,6 +72,23 @@ export interface ConnectionsService {
   /** Da la clave UNA vez: después solo queda su huella. */
   add(input: { program: string; name: string; spaces: readonly Id[]; grant?: Grant }): Promise<{ connection: Connection; key: string }>;
   setSpaces(id: Id, spaces: readonly Id[]): Promise<void>;
+  /** Sin `space`, el de todos sus libros (y se olvidan las excepciones). */
+  setGrant(id: Id, grant: Grant, space?: Id): Promise<void>;
+  /** null: otra vez el que salga de lo normal del libro. */
+  setLimit(id: Id, space: Id, maxMinor: Minor | null): Promise<void>;
+  /**
+   * Le deja editar durante `minutes` (null: hasta que se quite). Con contraseña activada, la pide. Se acaba antes al
+   * bloquear, al prestar el aparato, al cerrar Cuadra o con `stopEditing`. Un libro que se dejó en leer, o más bajo que
+   * los demás, se queda como está; si ninguno sube, `invalid_setting`.
+   */
+  startEditing(id: Id, input?: { minutes?: number | null; password?: string }): Promise<void>;
+  /** Sin `id`, todas. */
+  stopEditing(id?: Id): Promise<void>;
+  /**
+   * Lo que puede ahora en ese libro. null: no es suyo, o la conexión ya no está. Con `tx`, mirado desde la transacción
+   * que va a guardar: ahí no se puede leer por fuera, y el bloqueo se mira en lo último que se supo.
+   */
+  levelOf(id: Id, space: Id, tx?: SqlExecutor): Promise<ConnectionLevel | null>;
   /** Corta en el acto: la siguiente llamada con esa clave ya no pasa. */
   remove(id: Id): Promise<void>;
   /** Cuadra la dejó puesta en el programa o en la terminal. */
@@ -84,7 +115,8 @@ const outKey = (id: Id) => `sys.connections.out.${id}`;
 /** Contactos sin nada que apuntar: como mucho uno por minuto llega a la base. */
 const CONTACT_MS = 60_000;
 
-interface Stored extends Connection {
+interface Stored extends Omit<Connection, 'editing'> {
+  editing?: never;
   keyHash: string;
 }
 
@@ -109,8 +141,20 @@ function readStored(raw: unknown): Stored | null {
   const known = GRANTS.find((g) => g === grant);
   if (known === undefined) return null;
   const total = isObj(raw['total']) ? raw['total'] : {};
+  const bySpace = <T>(value: unknown, keep: (v: unknown) => T | undefined): Record<Id, T> | undefined => {
+    if (!isObj(value)) return undefined;
+    const out = Object.entries(value).flatMap(([space, v]) => {
+      const kept = keep(v);
+      return kept === undefined ? [] : [[space, kept] as const];
+    });
+    return out.length === 0 ? undefined : Object.fromEntries(out);
+  };
+  const grants = bySpace(raw['grants'], (v) => GRANTS.find((g) => g === v));
+  const limits = bySpace(raw['limits'], (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined));
   return {
     id, program, name, grant: known, keyHash, createdAt,
+    ...(grants === undefined ? {} : { grants }),
+    ...(limits === undefined ? {} : { limits }),
     spaces: strings(raw['spaces']),
     seenAt: textOr(raw['seenAt']),
     client: textOr(raw['client']),
@@ -120,7 +164,13 @@ function readStored(raw: unknown): Stored | null {
   };
 }
 
-const publicOf = ({ keyHash: _hash, ...connection }: Stored): Connection => connection;
+const publicOf = ({ keyHash: _hash, editing: _never, ...connection }: Stored): Connection => connection;
+
+/** Si editar le sube ese libro: no el que se dejó en leer, ni el que se dejó más bajo que los demás. */
+const raisable = (c: Stored, space: Id): boolean => {
+  const own = c.grants?.[space];
+  return (own ?? c.grant) !== 'read' && (own === undefined || GRANTS.indexOf(own) > GRANTS.indexOf(c.grant));
+};
 
 const UPSERT =
   "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?) ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
@@ -164,10 +214,25 @@ const readOut = async (ex: SqlExecutor, id: Id): Promise<Outgoing[]> => {
 
 const cleanLine = (text: string, max: number): string => [...cleanText(text)].slice(0, max).join('').trim();
 
-export function createConnectionsService(deps: CoreDeps): ConnectionsService {
+export function createConnectionsService(deps: CoreDeps, auth?: Pick<AuthService, 'status' | 'snapshot' | 'checkIdle' | 'confirmPassword' | 'subscribe'>): ConnectionsService {
   const listeners = new Set<() => void>();
   const contacts = new Map<Id, { at: number; client: string | null }>();
   const now = () => deps.clock.now();
+  /** Quién puede editar ahora. No se guarda: al cerrar Cuadra se acaba. */
+  const editing = new Map<Id, { since: number; until: number | null }>();
+  const editingOf = (id: Id): Connection['editing'] => {
+    const mine = editing.get(id);
+    if (mine === undefined) return undefined;
+    if (mine.until !== null && mine.until <= now().getTime()) {
+      editing.delete(id);
+      return undefined;
+    }
+    return { since: new Date(mine.since).toISOString(), until: mine.until === null ? null : new Date(mine.until).toISOString() };
+  };
+  const shown = (c: Stored): Connection => {
+    const session = c.removedAt === null ? editingOf(c.id) : undefined;
+    return { ...publicOf(c), ...(session === undefined ? {} : { editing: session }) };
+  };
 
   function publish(): void {
     for (const l of [...listeners]) {
@@ -179,12 +244,22 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     }
   }
 
+  // Al bloquear o prestar el aparato, nadie sigue editando.
+  auth?.subscribe((status) => {
+    if ((status.locked || status.lent !== null) && editing.size > 0) {
+      editing.clear();
+      publish();
+    }
+  });
+
   const write = async (tx: SqlExecutor, key: string, value: unknown, sql = UPSERT_QUIET): Promise<void> => {
     await tx.run(sql, [key, JSON.stringify(value), now().toISOString()]);
   };
 
   type Note = {
-    message: 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed' | 'connections.audit.granted' | 'connections.audit.revoked' | 'connections.audit.renewed';
+    message:
+      | 'connections.audit.added' | 'connections.audit.spaces' | 'connections.audit.removed' | 'connections.audit.granted' | 'connections.audit.revoked' | 'connections.audit.renewed'
+      | `connections.audit.level_${Grant}` | 'connections.audit.editing';
     name: string;
     changes?: { path: string; old: unknown; new: unknown }[];
   };
@@ -227,6 +302,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
     });
 
   async function remove(id: Id): Promise<void> {
+    editing.delete(id);
     let had: Id[] = [];
     // Primero se corta, de una vez; después se anota en el historial de cada libro.
     await change('connections.remove', null, async (list) => {
@@ -268,11 +344,11 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
 
   return {
     async list({ removed = false } = {}) {
-      return (await readList(deps.driver)).filter((c) => removed || c.removedAt === null).reverse().map(publicOf);
+      return (await readList(deps.driver)).filter((c) => removed || c.removedAt === null).reverse().map(shown);
     },
     outgoing: (id) => readOut(deps.driver, id),
 
-    async add({ program, name, spaces, grant = 'read' }) {
+    async add({ program, name, spaces, grant = 'propose' }) {
       const clean = cleanLine(name, MAX_NAME);
       if (clean === '') throw new DomainError('name_required');
       const key = newKey();
@@ -313,6 +389,78 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       });
     },
     remove,
+    async setGrant(id, grant, space) {
+      if (!GRANTS.includes(grant) || (space !== undefined && !(await readTx(deps, (tx) => readList(tx))).some((c) => c.id === id && c.spaces.includes(space)))) {
+        throw new DomainError('invalid_setting', { key: 'grant' });
+      }
+      await change('connections.level', space ?? null, async (list) => {
+        const c = active(list, id);
+        const before = space === undefined ? c.grant : (c.grants?.[space] ?? c.grant);
+        if (space === undefined) {
+          if (c.grant === grant && c.grants === undefined) return null;
+          c.grant = grant;
+          delete c.grants;
+        } else {
+          if (before === grant) return null;
+          const grants = { ...c.grants, [space]: grant };
+          if (grant === c.grant) delete grants[space];
+          if (Object.keys(grants).length === 0) delete c.grants;
+          else c.grants = grants;
+        }
+        // Quitarle permiso le quita también la sesión de editar.
+        if (GRANTS.indexOf(grant) < GRANTS.indexOf(before)) editing.delete(id);
+        return { message: `connections.audit.level_${grant}`, name: c.name, changes: [{ path: 'connection:grant', old: before, new: grant }] };
+      });
+    },
+    async setLimit(id, space, maxMinor) {
+      if (maxMinor !== null && !(Number.isSafeInteger(maxMinor) && maxMinor >= 0)) throw new DomainError('invalid_amount', {});
+      await mutate(deps, null, 'connections.limit', async (ctx) => {
+        const list = await readList(ctx.tx);
+        const c = active(list, id);
+        const limits = { ...c.limits };
+        if (maxMinor === null) delete limits[space];
+        else limits[space] = maxMinor;
+        if (Object.keys(limits).length === 0) delete c.limits;
+        else c.limits = limits;
+        await write(ctx.tx, LIST_KEY, list, UPSERT);
+        ctx.touch('settings');
+      });
+      publish();
+    },
+    async startEditing(id, { minutes = EDIT_MINUTES, password } = {}) {
+      if (minutes !== null && !(Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)) throw new DomainError('invalid_setting', { key: 'minutes' });
+      if (auth !== undefined) {
+        const status = await auth.status();
+        if (status.lent !== null) throw new DomainError('app_lent');
+        // Con la sesión bloqueada, `auth_locked`; sin contraseña, no hay nada que confirmar.
+        if (status.enabled) await auth.confirmPassword(password ?? '');
+      }
+      await change('connections.editing', null, async (list) => {
+        const c = active(list, id);
+        if (!c.spaces.some((space) => raisable(c, space))) throw new DomainError('invalid_setting', { key: 'grant' });
+        return { message: 'connections.audit.editing', name: c.name, changes: [{ path: 'connection:minutes', old: null, new: minutes }] };
+      });
+      const at = now().getTime();
+      editing.set(id, { since: at, until: minutes === null ? null : at + minutes * 60_000 });
+      publish();
+    },
+    async stopEditing(id) {
+      if (id === undefined) editing.clear();
+      else editing.delete(id);
+      publish();
+    },
+    async levelOf(id, space, tx) {
+      const c = (await readList(tx ?? deps.driver)).find((x) => x.id === id && x.removedAt === null);
+      if (c === undefined || !c.spaces.includes(space)) return null;
+      // Mirar el estado aplica el bloqueo por inactividad: una sesión de editar no sobrevive a él.
+      if (tx !== undefined) auth?.checkIdle();
+      const status = tx === undefined ? await auth?.status() : (auth?.snapshot() ?? undefined);
+      if (status !== undefined && (status.locked || status.lent !== null)) {
+        editing.clear();
+        return 'read';
+      }
+      return editingOf(id) !== undefined && raisable(c, space) ? 'edit' : (c.grants?.[space] ?? c.grant);
+    },
     async markWritten(id) {
       await mutate(deps, null, 'connections.written', async ({ tx }) => {
         const list = await readList(tx);
@@ -336,7 +484,7 @@ export function createConnectionsService(deps: CoreDeps): ConnectionsService {
       if (!KEY_SHAPE.test(key)) return null;
       const hash = sha256Hex(key);
       const found = (await readList(deps.driver)).find((c) => c.keyHash === hash);
-      return found === undefined ? null : publicOf(found);
+      return found === undefined ? null : shown(found);
     },
     async contact(id, client) {
       const at = now().getTime();

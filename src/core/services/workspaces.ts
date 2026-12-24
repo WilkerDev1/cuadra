@@ -112,6 +112,7 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM agent_proposals WHERE workspace_id = :ws',
   'DELETE FROM san_payments WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
   'DELETE FROM san_members WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
   'DELETE FROM sans WHERE workspace_id = :ws',

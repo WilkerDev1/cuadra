@@ -4,6 +4,8 @@ import { t } from '../../i18n';
 import { useCuadra } from '../data/CuadraProvider';
 import { useOptionalWorkspaceId, useSpaceProfile, useWorkspace, useWorkspaceId } from '../data/hooks';
 import type { SpaceChoices } from '../data/spaceProfile';
+import { queryDefs } from '../data/queryDefs';
+import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useReversible, type Undo } from '../data/useReversible';
 import { features } from './collect';
 import { arrivingCards, cardsOf, moduleDef, plannedCards, usedModules, withModules, type ModuleDef, type ModuleId } from './modules';
@@ -20,7 +22,7 @@ import {
   splitBottomBar,
   type Destination,
 } from './select';
-import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingDef, SettingsSectionDef } from './types';
+import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, NavNeed, QuickAction, Scope, SettingDef, SettingsSectionDef } from './types';
 
 // El registro es estático (se resuelve en tiempo de compilación con import.meta.glob); lo único que cambia de un espacio a
 // otro es qué módulos lleva. Una lista por combinación, siempre la misma entre renders.
@@ -49,6 +51,14 @@ export function useBottomBar(wsId?: string): { tabs: Destination[]; rest: Destin
   const { navBar } = useSpaceProfile(wsId);
   return useMemo(() => splitBottomBar(destinations, navBar), [destinations, navBar]);
 }
+
+/** Lo que el libro no tiene todavía y alguna pantalla necesita para enseñarse (`NavEntry.needs`). */
+export function useNavGaps(wsId: string | undefined): ReadonlySet<NavNeed> {
+  const asked = useCuadraQuery({ ...queryDefs.anyQuestion(wsId ?? ''), enabled: wsId !== undefined }).data;
+  return asked === true ? NO_GAPS : ASKED_NOTHING;
+}
+const NO_GAPS: ReadonlySet<NavNeed> = new Set();
+const ASKED_NOTHING: ReadonlySet<NavNeed> = new Set<NavNeed>(['questions']);
 
 /** Todas las secciones de todos los destinos (búsqueda y atajos). */
 export function useNav(wsId?: string): NavEntry[] {

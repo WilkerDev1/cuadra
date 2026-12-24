@@ -85,11 +85,14 @@ export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress
 export { AmountText, DEFAULT_CURRENCY } from './domain/AmountText';
 export type { AmountTextProps, AmountSize } from './domain/AmountText';
 export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
+export { CountHead, type CountHeadProps } from './domain/CountHead';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { Agenda } from './domain/Agenda';
 export type { AgendaItem } from './domain/Agenda';
 export { DayStrip } from './domain/DayStrip';
+export { YearStrip } from './domain/YearStrip';
+export type { YearStripProps, YearMonth, YearState } from './domain/YearStrip';
 export type { DayStripProps, StripDay } from './domain/DayStrip';
 export { RhythmBars } from './domain/RhythmBars';
 export type { RhythmBarsProps, RhythmColumn, RhythmRange } from './domain/RhythmBars';

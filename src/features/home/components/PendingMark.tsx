@@ -1,5 +1,5 @@
 // De qué es cada asunto, antes de leerlo: una persona por su inicial; lo demás, por su icono, el mismo que en su pantalla.
-import { Copy, CreditCard, Save, TrendingDown } from 'lucide-react';
+import { Copy, CreditCard, Inbox, Save, TrendingDown } from 'lucide-react';
 import type { AttentionLine } from '../../../app/data/attention';
 import { thingMark, type ThingMark } from '../../../app/registry/marks';
 import type { AgendaItem, AttentionKind } from '../../../core';
@@ -15,6 +15,7 @@ const LOOK: Partial<Record<AttentionKind, ThingMark>> = {
   filing_due: thingMark('filing'),
   account_negative: thingMark('account'),
   question_open: thingMark('question'),
+  proposal_waiting: { icon: Inbox, tint: 7 },
   forecast_short: { icon: TrendingDown, tint: 7 },
   goal_over_balance: thingMark('goal'),
   statement_open: thingMark('statement'),

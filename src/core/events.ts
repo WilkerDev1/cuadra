@@ -57,7 +57,8 @@ export type TableName =
   | 'card_terms'
   | 'sans'
   | 'san_members'
-  | 'san_payments';
+  | 'san_payments'
+  | 'agent_proposals';
 
 export const TABLE_NAMES = [
   'workspaces',
@@ -113,6 +114,7 @@ export const TABLE_NAMES = [
   'sans',
   'san_members',
   'san_payments',
+  'agent_proposals',
 ] as const satisfies readonly TableName[];
 
 export interface ChangeEvent {

@@ -83,15 +83,15 @@ function useListItem(ref: RefObject<HTMLElement | null>) {
 /**
  * Con una cifra al lado, el nombre se lee entero: si una palabra suya no cabe, o se quedaría en «…», la fila se marca
  * `data-tight` y el CSS le da al nombre el renglón entero y baja la cifra con su botón. Depende del texto y de la cifra, que
- * un ancho fijo no sabe.
+ * un ancho fijo no sabe. Con un botón debajo (`why`), tampoco se corta la segunda línea: suele ser el motivo por el que se toca.
  */
-function useWholeName(ref: RefObject<HTMLElement | null>, on: boolean) {
+function useWholeName(ref: RefObject<HTMLElement | null>, on: boolean, why: boolean) {
   const measure = () => {
     const row = ref.current;
     if (row === null) return;
     row.removeAttribute('data-tight');
     if (!on) return;
-    const names = row.querySelectorAll('.ui-row__title.ui-row__two, .ui-row__title .ui-row__two');
+    const names = row.querySelectorAll(`.ui-row__title.ui-row__two, .ui-row__title .ui-row__two${why ? ', .ui-row__meta.ui-row__two' : ''}`);
     if (Array.from(names).some((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1)) row.setAttribute('data-tight', '');
   };
   const last = useRef(measure);
@@ -126,7 +126,7 @@ export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Ico
   const [revealed, setRevealed] = useState(false);
   useListItem(scroller);
   const beside = !flow && two && trailing !== undefined && extra === undefined;
-  useWholeName(scroller, beside);
+  useWholeName(scroller, beside, stacked && control !== undefined);
   const hasActions = actions !== undefined && actions.length > 0;
   const label = name ?? (typeof title === 'string' ? title : '');
 

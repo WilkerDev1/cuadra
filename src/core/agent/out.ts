@@ -30,6 +30,14 @@ export function own<T extends string>(text: NonNullable<unknown> extends Record<
 /** Un nombre que sale del código y no se sabe al compilar: el campo o el valor de un esquema. Nunca algo leído del libro. */
 export const fixed = (text: string): Said => text as Said;
 
+/** El nombre de un argumento, compuesto al vuelo. Con otra forma que la de un nombre, sale marcado. */
+export const argument = (name: string): Said => (/^[a-z_]{1,40}$/.test(name) ? (name as Said) : quote(name));
+/** La huella de un ensayo: solo cifras y letras de una huella salen sin marcar. */
+export const fingerprint = (hex: string): Said => (/^[0-9a-f]{8,64}$/.test(hex) ? (hex as Said) : quote(hex));
+
+/** Lo que ya se contestó una vez, tal como se guardó: salió de aquí. */
+export const storedReply = (reply: string): OutObject => (reply === '' ? {} : (JSON.parse(reply) as OutObject));
+
 /** Lo que escribió alguien: limpio, corto y entre ⟦ ⟧. */
 export function quote(text: string, max = MAX_TEXT): Said {
   const clean = [...cleanText(text)];

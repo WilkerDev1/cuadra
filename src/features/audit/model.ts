@@ -1,7 +1,7 @@
 // Historial general: lógica pura (filtros ⇄ URL, atajos, texto de cada entrada, enlaces). Cómo se juntan, en `story.ts`.
 import { isDomainError, isIsoDate, presetRange, toIsoDate, undoOutlook, type UndoOutlook } from '../../core';
 import { formatPeriod } from '../../i18n/format';
-import type { Account, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
+import type { Account, Actor, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
 import { entryName, entryParts, type ChangeContext } from '../../app/data/changes';
 import { movementsHref } from '../../app/data/txFilterUrl';
@@ -64,9 +64,14 @@ export interface AuditFilters {
   thing: Thing | null;
   /** Solo lo que hizo un asistente. */
   assisted: boolean;
+  /** De ese, solo lo que llegó por ahí. null: por donde sea. */
+  via: Actor['via'] | null;
 }
+/** Por dónde llega lo de un asistente, con lo que dice la dirección de la pantalla. */
+export const VIA_PARAMS: Readonly<Record<Actor['via'], string>> = { assistant: 'dentro', mcp: 'programa', cli: 'terminal', android: 'telefono' };
+export const VIA_KEYS = Object.keys(VIA_PARAMS) as Actor['via'][];
 
-export const NO_FILTERS: AuditFilters = { period: { preset: 'all' }, accountId: null, group: null, thing: null, assisted: false };
+export const NO_FILTERS: AuditFilters = { period: { preset: 'all' }, accountId: null, group: null, thing: null, assisted: false, via: null };
 
 /** Periodos del selector del historial. */
 export const AUDIT_PERIODS: readonly PeriodPreset[] = ['today', 'last_30_days', 'this_month', 'last_month', 'this_year', 'all'];
@@ -93,7 +98,9 @@ export function filtersFromParams(p: URLSearchParams): AuditFilters {
   if (group !== null && (ACTION_GROUP_KEYS as string[]).includes(group)) f.group = group as ActionGroup;
   const thing = p.get('elemento');
   if (thing !== null) f.thing = THING_KEYS.find((k) => k === thing) ?? null;
-  f.assisted = p.get('con') === 'asistente';
+  const con = p.get('con');
+  f.via = VIA_KEYS.find((v) => VIA_PARAMS[v] === con) ?? null;
+  f.assisted = con === 'asistente' || f.via !== null;
   return f;
 }
 
@@ -108,7 +115,7 @@ export function filtersToParams(f: AuditFilters): URLSearchParams {
   if (f.accountId !== null) p.set('cuenta', f.accountId);
   if (f.group !== null) p.set('accion', f.group);
   if (f.thing !== null) p.set('elemento', f.thing);
-  if (f.assisted) p.set('con', 'asistente');
+  if (f.assisted) p.set('con', f.via === null ? 'asistente' : VIA_PARAMS[f.via]);
   return p;
 }
 
@@ -119,6 +126,7 @@ export interface AuditQuery {
   actions?: AuditAction[];
   entityTypes?: string[];
   assisted?: boolean;
+  via?: Actor['via'];
 }
 
 /** Filtros → entrada de `audit.list` (el periodo preestablecido se resuelve contra `today`). */
@@ -130,7 +138,7 @@ export function toQuery(f: AuditFilters, today: IsoDate, rules?: PeriodRules): A
     ...(f.accountId === null ? {} : { accountId: f.accountId }),
     ...(f.group === null ? {} : { actions: [...ACTION_GROUPS[f.group]] }),
     ...(f.thing === null ? {} : { entityTypes: [...THINGS[f.thing].types] }),
-    ...(f.assisted ? { assisted: true } : {}),
+    ...(!f.assisted ? {} : f.via === null ? { assisted: true } : { via: f.via }),
   };
 }
 

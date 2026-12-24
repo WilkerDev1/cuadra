@@ -1,14 +1,19 @@
-// Las herramientas de leer, en el orden en que se ofrecen. Las de escribir se añaden aquí (parte 4 del plan).
-import type { ReadTool } from '../coverage';
+// Las herramientas, en el orden en que se ofrecen: las de leer, las de escribir y la de abrir una pantalla.
+import type { ReadTool, WriteTool } from '../coverage';
 import type { AgentTool } from '../tool';
+import { abrir } from './abrir';
 import { adelante } from './adelante';
+import { anotar } from './anotar';
 import { buscar } from './buscar';
 import { calcular } from './calcular';
 import { contabilidad } from './contabilidad';
 import { contexto } from './contexto';
+import { corregir } from './corregir';
+import { deudas } from './deudas';
 import { historial } from './historial';
 import { impuestos } from './impuestos';
 import { pendientes } from './pendientes';
+import { persona } from './persona';
 import { personas } from './personas';
 import { resumir } from './resumir';
 
@@ -24,5 +29,12 @@ const byName = {
   ver_historial: historial,
   calcular,
 } as const satisfies { [N in ReadTool]: { readonly name: N } };
+/** Las de escribir que ya están. La segunda tanda (coverage.ts) se suma aquí. */
+const writing = {
+  anotar_movimientos: anotar,
+  corregir_movimientos: corregir,
+  guardar_persona: persona,
+  deudas_y_cobros: deudas,
+} as const satisfies { [N in WriteTool]?: { readonly name: N } };
 /** Cada una valida su entrada con su propio esquema antes de correr: aquí da igual cuál sea. */
-export const TOOLS = Object.values(byName) as unknown as readonly AgentTool[];
+export const TOOLS = [...Object.values(byName), ...Object.values(writing), abrir] as unknown as readonly AgentTool[];

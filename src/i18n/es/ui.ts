@@ -39,6 +39,8 @@ export default {
   'ui.edit.add': '{label}. Añadir',
   'ui.edit.failed': 'No se pudo guardar.',
   'ui.detail.more': 'Más acciones',
+  'ui.year.before': 'Año anterior',
+  'ui.year.after': 'Año siguiente',
   'ui.detail.data': 'Datos',
   'ui.detail.history': 'Historial',
   'ui.detail.changes': '{n, plural, one {# cambio} other {# cambios}}',
