@@ -41,6 +41,14 @@ export const PLAN_CALLS = [
   'subscriptions.setTrial',
   'subscriptions.cancel',
   'subscriptions.resume',
+  'budgets.setMany',
+  'goals.create',
+  'goals.update',
+  'goals.put',
+  'goals.take',
+  'goals.close',
+  'goals.reopen',
+  'cards.setTerms',
 ] as const;
 export type PlanCall = (typeof PLAN_CALLS)[number];
 export type Step = readonly [call: PlanCall, ...args: unknown[]];

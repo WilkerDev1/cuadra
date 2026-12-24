@@ -5,16 +5,14 @@ import { addDays, diffDays } from '../../dates';
 import { invalidRuleField, nextOccurrence, occurrencesBetween, occurrencesOf, type RuleOccurrence } from '../../schedule-rule';
 import type { ScheduleDetail, ScheduleView, SchedulePatch } from '../../services/schedules';
 import { openOccurrences, type OccurrenceRow } from '../../services/schedule-store';
-import { normalizeSearch } from '../../text';
 import type { Field, FieldValues, Id, IsoDate, ScheduleKind, ScheduleRule } from '../../types';
 import { readDay } from '../filter';
 import { fromRef, pick, roleField } from '../names';
-import { argument, count, day, joined, own, phrase, quote, unquote, type Said } from '../out';
+import { argument, count, day, joined, own, phrase, quote, type Said } from '../out';
 import type { Step } from '../plan';
-import { RefBook } from '../refs';
 import { flag, integer, listOf, object, oneOf, text, type InputOf } from '../schema';
 import { badInput, defineWrite, ToolFault, type Desk, type Planned } from '../tool';
-import { askAccount, atItem, categoriesFor, clean, CUSTOM_FIELDS, customValues, looksLike, openAccounts, People, pickAccount, readAmount, readDate, REPEAT } from './writing';
+import { askAccount, atItem, categoriesFor, clean, CUSTOM_FIELDS, customValues, looksLike, openAccounts, People, pickAccount, pickFit, readAmount, readDate, REPEAT } from './writing';
 
 const MAX_OPERATIONS = 50;
 /** «Registra el alquiler» sin nada atrasado es la fecha que viene solo si está así de cerca. */
@@ -102,23 +100,10 @@ interface Book {
   taken: Set<string>;
 }
 
-/** El nombre tal cual manda; entre dos iguales, el que puede hacer eso: «registra el alquiler» no es el que se terminó. */
 function fijoOf(desk: Desk, book: Book, o: Operation, at: (field: string) => Said): Fijo {
-  const said = o.fijo;
-  if (said === undefined || clean(said) === '') throw badInput(at('fijo'), own('Di cuál fijo.'));
+  if (o.fijo === undefined || clean(o.fijo) === '') throw badInput(at('fijo'), own('Di cuál fijo.'));
   const fits = (s: Fijo) => (o.que === 'volver_a_poner' ? s.status === 'ended' : o.que === 'reanudar' ? s.status === 'paused' : s.status !== 'ended');
-  const wanted = normalizeSearch(unquote(said));
-  const same = book.fijos.filter((s) => normalizeSearch(s.name) === wanted);
-  const among = same.length > 0 ? same : book.fijos;
-  const usable = among.filter(fits);
-  if (!RefBook.looksLikeRef(unquote(said)) && usable.length > 0) {
-    try {
-      return pick(desk, 'fijo', at('fijo'), usable, said);
-    } catch (error) {
-      if (!(error instanceof ToolFault) || error.code !== 'no_existe') throw error;
-    }
-  }
-  return pick(desk, 'fijo', at('fijo'), among, said);
+  return pickFit(desk, 'fijo', at('fijo'), book.fijos, o.fijo, fits);
 }
 
 interface Dates {

@@ -127,17 +127,89 @@ const CASES: readonly Case[] = [
       return { operaciones: [{ que: 'volver_a_poner', fijo: 'Alquiler del local' }] };
     },
   },
+  {
+    name: 'un tope de gasto', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('budget'));
+      return { operaciones: [{ que: 'tope', categoria: 'Compra de mercancía', monto: '30000.00' }] };
+    },
+  },
+  {
+    name: 'quitar un tope', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await moduleOn('budget');
+        await k.cuadra.budgets.set(k.ws, { optionId: k.cat['mercancia']!, amountMinor: 2_000_000 });
+      });
+      return { operaciones: [{ que: 'quitar_tope', categoria: 'Compra de mercancía' }] };
+    },
+  },
+  {
+    name: 'una meta nueva con algo dentro', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(() => moduleOn('goals'));
+      return { operaciones: [{ que: 'crear_meta', nombre: 'Camioneta', cuenta: 'Banco', objetivo: '100000.00', para: '2027-06-30', monto: '5000.00' }] };
+    },
+  },
+  {
+    name: 'apartar y sacar', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await goal('Camioneta', 500_000);
+        await goal('Aguinaldo', 300_000);
+      });
+      return { operaciones: [{ que: 'apartar', meta: 'Camioneta', monto: '2500.00' }, { que: 'sacar', meta: 'Aguinaldo', monto: '1000.00', nota: 'urgencia' }] };
+    },
+  },
+  {
+    name: 'cambiar y cerrar una meta', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => {
+        await goal('Camioneta', 500_000);
+        await goal('Aguinaldo', 300_000);
+      });
+      return { operaciones: [{ que: 'cambiar_meta', meta: 'Camioneta', nombre: 'Camión', objetivo: '200000.00' }, { que: 'cerrar_meta', meta: 'Aguinaldo' }] };
+    },
+  },
+  {
+    name: 'reabrir una meta', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.goals.close(await goal('Aguinaldo', 300_000)));
+      return { operaciones: [{ que: 'reabrir_meta', meta: 'Aguinaldo' }] };
+    },
+  },
+  {
+    name: 'el corte de una tarjeta', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(visa);
+      return { operaciones: [{ que: 'corte_tarjeta', cuenta: 'Visa', dia_corte: 20, dia_limite: 10 }] };
+    },
+  },
+  {
+    name: 'quitar el corte', tool: 'planificar', go: 'card',
+    input: async () => {
+      await earlier(async () => k.cuadra.cards.setTerms(await visa(), { closingDay: 5, dueDay: 25 }));
+      return { operaciones: [{ que: 'quitar_corte', cuenta: 'Visa' }] };
+    },
+  },
 ];
+
+const goal = async (name: string, initialMinor: number) => {
+  await moduleOn('goals');
+  return (await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['banco']!, name, initialMinor })).value.id;
+};
+const visa = async () => (await k.cuadra.accounts.create({ workspaceId: k.ws, name: 'Visa', type: 'card' })).value.id;
 
 /** Lo que se deja preparado va un rato antes que el ensayo, como lo demás que ya estaba en el libro. */
 async function earlier(what: () => Promise<unknown>): Promise<void> {
   await what();
   k.clock.advance(60_000);
 }
-const subscriptionsOn = async () => {
+const moduleOn = async (id: string) => {
   const { modules } = await k.cuadra.settings.allWs(k.ws);
-  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, subscriptions: true });
+  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, [id]: true });
 };
+const subscriptionsOn = () => moduleOn('subscriptions');
 const subscription = (description: string) =>
   k.cuadra.subscriptions.create({ workspaceId: k.ws, accountId: k.acc['banco']!, amountMinor: 45_000, description, rule: { freq: 'month', startDate: '2026-07-10' } });
 

@@ -294,7 +294,7 @@ export const COVERAGE = {
     undo: fuera('Deshacer lo hace la persona desde el Historial.'),
     dismiss: ORDEN,
   },
-  smallSpend: { get: lee('resumir_dinero'), setCap: escribe('planificar') },
+  smallSpend: { get: lee('resumir_dinero'), setCap: pantalla('Es un ajuste que no deja historial: el monto de lo pequeño lo pone la persona.') },
   share: { split: escribe('deudas_y_cobros') },
   transferTax: { pay: escribe('anotar_movimientos') },
   debts: {

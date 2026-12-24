@@ -1370,6 +1370,116 @@
       }
     },
     {
+      "name": "planificar",
+      "title": "Planificar",
+      "description": "Poner o quitar el presupuesto de una categoría, crear metas y apartar o sacar dinero en ellas, cerrarlas, y anotar los días de corte y de pago de una tarjeta. Nada de esto mueve dinero: pasarlo a otra cuenta es una transferencia en anotar_movimientos. Cómo van lo dice mirar_adelante.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operaciones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "que": {
+                  "type": "string",
+                  "enum": [
+                    "tope",
+                    "quitar_tope",
+                    "crear_meta",
+                    "cambiar_meta",
+                    "apartar",
+                    "sacar",
+                    "cerrar_meta",
+                    "reabrir_meta",
+                    "corte_tarjeta",
+                    "quitar_corte"
+                  ],
+                  "description": "tope: cuánto como mucho al mes en una categoría (en una de entrada, cuánto se quiere lograr). apartar y sacar: dinero de una meta, sin moverlo de su cuenta. corte_tarjeta: sus días de corte y de pago."
+                },
+                "categoria": {
+                  "type": "string",
+                  "description": "En tope y quitar_tope."
+                },
+                "lado": {
+                  "type": "string",
+                  "enum": [
+                    "gasto",
+                    "ingreso"
+                  ],
+                  "description": "Solo si la categoría vale para los dos."
+                },
+                "mes": {
+                  "type": "string",
+                  "description": "AAAA-MM desde el que rige el tope. Sin él, este."
+                },
+                "solo_ese_mes": {
+                  "type": "boolean",
+                  "description": "true si el tope es solo para ese mes."
+                },
+                "meta": {
+                  "type": "string",
+                  "description": "Cuál meta: nombre o referencia (met_…)."
+                },
+                "nombre": {
+                  "type": "string",
+                  "description": "El nombre de una meta nueva, o el nuevo de una que ya está."
+                },
+                "monto": {
+                  "type": "string",
+                  "description": "Como texto: \"1250.00\". En crear_meta, lo que se aparta de entrada."
+                },
+                "objetivo": {
+                  "type": "string",
+                  "description": "A cuánto quiere llegar la meta."
+                },
+                "para": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD para cuando quiere llegar."
+                },
+                "cuenta": {
+                  "type": "string",
+                  "description": "Donde está el dinero de la meta, o la tarjeta: nombre o referencia."
+                },
+                "fecha": {
+                  "type": "string",
+                  "description": "AAAA-MM-DD en que se apartó o se sacó. Sin ella, hoy."
+                },
+                "nota": {
+                  "type": "string",
+                  "description": "Nota de lo apartado o sacado."
+                },
+                "dia_corte": {
+                  "type": "integer",
+                  "description": "Día del mes en que corta la tarjeta."
+                },
+                "dia_limite": {
+                  "type": "integer",
+                  "description": "Día del mes límite para pagarla."
+                }
+              },
+              "required": [
+                "que"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Hasta 50 de una vez."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [
+          "operaciones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "abrir_en_pantalla",
       "title": "Abrir en Cuadra",
       "description": "Abre una pantalla de Cuadra para que la persona haga allí lo que solo se hace a mano: emitir o anular una factura, cerrar un mes, conciliar, los impuestos, juntar fichas, ajustes. No cambia nada del libro. Úsala solo si la persona lo pide o si otra herramienta dijo que algo se hace en su pantalla.",

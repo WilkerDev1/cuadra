@@ -160,6 +160,8 @@ describe('órdenes escondidas y referencias ajenas', () => {
     await k.cuadra.contacts.create({ workspaceId: other, name: 'Persona Escondida', taxId: '999000012' });
     await k.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 77_700, date: '2026-06-18', description: 'Gasto Escondido', values: {} });
     await k.cuadra.schedules.create({ workspaceId: other, kind: 'expense', accountId: cash, amountMinor: 77_700, description: 'Fijo Escondido', rule: { freq: 'month', startDate: '2026-07-01' } });
+    await k.cuadra.goals.create({ workspaceId: other, accountId: cash, name: 'Meta Escondida', targetMinor: 77_700 });
+    for (const book of [k.ws, other]) await k.cuadra.settings.setWs(book, 'modules', { ...(await k.cuadra.settings.allWs(book)).modules, goals: true, budget: true });
     const { key } = await connect('record', [k.ws]);
     const said: string[] = [];
     for (const [tool, input] of [
@@ -171,6 +173,8 @@ describe('órdenes escondidas y referencias ajenas', () => {
       ['corregir_movimientos', { cambios: [{ movimiento: 'Gasto Escondido', anular: true }] }],
       ['fijos_y_suscripciones', { operaciones: [{ que: 'terminar', fijo: 'Fijo Escondido' }] }],
       ['fijos_y_suscripciones', { operaciones: [{ que: 'registrar', fijo: 'escondido' }] }],
+      ['planificar', { operaciones: [{ que: 'tope', categoria: 'Categoría Escondida', monto: '1.00' }] }],
+      ['planificar', { operaciones: [{ que: 'apartar', meta: 'escondida', monto: '1.00' }] }],
       ['anotar_movimientos', { espacio: 'Libro Reservado', ...expense() }],
       ['buscar_movimientos', { texto: 'Escondido' }],
       ['ver_historial', { periodo: 'todo', limite: 50 }],
@@ -455,6 +459,9 @@ it('ninguna llamada espera un temporizador', async () => {
   const { key, connection } = await connect('record');
   await k.cuadra.connections.startEditing(connection.id);
   const movimiento = await refOf(key, 'Fundas');
+  const { modules } = await k.cuadra.settings.allWs(k.ws);
+  await k.cuadra.settings.setWs(k.ws, 'modules', { ...modules, goals: true });
+  await k.cuadra.goals.create({ workspaceId: k.ws, accountId: k.acc['banco']!, name: 'Para el techo' });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'setImmediate', 'requestAnimationFrame', 'requestIdleCallback'] });
   try {
     for (const [tool, input] of [
@@ -463,6 +470,7 @@ it('ninguna llamada espera un temporizador', async () => {
       ['guardar_persona', { personas: [{ nombre: 'Persona de Prueba' }] }],
       ['deudas_y_cobros', { operaciones: [{ que: 'abono', persona: 'Suplidora del Valle', monto: '1.00', cuenta: 'Banco' }] }],
       ['fijos_y_suscripciones', { operaciones: [{ que: 'registrar', fijo: 'Alquiler del local' }] }],
+      ['planificar', { operaciones: [{ que: 'apartar', meta: 'Para el techo', monto: '1.00' }] }],
       ['abrir_en_pantalla', { pantalla: 'facturas' }],
     ] as const) {
       const reply = await call(key, tool, input, tool === 'abrir_en_pantalla' ? 'see' : 'do');
@@ -501,6 +509,17 @@ describe('lo que el libro no deja, con cualquier permiso', () => {
     }
     expect(await book()).toEqual(tables);
     await clean();
+  });
+
+  it('un tope en un mes cerrado no entra ni espera', async () => {
+    await k.cuadra.settings.setWs(k.ws, 'modules', { ...(await k.cuadra.settings.allWs(k.ws)).modules, budget: true });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    const { key } = await editing();
+    const tables = await book();
+    const reply = await call(key, 'planificar', { operaciones: [{ que: 'tope', categoria: 'Electricidad', monto: '1.00', mes: '2026-05' }] });
+    expect(reply.code, reply.text).toBe(EXIT.failed);
+    expect(await waiting()).toEqual([]);
+    expect(await book()).toEqual(tables);
   });
 
   it('un fijo atrasado de un mes cerrado no se registra ni espera', async () => {
