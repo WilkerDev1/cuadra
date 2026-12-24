@@ -30,6 +30,11 @@ export interface WorkerHostOptions {
   memoryKey?: string;
   /** Solo pruebas. */
   minSqliteVersion?: string;
+  /**
+   * Prepara cada sentencia una sola vez. Es para la base aparte donde se arma un libro (scratch.ts), que repite las
+   * mismas miles de veces: preparar era la mitad de su trabajo. La del libro abierto va sin ello.
+   */
+  cacheStatements?: boolean;
 }
 
 export const SAHPOOL_NAME = 'cuadra-sahpool';
@@ -161,12 +166,36 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     }
   }
 
+  const cached = new Map<string, PreparedStatement>();
+
+  function forgetStatements(): void {
+    for (const stmt of cached.values()) stmt.finalize();
+    cached.clear();
+  }
+
   function withStatement<T>(sql: string, fn: (stmt: PreparedStatement) => T): T {
-    const stmt = requireDb().prepare(sql);
+    if (options.cacheStatements !== true) {
+      const stmt = requireDb().prepare(sql);
+      try {
+        return fn(stmt);
+      } finally {
+        stmt.finalize();
+      }
+    }
+    let stmt = cached.get(sql);
+    if (stmt === undefined) cached.set(sql, (stmt = requireDb().prepare(sql)));
+    let done = false;
     try {
-      return fn(stmt);
+      const result = fn(stmt);
+      stmt.reset(true);
+      done = true;
+      return result;
     } finally {
-      stmt.finalize();
+      // Tras un error, reiniciarla lo volvería a lanzar: se tira y la próxima vez se prepara de nuevo.
+      if (!done) {
+        cached.delete(sql);
+        stmt.finalize();
+      }
     }
   }
 
@@ -380,6 +409,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     cancelTimer();
     if (db) {
       await persistNow();
+      forgetStatements();
       db.close();
       db = null;
     }
@@ -443,6 +473,10 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         try {
           const changes: number[] = [];
           for (const step of body.steps) {
+            if (options.cacheStatements === true) {
+              changes.push(withStatement(step.sql, (s) => runStatement(s, step.params)));
+              continue;
+            }
             let stmt = prepared.get(step.sql);
             if (stmt === undefined) prepared.set(step.sql, (stmt = current.prepare(step.sql)));
             else stmt.reset(true);
@@ -459,7 +493,10 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         }
       }
       case 'exec':
-        if (!TX_CONTROL.test(body.sql)) writeCounter++;
+        if (!TX_CONTROL.test(body.sql)) {
+          writeCounter++;
+          forgetStatements(); // puede cambiar el esquema, y las preparadas recuerdan las columnas de antes
+        }
         requireDb().exec(body.sql);
         return { result: undefined };
       case 'export': {
