@@ -1454,14 +1454,20 @@ export interface AuthService {
 // Respaldo: las claves auth.* no salen nunca y restaurar conserva las del equipo (como sys.*).
 
 // ── Datos de ejemplo ───────────────────────────────────────────────────
-export type DemoProfileId = 'colmado' | 'despacho' | 'personal';
+export type DemoProfileId = 'colmado' | 'despacho' | 'personal' | 'iglesia';
 export interface DemoService {
   profiles(): Array<{ id: DemoProfileId; name: string; description: string; templateId: string }>;
   /** Plan puro, sin escribir (determinismo y vista previa). */
   plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): Promise<DemoPlan>;
   /** Crea un espacio nuevo is_demo=1 con ~14 meses que terminan en clock.today(). Avisos: saldo negativo FINAL. */
-  seed(profile: DemoProfileId, opts?: { seed?: number; months?: number }): Promise<Mutation<{
-    workspace: Workspace; transactions: number; batches: number; steps: number }>>;
+  seed(profile: DemoProfileId, opts?: DemoSeedOptions): Promise<Mutation<DemoSeedResult>>;
+  /** Los cuatro, en orden. `opts.onBook` avisa de cada libro en cuanto está entero (6, «Entrar sin esperar»). */
+  seedAll(opts?: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>>;
+  /** Para el constructor: anota el libro en una base en blanco y devuelve sus filas. */
+  build(profile: DemoProfileId, opts?: DemoSeedOptions): Promise<DemoBook>;
+  /** Los que todavía están por llegar, y traerlos al volver a abrir. */
+  pending(): Promise<DemoProfile[]>;
+  resume(): Promise<void>;
 }
 ```
 
@@ -1607,7 +1613,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Arranque y PWA (shell).**
 - El bloque de entrada pesa 207 kB (62 kB gzip), frente a los 940 kB de antes. `react` (218 kB) y `core` (315 kB) van en grupos propios que se precargan en paralelo, y la app (router y features) se pide mientras se abre la base.
 - El plugin `bootHints` añade `preload` del wasm y del worker y, detrás, `modulepreload` de los bloques de la app y del Inicio.
-- Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno.
+- Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno. El worker que los arma (6) lleva además su propia copia del núcleo y del pegamento de SQLite, unos 1,6 MB más de precache.
 - `main.tsx` registra el service worker siempre: unos segundos después de abrir el libro (para no competir por la red con la primera pantalla) o al momento si no se abre. Y el precache ya no lleva la galería ni la fuente vietnamita (112 entradas).
 - Al compilar se añade un meta CSP con `wasm-unsafe-eval` y `connect-src 'self' ipc: http://ipc.localhost` para Tauri.
 
@@ -2872,6 +2878,15 @@ Reglas comunes: semilla fija `20261126`; ancla = `clock.today()` (los datos siem
 3. La historia (ediciones, anulaciones con motivo, una restauración, lote "Día duplicado" anulado, fusión de opciones, renombre, campo desactivado, cuenta archivada) con los servicios públicos y un reloj guionizado: cada acción de historial lleva la fecha en que ocurre en el plan.
 
 Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado en la tabla de captura), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
+
+**Entrar sin esperar.** Anotar un libro guardado a guardado son miles de idas y vueltas a la base, y cada una es un `postMessage` en la web. Con `CuadraDeps.demoBuilder` (`src/app/demo`), cada libro se anota con los mismos servicios en una base SQLite en memoria, dentro de un worker de usar y tirar (`build`), y vuelve como filas. El núcleo las mete en el libro de la persona en UNA transacción, con sus ids, su cadena y sus sellos, por el mismo camino que la copia de un cliente (`insertRows` en modo mantenimiento, y al salir las claves foráneas y la integridad del libro). No es un guardado de `mutate`: ese ya ocurrió, acción por acción, donde se armó. El libro que entra es el mismo que anotado aquí, tabla por tabla (`demo-book.test.ts`, `demo-builder.test.ts`).
+
+- Se entra con el primero (`onBook`). Los demás llegan detrás, de uno en uno, y la lista de espacios les guarda el sitio (`demo.pending`).
+- Lo que falta se anota en el ajuste `sys.demo.pending` dentro de la misma transacción que mete cada libro. Cerrar a medias no deja ninguno a medio llenar: al abrir, `resume` trae los que faltan. No sale en los respaldos y restaurar uno lo borra.
+- Si el worker no arranca, falla o calla 45 s antes del primer libro, se anota aquí, como siempre. Si falla con uno de los siguientes, se dejan de esperar.
+- La app nativa no tiene constructor: su CSP no deja workers ni `wasm` (`tauri.conf.json`) y allí se anota guardado a guardado. Darle uno pide `'wasm-unsafe-eval'` en `script-src` y `'self'` en `worker-src`.
+
+`demo.perf.test.ts` cuenta las idas a la base de un guardado normal, de anotar un libro y de instalar los cuatro.
 
 **Por venir en los ejemplos.** `demo/upcoming.ts` añade fijos y deudas a cada plan, sin movimientos nuevos. Los fijos empiezan después del ancla, salvo uno por perfil, estimado y con dos días de atraso. Las cuotas de los préstamos se enlazan a pagos que ya están en el libro.
 
