@@ -117,7 +117,7 @@ export const labelKey = (path: string): string => LABELS[path] ?? `auditlog.path
  */
 export const SILENT: ReadonlySet<string> = new Set([
   '*', 'closed_at', 'deleted_at', 'voided_at', 'voided', 'paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'active', 'merged_into_id', 'debt_id', 'color', 'icon', 'sort', 'sort_order',
-  'recipe', 'line', 'lines', 'cursor', 'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax', 'entry:', 'voucher:', 'occurrence:', 'sequence:',
+  'recipe', 'line', 'lines', 'cursor', 'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax', 'details', 'entry:', 'voucher:', 'occurrence:', 'sequence:',
 ]);
 
 /** La ficha de una persona, con los mismos nombres que en su pantalla. Lo que no está (qué tipo de documento es) no se enseña. */
