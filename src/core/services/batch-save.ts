@@ -84,9 +84,14 @@ export interface BatchRowCheck {
 }
 
 export interface BatchCounts {
+  /** Las que cuentan: entran en la suma y se guardarían. */
   ready: number;
+  /** Con monto, pero les falta algo. */
   incomplete: number;
+  /** Con algo escrito y sin monto todavía. */
+  noAmount: number;
   error: number;
+  /** Propuestas sin confirmar. */
   proposed: number;
 }
 
@@ -97,7 +102,7 @@ export interface BatchPreview {
   /** suma − total; `null` sin total. */
   differenceMinor: Minor | null;
   counts: BatchCounts;
-  /** «Cuadra», y es verdad: hay total, la suma es esa y no queda ninguna fila a medias, con error ni propuesta. */
+  /** «Cuadra», y es verdad: hay total, la suma es esa y no queda ninguna fila a medias, sin monto, con error, propuesta ni retenida (`leftOut`). */
   squared: boolean;
   /** La única explicación de que no cuadre, si la hay. */
   hint: PaperHint | null;
@@ -313,8 +318,8 @@ const readyItems = (reading: Reading, input: BatchInput): PaperItem[] =>
 const savedItems = (reading: Reading): readonly PaperItem[] => (reading.appending ? reading.batch!.paper.items : []);
 
 const countsOf = (checks: readonly BatchRowCheck[]): BatchCounts => {
-  const counts: BatchCounts = { ready: 0, incomplete: 0, error: 0, proposed: 0 };
-  for (const c of checks) if (c.state !== 'blank') counts[c.state] += 1;
+  const counts: BatchCounts = { ready: 0, incomplete: 0, noAmount: 0, error: 0, proposed: 0 };
+  for (const c of checks) if (c.state !== 'blank') counts[c.state === 'incomplete' && c.amountMinor === null ? 'noAmount' : c.state] += 1;
   return counts;
 };
 
@@ -336,7 +341,7 @@ export async function previewBatch(deps: CoreDeps, input: BatchInput): Promise<B
     const { control, checks } = reading;
     const counts = countsOf(checks);
     const difference = control === null ? null : paper.sumMinor - control;
-    const settled = counts.incomplete + counts.error + counts.proposed === 0;
+    const settled = counts.incomplete + counts.noAmount + counts.error + counts.proposed + (input.leftOut ?? 0) === 0;
     const written = counts.ready > 0 || reading.appending;
     const hint =
       control === null || difference === 0 || !settled || counts.ready === 0

@@ -193,10 +193,12 @@ describe('ensayar: «Cuadra» solo cuando es verdad', () => {
       [spend(100, 'a', withCategory), spend(200, 'sin categoría'), spend(300, 'b', { ...withCategory, date: 'ayer' as never }), spend(400, 'c', { ...withCategory, proposed: true }), { description: 'sin monto' }, {}],
       { controlTotalMinor: 100 },
     );
-    expect(p).toMatchObject({ paper: { sumMinor: 100 }, differenceMinor: 0, squared: false, counts: { ready: 1, incomplete: 2, error: 1, proposed: 1 }, hint: null });
+    expect(p).toMatchObject({ paper: { sumMinor: 100 }, differenceMinor: 0, squared: false, counts: { ready: 1, incomplete: 1, noAmount: 1, error: 1, proposed: 1 }, hint: null });
     expect(p.rows.map((r) => r.state)).toEqual(['ready', 'incomplete', 'error', 'proposed', 'incomplete', 'blank']);
     expect(p.rows[1]!.missing).toEqual([`field:${category.id}`]);
     expect((await preview([spend(100, 'a', withCategory)], { controlTotalMinor: 100 })).squared).toBe(true);
+    // Lo que la pantalla retiene sin mandar (una foto sin datos) tampoco deja decirlo.
+    expect((await preview([spend(100, 'a', withCategory)], { controlTotalMinor: 100, leftOut: 1 })).squared).toBe(false);
     // Sin filas no «cuadra» un total de cero, y sin total no hay nada que cuadrar.
     expect((await preview([], { controlTotalMinor: 0 })).squared).toBe(false);
     expect((await preview([spend(100, 'a', withCategory)])).squared).toBe(false);
