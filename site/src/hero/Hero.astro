@@ -1,6 +1,6 @@
 ---
 import './hero.css';
-import { APP } from '../lib/site';
+import { APP, REPO } from '../lib/site';
 import { CLOSING, DAY, OPENING } from './day';
 import { money } from './motion';
 ---
@@ -16,8 +16,11 @@ import { money } from './motion';
       </h1>
       <p>Gratis, sin registro y funciona sin internet.</p>
       <div class="hero-actions" data-actions>
-        <a class="button" href={APP}>Abrir Cuadra</a>
-        <a class="button button--quiet" href="#instalar">Instalar la app</a>
+        {APP === null ? (
+          <><a class="button" href="#escribe">Ver cómo funciona</a><a class="button button--quiet" href={REPO}>Código en GitHub</a></>
+        ) : (
+          <><a class="button" href={APP}>Abrir Cuadra</a><a class="button button--quiet" href="#instalar">Instalar la app</a></>
+        )}
       </div>
     </div>
     <div class="sheet" data-sheet data-theme="light">

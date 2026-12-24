@@ -1,6 +1,7 @@
 ---
 import '../styles/site.css';
 import { HANDOFF_HASH, HANDOFF_SCRIPT } from '../lib/handoff';
+import Open from './Open.astro';
 import { outline } from '../lib/letters';
 import { absolute, APP, ISSUES, NAME, path, REPO } from '../lib/site';
 
@@ -15,14 +16,16 @@ interface Props {
   type?: 'website' | 'article';
 }
 
-const { title, description, at, home = false, index = true, type = 'website' } = Astro.props;
+const { title, description, at, home = false, type = 'website' } = Astro.props;
+// Una muestra sin la app no compite en los buscadores con el sitio de verdad.
+const index = (Astro.props.index ?? true) && APP !== null;
 const fullTitle = title === NAME ? `${NAME}: la libreta de tu dinero` : `${title} · ${NAME}`;
 const url = absolute(at);
 
 // Todo sale de este sitio y solo la portada lleva scripts. `frame-ancestors` no vale en <meta>.
 const csp = [
   "default-src 'none'",
-  `script-src ${home ? `'self' '${HANDOFF_HASH}'` : "'none'"}`,
+  `script-src ${!home ? "'none'" : APP === null ? "'self'" : `'self' '${HANDOFF_HASH}'`}`,
   "style-src 'self'",
   "img-src 'self'",
   "font-src 'self'",
@@ -56,7 +59,7 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content={csp} />
-    {home && <script is:inline set:html={HANDOFF_SCRIPT} />}
+    {home && APP !== null && <script is:inline set:html={HANDOFF_SCRIPT} />}
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="page-type" content="software" />
@@ -99,7 +102,7 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
             <li><a href={REPO}>GitHub</a></li>
           </ul>
         </nav>
-        {!home && <a class="button" href={APP}>Abrir Cuadra</a>}
+        {!home && APP !== null && <Open />}
       </div>
     </header>
     <main id="contenido">

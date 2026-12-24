@@ -291,6 +291,50 @@ describe('reports: estado y secciones', () => {
 });
 
 describe('reports: exportación tabular', () => {
+  it('los saldos se cortan hoy, como en la app: lo fechado después va aparte', async () => {
+    const { reports, fx, ws, caja, banco, cat } = await seed();
+    const recipe = reports.preset('detailed', { preset: 'all' });
+    const before = await reports.build(ws, recipe);
+    await fx.expense(caja, 700, '2026-07-20', 'Luz', { values: { [cat.id]: { option: cat.opt['Oficina']! } } });
+    await fx.transfer(banco, caja, 500, '2026-06-30', 'Reposición');
+    const doc = await reports.build(ws, recipe);
+
+    expect(doc.statement).toEqual(before.statement);
+    expect(doc.byField).toEqual(before.byField);
+    expect(doc.transfers).toEqual(before.transfers);
+    const later = Object.fromEntries(doc.byAccount.map((l) => [l.account.id, l.scheduledMinor]));
+    expect([later[caja], later[banco]]).toEqual([-200, -500]);
+    expect(doc.scheduled).toMatchObject({ outMinor: 700, balanceMinor: -700 });
+    expect(doc.movements).toHaveLength(before.movements!.length);
+
+    const sheets = Object.fromEntries(reportToSheets(doc).map((x) => [x.name, x]));
+    const closing = before.statement.closingMinor;
+    expect(sheets['Resumen']!.rows.slice(-2)).toEqual([['Saldo final', closing], ['Con lo ya fechado', closing - 700]]);
+    expect(sheets['Cuentas']!.columns.map((c) => c.header).slice(-2)).toEqual(['Saldo final', 'Con lo ya fechado']);
+    expect(sheets['Cuentas']!.rows.at(-1)!.slice(-2)).toEqual([closing, closing - 700]);
+    // Lo que se lista es lo que se cuenta.
+    expect(sheets['Movimientos']!.rows).toHaveLength(before.movements!.length);
+  });
+
+  it('el resumen de lo marcado en Movimientos: el filtro llega sin periodo, o por ids con anulados', async () => {
+    const { reports, fx, ws, caja, voidedId } = await seed();
+    const paper = await fx.expense(caja, 700, '2026-03-05', 'Hielo');
+    // Lo que arma useExportSource: la receta resumida sin periodo y, encima, el filtro tal cual.
+    const of = async (filter: TxFilter) => (await reports.build(ws, { ...reports.preset('summary', filter.period ?? { preset: 'all' }), filter })).statement;
+    // Lo marcado: el anulado va en la tabla, pero no suma.
+    expect(await of({ ids: [paper, voidedId], status: 'all' })).toMatchObject({ inMinor: 0, outMinor: 700 });
+    expect(await of({ accountIds: [caja] })).toMatchObject({ outMinor: 15700, closingMinor: 74300 });
+  });
+
+  it('dos hojas no se llaman igual, tampoco con un campo llamado «Movimientos» delante de Movimientos', async () => {
+    const { reports, ws, cat } = await seed();
+    const doc = await reports.build(ws, reports.preset('summary', { preset: 'all' }));
+    const renamed = { ...doc, byField: doc.byField.map((b) => ({ ...b, field: { ...b.field, label: 'Movimientos' } })) };
+    const first = { name: 'Movimientos', columns: [], rows: [] };
+    expect(renamed.byField.map((b) => b.field.id)).toEqual([cat.id]);
+    expect(reportToSheets(renamed, undefined, first).map((x) => x.name)).toEqual(['Movimientos', 'Resumen', 'Cuentas', 'Movimientos (2)', 'Transferencias']);
+  });
+
   it('reportToSheets produce columnas de dinero en unidad menor y tipos correctos', async () => {
     const { reports, ws, cat } = await seed();
     const doc = await reports.build(ws, {
@@ -300,7 +344,7 @@ describe('reports: exportación tabular', () => {
     });
     const sheets = reportToSheets(doc);
     const byName = Object.fromEntries(sheets.map((s) => [s.name, s])) as Record<string, Sheet>;
-    expect(sheets.map((s) => s.name)).toEqual(['Resumen', 'Por cuenta', 'Categoría', 'Transferencias', 'Movimientos', 'Anulados', 'Historial']);
+    expect(sheets.map((s) => s.name)).toEqual(['Resumen', 'Cuentas', 'Categoría', 'Transferencias', 'Movimientos', 'Anulados', 'Historial']);
 
     // Cada fila tiene tantas celdas como columnas; cada celda cumple el tipo de su columna.
     for (const sheet of sheets) {
@@ -321,7 +365,7 @@ describe('reports: exportación tabular', () => {
     expect(summary.rows.at(-1)).toEqual(['Saldo final', 502000]);
     expect(summary.rows).toContainEqual(['Saldos iniciales en el periodo', -25000]);
 
-    const accounts = byName['Por cuenta']!;
+    const accounts = byName['Cuentas']!;
     expect(accounts.columns.map((c) => c.type)).toEqual(['text', 'money', 'money', 'money', 'money', 'money', 'money', 'money']);
     expect(accounts.rows.at(-1)).toEqual(['Total', 350000, -25000, 200000, 23000, 40000, 40000, 502000]);
 

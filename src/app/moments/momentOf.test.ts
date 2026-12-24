@@ -6,7 +6,7 @@ import { hasKey, t } from '../../i18n';
 import { backupVerified, batchBalanced, cashMatched, debtSettled, factOf, grade, importDone, isUnattended, MOMENT_KINDS, momentOf, recordSaved, setupDone, statementDone, type Moment } from './momentOf';
 
 const NONE = { celebratedToday: new Set<never>() };
-const zero = { count: 1, openingMinor: 0, inMinor: 0, outMinor: 0 };
+const zero = { count: 1, openingMinor: 0, transferMinor: 0, inMinor: 0, outMinor: 0 };
 const check = (bookIn: number): ImportCheck => ({ file: { ...zero, inMinor: 5000 }, book: { ...zero, inMinor: bookIn }, matches: bookIn === 5000 });
 
 /** Los motivos que el núcleo emite de verdad, leídos de sus servicios. */

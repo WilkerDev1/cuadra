@@ -142,6 +142,8 @@ Pruébalo cuando esté en la versión de la ronda; si no está, marca *No pude*.
 | NUE-08 | Restaura un respaldo en otro equipo y compara la huella del libro. Cambia un movimiento y compara otra vez. | Igual al principio; distinta después. |
 | NUE-09 | Escribe «pagué 1,500 de luz ayer con Banco». Prueba también «mil quinientos» y «1.500,50». | Propone un borrador y nunca guarda sin confirmar. Anota lo que entienda mal. |
 | NUE-10 | *(Android, instalada)* Comparte un texto desde WhatsApp o Notas hacia Cuadra. | Abre un borrador con ese texto. |
+| NUE-11 | *(Android, instalada)* Comparte un Excel y luego una lista de varias líneas hacia Cuadra, con la red apagada. | Los dos abren Traer datos con sus filas. |
+| NUE-12 | En Movimientos, guarda el Excel. Ábrelo en Excel, en Google Sheets y en la vista previa del teléfono. | Están Movimientos, Resumen y Cuentas; los totales se ven en los tres sitios y en los dos primeros son fórmulas. |
 
 ## Equipos flojos y accidentes
 

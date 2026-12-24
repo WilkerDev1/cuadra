@@ -1,4 +1,8 @@
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { createTestCuadra } from '../../test/harness';
+import { ReportPaper } from './ReportPaper';
 import type { Field } from '../../core';
 import {
   MAX_GROUPS,
@@ -179,5 +183,22 @@ describe('withRunningBalances', () => {
   });
   it('respeta el saldo que ya dio el núcleo', () => {
     expect(withRunningBalances([{ ...row('a', 'in', 500), runningMinor: 1500 }], lines)).toBeNull();
+  });
+});
+
+describe('la hoja del informe', () => {
+  it('cuenta y lista hasta hoy; lo ya fechado va en una línea aparte', async () => {
+    const h = await createTestCuadra();
+    const c = h.cuadra;
+    const { value: ws } = await c.workspaces.create({ name: 'Casa' });
+    const accountId = (await c.accounts.create({ workspaceId: ws.id, name: 'Caja', type: 'cash' })).value.id;
+    await c.transactions.create({ accountId, kind: 'income', amountMinor: 100_000, date: '2026-06-01', description: 'Venta' });
+    await c.transactions.create({ accountId, kind: 'expense', amountMinor: 700, date: '2026-07-20', description: 'Luz' });
+    const doc = await c.reports.build(ws.id, c.reports.preset('detailed', { preset: 'all' }));
+    const html = renderToString(createElement(ReportPaper, { doc, title: 'Informe' })).replace(/<[^>]*>/g, ' ').replace(/ +(?=[.,\d])|(?<=[.,]) +/g, '');
+    await h.driver.close();
+    expect(html).toContain('1,000.00');
+    expect(html).not.toContain('Luz');
+    expect(html).toMatch(/Con lo ya fechado\s+RD\$\s*993\.00/);
   });
 });

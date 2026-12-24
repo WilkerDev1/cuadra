@@ -67,36 +67,37 @@ async function importCsv(page: Page, ws: string, rows: number, skip: number) {
   const tag = `Momento ${rows}-${skip}`;
   await writeFile(file, ['Fecha,Concepto,Monto', ...Array.from({ length: rows }, (_, i) => `2026-01-0${i + 1},"${tag}: línea ${i + 1}",${(i + 1) * 100}.50`)].join('\r\n'), 'utf8');
   await go(page, `/e/${ws}/importar`);
-  const main = page.getByRole('main');
+  const main = page.getByRole('dialog', { name: 'Traer datos' });
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), main.getByRole('button', { name: 'Elegir archivo' }).click()]);
   await chooser.setFiles(file);
-  await main.getByRole('button', { name: 'Siguiente' }).click();
-  await main.getByRole('button', { name: 'Siguiente' }).click();
-  await expect(main.getByRole('heading', { name: 'Revisa antes de importar' })).toBeVisible();
-  for (let i = 0; i < skip; i += 1) await main.getByRole('table', { name: 'Vista previa de las filas del archivo' }).getByRole('checkbox', { checked: true }).first().uncheck();
-  await main.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(main.getByRole('button', { name: `Traer ${rows} movimientos` })).toBeVisible();
+  const list = main.getByRole('list', { name: 'Lo que va a entrar' });
+  for (let i = 0; i < skip; i += 1) {
+    await list.getByRole('button', { name: new RegExp(`línea ${i + 1}`) }).first().click();
+    const sheet = page.getByRole('dialog', { name: new RegExp(`línea ${i + 1}`) });
+    await sheet.getByRole('switch', { name: 'Traer este movimiento' }).uncheck();
+    await sheet.getByRole('button', { name: 'Cerrar' }).click();
+  }
   await forget(page);
-  await main.getByRole('button', { name: `Importar ${rows - skip} movimientos` }).click();
+  await main.getByRole('button', { name: `Traer ${rows - skip} movimientos` }).click();
   return main;
 }
 
 test('importar entero lleva sello, una vibración y ningún aviso; con una fila fuera, no', async ({ page, colmado }) => {
   const main = await importCsv(page, colmado, 3, 0);
-  const title = main.getByRole('heading', { name: '3 movimientos anotados' });
-  await expect(title).toBeFocused();
-  await expect(title).toHaveAccessibleDescription('El archivo y el libro suman lo mismo');
+  await expect(main.getByRole('heading', { name: 'Entraron 3 movimientos' })).toBeFocused();
+  await expect(main.getByText('El archivo y el libro suman lo mismo').first()).toBeVisible();
   await expect(main.locator('.ui-stamp--play')).toHaveCount(1);
   await expect.poll(async () => (await heard(page)).buzz).toBe(1);
   let h = await heard(page);
   expect(h.toasts).toEqual([]);
-  expect(h.said.filter((s) => s.includes('anotados'))).toEqual([]); // lo lee el foco
+  expect(h.said.filter((s) => s.includes('movimientos'))).toEqual([]); // lo lee el foco
 
-  await main.getByRole('button', { name: 'Importar otro archivo' }).click();
+  await main.getByRole('button', { name: 'Traer otro' }).click();
   await importCsv(page, colmado, 3, 1);
-  await expect(main.getByRole('heading', { name: '2 movimientos anotados' })).toBeFocused();
+  await expect(main.getByRole('heading', { name: 'Entraron 2 movimientos' })).toBeFocused();
   await expect(main.getByText('1 fila quedó fuera')).toBeVisible();
   await expect(main.locator('.ui-stamp')).toHaveCount(0);
-  await expect(main.locator('.imp-sums')).toBeVisible();
   h = await heard(page);
   expect(h.buzz).toBe(0);
 });

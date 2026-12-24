@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import type { Sheet } from '../../core';
 import { useT } from '../../i18n';
 import { ActionsInBar, Menu, SplitButton, type ButtonSize, type MenuItem } from '../../ui';
+import { Delivered } from '../../ui/domain/hidden';
 import { useUiStore } from '../state/uiStore';
 import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
 import { errorMessage } from './errorMessage';
@@ -13,12 +14,13 @@ import { MIME, sheetsToCsv, sheetsToXlsxBlob } from './sheets';
 export interface ExportSource {
   /** De qué es: «Movimientos Colmado La Esquina noviembre 2026». De aquí sale el nombre del archivo. */
   name: string;
-  sheets(): Promise<readonly Sheet[]>;
+  /** Para Excel, todas las que ayuden; para CSV, la tabla que se ve: un CSV con varias tablas no lo lee ningún programa. */
+  sheets(format: 'xlsx' | 'csv'): Promise<readonly Sheet[]>;
   /**
-   * Lo que se imprime o se guarda en PDF. `'page'`: la pantalla ya tiene sus estilos de impresión. Una función lo prepara
-   * al tocar (leer el libro entero, pedir su código). Sin él no hay PDF.
+   * Lo que se imprime o se guarda en PDF. Una función lo prepara al tocar (leer el libro entero, pedir su código). Sin él
+   * no hay PDF.
    */
-  printable?: ReactNode | 'page' | (() => Promise<ReactNode>);
+  printable?: ReactNode | (() => Promise<ReactNode>);
 }
 
 export type ExportFormat = 'pdf' | 'xlsx' | 'csv' | 'share';
@@ -37,7 +39,7 @@ export function exportChoices(input: { printable: boolean; share: boolean; last:
 }
 
 async function fileOf(source: ExportSource, kind: 'xlsx' | 'csv'): Promise<{ blob: Blob; name: string }> {
-  const sheets = await source.sheets();
+  const sheets = await source.sheets(kind);
   const blob = kind === 'xlsx' ? await sheetsToXlsxBlob(sheets) : new Blob([sheetsToCsv(sheets)], { type: MIME.csv });
   return { blob, name: `${fileStem(source.name)}.${kind}` };
 }
@@ -82,7 +84,7 @@ export function useExport(source: ExportSource): Exporter {
   const run = async (format: ExportFormat) => {
     setLast(format);
     if (format === 'pdf' && typeof source.printable !== 'function') {
-      setPaper(source.printable === 'page' ? null : source.printable);
+      setPaper(source.printable);
       setPrinting((n) => n + 1);
       return;
     }
@@ -143,14 +145,22 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', bare 
   );
 }
 
-/** Imprime su contenido solo, o la pantalla tal cual si no trae. El PDF toma su nombre del título del documento. */
+/** El papel de lo que se entrega: solo se ve al imprimir, y con sus montos aunque la pantalla los esconda. */
+export function PrintPaper({ children }: { children: ReactNode }) {
+  return (
+    <Delivered.Provider value>
+      <div className="ui-print">{children}</div>
+    </Delivered.Provider>
+  );
+}
+
+/** Imprime solo su contenido. El PDF toma su nombre del título del documento. */
 export function Print({ name, onDone, children }: { name: string; onDone: () => void; children: ReactNode }) {
-  const alone = children !== null;
   useEffect(() => {
     const { title, documentElement: root } = document;
     const finish = () => onDone();
     document.title = name;
-    if (alone) root.dataset['printing'] = '';
+    root.dataset['printing'] = '';
     window.addEventListener('afterprint', finish, { once: true });
     // Un fotograma para que el papel esté pintado. `print` detiene la página mientras el diálogo está abierto.
     const frame = requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
@@ -162,5 +172,5 @@ export function Print({ name, onDone, children }: { name: string; onDone: () => 
     };
     // Se imprime una vez por toque.
   }, []);
-  return alone ? createPortal(<div className="ui-print">{children}</div>, document.body) : null;
+  return createPortal(<PrintPaper>{children}</PrintPaper>, document.body);
 }

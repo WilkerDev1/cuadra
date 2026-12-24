@@ -133,7 +133,7 @@ test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) =
 test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmado }) => {
   const routes: ReadonlyArray<readonly [string, RegExp]> = [
     ['captura', /Captura/], ['lotes', /Lotes/], ['resumen', /Resumen/], ['informes', /Informes/], ['historial', /Historial/],
-    ['ajustes', /Ajustes/], ['ajustes/campos', /Campos/], ['ajustes/vistas', /Vistas/], ['importar', /Importar/],
+    ['ajustes', /Ajustes/], ['ajustes/campos', /Campos/], ['ajustes/vistas', /Vistas/],
   ];
   for (const [path, title] of routes) {
     await go(page, `/e/${colmado}/${path}`);

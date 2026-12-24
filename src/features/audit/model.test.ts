@@ -268,7 +268,9 @@ describe('de punta a punta contra el núcleo', () => {
       expect(text, e.message).not.toMatch(/⟦|^audit\./);
     }
     const accounts = await cuadra.accounts.list(ws.id, { includeArchived: true });
-    const sheet = historySheet(page.items, { accounts, currency: ws.currency, amountHeader: 'Monto', change: { ...ctx, fields: [] }, emptyValue: 'vacío' }, exportTranslate(translate));
+    // Con «Esconder montos» el formato de la pantalla tapa; el archivo que se entrega, no.
+    const screen = { ...ctx, formatMoney: () => 'RD$••••' };
+    const sheet = historySheet(page.items, { accounts, currency: ws.currency, amountHeader: 'Monto', change: { ...screen, fields: [] }, emptyValue: 'vacío' }, exportTranslate(translate));
     const csv = sheetsToCsv([sheet]);
     expect(csv.startsWith('﻿')).toBe(true);
     expect(csv).toContain('1234.56');

@@ -9,15 +9,12 @@ import { scanDates, scanMasks, type DateHit } from './dates';
 import { pickVerb, scanVerbs, type VerbHit } from './kind';
 import { MAX_TEXT } from './limits';
 import { isTotalLine, splitEntries, type Entry } from './lines';
-import { best, dropCovered, findAccounts, findCategoryWords, findNames, LEVEL_CONFIDENCE, type AccountHit, type NameHit } from './match';
+import { best, dropCovered, findAccounts, findNames, LEVEL_CONFIDENCE, namesOf, type AccountHit, type NameHit } from './match';
 import { extendBack, fold, overlaps, touchesAny } from './text';
-import type { Confidence, QuickDraft, QuickKind, QuickMissing, QuickTextContext, QuickTextResult, Span, Understood } from './types';
+import type { Confidence, QuickAbove, QuickDraft, QuickKind, QuickMissing, QuickTextContext, QuickTextResult, Span, Understood } from './types';
 
 type Accounts = QuickTextContext['accounts'];
-interface Hints {
-  date: Understood<string> | null;
-  kind: Understood<QuickKind> | null;
-}
+type Hints = Pick<QuickAbove, 'date' | 'kind'>;
 
 const said = <T>(value: T, spans: Span[], confidence: Confidence = 'high'): Understood<T> => ({ value, source: 'text', spans, confidence });
 const bare = ({ start, end }: Span): Span => ({ start, end });
@@ -31,11 +28,15 @@ export function parseQuickText(input: string, ctx: QuickTextContext): QuickTextR
   const split = splitEntries(folded, (s) => chooseAmount(amountsIn(s)).hit !== null);
   const drafts: QuickDraft[] = [];
   const ignored = [...split.ignored];
-  const hints: Hints = { date: null, kind: null };
+  // Los trozos de texto que lo dijeron se quedaron en el anterior: aquí no señalan nada.
+  const kept = <T>(u: Understood<T> | null | undefined): Understood<T> | null => (u == null ? null : { ...u, spans: [] });
+  const hints: Hints = { date: kept(ctx.above?.date), kind: kept(ctx.above?.kind) };
+  const before = ctx.above?.drafts ?? 0;
+  const listed = split.entries.length > 1 || before > 0;
 
   for (const e of split.entries) {
     const line = folded.slice(e.start, e.end);
-    if (split.entries.length > 1 && isTotalLine(line) && drafts.length > 1) {
+    if (listed && isTotalLine(line) && before + drafts.length > 1) {
       ignored.push({ span: bare(e), reason: 'total' });
       continue;
     }
@@ -45,13 +46,13 @@ export function parseQuickText(input: string, ctx: QuickTextContext): QuickTextR
       else drafts.push(finish(readCells(text, folded, e, cells, accounts, ctx), hints));
       continue;
     }
-    if (split.entries.length > 1 && !e.bank && readHeader(text, folded, e, ctx, hints)) {
+    if (listed && !e.bank && readHeader(text, folded, e, ctx, hints)) {
       ignored.push({ span: bare(e), reason: 'noise' });
       continue;
     }
     drafts.push(finish(readEntry(text, folded, e, accounts, ctx), hints));
   }
-  return { text, drafts, ignored: ignored.sort((a, b) => a.span.start - b.span.start), truncated: split.truncated || clean.length > MAX_TEXT };
+  return { text, drafts, ignored: ignored.sort((a, b) => a.span.start - b.span.start), truncated: split.truncated || clean.length > MAX_TEXT, above: { ...hints, drafts: before + drafts.length } };
 }
 
 /** «Ayer:», «Gastos del lunes:»: vale para los renglones que siguen. */
@@ -273,12 +274,12 @@ function readLists(folded: string, e: Span, fields: readonly Field[], d: QuickDr
   for (const f of fieldsFor(fields, d.kind?.value)) {
     if (f.type !== 'list' || d.values[f.id] !== undefined) continue;
     const options = usableOptions(f, d.kind?.value);
-    let hits: NameHit[] = findNames(folded, e, options).filter((h) => !touchesAny(h, busy));
-    if (f.role === 'category') hits = [...hits, ...findCategoryWords(folded, e, options)].filter((h) => !accounts.some((a) => overlaps(a, h) && a.level >= h.level));
-    if (f.role === 'contact') hits = hits.filter((h) => h.level > 1);
+    let hits: NameHit[] = namesOf(f, options, folded, e).filter((h) => !touchesAny(h, busy));
+    if (f.role === 'category') hits = hits.filter((h) => !accounts.some((a) => overlaps(a, h) && a.level >= h.level));
     const hit = best(dropCovered(hits));
     if (hit === null) continue;
-    d.values[f.id] = said<FieldValue>({ type: 'list', optionId: hit.id }, [bare(hit)], LEVEL_CONFIDENCE[hit.level]);
+    // Una categoría que solo se nombra de paso cede ante lo que se hizo la última vez.
+    d.values[f.id] = said<FieldValue>({ type: 'list', optionId: hit.id }, [bare(hit)], f.role === 'category' && hit.level === 3 ? 'medium' : LEVEL_CONFIDENCE[hit.level]);
     if (f.role === 'category' && d.kind === null && !unclear) {
       const applies = options.find((o) => o.id === hit.id)!.appliesTo;
       if (applies !== 'both') d.kind = said(applies === 'in' ? 'income' : 'expense', [bare(hit)], 'medium');
