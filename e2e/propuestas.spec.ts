@@ -73,10 +73,13 @@ test('cambiarla antes: el formulario llega relleno y al guardar deja de esperar'
     await go(page, `/e/${ws}/pendientes`);
     await card(page, c.name).getByRole('link', { name: /^Cambiar / }).click();
     await expect(page).toHaveURL(/propuesta=/);
-    const save = page.getByRole('button', { name: c.save, exact: true }).last();
+    // Dentro del formulario: la tarjeta de detrás llama igual a su botón y dice la misma cifra.
+    // En el teléfono es una hoja; en el escritorio, el panel de al lado.
+    const form = dialog(page).or(page.getByRole('complementary', { name: 'Detalle' }));
+    const save = form.getByRole('button', { name: c.save, exact: true }).last();
     await expect(save).toBeEnabled();
-    await expect(page.getByText(new RegExp(`${c.shows}(\\.00)?(?!\\d)`)).or(page.locator(`input[value*="${c.shows}"]`)).first()).toBeVisible();
-    if (c.filled !== undefined) await expect(page.getByRole('combobox', { name: 'De dónde sale la cuota' })).toHaveValue(c.filled);
+    await expect(form.getByText(new RegExp(`${c.shows}(\\.00)?(?!\\d)`)).or(form.locator(`input[value*="${c.shows}"]`)).first()).toBeVisible();
+    if (c.filled !== undefined) await expect(form.getByRole('combobox', { name: 'De dónde sale la cuota' })).toHaveValue(c.filled);
     await save.click();
     await expect(page).not.toHaveURL(/propuesta=/);
     await go(page, `/e/${ws}/pendientes`);
