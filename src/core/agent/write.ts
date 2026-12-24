@@ -5,6 +5,7 @@ import type { Also, BalanceChange, Compose, Composition, WrittenMovement } from 
 import type { Services } from '../index';
 import { sha256Hex } from '../sha256';
 import type { Actor, AuditEntry, Id, Minor, Warning } from '../types';
+import type { SqlExecutor } from '../ports';
 import { previewOf, type AgentProposalsService, type AgentProposalStatus, type NewAgentProposal } from '../services/proposals';
 import { decide, HOUR, type Level, type Permit, type Verdict, type Why } from './decide';
 import { count, fingerprint, joined, own, phrase, quote, storedReply, wordOf, type OutObject, type Said } from './out';
@@ -16,8 +17,8 @@ export interface Door {
   /** De qué conexión. null: el asistente de dentro. */
   connection: Id | null;
   actor: Actor;
-  /** Lo que puede ahora en ese libro. */
-  level(space: Id): Promise<Level>;
+  /** Lo que puede ahora en ese libro. Con `tx`, mirado desde dentro de la transacción que va a guardar. */
+  level(space: Id, tx?: SqlExecutor): Promise<Level>;
   /** El tope por movimiento que puso la persona en ese libro, si puso alguno. */
   limit(space: Id): Promise<Minor | undefined>;
   /** Ya entró en la conversación un documento o un texto que la persona no escribió. */
@@ -29,6 +30,9 @@ export interface Writer {
   compose: Compose<Services>;
   agentProposals: AgentProposalsService;
 }
+
+/** Entre decidir y guardar le cambiaron lo que puede: no se guarda con lo de antes. */
+class Withdrawn extends Error {}
 
 export type Outcome = 'entered' | 'proposed' | 'changed' | 'rehearsed';
 export interface Written {
@@ -181,7 +185,8 @@ export async function writeCall(o: {
   if (o.seen !== undefined && o.seen !== shown.content) {
     return { value: { estado: own('Cambió desde que se vio: no se guardó nada. Mira lo que saldría ahora y vuelve a pedirlo.'), ...(await describe(desk, shown, planned)), visto: fingerprint(shown.content) }, outcome: 'changed', show: [] };
   }
-  let verdict = decide(await permit(), shown);
+  let allowed = await permit();
+  let verdict = decide(allowed, shown);
 
   if (mode === 'rehearse') {
     const would =
@@ -198,14 +203,25 @@ export async function writeCall(o: {
 
   // Dos vueltas: si entre ensayar y guardar cambió algo, se vuelve a decidir sobre lo nuevo.
   for (let turn = 0; turn < 2 && verdict.go === 'enter'; turn++) {
-    const record: { id: Id; also: Also } = cuadra.agentProposals.recording(row('entered', shown, verdict));
-    const done = await cuadra.compose(door.actor, run, { workspaceId: desk.ws, mode: 'commit', expect: shown.print, also: record.also });
-    if (done.status === 'committed') {
-      const { refs, show } = touched(desk, done.movements);
-      return answer(record.id, { estado: own(ENTERED), ...(await describe(desk, done, planned)), ...(refs.length === 0 ? {} : { movimientos: refs }) }, 'entered', show);
+    const record = cuadra.agentProposals.recording(row('entered', shown, verdict));
+    const level = allowed.level;
+    // Lo último antes de guardar, dentro de la misma transacción: que siga pudiendo lo que podía al decidir.
+    const also: Also = async (tx, done) => {
+      if ((await door.level(desk.ws, tx)) !== level) throw new Withdrawn();
+      return record.also(tx, done);
+    };
+    try {
+      const done = await cuadra.compose(door.actor, run, { workspaceId: desk.ws, mode: 'commit', expect: shown.print, also });
+      if (done.status === 'committed') {
+        const { refs, show } = touched(desk, done.movements);
+        return answer(record.id, { estado: own(ENTERED), ...(await describe(desk, done, planned)), ...(refs.length === 0 ? {} : { movimientos: refs }) }, 'entered', show);
+      }
+    } catch (error) {
+      if (!(error instanceof Withdrawn)) throw error;
     }
     shown = await rehearse();
-    verdict = decide(await permit(), shown);
+    allowed = await permit();
+    verdict = decide(allowed, shown);
   }
   if (verdict.go === 'no' || verdict.go === 'screen') throw refuse(verdict);
   // Si algo cambió dos veces seguidas, también espera.

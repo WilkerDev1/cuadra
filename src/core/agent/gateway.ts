@@ -97,6 +97,7 @@ const say = (code: FaultCode | GateCode, mensaje: Said, more: Record<string, unk
 const LOCKED = say('bloqueada', own('Cuadra está bloqueada. Pídele a la persona que la abra y vuelve a intentarlo.'));
 const NOBODY = say('sin_conexion', own('Cuadra no conoce esta conexión. La persona la crea en Ajustes, Conexiones con otras IA.'));
 const REMOVED = say('conexion_quitada', own('Esta conexión se quitó en Cuadra. No vuelvas a intentarlo.'));
+const CHANGED_MIDWAY = say('sin_permiso', own('Lo que esta conexión puede cambió mientras contestaba. Si algo quedó anotado, está en el Historial de Cuadra: no repitas sin mirarlo.'));
 const FAILED = say('fallo', own('Cuadra no pudo contestar. No inventes la cifra: dile a la persona que esto falló.'));
 
 export function createGate(host: GateHost): Gate {
@@ -120,7 +121,7 @@ export function createGate(host: GateHost): Gate {
   const doorOf = (c: Connection, face: Face, client: string | null): Door => ({
     connection: c.id,
     actor: { via: face, client: client ?? c.name, model: null, connection: c.id },
-    level: async (space) => (await host.connections.levelOf(c.id, space)) ?? 'read',
+    level: async (space, tx) => (await host.connections.levelOf(c.id, space, tx)) ?? 'read',
     limit: async (space) => c.limits?.[space],
   });
 
@@ -149,8 +150,9 @@ export function createGate(host: GateHost): Gate {
       const out = { tool, space, rows, face, ...(reply.ok ? {} : { failed: true as const }) };
       const kept = await host.connections.record(connection.id, out, { spaces: space === null ? connection.spaces : [space], client });
       // Le quitaron la conexión o el espacio mientras contestaba: se mira otra vez desde el principio. Lo que escribe no se
-      // vuelve a correr.
-      if (!kept) return again || reply.outcome !== undefined ? FAILED : pass(request, true);
+      // vuelve a correr, tampoco si se negó: repetido, podría caer en otro libro.
+      if (!kept && TOOLS.some((t) => t.name === tool && t.risk === 'write')) return CHANGED_MIDWAY;
+      if (!kept) return again ? FAILED : pass(request, true);
       if (shutNow()) return LOCKED;
       return { code, text };
     };

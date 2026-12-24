@@ -78,13 +78,17 @@ export interface ConnectionsService {
   setLimit(id: Id, space: Id, maxMinor: Minor | null): Promise<void>;
   /**
    * Le deja editar durante `minutes` (null: hasta que se quite). Con contraseña activada, la pide. Se acaba antes al
-   * bloquear, al prestar el aparato, al cerrar Cuadra o con `stopEditing`.
+   * bloquear, al prestar el aparato, al cerrar Cuadra o con `stopEditing`. Un libro que se dejó en leer, o más bajo que
+   * los demás, se queda como está; si ninguno sube, `invalid_setting`.
    */
   startEditing(id: Id, input?: { minutes?: number | null; password?: string }): Promise<void>;
   /** Sin `id`, todas. */
   stopEditing(id?: Id): Promise<void>;
-  /** Lo que puede ahora en ese libro. null: no es suyo, o la conexión ya no está. */
-  levelOf(id: Id, space: Id): Promise<ConnectionLevel | null>;
+  /**
+   * Lo que puede ahora en ese libro. null: no es suyo, o la conexión ya no está. Con `tx`, mirado desde la transacción
+   * que va a guardar: ahí no se puede leer por fuera, y el bloqueo se mira en lo último que se supo.
+   */
+  levelOf(id: Id, space: Id, tx?: SqlExecutor): Promise<ConnectionLevel | null>;
   /** Corta en el acto: la siguiente llamada con esa clave ya no pasa. */
   remove(id: Id): Promise<void>;
   /** Cuadra la dejó puesta en el programa o en la terminal. */
@@ -162,6 +166,12 @@ function readStored(raw: unknown): Stored | null {
 
 const publicOf = ({ keyHash: _hash, editing: _never, ...connection }: Stored): Connection => connection;
 
+/** Si editar le sube ese libro: no el que se dejó en leer, ni el que se dejó más bajo que los demás. */
+const raisable = (c: Stored, space: Id): boolean => {
+  const own = c.grants?.[space];
+  return (own ?? c.grant) !== 'read' && (own === undefined || GRANTS.indexOf(own) > GRANTS.indexOf(c.grant));
+};
+
 const UPSERT =
   "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?) ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
 /** Lo que se apunta en cada llamada de un programa: no despierta todo lo que lee ajustes, y su pantalla se entera por `subscribe`. */
@@ -204,7 +214,7 @@ const readOut = async (ex: SqlExecutor, id: Id): Promise<Outgoing[]> => {
 
 const cleanLine = (text: string, max: number): string => [...cleanText(text)].slice(0, max).join('').trim();
 
-export function createConnectionsService(deps: CoreDeps, auth?: Pick<AuthService, 'status' | 'confirmPassword' | 'subscribe'>): ConnectionsService {
+export function createConnectionsService(deps: CoreDeps, auth?: Pick<AuthService, 'status' | 'snapshot' | 'checkIdle' | 'confirmPassword' | 'subscribe'>): ConnectionsService {
   const listeners = new Set<() => void>();
   const contacts = new Map<Id, { at: number; client: string | null }>();
   const now = () => deps.clock.now();
@@ -427,6 +437,7 @@ export function createConnectionsService(deps: CoreDeps, auth?: Pick<AuthService
       }
       await change('connections.editing', null, async (list) => {
         const c = active(list, id);
+        if (!c.spaces.some((space) => raisable(c, space))) throw new DomainError('invalid_setting', { key: 'grant' });
         return { message: 'connections.audit.editing', name: c.name, changes: [{ path: 'connection:minutes', old: null, new: minutes }] };
       });
       const at = now().getTime();
@@ -438,16 +449,17 @@ export function createConnectionsService(deps: CoreDeps, auth?: Pick<AuthService
       else editing.delete(id);
       publish();
     },
-    async levelOf(id, space) {
-      const c = (await readList(deps.driver)).find((x) => x.id === id && x.removedAt === null);
+    async levelOf(id, space, tx) {
+      const c = (await readList(tx ?? deps.driver)).find((x) => x.id === id && x.removedAt === null);
       if (c === undefined || !c.spaces.includes(space)) return null;
       // Mirar el estado aplica el bloqueo por inactividad: una sesión de editar no sobrevive a él.
-      const status = await auth?.status();
+      if (tx !== undefined) auth?.checkIdle();
+      const status = tx === undefined ? await auth?.status() : (auth?.snapshot() ?? undefined);
       if (status !== undefined && (status.locked || status.lent !== null)) {
         editing.clear();
         return 'read';
       }
-      return editingOf(id) !== undefined ? 'edit' : (c.grants?.[space] ?? c.grant);
+      return editingOf(id) !== undefined && raisable(c, space) ? 'edit' : (c.grants?.[space] ?? c.grant);
     },
     async markWritten(id) {
       await mutate(deps, null, 'connections.written', async ({ tx }) => {
