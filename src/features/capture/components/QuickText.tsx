@@ -1,18 +1,19 @@
 // Entrada de texto de «Anotar» (PLAN-0.2 §4): se escribe o se pega, y el formulario se rellena. Queda el mismo texto con
 // cada trozo entendido convertido en botón: tocarlo lleva al control para corregirlo. Nunca guarda. Varias filas van a la
 // revisión; una transferencia, a su formulario. En el teléfono escribir es un paso aparte, con la hoja entera.
-import { CircleAlert, ClipboardCheck, Keyboard, Pencil, X } from 'lucide-react';
+import { CircleAlert, ClipboardCheck, Keyboard } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
 import type { Minor, QuickDraft } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Chip, Field, FieldAction, FieldGroup, IconButton, Textarea, cx } from '../../../ui';
+import { Button, Chip, Field, FieldAction, FieldGroup, Textarea, cx } from '../../../ui';
 import { useCurrency, useQuickReader, useSignedAmount } from '../hooks';
 import { deliver } from '../logic/inbox';
 import { destination, echo, unseen, type QuickPart, type Reading } from '../logic/quick';
 import { AiPrompt } from './AiPrompt';
+import { ReadFrom } from './ReadFrom';
 
 const ROUTE = { entry: 'nuevo', transfer: 'transferencia', review: 'captura' } as const;
 
@@ -139,14 +140,9 @@ export function QuickText({ form, keypad, open, onOpenChange, pending, incoming 
       const doubtful = [...new Set(echo(reading.result.text, draft).flatMap((p) => (p.confidence === 'low' ? p.parts : [])))];
       return (
         <div className="cap-quick" role="group" aria-label={t('text.result')} ref={result} tabIndex={-1}>
-          <div className="cap-read">
-            <ClipboardCheck aria-hidden="true" />
-            <span>{t('text.done')}</span>
-            <Button variant="secondary" size="sm" aria-label={t('text.edit')} onClick={edit}>
-              {t('text.editShort')}
-            </Button>
-            <IconButton label={t('text.remove')} icon={X} onClick={remove} />
-          </div>
+          <ReadFrom face={<ClipboardCheck aria-hidden="true" />} keypad changeLabel={t('text.edit')} onChange={edit} removeLabel={t('text.remove')} onRemove={remove}>
+            {t('text.done')}
+          </ReadFrom>
           {doubtful.length === 0 ? null : (
             <div className="cap-chips">
               {doubtful.map((p) => (
@@ -164,7 +160,7 @@ export function QuickText({ form, keypad, open, onOpenChange, pending, incoming 
     }
     return (
       <div className="cap-quick" role="group" aria-label={t('text.result')} ref={result} tabIndex={-1}>
-        <div className="cap-quick__row">
+        <ReadFrom keypad={false} changeLabel={t('text.edit')} onChange={edit} removeLabel={t('text.remove')} onRemove={remove}>
           <p className="cap-quick__echo">
             {echo(reading.result.text, draft).map((p, i) => {
               const [first] = p.parts;
@@ -184,9 +180,7 @@ export function QuickText({ form, keypad, open, onOpenChange, pending, incoming 
               );
             })}
           </p>
-          <IconButton label={t('text.edit')} icon={Pencil} onClick={edit} />
-          <IconButton label={t('text.remove')} icon={X} onClick={remove} />
-        </div>
+        </ReadFrom>
         <Usual draft={draft} describe={describe} onPart={onPart} />
         <Doubts draft={draft} form={form} amountMinor={amountMinor} onAmount={onAmount} />
         {understood}

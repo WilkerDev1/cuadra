@@ -22,15 +22,17 @@ export interface FieldsPanelProps {
   missing?: ReadonlySet<Id>;
   /** Junto al rótulo de un campo de lista: «Dividir». */
   aside?: { fieldId: Id; node: ReactNode } | undefined;
+  /** Lo que va a la derecha de un rótulo y debajo de su valor, si hay algo que decir de ese campo. */
+  notes?: (fieldId: Id) => { aside?: ReactNode; help?: string };
 }
 
-export function FieldsPanel({ fields, values, onChange, today, kind, only, exclude, missing, aside }: FieldsPanelProps) {
+export function FieldsPanel({ fields, values, onChange, today, kind, only, exclude, missing, aside, notes }: FieldsPanelProps) {
   const t = useT('capture');
   const shown = fields.filter((f) => f.active && (only === undefined || f.id === only) && exclude?.has(f.id) !== true);
   return shown.map((f) => {
     const value = values[f.id];
     const part = `field:${f.id}`;
-    const note = missing?.has(f.id) === true ? { error: t('fields.missing') } : {};
+    const note = { ...notes?.(f.id), ...(missing?.has(f.id) === true ? { error: t('fields.missing') } : {}) };
     return f.type === 'list' ? (
       <Field key={f.id} label={f.label} part={part} {...note} {...(aside?.fieldId === f.id ? { aside: aside.node } : {})}>
         <OptionPicker

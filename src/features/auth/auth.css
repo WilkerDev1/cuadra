@@ -221,12 +221,6 @@
   gap: var(--s-3);
 }
 
-.auth-pw .ui-input {
-  padding-inline-end: 0;
-}
-.auth-pw__toggle {
-  flex-shrink: 0;
-}
 .auth-key-input .ui-input__control {
   font-variant-numeric: var(--num);
   letter-spacing: 0.06em;

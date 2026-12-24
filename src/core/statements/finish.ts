@@ -3,7 +3,7 @@ import { MAX_MINOR } from '../money';
 import type { IsoDate, Minor } from '../types';
 import { charLength, MAX_DESCRIPTION_LENGTH } from '../services/validation';
 import { fileInvalid, MAX_REFERENCE_LENGTH, MAX_SKIPPED, MAX_STATEMENT_LINES } from './limits';
-import type { ParsedLine, ParsedStatement, RawStatement, StatementNote } from './types';
+import type { BalanceCheck, ParsedLine, ParsedStatement, RawStatement, StatementNote } from './types';
 
 /** Texto de una línea: sin caracteres de control, con un solo espacio y sin pasar del tope del libro. */
 export function cleanText(text: string, max: number): string {
@@ -106,6 +106,53 @@ function withoutRepeats(lines: ParsedLine[], opening: Minor | null, closing: Min
   return { lines, dropped: total - lines.length, kept: extra.length };
 }
 
+/** ¿Cuadra el papel? Con saldo en cada línea se sabe además dónde se tuerce y cuáles no comprueba nadie. */
+function checkOf(raw: RawStatement, lines: readonly ParsedLine[]): BalanceCheck | null {
+  if (raw.paper !== true) return null;
+  let running = raw.openingMinor ?? null;
+  let missing = 0;
+  let steps = 0;
+  let broken = 0;
+  let at: number | null = null;
+  // Las líneas desde el último saldo conocido: si no llega otro, no las comprueba nadie.
+  let pending = 0;
+  let unchecked = 0;
+  lines.forEach((l, i) => {
+    pending += 1;
+    if (running !== null) running += l.amountMinor;
+    if (l.balanceMinor === null) return;
+    // Sin saldo del que partir, las de antes del primero quedan sin comprobar.
+    if (running === null) unchecked += pending - 1;
+    else {
+      steps += 1;
+      const off = l.balanceMinor - running;
+      if (off !== 0) {
+        broken += 1;
+        at ??= i;
+      }
+      missing += off;
+    }
+    pending = 0;
+    running = l.balanceMinor;
+  });
+  let page: number | null = at === null ? null : (lines[at]!.page ?? null);
+  const closing = raw.closingMinor ?? null;
+  if (closing !== null && running !== null) {
+    steps += 1;
+    if (closing !== running) {
+      broken += 1;
+      if (at === null && lines.some((l) => l.balanceMinor !== null)) page = lines.at(-1)?.page ?? null;
+    }
+    missing += closing - running;
+  } else unchecked += pending;
+  if (steps === 0 || !Number.isSafeInteger(missing)) return null;
+  const pages = new Set([...lines, ...(raw.skipped ?? [])].map((l) => l.page));
+  // Sin saldos por línea: una sola página, o la única con algo que no se pudo leer.
+  const doubtful = new Set((raw.skipped ?? []).map((s) => s.page));
+  if (broken > 0 && page === null) page = (pages.size === 1 ? [...pages][0] : doubtful.size === 1 ? [...doubtful][0] : null) ?? null;
+  return { differenceMinor: missing, page, broken, at, unchecked };
+}
+
 export function finishStatement(raw: RawStatement): ParsedStatement {
   if (raw.lines.length > MAX_STATEMENT_LINES) throw fileInvalid('too_many_lines', { max: MAX_STATEMENT_LINES });
   let lines = raw.lines
@@ -159,5 +206,6 @@ export function finishStatement(raw: RawStatement): ParsedStatement {
     skipped: skipped.slice(0, MAX_SKIPPED),
     notes,
     table: raw.table ?? null,
+    check: checkOf(raw, lines),
   };
 }

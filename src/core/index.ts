@@ -429,7 +429,7 @@ export {
   type TaxRules,
   printedTaxes,
 } from './tax-math';
-export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
+export { isCreditNote, looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
 export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
 export {
   AGING_BUCKETS,
@@ -604,7 +604,7 @@ export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
 export type { It1Check, It1Sheet } from './fiscal/do/sheets/it1';
 export type { SheetBox } from './fiscal/do/sheets/sheet';
-export type { EcfWarning } from './fiscal/do/ecf/draft';
+export { paperFits, type EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';
@@ -666,13 +666,15 @@ export type {
   StatementView,
 } from './services/reconciliation';
 export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, StatementBalance } from './statements/balance';
-export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
+export { fileInvalid, MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
+export { hasText, pdfTables, type PdfTable, type PdfText } from './statements/pdf';
+export { isEcfLink, MAX_INVOICE_PAGES, mightBeEcf, NO_FACTS, readPaperFacts, withPaper, type PaperFacts, type PaperReading, type PaperTax } from './fiscal/do/ecf/paper';
 export { pairGap, type PairGap, type PairProblem } from './statements/pair';
 export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
 export { reviewedLayout } from './statements/reviewed';
-export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
+export type { BalanceCheck, ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';

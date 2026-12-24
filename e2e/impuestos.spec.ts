@@ -1,6 +1,7 @@
 // Impuestos: poner los datos fiscales, arreglar lo que falta y sacar el 606 para marcarlo.
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { facturePdf, sample } from '../scripts/gen-facturas';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
 import { choose, concept, fillDate, sheet as entrySheet } from './helpers';
 
@@ -125,6 +126,25 @@ test('por arreglar: uno tras otro sin volver a la lista, y se deshace', async ({
   await sheet(page).getByRole('button', { name: 'Cerrar' }).first().click();
   await expect(count).toHaveText(new RegExp(`^${before} `));
   await expect(main(page).getByRole('button', { name: 'Arreglar' })).toBeFocused();
+});
+
+test('por arreglar: el comprobante sale del PDF del proveedor, aunque pida contraseña', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await month(page, ws);
+  await main(page).getByRole('button', { name: 'Arreglar' }).click();
+  await expect(sheet(page).getByRole('heading', { name: 'Falta el comprobante', exact: true })).toBeVisible();
+  const now = new Date();
+  const today = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), sheet(page).getByRole('button', { name: 'Elegir el XML, el PDF o la foto del QR' }).click()]);
+  await chooser.setFiles({ name: 'factura.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await facturePdf(sample(today, 'E310000000481'), { password: 'clave-de-ejemplo' })) });
+  const password = sheet(page).getByLabel('Contraseña del PDF');
+  await password.fill('clave-de-ejemplo');
+  // Enter abre el PDF y no da el paso por contestado.
+  await password.press('Enter');
+  await expect(sheet(page).getByRole('status').filter({ hasText: 'E310000000481' })).toBeVisible({ timeout: 30_000 });
+  await expect(sheet(page).getByRole('heading', { name: 'Falta el comprobante', exact: true })).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'Guardar y seguir' }).click();
+  await expect(page.getByText('Comprobante puesto')).toBeVisible();
 });
 
 test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', async ({ page, colmado: _ }) => {

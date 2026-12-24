@@ -135,21 +135,25 @@ export interface BesideProps {
   onText?: (() => void) | undefined;
   /** Lo ya anotado sin cerrar la hoja: cada monto con su signo. */
   tape?: readonly Minor[];
+  /** De dónde salió el monto. */
+  mark?: ReactNode;
 }
 
-/** Al otro lado del monto: rellenarlo todo con una frase y cuánto va en esta tanda. */
-export function Beside({ onText, tape = [] }: BesideProps) {
+/** Al otro lado del monto: rellenarlo todo con una frase, de dónde salió y cuánto va en esta tanda. */
+export function Beside({ onText, tape = [], mark }: BesideProps) {
   const t = useT('capture');
   const currency = useCurrency();
   return (
     <div className="cap-beside">
+      {mark}
       {onText === undefined ? null : (
         <button type="button" className="cap-paste ui-state" aria-label={t('text.open')} title={t('text.open')} onClick={onText}>
           <ClipboardPaste aria-hidden="true" />
           {tape.length === 0 ? <span aria-hidden="true">{t('text.open')}</span> : null}
         </button>
       )}
-      {tape.length === 0 ? null : (
+      {/* Con la marca de un papel puesta, la cuenta de la tanda se aparta: juntas, la marca parecía suya. */}
+      {tape.length === 0 || mark ? null : (
         <span className="cap-tally">
           <span>{t('tally', { n: tape.length })}</span>
           <AmountText reveal minor={tape.reduce((sum, m) => sum + m, 0)} size="row" currency={currency} neutral />

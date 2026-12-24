@@ -22,6 +22,7 @@ export const PinField = forwardRef<HTMLInputElement, PinFieldProps>(function Pin
         ref={ref}
         className="auth-pin"
         type={visible ? 'text' : 'password'}
+        reveal={false}
         inputMode="numeric"
         autoComplete="off"
         enterKeyHint="done"

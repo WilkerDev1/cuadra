@@ -25,7 +25,7 @@ import { normalizeSearch } from '../text';
 import { isMonthFirst, type DayParts } from './amount';
 import { chainOf, cleanText, isNewestFirst, joinText } from './finish';
 import { fileInvalid, MAX_SKIPPED, MAX_STATEMENT_ROWS } from './limits';
-import { accountNumberIn, isClosingLabel, isOpeningLabel, isSummaryLabel, signFromWords } from './words';
+import { accountNumberIn, isBalanceLabel, isBareTotalLabel, isClosingLabel, isDatedTotalLabel, isDayBalanceLabel, isOpeningLabel, isSummaryLabel, signFromWords } from './words';
 import type { ParsedLine, RawStatement, ReadContext, SignSource, SkippedRow, SkipReason, StatementLayout, StatementNote } from './types';
 
 type Rows = readonly (readonly Cell[])[];
@@ -39,9 +39,10 @@ const TEXT = [...DESC_WORDS, ...NOTES_WORDS, 'movimiento', 'operacion', 'leyenda
 const DEBIT_VALUES = new Set(['d', 'db', 'dr', 'debito', 'debit', 'cargo', 'retiro', 'salida', '-']);
 const CREDIT_VALUES = new Set(['c', 'cr', 'credito', 'credit', 'abono', 'deposito', 'entrada', '+']);
 
-type Kind = 'date' | 'amount' | 'debit' | 'credit' | 'type' | 'description' | 'reference' | 'balance' | null;
+export type HeaderKind = 'date' | 'amount' | 'debit' | 'credit' | 'type' | 'description' | 'reference' | 'balance' | null;
 
-function headerKind(header: string): Kind {
+/** Qué dice el nombre de una columna de un extracto, o null si no se conoce. */
+export function headerKind(header: string): HeaderKind {
   const h = normHeader(header);
   if (h === '') return null;
   const words = h.split(' ');
@@ -124,7 +125,7 @@ export function guessLayout(rows: Rows, today: IsoDate): StatementLayout {
     if (typed) kinds[i] = 'type';
     else if (kinds[i] === 'type') kinds[i] = 'description';
   });
-  const at = (k: Kind) => kinds.indexOf(k);
+  const at = (k: HeaderKind) => kinds.indexOf(k);
   const free = (i: number) => kinds[i] === null && sample[i]!.length > 0;
   if (at('date') < 0) {
     const i = sample.findIndex((c, n) => free(n) && share(c, isDate) >= 0.8);
@@ -187,8 +188,28 @@ interface TableRead {
   closingMinor: Minor | null;
 }
 
+/**
+ * ¿Esas cifras son lo que ya suman las líneas de arriba (todas, o las de su página), o el saldo que dejan? `least`: cuántas
+ * hacen falta para poder decirlo.
+ */
+function repeatsAbove(stated: readonly Minor[], lines: readonly ParsedLine[], opening: Minor | null, page: number | undefined, least: number): boolean {
+  if (stated.length === 0 || lines.length < least) return false;
+  const sumsOf = (some: readonly ParsedLine[]): Minor[] => {
+    let into = 0;
+    let out = 0;
+    for (const l of some) {
+      if (l.amountMinor > 0) into += l.amountMinor;
+      else out -= l.amountMinor;
+    }
+    return [into, out, Math.abs(into - out)];
+  };
+  const balance = lines.at(-1)!.balanceMinor ?? (opening === null ? null : opening + lines.reduce((n, l) => n + l.amountMinor, 0));
+  const known = [...sumsOf(lines), ...(page === undefined ? [] : sumsOf(lines.filter((l) => l.page === page))), ...(balance === null ? [] : [Math.abs(balance)])];
+  return stated.every((v) => known.includes(Math.abs(v)));
+}
+
 /** Lee las filas con ese mapeo, con el signo tal como viene. */
-function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableRead {
+function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext, pages?: readonly number[]): TableRead {
   const out: TableRead = { lines: [], skipped: [], skippedCount: 0, openingMinor: null, closingMinor: null };
   const { date, amount } = layout;
   if (date === null || amount === null) return out;
@@ -206,13 +227,17 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableR
     const row = rows[i]!;
     if (row.every(isBlank)) continue;
     const texts = row.map(cellToText);
+    const at = pages?.[i];
+    const page = at === undefined ? {} : { page: at };
     // Algunos archivos repiten la cabecera en cada página.
     if (header !== null && texts.map((t) => t.trim()).join('|') === header) continue;
     const skip = (reason: SkipReason) => {
       out.skippedCount += 1;
-      if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row: i + 1, text: cleanText(texts.filter((t) => t.trim() !== '').join(' '), 200), reason });
+      if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row: i + 1, text: cleanText(texts.filter((t) => t.trim() !== '').join(' '), 200), reason, ...page });
     };
-    const label = texts.find((t) => /\p{L}{3}/u.test(t))?.trim() ?? '';
+    // El concepto de la fila: su columna o, sin ella, el primer texto. Una fecha con el mes en letras no es un concepto.
+    const says = (s: string) => /\p{L}{3}/u.test(s) && !isDate(s);
+    const label = (layout.description.map((c) => texts[c] ?? '').find(says) ?? texts.find(says))?.trim() ?? '';
     const balance = layout.balance === null ? null : money(row[layout.balance]);
     const balanceMinor = balance?.ok === true ? balance.value : null;
     const day = parseDateCell(row[date.column], date.format, { today: ctx.today });
@@ -239,13 +264,20 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableR
       } else if (r.error !== 'empty') problem = 'invalid_amount';
     }
 
-    // «Saldo anterior» y «Saldo final» no son movimientos: su cifra es el saldo.
-    if (isOpeningLabel(label) || isClosingLabel(label) || (day === null && isSummaryLabel(label))) {
+    // «Saldo anterior» y «Saldo final» no son movimientos, traigan fecha o no: su cifra es el saldo.
+    if (isOpeningLabel(label) || isBalanceLabel(label) || (day === null && isSummaryLabel(label))) {
       const figures = row.map((c, n) => (n === date.column ? null : money(c))).filter((r) => r?.ok === true);
       const figure = balanceMinor ?? (value !== null && value !== 0 ? value : (figures.at(-1)?.value ?? null));
       if (isOpeningLabel(label)) out.openingMinor ??= figure;
       else if (isClosingLabel(label)) out.closingMinor = figure ?? out.closingMinor;
       continue;
+    }
+    // Con fecha, un total o el saldo del día solo lo son si repiten lo de arriba.
+    if (day !== null && (isDatedTotalLabel(label) || isDayBalanceLabel(label))) {
+      const columns = [...(amount.mode === 'split' ? [amount.inColumn, amount.outColumn] : [amount.column]), ...(layout.balance === null ? [] : [layout.balance])];
+      const stated = columns.map((c) => money(row[c])).flatMap((r) => (r.ok && r.value !== 0 ? [r.value] : []));
+      // Un «Total» a secas puede ser una gasolinera que cobró lo mismo que la fila de antes; «Total del periodo», no.
+      if (repeatsAbove(stated, out.lines, out.openingMinor, at, isBareTotalLabel(label) ? 2 : 1)) continue;
     }
     if (day === null) {
       // Títulos, pies y notas sin fecha ni monto no son un problema; un monto sin fecha sí.
@@ -256,7 +288,7 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext): TableR
     else if (value === null || value === 0) skip('no_amount');
     else {
       const description = joinText(layout.description.map((c) => cleanText(texts[c] ?? '', 200)));
-      out.lines.push({ date: day, amountMinor: value, description, reference: layout.reference === null ? '' : (texts[layout.reference] ?? '').trim(), bankId: null, balanceMinor });
+      out.lines.push({ date: day, amountMinor: value, description, reference: layout.reference === null ? '' : (texts[layout.reference] ?? '').trim(), bankId: null, balanceMinor, ...page });
     }
   }
   return out;
@@ -309,11 +341,18 @@ function layoutOf(rows: Rows, given: Partial<StatementLayout> | undefined, today
   return { ...out, description: out.description.filter((c) => !used.has(c)), reference: given.reference ?? free(out.reference), balance: given.balance ?? free(out.balance) };
 }
 
-export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: Partial<StatementLayout> | undefined; delimiter?: string }): RawStatement {
+/** Sin saldo en cada línea, los dos saldos también lo dicen: si solo cuadran restando, los signos van al revés. */
+function runsBackwards(lines: readonly ParsedLine[], opening: Minor | null, closing: Minor | null): boolean {
+  if (opening === null || closing === null || lines.some((l) => l.balanceMinor !== null)) return false;
+  const sum = lines.reduce((n, l) => n + l.amountMinor, 0);
+  return sum !== 0 && opening - sum === closing;
+}
+
+export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 'xlsx' | 'text'; layout?: Partial<StatementLayout> | undefined; delimiter?: string; pages?: readonly number[] | undefined }): RawStatement {
   if (rows.length > MAX_STATEMENT_ROWS) throw fileInvalid('too_many_lines', { max: MAX_STATEMENT_ROWS });
   const layout = layoutOf(rows, opts.layout, ctx.today);
-  const read = readRows(rows, layout, ctx);
-  const signs = opts.layout?.signs ?? guessSigns(read.lines, layout.amount !== null && layout.amount.mode !== 'signed');
+  const read = readRows(rows, layout, ctx, opts.pages);
+  let signs = opts.layout?.signs ?? guessSigns(read.lines, layout.amount !== null && layout.amount.mode !== 'signed');
   const start = layout.headerRow === null ? 0 : layout.headerRow + 1;
   const preamble = rows.slice(0, layout.headerRow ?? 0).map((r) => r.map(cellToText).filter((t) => t.trim() !== ''));
   let number: string | null = null;
@@ -328,6 +367,7 @@ export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 
     if (isOpeningLabel(text)) openingMinor ??= figure();
     else if (isClosingLabel(text)) closingMinor ??= figure();
   }
+  if (opts.layout?.signs === undefined && signs === 'as_is' && runsBackwards(read.lines, openingMinor, closingMinor)) signs = 'inverted';
   const guessedSigns = applySigns(read.lines, signs, openingMinor);
   const missing: Array<'date' | 'amount'> = [...(layout.date === null ? (['date'] as const) : []), ...(layout.amount === null ? (['amount'] as const) : [])];
   const notes: StatementNote[] = missing.length === 0 ? [] : [{ code: 'columns_unknown', missing }];
@@ -344,6 +384,7 @@ export function readTable(rows: Rows, ctx: ReadContext, opts: { source: 'csv' | 
     skippedCount: read.skippedCount,
     guessedSigns,
     notes,
+    ...(opts.pages === undefined ? {} : { paper: true }),
     table: {
       headers: Array.from({ length: width }, (_, i) => cleanText(cellToText(headerCells[i]), 80)),
       sample: rows.slice(start, start + 8).map((r) => Array.from({ length: width }, (_, i) => cleanText(cellToText(r[i]), 120))),
