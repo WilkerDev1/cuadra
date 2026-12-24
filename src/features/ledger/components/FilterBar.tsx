@@ -4,7 +4,7 @@ import { useMemo, useState, type FormEvent, type ReactNode, type Ref } from 'rea
 import { Bookmark, BookOpenText, Check, ChevronDown, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { DateRange, SavedView, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { useMoneyFormat, useSpaceClock, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useToday } from '../../../app/state/day';
@@ -15,6 +15,7 @@ import { filterChips } from '../logic/filterChips';
 import { useCurrency, useFilterNames, useLookups } from '../data';
 import { FilterSheet, type FilterSection } from './FilterSheet';
 import { SearchBox } from './SearchBox';
+import type { TypedSearch } from './useTypedSearch';
 
 const PRESETS = ['today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_quarter', 'this_year', 'last_year', 'all'] as const;
 
@@ -28,11 +29,12 @@ export interface FilterBarProps {
   setFilter: SetFilter;
   defaultPeriod: DateRange;
   search: Ref<HTMLInputElement>;
+  typed: TypedSearch;
   /** La hoja de filtros: también la abren las cabeceras de la tabla. */
   sheet: readonly [FilterSection | null, (section: FilterSection | null) => void];
 }
 
-export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, search, sheet: [section, setSection] }: FilterBarProps) {
+export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, search, typed, sheet: [section, setSection] }: FilterBarProps) {
   const t = useT();
   const currency = useCurrency();
   const today = useToday();
@@ -48,7 +50,7 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, se
         tools={
           <div className="lg-find">
             <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
-            <SearchBox ref={search} value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} />
+            <SearchBox ref={search} value={filter.text ?? ''} onChange={(text) => typed.write(text, { replace: true })} />
             <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" aria-label={t('ledger.filter.button')} className="lg-filters">
               <span>{t('ledger.filter.button')}</span>
             </Chip>
@@ -62,7 +64,7 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, se
         fields={fields}
         minorDigits={currency.minorDigits}
         onChange={(f) => setFilter(f, { replace: true })}
-        onClear={() => setFilter({ period: filter.period ?? defaultPeriod })}
+        onClear={typed.clear}
         onClose={() => setSection(null)}
       />
     </>
@@ -70,18 +72,31 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, se
 }
 
 /** Los criterios puestos, que se leen como una frase, y guardarlos como vista. */
-export function Filters({ filter, setFilter, defaultPeriod, onSection, onSearch }: { filter: TxFilter; setFilter: SetFilter; defaultPeriod: DateRange; onSection: (section: FilterSection) => void; onSearch: () => void }) {
+export function Filters({ filter, setFilter, typed, onSection, onSearch }: { filter: TxFilter; setFilter: SetFilter; typed: TypedSearch; onSection: (section: FilterSection) => void; onSearch: () => void }) {
   const t = useT();
   const { accounts, fields } = useLookups();
   const money = useMoneyFormat();
   const names = useFilterNames(filter);
-  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names });
+  const currency = useCurrency();
+  const today = useToday();
+  const { rules } = useSpaceClock();
+  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, today, currency, rules });
   if (chips.length === 0) return null;
   return (
     <div className="lg-chips">
       <FilterChips
-        filters={chips.map((c) => ({ id: c.id, label: c.lead, value: c.value, onOpen: () => (c.id === 'text' ? onSearch() : onSection(sectionOf(c.id))), onRemove: () => setFilter(c.without) }))}
-        onClear={() => setFilter({ period: filter.period ?? defaultPeriod })}
+        filters={chips.map((c) => {
+          // Las fichas de lo escrito (palabras, montos y fechas) llevan al campo; quitar una es escribir sin ese trozo.
+          const said = c.id.startsWith('text');
+          return {
+            id: c.id,
+            label: c.lead,
+            value: c.value,
+            onOpen: () => (said ? onSearch() : onSection(sectionOf(c.id))),
+            onRemove: () => (said ? typed.write(c.without.text ?? '') : setFilter(c.without)),
+          };
+        })}
+        onClear={typed.clear}
       />
       <SaveView filter={filter} />
     </div>

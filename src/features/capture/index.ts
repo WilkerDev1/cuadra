@@ -6,8 +6,8 @@ import type { FeatureModule } from '../../app/registry/types';
 export const feature: FeatureModule = {
   id: 'capture',
   routes: [
-    { path: 'nuevo', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.entry.title', whileLent: true, lazy: () => import('./routes/QuickEntry') },
-    { path: 'transferencia', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.transfer.title', lazy: () => import('./routes/Transfer') },
+    { path: 'nuevo', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.entry.title', whileLent: true, keepsDraft: true, lazy: () => import('./routes/QuickEntry') },
+    { path: 'transferencia', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.transfer.title', keepsDraft: true, lazy: () => import('./routes/Transfer') },
     { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title', lazy: () => import('./routes/TableCapture') },
   ],
   nav: [

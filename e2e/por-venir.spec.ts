@@ -395,7 +395,7 @@ test('apartados en el teléfono: con el vaso estrecho, el aviso no llega a la co
   // Con algo dentro ya hay paso, y la fecha que no se alcanza se avisa.
   await page.getByRole('textbox', { name: /^Ya tengo/ }).fill('38500');
   const saved = async () => {
-    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.getByRole('button', { name: 'Crear apartado', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Nombre' })).toBeHidden();
   };
   await saved();

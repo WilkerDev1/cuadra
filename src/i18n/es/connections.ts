@@ -1,7 +1,7 @@
 // Conexiones con otras IA (Ajustes → La app).
 export default {
   title: 'Conexiones con otras IA',
-  words: 'mcp claude chatgpt codex antigravity t3 terminal comando cuadra ia inteligencia artificial asistente puente permiso privacidad',
+  words: 'mcp, claude, chatgpt, codex, antigravity, t3, terminal, comando cuadra, ia, inteligencia artificial, asistente, puente, permiso, privacidad',
 
   'program.claude': 'Claude',
   'program.chatgpt': 'ChatGPT',

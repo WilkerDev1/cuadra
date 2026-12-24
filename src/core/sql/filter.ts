@@ -6,10 +6,11 @@
 // que aceptan los adaptadores (node:sqlite y sqlite-wasm aceptan ambas formas).
 import type { Clock, SqlValue } from '../ports';
 import { resolvePeriod } from '../recipes';
-import { escapeLike, searchTerms } from '../text';
+import { escapeLike } from '../text';
 import type { FieldCondition, Id, TxFilter } from '../types';
 import { reconciledSql } from './statements';
 import { ledgerAccountSql } from './ledger-account-filter';
+import { textConditions } from './text-filter';
 
 export interface CompiledFilter {
   where: string;
@@ -23,6 +24,8 @@ export interface CompileFilterContext {
   alias?: string;
   /** Prefijo de los nombres de parámetro (por defecto 'f'), para combinar dos filtros en una consulta. */
   paramPrefix?: string;
+  /** El buscador ya miró que nada se llama como lo escrito entero (`textConditions`). */
+  unnamed?: boolean;
 }
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -61,7 +64,9 @@ function fieldCondition(cond: FieldCondition, t: string, p: Params): string | nu
   switch (cond.op) {
     case 'any_of':
       // Con las que absorbió: fusionar no toca lo cerrado, que sigue con la opción de antes (canonical.ts).
-      return value(` AND v.value_option_id IN (SELECT o.id FROM field_options o WHERE COALESCE(o.merged_into_id, o.id) IN (${p.list(cond.optionIds)}))`);
+      // La lista de movimientos se lee una vez, por el índice de la opción, y no fila a fila: con 50 000 eran 100 ms por
+      // pasada. El «+» deja que el periodo y el orden sigan mandando en la consulta.
+      return `+${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.field_id = ${field} AND v.value_option_id IN (SELECT o.id FROM field_options o WHERE COALESCE(o.merged_into_id, o.id) IN (${p.list(cond.optionIds)})))`;
     case 'empty':
       return `NOT ${value('')}`;
     case 'not_empty':
@@ -188,8 +193,8 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
   if (filter.amount?.min !== undefined) where.push(`${t}.amount_minor >= ${p.add(filter.amount.min)}`);
   if (filter.amount?.max !== undefined) where.push(`${t}.amount_minor <= ${p.add(filter.amount.max)}`);
 
-  for (const term of searchTerms(filter.text ?? '')) {
-    where.push(`${t}.search_text LIKE ${p.add(`%${escapeLike(term)}%`)} ESCAPE '\\'`);
+  if (filter.text !== undefined && filter.text.trim() !== '') {
+    where.push(...textConditions(filter.text, { t, ws, today: ctx.clock.today(), rules: ctx.clock.rules, add: (v) => p.add(v), unnamed: ctx.unnamed }));
   }
   if (filter.batchId !== undefined) where.push(`${t}.id IN (${batchRowsSql(p.add(filter.batchId))})`);
   where.push(...linkConditions(filter, t, ws, p));

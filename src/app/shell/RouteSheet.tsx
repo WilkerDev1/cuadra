@@ -95,11 +95,15 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   }, [mode, close, back, leaveTo, pathname, trail.below, slot]);
 
   // Salir con cambios sin guardar por otro camino (barra lateral, cambio de espacio, Atrás del navegador) pregunta como
-  // lo hace la ×. Cambiar solo la búsqueda (?tipo=…) no sale de la hoja.
+  // lo hace la ×. En las que guardan borrador (`keepsDraft`), también pedirle a la misma hoja otra cosa (?editar=…): lo
+  // escrito era para lo anterior. Quien cambia de formulario llevándose el borrador lo dice antes con `setDirty(false)`.
+  const keepsDraft = handle?.keepsDraft === true;
   const shouldBlock = useCallback<BlockerFunction>(
     ({ currentLocation, nextLocation }) =>
-      unsaved.current === currentLocation.pathname && leaving.current !== currentLocation.key && currentLocation.pathname !== nextLocation.pathname,
-    [],
+      unsaved.current === currentLocation.pathname &&
+      leaving.current !== currentLocation.key &&
+      (currentLocation.pathname !== nextLocation.pathname || (keepsDraft && currentLocation.search !== nextLocation.search)),
+    [keepsDraft],
   );
   const blocker = useBlocker(shouldBlock);
   const shownTitle = title ?? t(handle?.titleKey ?? 'common.sheet.default');

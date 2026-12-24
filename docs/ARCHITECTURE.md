@@ -300,6 +300,9 @@ Reglas adicionales:
   El coste (una fila por valor, joins) es irrelevante con decenas de miles de movimientos.
 - **Campos de tipo número** se guardan en `REAL`: son cantidades (unidades, kilómetros), no dinero. El dinero solo vive en `amount_minor`. Si un día hace falta un campo "monto", se añade el tipo `money` con `INTEGER`.
 - **Búsqueda de texto:** columna `search_text` normalizada (minúsculas, sin tildes, descripción + notas) que mantiene el núcleo; `LIKE` sobre ella. "cafe" encuentra "Café". FTS5 queda para después.
+  - Lo escrito se lee con `readQuery` (`core/search/read.ts`) en trozos: palabras, montos y fechas. Cada trozo acota. Los meses y semanas son los del espacio; el número que sigue a «factura», «ncf» o «cédula» es texto, no dinero; lo que solo son signos se busca tal cual, igual que lo pegado con demasiados trozos.
+  - Algo puede llamarse como un número o una fecha («Julio», «Caja 2», «Caja B»). Una fecha busca también, por palabras enteras, en los nombres (cuenta, opciones, personas); un número o una letra suelta, solo en los nombres que además llevan otra de las palabras escritas. Si lo escrito entero, con su número, es el nombre de una cuenta, una opción o una persona, se busca como nombre. Un día con el mes entero detrás de una palabra («Caja 2 marzo», «Tienda 24 de marzo») puede ser una fecha o el número de un nombre y su mes (`readAsName`): manda el nombre si «caja 2» completa, seguido y con palabras enteras, el de una cuenta, una persona o una categoría, o si con la fecha no sale ningún movimiento y sin ella sí.
+  - `core/sql/text-filter.ts` es la única regla de qué coincide, y la comparten la lista, los totales, los informes, las acciones en bloque y el buscador. Una palabra vale en el concepto y las notas, la cuenta, las categorías y personas (también por el nombre que tenían antes de fusionarse, razón social y RNC), los campos de texto y el número de comprobante; un monto, por la cifra o como texto; una fecha, por el día o como texto.
 
 ### 2.2 DDL completo
 
@@ -966,7 +969,7 @@ export interface TxFilter {
   accountIds?: Id[];
   kinds?: TxKind[];
   amount?: { min?: Minor; max?: Minor };
-  text?: string;                         // descripción + notas, normalizado
+  text?: string;                         // lo escrito en un buscador (ver «Búsqueda de texto», §2.1)
   status?: 'active' | 'voided' | 'all';  // por defecto 'active'
   batchId?: Id;
   // De una cifra a sus movimientos. Cada uno trae solo los suyos.
@@ -1483,6 +1486,8 @@ export interface DemoService {
   resume(): Promise<void>;
 }
 ```
+
+**Buscador** (`core/services/search.ts`). `find(ws, { text, only?, skip? })` busca en todo el espacio y devuelve grupos por tipo, lo que va primero si un nombre coincide entero, qué trozo sobra cuando no hay nada y si lo escrito se lee como un movimiento. El total de movimientos es el de la lista con `searchFilter(text)`. Las cifras de cada resultado salen de las mismas funciones que las de su pantalla, y solo de los que se enseñan. `lookup(ws, refs)` y `frequent(ws)` sirven a lo que se ve sin escribir. En la interfaz, `app/data/search.ts` (`useSearch`, `useSearchStart`) lo dice en la lengua de la pantalla. Con 50 000 movimientos cada tecla responde en unos 100 ms (`search.perf.test.ts`).
 
 ### 3.6 Unidad de trabajo y eventos
 
@@ -2018,7 +2023,7 @@ export interface ReconciliationService {
 
 **La primera vez.** El libro ya tiene movimientos de antes del archivo. Se dan por conciliados al abrir si su suma da el saldo inicial del banco: todos, los que tenían la casilla antigua, o los primeros por fecha. Si el libro nació a mitad del estado de cuenta, lo anterior se deja fuera con el motivo «Ya está en el saldo inicial». Si nada cuadra no se marca nada, se explica con `opening_gap` y queda `markBefore`.
 
-**Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar, desmarcar y corregir el saldo del banco no deja historial: la conciliación está a medias y no toca el libro. Abrir, agrupar líneas, ignorar, anotar, terminar, reabrir y descartar sí. Con qué se puede emparejar lo da `candidates(id, lineId, { text, limit })`: todo lo libre de la cuenta, sin mirar la fecha (lo de un día cerrado se anota semanas después), de lo más parecido a lo menos; `missing` se queda en los 2 000 más nuevos porque es la lista de la mesa. Lo que no cabe va resumido en `earlier`, y `markBefore(id, throughDate, beforeSeq)` marca justo eso: si el corte cae a mitad de un día, `beforeSeq` deja fuera lo de ese día que sigue en la lista.
+**Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar, desmarcar y corregir el saldo del banco no deja historial: la conciliación está a medias y no toca el libro. Abrir, agrupar líneas, ignorar, anotar, terminar, reabrir y descartar sí. Con qué se puede emparejar lo da `candidates(id, lineId, { text, limit })` (`text` con la regla de «Búsqueda de texto», §2.1): todo lo libre de la cuenta, sin mirar la fecha (lo de un día cerrado se anota semanas después), de lo más parecido a lo menos; `missing` se queda en los 2 000 más nuevos porque es la lista de la mesa. Lo que no cabe va resumido en `earlier`, y `markBefore(id, throughDate, beforeSeq)` marca justo eso: si el corte cae a mitad de un día, `beforeSeq` deja fuera lo de ese día que sigue en la lista.
 
 **Pantalla.** `features/reconcile`. `cuentas/:accountId/conciliar` empieza a mano, manda a Traer con la cuenta puesta (`importar?cuenta=`) o sigue la abierta; `conciliaciones/:statementId` es la mesa y, terminada, lo mismo en lectura; `conciliaciones/:statementId/emparejar/:lineId` empareja a mano. Un aviso de cuenta sin conciliar lleva a la primera y uno de conciliación a medias, a la segunda. Mientras se elige, `pairGap(líneas, movimientos)` (`core/statements/pair.ts`) dice cuánto falta y por qué no se puede, con la misma regla que `match`. `takeBack(id, done)` deshace junto lo que devolvió `record`: anula lo creado, reabre fijos y abonos y suelta las parejas. `reopenBlock(historial, id)` dice antes de intentarlo por qué una no se reabre; con ella va `useReopenStatement` (`app/data`), que usan la terminada y la ficha del movimiento. Marcar no espera: la fila cambia al momento y las cifras son las del resumen que trae la respuesta. Se guarda en PDF, Excel o CSV con las mismas filas (`logic/paper.ts`, sobre `app/paper/sheet.ts`).
 
@@ -2854,6 +2859,7 @@ export interface FeatureRoute {
   behind?: string;                                 // lista natural detrás de una hoja abierta con un enlace directo
   titleKey?: string;
   fab?: false;                                     // sin el botón flotante «Anotar»
+  keepsDraft?: true;                               // hoja con borrador: con algo escrito, pedirle otra cosa (?editar=) pregunta antes
 }
 export interface NavEntry {
   id: string; to: string; labelKey: string; icon: LucideIcon; order: number;
@@ -2945,7 +2951,7 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 - El arranque aplica el `locale` guardado con `setLocale` antes del primer pintado.
 - Retirado el banco de pruebas `app/dev/shellPreview` y `PROVISIONAL_WORKSPACE_ID`: `/` es de `workspaces`; sin ninguna feature que lo reclame, `RootRedirect` va al último espacio o a `/bienvenida`.
 
-Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transferencia, `g` + letra para ir, `/` buscar, `?` ayuda. No actúan al escribir ni con un diálogo modal abierto. Las features no renderizan `<main>` (lo pone el shell) ni usan `position: fixed` dentro de sus páginas.
+Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transferencia, `g` + letra para ir, `/` buscar, `?` ayuda. No actúan al escribir ni con un diálogo modal abierto. Las features no renderizan `<main>` (lo pone el shell) ni usan `position: fixed` dentro de sus páginas.
 
 ### 5.3 Enrutado
 
@@ -2995,9 +3001,9 @@ Navegación (derivada del registro, sin listas fijas en el shell):
 
 - **Destinos:** ocho y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Cuentas, Personas, Análisis, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
 - **Móvil:** barra inferior de hasta cinco sitios (`useBottomBar`): caben todos o van cuatro y «Más» (`/e/:wsId/mas`). Los cuatro los dice la plantilla del espacio (`navBar` del archivo; por defecto `DEFAULT_NAV_BAR`), y el hueco de un destino sin pantallas lo toma el siguiente. «Más» lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
-- **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
+- **Desde 600 px:** riel con espacio, Anotar, Buscar y los destinos; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
-- **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
+- **Buscar (`shell/CommandPalette`):** el `<dialog>` está siempre montado; lo de dentro, solo abierto. Lo del libro lo trae `useSearch`; lo de la app (acciones, pantallas, ajustes, espacios, tema, bloquear) sale del registro en `palette.ts`. `searchView.ts` junta los dos y decide qué se ve y en qué orden, `searchActions.ts`, qué botones lleva cada cosa (con lo que su ficha deja: `record/verbs.ts`, `dueNow`, el corte de la tarjeta), `searchPlace.ts`, dónde se abre (del botón con `data-search` que esté a la vista), y `searchSeries.ts`, qué se dibuja en la ficha. Los cinco son puros. El `<dialog>` guarda el sitio de la hoja más alta y es transparente; la hoja mide lo que lleva. `SearchDrawing` pregunta por lo marcado con las consultas de siempre (`queryDefs`) y solo cuando el cursor se detiene: nunca retrasa la lista. En el teléfono abrirlo deja en el historial una entrada idéntica (`searchBack.ts`) para que Atrás cierre sin que el router navegue.
 - **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `l` Libros, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
 
 **Volver.** Cada entrada del historial guarda qué pantalla queda debajo de la hoja y cuántos pasos se han dado dentro. ‹ y el Atrás del sistema vuelven un paso; × los deshace todos. Al volver, la lista recupera su dirección con el filtro, su desplazamiento y el foco en la fila de la que se salió. Sin historial (enlace directo), detrás va `behind` o la portada del destino.

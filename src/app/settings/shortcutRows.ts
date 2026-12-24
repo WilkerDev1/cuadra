@@ -12,8 +12,7 @@ export interface ShortcutHelpRow {
 
 export function buildShortcutHelp(ctx: { quickActions: readonly QuickAction[]; goEntries: readonly NavEntry[]; list?: ShownList | null }): ShortcutHelpRow[] {
   const rows: ShortcutHelpRow[] = [
-    { keys: ['Ctrl', 'K'], labelKey: 'common.shortcuts.palette' },
-    { keys: ['/'], labelKey: 'common.shortcuts.search' },
+    { keys: ['Ctrl+K', '/'], either: true, labelKey: 'common.shortcuts.search' },
     { keys: ['N'], labelKey: 'common.shortcuts.new' },
   ];
   for (const action of ctx.quickActions) {

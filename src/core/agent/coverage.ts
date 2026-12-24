@@ -500,6 +500,12 @@ export const COVERAGE = {
     adjustment: pantalla('Un asiento de ajuste lo hace quien lleva la contabilidad.'),
     draftFrom: pantalla('Un asiento de ajuste lo hace quien lleva la contabilidad.'),
   },
+  search: {
+    find: DE_OTRO_MODO('transactions.list con texto, que busca con la misma regla'),
+    lookup: fuera('Trae lo último que se abrió en este aparato.'),
+    frequent: fuera('Son los atajos de Buscar antes de escribir.'),
+    namesakes: fuera('Solo sirve para dibujar lo marcado en Buscar.'),
+  },
   usage: { byModule: fuera('Sirve para avisar antes de apagar un módulo, y eso lo hace la persona.') },
   auth: {
     status: SESION, snapshot: SESION, setup: SESION, unlock: SESION, unlockWithRecoveryKey: SESION, lock: SESION, confirmPassword: SESION, changePassword: SESION,

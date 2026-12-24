@@ -8,7 +8,7 @@ import { OptionPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useSheet } from '../../../app/registry/sheet';
+import { useAskedFor, useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { addDays, afterCharge, type Id } from '../../../core';
 import { useT } from '../../../i18n';
@@ -18,7 +18,7 @@ import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
 import { PersonLine } from '../components/PersonLine';
 import { afterText, creditText, netPending } from '../logic/people';
-import { useAskedFor, useListField } from '../use';
+import { useListField } from '../use';
 import '../people.css';
 
 export function Component() {

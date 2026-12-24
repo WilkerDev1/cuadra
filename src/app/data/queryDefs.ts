@@ -10,6 +10,8 @@ import type {
   Id,
   Profile,
   IsoDate,
+  SearchInput,
+  SearchRef,
   TableName,
   TryingChange,
   TxFilter,
@@ -19,6 +21,7 @@ import type {
   AuditAction,
   DashboardOptions,
 } from '../../core';
+import { dueNow } from './agendaBlock';
 import { profileOf } from './spaceProfile';
 import type { PagedQueryDef, QueryDef } from './useCuadraQuery';
 
@@ -59,6 +62,7 @@ export const LINKED_TABLES: readonly TableName[] = ['vouchers', 'voucher_links',
 /** Lo que además mira cada criterio. Sin él puesto, no cambia lo que sale, y declararlo haría releer de más. */
 const CRITERIA_TABLES: Partial<Record<keyof TxFilter, readonly TableName[]>> = {
   hasAttachment: ['attachments'],
+  text: ['contacts'], // lo escrito se busca también en el nombre legal y el documento de cada persona
   receiptMissing: ['vouchers', 'voucher_links', 'option_fiscal', 'debt_entries'],
   incomplete: ['cash_counts', 'debt_entries'],
   debtId: ['debt_entries'],
@@ -108,6 +112,13 @@ const ATTENTION_TABLES: TableName[] = tablesOf(
   'fiscal_profiles', 'filings',
 );
 
+/** Todo lo que puede cambiar un resultado de Buscar. */
+export const SEARCH_TABLES: TableName[] = tablesOf(
+  'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', FIELD_TABLES, TAX_TABLES, 'contacts', 'batches', INVOICE_TABLES, 'invoice_lines',
+  'debts', 'debt_entries', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'subscriptions', 'goals', 'goal_moves', 'sans', 'san_members', 'san_payments',
+  'saved_views', 'statements', 'statement_items', 'vouchers', 'voucher_links', 'workspaces', 'settings',
+);
+
 export interface TxPage {
   limit?: number;
   cursor?: string;
@@ -148,7 +159,7 @@ export const queryDefs = {
   statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
   /** Con qué se puede emparejar a mano una línea del banco. */
   statementCandidates: (ws: Id, id: Id, lineId: Id, opts: { text: string; limit: number }) =>
-    def(['reconciliation.candidates', ws, id, lineId, opts], ['statements', 'statement_lines', 'statement_items', 'transactions', 'accounts', 'workspaces'], (c) => c.reconciliation.candidates(id, lineId, opts)),
+    def(['reconciliation.candidates', ws, id, lineId, opts], tablesOf('statements', 'statement_lines', 'statement_items', 'transactions', 'transaction_field_values', 'accounts', FIELD_TABLES, 'contacts', 'workspaces', 'settings'), (c) => c.reconciliation.candidates(id, lineId, opts)),
   openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
   statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
   /** Lo que tiene alrededor una cosa y lo que no se le puede hacer. */
@@ -173,6 +184,14 @@ export const queryDefs = {
         required: s['capture.required'],
       };
     }),
+  /** Buscar: lo que encuentra lo escrito. Sin espacio no se pide. */
+  search: (ws: Id | undefined, input: SearchInput) => def(['search', ws, input], SEARCH_TABLES, (c) => c.search.find(ws!, input)),
+  /** Lo último abierto en este aparato, como está ahora. */
+  searchRecent: (ws: Id | undefined, refs: readonly SearchRef[]) => def(['search.recent', ws, refs], SEARCH_TABLES, (c) => c.search.lookup(ws!, refs)),
+  searchFrequent: (ws: Id | undefined) => def(['search.frequent', ws], SEARCH_TABLES, (c) => c.search.frequent(ws!)),
+  /** La fecha de un fijo que Buscar puede dar por hecha de un toque. */
+  searchDue: (ws: Id, scheduleId: Id, today: IsoDate) => def(['search.due', ws, scheduleId, today], UPCOMING_TABLES, (c) => dueNow(c, ws, scheduleId, today)),
+  namesakes: (ws: Id, input: Parameters<Cuadra['search']['namesakes']>[1]) => def(['search.namesakes', ws, input], TX_TABLES, (c) => c.search.namesakes(ws, input)),
   transactions: (ws: Id, filter: TxFilter, page: TxPage = {}) =>
     def(['transactions.list', ws, filter, page], filteredTables(filter), (c) =>
       c.queries.listTransactions(ws, {
