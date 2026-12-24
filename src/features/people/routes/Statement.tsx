@@ -59,7 +59,7 @@ function Blank({ c, side, onWhole }: { c: ContactDetail; side: DebtSide; onWhole
         items={[]}
         lead={
           <StartLead label={t(owe ? 'contacts.owe.do.long' : 'contacts.charge')} {...open(`personas/fiar?persona=${c.id}${owe ? '&lado=owe' : ''}`)} tint={personTint(c.id)} icon={HandCoins}>
-            <LeafRows rows={[{ id: 'name', title: c.name, meta: t('contacts.statement.short') }]} blank={3} />
+            <LeafRows className="ppl-blank" rows={[{ id: 'name', title: c.name, meta: t('contacts.statement.short') }]} blank={3} />
           </StartLead>
         }
       />

@@ -25,6 +25,6 @@
 .cls-form { display: grid; gap: var(--s-4); }
 
 /* Lo que falta del mes en curso: la columna del dinero solo si hay dinero */
-.cls-pending { --leaf-sum: 0rem; }
+.cls-pending .ui-leaf__row:not(:has(.ui-leaf__sum > *)) { grid-template-columns: minmax(0, 1fr); }
 .cls-pending .ui-leaf__sum:empty { display: none; }
 .cls-running .ui-piece__name { display: inline-block; }
