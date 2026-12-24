@@ -112,7 +112,8 @@ export async function loadWorkspaceContext(
 ): Promise<WorkspaceContext> {
   const row = await tx.get<WorkspaceContextRow>(
     `SELECT ${workspaceContextColumnsSql(':ws', opts.withVolume === true)}`,
-    { ws: workspaceId },
+    // Sin id se busca NULL y responde «no encontrado»: con parámetros con nombre, `undefined` es un error de SQL.
+    { ws: workspaceId ?? null },
   );
   if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
   return parseWorkspaceContext(row);
@@ -127,7 +128,7 @@ export async function loadWorkspaceContextByAccount(
   const row = await tx.get<WorkspaceContextRow>(
     `WITH ws AS (SELECT workspace_id AS id FROM accounts WHERE id = :acc)
      SELECT ${workspaceContextColumnsSql('(SELECT id FROM ws)', opts.withVolume === true)}`,
-    { acc: accountId },
+    { acc: accountId ?? null },
   );
   if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'account', id: accountId });
   return parseWorkspaceContext(row);

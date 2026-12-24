@@ -167,3 +167,20 @@ it('un texto pegado con la marca U+FEFF se verifica limpio y un respaldo no se l
   expect(await driver.all(stored)).toEqual([{ h: 'EFBBBF412D303031' }]);
   expect((await cuadra.integrity.verify(ws.id)).problems).toEqual([]);
 });
+
+// El contexto del espacio se lee con parámetros con nombre, y ahí `undefined` no es NULL.
+it('un guardado sin cuenta o sin espacio se rechaza como «no encontrado», no con un error de SQL', async () => {
+  const { driver, schemaVersion } = await openScratchDatabase();
+  open.push(driver);
+  const cuadra = createCuadra({ driver, clock: new FixedClock(T), locale: 'es-DO', schemaVersion });
+  const draft = { kind: 'expense' as const, amountMinor: 100, date: '2026-06-10', description: 'x' };
+  await expect(cuadra.transactions.create({ ...draft, accountId: undefined as never })).rejects.toMatchObject({ code: 'not_found' });
+  await expect(
+    cuadra.transactions.createMany({
+      workspaceId: undefined as never,
+      batch: { source: 'template', accountId: null, label: 'x' },
+      drafts: [{ ...draft, accountId: 'nadie' }],
+      audit: { action: 'batch_create', message: 'audit.batch.capture', params: {} },
+    }),
+  ).rejects.toMatchObject({ code: 'not_found' });
+});
