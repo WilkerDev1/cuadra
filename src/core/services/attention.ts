@@ -13,7 +13,7 @@ import { isFiled, obligationsOfMonth, readFilers, readPending, type Filer } from
 import { addDays, diffDays, isIsoDate, monthKey, toIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import { shiftMonth } from '../fiscal/do/holidays';
-import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
+import type { Obligation } from '../fiscal/do/obligations';
 import { LEAD_DAYS, type RingSource } from '../notices/rings';
 import type { SqlExecutor } from '../ports';
 import { addCapped } from '../projection';
@@ -288,8 +288,8 @@ function filingAttention(filer: Filer | null, day: IsoDate): AttentionItem[] {
   if (filer === null) return [];
   const month = monthKey(day);
   const limit = addDays(day, LEAD_DAYS.filing);
-  return [month, shiftMonth(month, 1)]
-    .flatMap((m) => obligationsFor(filer.profile, m))
+  return [shiftMonth(month, -1), month]
+    .flatMap((m) => obligationsOfMonth(filer, m))
     .filter((o) => o.nominalDate <= limit && !isFiled(filer.filed, o))
     .map((o) => filing(o, o.confirmed && o.dueDate <= day ? 'now' : 'soon'));
 }
@@ -320,7 +320,7 @@ async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days:
     st,
     rest,
     money,
-    filer: files ? ((await readFilers(tx, [workspaceId], today, shiftMonth(monthKey(today), -1))).get(workspaceId) ?? null) : null,
+    filer: files ? ((await readFilers(tx, [workspaceId], shiftMonth(monthKey(today), -1))).get(workspaceId) ?? null) : null,
     cards: rest.cards ? await loadCardBills(tx, st, until) : [],
     // En un libro sin nada anotado no se sabe cuánto hay: cualquier fijo parecería que no alcanza.
     shortOn: rest.movements === 0 || rest.salesDays >= DAILY_SALES.days ? null : await firstShortDay(tx, st, money, days),
@@ -513,8 +513,8 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           { ws: workspaceId, first: `${month}-01`, to },
         );
         const off = (await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false;
-        const filer = off ? undefined : (await readFilers(tx, [workspaceId], to, month)).get(workspaceId);
-        const obligations = filer === undefined ? [] : obligationsOfMonth(filer.profile, month);
+        const filer = off ? undefined : (await readFilers(tx, [workspaceId], month)).get(workspaceId);
+        const obligations = filer === undefined ? [] : obligationsOfMonth(filer, month);
         const period = { to, ...(from === null ? {} : { from }) };
         const { unclassified, receipts } = pending;
         const items = [

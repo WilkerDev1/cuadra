@@ -49,6 +49,7 @@ const purchase: It1Purchase = {
   use: 'goods',
   costReason: 'other',
   withholdingBox: null,
+  vatHeldOn: [360_000],
   reduced: false,
 };
 const run = (more: Partial<It1Input> = {}) => it1Sheet({ period: '2026-11', sales: [sale], purchases: [purchase], ...more });
@@ -118,7 +119,7 @@ describe('hoja del IT-1', () => {
   });
 
   it('el saldo a favor pasa al mes siguiente y no paga lo retenido a otros', () => {
-    const fees = { ...purchase, id: 'c2', servicesMinor: 1_000_000, goodsMinor: 0, vatMinor: 180_000, vatWithheldMinor: 180_000, withholdingBox: 39, use: 'services' as const };
+    const fees = { ...purchase, id: 'c2', servicesMinor: 1_000_000, goodsMinor: 0, vatMinor: 180_000, vatWithheldMinor: 180_000, vatHeldOn: [180_000], withholdingBox: 39, use: 'services' as const };
     const r = run({ purchases: [fees], previousCreditMinor: 2_000_000 });
     expect(at(r.boxes, '33', '34', '39', '41', '50', '60', '67', '68')).toEqual([0, 380_000, 1_000_000, 1_000_000, 180_000, 180_000, 180_000, 180_000]);
     expect(r).toMatchObject({ toPayMinor: 0, newCreditMinor: 380_000, withholdingToPayMinor: 180_000, totalMinor: 180_000, checks: [] });
@@ -128,8 +129,8 @@ describe('hoja del IT-1', () => {
     ['30 % entre sociedades', { withholdingBox: 43, vatWithheldMinor: 108_000 }, ['43', '52', '60'], [2_000_000, 108_000, 108_000]],
     ['seguridad', { withholdingBox: 42, vatWithheldMinor: 360_000 }, ['42', '51', '60'], [2_000_000, 360_000, 360_000]],
     ['proveedor del RST', { withholdingBox: 44, vatWithheldMinor: 360_000 }, ['44', '53', '55', '60'], [2_000_000, 360_000, 360_000, 360_000]],
-    ['proveedor del RST al 16 %', { withholdingBox: 44, reduced: true, vatMinor: 320_000, vatWithheldMinor: 320_000 }, ['44', '45', '54', '60'], [0, 2_000_000, 320_000, 320_000]],
-    ['comprobante de compras al 16 %', { withholdingBox: 47, reduced: true, vatMinor: 320_000, vatWithheldMinor: 320_000 }, ['48', '57', '58', '60'], [2_000_000, 320_000, 320_000, 320_000]],
+    ['proveedor del RST al 16 %', { withholdingBox: 44, reduced: true, vatMinor: 320_000, vatWithheldMinor: 320_000, vatHeldOn: [320_000] }, ['44', '45', '54', '60'], [0, 2_000_000, 320_000, 320_000]],
+    ['comprobante de compras al 16 %', { withholdingBox: 47, reduced: true, vatMinor: 320_000, vatWithheldMinor: 320_000, vatHeldOn: [320_000] }, ['48', '57', '58', '60'], [2_000_000, 320_000, 320_000, 320_000]],
   ])('sección A: %s', (_name, change, names, amounts) => {
     const r = run({ purchases: [{ ...purchase, ...change }] });
     expect(at(r.boxes, ...names)).toEqual(amounts);

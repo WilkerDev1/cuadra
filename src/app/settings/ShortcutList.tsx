@@ -22,7 +22,7 @@ export function ShortcutList({ wsId, query = '', list = null }: { wsId: string |
           <dd>
             {row.keys.map((key, i) => (
               <span key={i}>
-                {i > 0 ? <span className="shortcut-list__then"> {t('common.shortcuts.then')} </span> : null}
+                {i === 0 ? null : row.either === true ? ' ' : <span className="shortcut-list__then"> {t('common.shortcuts.then')} </span>}
                 <kbd>{key}</kbd>
               </span>
             ))}

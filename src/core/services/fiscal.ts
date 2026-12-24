@@ -1,6 +1,6 @@
 // `cuadra.fiscal` (ARCHITECTURE.md 3.16): el perfil, el mes, los archivos y las hojas, lo presentado, los e-CF y la
 // numeración propia. Une las reglas de fiscal/do con el libro; aquí no se calcula ningún impuesto.
-import { isIsoDate } from '../dates';
+import { isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { consumerSummary, type ConsumerSummary } from '../fiscal/do/exports/f607';
 import type { FilingFile, FilingForm, FilingProblem } from '../fiscal/do/exports/common';
@@ -11,6 +11,7 @@ import type { VoidedRow } from '../fiscal/do/exports/f608';
 import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
 import { purchasesFor } from '../fiscal/do/exports/f606';
 import type { SqlExecutor } from '../ports';
+import { closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import { receiptMissingSql } from '../sql/filter';
 import { COLUMNS, insertSql, recordValues, selectColumns, toCurrency, type FilingRecord } from '../sql/rows';
@@ -88,10 +89,13 @@ export interface FiscalService {
   /** El que vale ese día (por defecto, hoy). null: sin poner. */
   profile(workspaceId: Id, date?: IsoDate): Promise<StoredFiscalProfile | null>;
   profileHistory(workspaceId: Id): Promise<StoredFiscalProfile[]>;
-  /** Sin `from` corrige el vigente; con `from` empieza otro ese día. 'unknown' es «no sé». */
+  /**
+   * Sin `from` corrige el vigente; con `from` empieza otro ese día. 'unknown' es «no sé» y null borra la respuesta. `since`
+   * y el saldo con el que empezó valen en todas las versiones.
+   */
   saveProfile(workspaceId: Id, input: FiscalProfileInput, opts?: { from?: IsoDate }): Promise<Mutation<StoredFiscalProfile>>;
 
-  /** Lo que tocaría presentar ese mes con estas respuestas, sin guardar nada. */
+  /** Lo que tocaría presentar ese mes con estas respuestas sobre lo que valía en él, sin guardar nada. */
   outlook(workspaceId: Id, input: FiscalProfileInput, month: string): Promise<FiscalOutlook>;
 
   /** A qué tipo de gasto o de ingreso va cada categoría. */
@@ -216,7 +220,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       });
     },
 
-    outlook: (workspaceId, input, month) => read(workspaceId, (tx) => wouldFile(tx, workspaceId, input, month, today())),
+    outlook: (workspaceId, input, month) => read(workspaceId, (tx) => wouldFile(tx, workspaceId, input, month)),
     monthToFile: (workspaceId) => read(workspaceId, (tx) => monthToFile(tx, workspaceId, today())),
     nextDue: (workspaceId) => read(workspaceId, (tx) => nextDue(tx, workspaceId, today())),
     documents: (workspaceId, month) => read(workspaceId, async (tx) => documentsOf(await loadMonthBook(tx, workspaceId, month, today()))),
@@ -255,6 +259,10 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       return write(workspaceId, 'fiscal.setCardWithheld', async (ctx) => {
         const all = await readWsSetting(ctx.tx, workspaceId, 'taxes.cardWithheld');
         const before = all[month] ?? null;
+        // Mueve el IT-1 de ese mes y el saldo a favor de los que siguen.
+        const closed = await closedThrough(ctx.tx, workspaceId);
+        const { to } = monthRange(month);
+        if (before !== amountMinor && closed !== null && to <= closed) throw new DomainError('period_closed', { date: to, throughDate: closed });
         const next = { ...all };
         if (amountMinor === null) delete next[month];
         else next[month] = amountMinor;
@@ -288,7 +296,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
         if (isDeliverable(obligation)) {
           const b = await loadMonthBook(ctx.tx, workspaceId, period, today());
           hash = contentHash(obligation, b);
-          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, period, b.profile, today())).amountMinor : 0);
+          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, b)).amountMinor : 0);
           if (figures !== null && input.newCreditMinor !== undefined) figures = { ...figures, newCreditMinor: input.newCreditMinor };
         }
         const row: FilingRecord = {

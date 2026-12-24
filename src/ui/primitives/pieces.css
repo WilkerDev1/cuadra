@@ -88,6 +88,7 @@
 .ui-edit__value[data-empty] { color: var(--c-on-surface-variant); }
 .ui-edit__value[aria-busy] { opacity: 0.7; }
 .ui-edit__pencil { flex: none; inline-size: 1rem; block-size: 1rem; color: var(--c-on-surface-variant); }
+.ui-edit__picks { flex: none; inline-size: 1.25rem; block-size: 1.25rem; color: var(--c-on-surface-variant); }
 @media (hover: hover) {
   .ui-edit__pencil { opacity: 0; transition: opacity var(--motion-effects-fast); }
   .ui-edit__value:is(:hover, :focus-visible) { --state: var(--state-hover); }
@@ -215,3 +216,7 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 @container page (width >= 37.5rem) { .ui-starts { --cols: 3; --gap: var(--s-3); grid-auto-rows: minmax(8.5rem, 1fr); } .ui-start { padding: var(--s-4); } .ui-start .ui-tint { --size: 4rem; } }
 @container page (width >= 64rem) { .ui-starts { --cols: 4; } }
 @media (forced-colors: active) { .ui-start { border: 1px solid LinkText; } }
+
+/* ---------- Lista larga: cada fila en su sitio, y solo las que se ven ---------- */
+.ui-longlist { position: relative; }
+.ui-longlist > * { position: absolute; inset: 0 0 auto; }

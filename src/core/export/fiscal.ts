@@ -1,6 +1,7 @@
 // El Excel de trabajo de un mes fiscal (ARCHITECTURE.md 3.16): lo que se copia en la Oficina Virtual y con qué se
 // comprueba. No es ningún formulario oficial: los nombres de las casillas son cortos y nuestros, y manda su número.
 import type { SheetBox } from '../fiscal/do/sheets/sheet';
+import { isrOf } from '../fiscal/do/exports/f606';
 import { COLLECTION_METHODS, saleTotal } from '../fiscal/do/exports/f607';
 import type { FiscalPack } from '../services/fiscal';
 import { label, sheetName, type Cell, type Sheet, type SheetColumn, type Translate } from './tabular';
@@ -38,7 +39,7 @@ export function fiscalPackToSheets(p: FiscalPack, opts: { t?: Translate } = {}):
     sheets.push(table('f606', p.purchases, [
       ['taxId', 'text', 14, (r) => r.supplier?.value ?? null], ['voucher', 'text', 16, (r) => r.voucher], ['modifies', 'text', 16, (r) => r.modifies], ['date', 'date', 12, (r) => r.date], ['paidOn', 'date', 12, (r) => r.paidOn],
       ['expenseType', 'integer', 12, (r) => r.expenseType], ['services', 'money', 16, (r) => blank(r.servicesMinor)], ['goods', 'money', 16, (r) => blank(r.goodsMinor)], ['vat', 'money', 16, (r) => blank(r.vatMinor)],
-      ['vatWithheld', 'money', 16, (r) => blank(r.vatWithheldMinor)], ['vatToCost', 'money', 16, (r) => blank(r.vatToCostMinor)], ['isrWithheld', 'money', 16, (r) => blank(r.isrWithheldMinor)],
+      ['vatWithheld', 'money', 16, (r) => blank(r.vatWithheldMinor)], ['vatToCost', 'money', 16, (r) => blank(r.vatToCostMinor)], ['isrWithheld', 'money', 16, (r) => blank(isrOf(r).minor)],
       ['selective', 'money', 14, (r) => blank(r.selectiveMinor)], ['otherTaxes', 'money', 14, (r) => blank(r.otherTaxesMinor)], ['tip', 'money', 14, (r) => blank(r.tipMinor)], ['paymentMethod', 'integer', 12, (r) => r.paymentMethod],
     ]));
   }

@@ -79,6 +79,8 @@ export interface TaxDocument {
   /** De la factura o la nota: su línea en la deuda. */
   debtEntryId: Id | null;
   breakdown: TaxBreakdown;
+  /** Cuánto de su ITBIS va al costo. Lo dice el comprobante; si respalda varias cosas, a cada una le toca su parte, estén o no en lo que se pidió. */
+  toCost: Array<{ taxId: Id; amountMinor: Minor }>;
 }
 
 export type TaxFigure =
@@ -138,8 +140,11 @@ export interface TaxPosition {
   doubtfulMinor: Minor;
 }
 
-/** `month`: lo que se informa ese mes y, además, lo que tiene su fecha en él. `ids`: esas cosas, sean de cuando sean. */
-export type TaxRange = { from: IsoDate; to: IsoDate } | { reportMonth: string } | { month: string } | { ids: readonly Id[] };
+/**
+ * `month`: lo que se informa ese mes y, además, lo que tiene su fecha en él. `ids`: esas cosas, sean de cuando sean.
+ * `vouchers`: todo lo que respaldan esos comprobantes.
+ */
+export type TaxRange = { from: IsoDate; to: IsoDate } | { reportMonth: string } | { month: string } | { ids: readonly Id[] } | { vouchers: readonly Id[] };
 export interface OptionTaxes {
   optionId: Id;
   direction: Direction;
@@ -269,14 +274,33 @@ const voucherJson = (column: 'transaction_id' | 'debt_entry_id' | 'invoice_id', 
       'links', (SELECT COUNT(*) FROM voucher_links x WHERE x.voucher_id = v.id))
     FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id WHERE l.${column} = ${id} AND v.voided_at IS NULL ORDER BY v.created_at, v.id LIMIT 1)`;
 
+/** Los comprobantes que respaldan algo más de lo que hay en la lista. */
+export function incompleteVouchers(documents: readonly TaxDocument[]): Id[] {
+  const here = new Map<Id, number>();
+  for (const { voucher } of documents) if (voucher?.id != null && voucher.links > 1) here.set(voucher.id, (here.get(voucher.id) ?? 0) + 1);
+  return [...new Set(documents.flatMap(({ voucher }) => (voucher?.id != null && voucher.links > (here.get(voucher.id) ?? 1) ? [voucher.id] : [])))];
+}
+
 export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, range: TaxRange): Promise<TaxDocument[]> {
+  const documents = await readDocuments(tx, taxes, workspaceId, range);
+  // Con el papel a medias el reparto saldría otro en cada mes: se trae lo demás que respalda. Pocas veces hace falta.
+  const partial = incompleteVouchers(documents.filter((d) => d.voucher !== null && d.voucher.vatToCostMinor > 0));
+  const have = new Set(documents.map((d) => d.id));
+  const others = partial.length === 0 ? [] : (await readDocuments(tx, taxes, workspaceId, { vouchers: partial })).filter((d) => !have.has(d.id));
+  putCosts([...documents, ...others], taxes);
+  return documents;
+}
+
+async function readDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, range: TaxRange): Promise<TaxDocument[]> {
   const month = 'reportMonth' in range ? range.reportMonth : 'month' in range ? range.month : null;
   if (month !== null && !isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
-  const ids = 'ids' in range ? JSON.stringify(range.ids) : null;
+  const ids = 'ids' in range ? JSON.stringify(range.ids) : 'vouchers' in range ? JSON.stringify(range.vouchers) : null;
   const { from, to } = month !== null ? monthRange(month) : 'from' in range ? range : { from: '', to: '' };
   // Por mes de informe entran además los de otra fecha que se informan en él; los de aquí que se informan en otro salen al final.
   const within = (date: string, id: string, column: 'transaction_id' | 'debt_entry_id' | 'invoice_id'): string =>
-    ids !== null
+    'vouchers' in range
+      ? `${id} IN (SELECT l.${column} FROM voucher_links l WHERE l.voucher_id IN (SELECT value FROM json_each(:ids)) AND l.${column} IS NOT NULL)`
+    : ids !== null
       ? `${id} IN (SELECT value FROM json_each(:ids))`
       : month === null
       ? `${date} BETWEEN :from AND :to`
@@ -335,6 +359,7 @@ export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, T
       originalDate: r.original ?? (r.voucher === null ? null : (JSON.parse(r.voucher) as VoucherJson).original),
       debtEntryId: r.entry,
       breakdown: readBreakdown(Number(r.total), parseTaxes(r.taxes), taxes),
+      toCost: [],
     };
   });
   return 'reportMonth' in range ? documents.filter((d) => reportMonthOf(d) === month) : documents;
@@ -437,20 +462,21 @@ export function doubtsOf(d: Pick<TaxDocument, 'voucher' | 'contact'>): TaxDoubtC
   return out;
 }
 
-/** El ITBIS de cada documento que va al costo, por línea de impuesto. Lo dice el comprobante, que puede respaldar varias cosas. */
-function costLines(documents: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>): Map<string, Minor> {
-  const groups = new Map<Id, { cost: Minor; keys: string[]; amounts: Minor[] }>();
+/** Reparte lo que va al costo de cada comprobante entre todo lo que respalda, en el mismo orden que los libros (books/vat-shifts.ts). */
+function putCosts(documents: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>): void {
+  const groups = new Map<Id, TaxDocument[]>();
   for (const d of documents) {
     if (d.direction !== 'out' || d.alreadyTaxed || d.voucher?.id == null || d.voucher.vatToCostMinor === 0) continue;
-    const g = groups.get(d.voucher.id) ?? { cost: d.voucher.vatToCostMinor, keys: [], amounts: [] };
-    for (const x of d.breakdown.lines) {
-      if (taxes.get(x.taxId)?.kind !== 'vat') continue;
-      g.keys.push(`${d.id}:${x.taxId}`);
-      g.amounts.push(x.amountMinor);
-    }
-    groups.set(d.voucher.id, g);
+    groups.set(d.voucher.id, [...(groups.get(d.voucher.id) ?? []), d]);
   }
-  return new Map([...groups.values()].flatMap((g) => shareCost(g.cost, g.amounts).map((c, i) => [g.keys[i]!, c] as const)));
+  for (const list of groups.values()) {
+    const lines = list
+      .toSorted((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1))
+      .flatMap((d) => d.breakdown.lines.filter((x) => taxes.get(x.taxId)?.kind === 'vat').toSorted((a, b) => (a.taxId < b.taxId ? -1 : 1)).map((x) => ({ d, x })));
+    shareCost(list[0]!.voucher!.vatToCostMinor, lines.map(({ x }) => x.amountMinor)).forEach((amountMinor, i) => {
+      if (amountMinor !== 0) lines[i]!.d.toCost.push({ taxId: lines[i]!.x.taxId, amountMinor });
+    });
+  }
 }
 
 /**
@@ -459,7 +485,6 @@ function costLines(documents: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax
  */
 export function positionOf(all: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>, uses: readonly VoucherUse[], month?: string): Omit<TaxPosition, 'month' | 'from' | 'to'> {
   const documents = month === undefined ? all : all.filter((d) => reportMonthOf(d) === month);
-  const costs = costLines(documents, taxes);
   const lines: TaxPositionLine[] = [];
   const excluded: TaxPosition['excluded'] = [];
   for (const document of all) {
@@ -470,7 +495,7 @@ export function positionOf(all: readonly TaxDocument[], taxes: ReadonlyMap<Id, T
       const tax = taxes.get(x.taxId);
       const figure = tax === undefined ? null : figureOf(document, tax);
       if (figure === null || !(tax!.kind === 'vat' ? reported : paid)) continue;
-      const out = figure === 'charged' ? (late ? x.amountMinor : 0) : figure === 'advanced' ? (costs.get(`${document.id}:${x.taxId}`) ?? 0) : 0;
+      const out = figure === 'charged' ? (late ? x.amountMinor : 0) : figure === 'advanced' ? (document.toCost.find((c) => c.taxId === x.taxId)?.amountMinor ?? 0) : 0;
       if (out !== 0) excluded.push({ reason: late ? 'late_note' : 'to_cost', amountMinor: signed(document, out), document });
       lines.push({ figure, taxId: x.taxId, baseMinor: signed(document, x.baseMinor), amountMinor: signed(document, x.amountMinor - out), document });
     }

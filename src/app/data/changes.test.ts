@@ -60,6 +60,7 @@ describe('el historial en palabras', () => {
     expect(say('rule', { freq: 'month', every: 1, days: [5], startDate: '2026-05-01' }, { freq: 'month', every: 1, days: [15], startDate: '2026-05-01' })).toBe('Cuándo: Cada día 5 → Cada día 15');
     expect(say('mode', 'confirm', 'auto')).toBe('Se anota: Cuando digas que sí → Solo, cuando toca');
     expect(say('module:taxes', false, true)).toBe('Impuestos: Quitado → Puesto');
+    expect(say('proportional_minor', 700, 1_400)).toBe('ITBIS sujeto a proporcionalidad: RD$7.00 → RD$14.00');
   });
 
   it('lo que la frase ya dice se calla', () => {

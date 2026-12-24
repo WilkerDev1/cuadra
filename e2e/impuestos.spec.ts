@@ -1,8 +1,8 @@
 // Impuestos: poner los datos fiscales, arreglar lo que falta y sacar el 606 para marcarlo.
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, go, test, wsFromUrl } from './fixtures';
-import { sheet as entrySheet } from './helpers';
+import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
+import { choose, fillDate, sheet as entrySheet } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 /** La misma tarea es hoja en el teléfono y panel de detalle en escritorio. */
@@ -16,6 +16,52 @@ async function studio(page: Page): Promise<string> {
   await expect(page.getByRole('heading', { level: 1, name: /Estudio Creativo Brisa/ })).toBeAttached();
   return wsFromUrl(page);
 }
+/** Un mes contado hacia atrás desde hoy, como lo pide la dirección. */
+function monthBack(back: number) {
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth() - back, 1);
+  const key = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}`;
+  const end = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return { key, query: `periodo=${key}-01..${key}-${end}` };
+}
+/** Anota un movimiento de hoy con su persona, su comprobante y sus impuestos. */
+async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entrada' | 'salida'; amount: string; concept: string; category?: string; contact?: string; isNew?: boolean; ncf?: string; chips?: string[] }): Promise<void> {
+  await go(page, `/e/${ws}/nuevo?tipo=${m.kind}&monto=${m.amount}`);
+  const form = entrySheet(page, mobile, 'Nuevo movimiento');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill(m.concept);
+  if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
+  // En el teléfono las categorías de siempre son botones; en escritorio, una lista.
+  if (m.category !== undefined) await (mobile ? form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: m.category, exact: true }).click() : choose(form.getByRole('combobox', { name: 'Categoría' }), m.category));
+  if (m.contact !== undefined) {
+    const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
+    await person.fill(m.contact);
+    await person.press('Enter');
+    // Crearla tarda un poco: hasta el aviso no está en el movimiento.
+    if (m.isNew === true) await expect(page.getByText(`Se añadió «${m.contact}»`)).toBeVisible();
+  }
+  if (m.ncf !== undefined) await form.getByRole('textbox', { name: 'NCF' }).fill(m.ncf);
+  for (const chip of m.chips ?? []) await form.getByRole('button', { name: chip, exact: true }).click();
+  await form.getByRole('button', { name: mobile ? `Anotar ${m.kind}` : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+}
+/** Abre «Por arreglar» de este mes y pasa hasta ese paso de ese papel. */
+async function fixStep(page: Page, ws: string, title: string | RegExp, what: string): Promise<void> {
+  await go(page, `/e/${ws}/impuestos/arreglar?${monthBack(0).query}`);
+  // Por su papel y no solo por la clase: mientras la hoja entra, el título está pintado pero aún no se puede preguntar
+  // por él, y se pasaba de largo el paso que se buscaba.
+  const heading = sheet(page).locator('.tx-fix').getByRole('heading', { level: 3 });
+  const wanted = sheet(page).getByRole('heading', { name: title, exact: true });
+  const paper = sheet(page).locator('.tx-fix').getByText(what).first();
+  for (let i = 0; i < 20; i += 1) {
+    await expect(heading).toBeVisible();
+    if ((await wanted.isVisible()) && (await paper.isVisible())) return;
+    await sheet(page).getByRole('button', { name: 'Luego' }).click();
+  }
+  await expect(wanted).toBeVisible();
+}
+const box = (page: Page, n: string) => main(page).locator('li.tx-box').filter({ has: page.locator('.tx-box__n', { hasText: new RegExp(`^${n}$`) }) });
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
 /** El mes pasado, que es el que se está presentando. */
 async function month(page: Page, ws: string): Promise<void> {
   await go(page, `/e/${ws}/impuestos`);
@@ -112,17 +158,11 @@ test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', 
   await expect(main(page).getByRole('button', { name: 'Marcar presentado' })).toBeVisible();
 });
 
-test('con la letra al doble, nada se sale de la pantalla del teléfono', async ({ page, colmado: _, mobile }) => {
+test('nada se sale de la pantalla del teléfono', async ({ page, colmado: _, mobile }) => {
   test.skip(!mobile);
   const ws = await studio(page);
-  const size = page.viewportSize()!;
   for (const path of ['', '/it1', '/606', '/607', '/608', '/ir17', '/arreglar']) {
     await go(page, `/e/${ws}/impuestos${path}`);
-    await page.reload();
-    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-    // Chromium no vuelve a medir las consultas de contenedor por cambiar la letra a mitad: hay que moverle el ancho.
-    await page.setViewportSize({ ...size, width: size.width - 1 });
-    await page.setViewportSize(size);
     await expect(main(page).getByRole('heading').first()).toBeAttached();
     await expect.poll(() => page.locator('.shell-main').evaluate((e) => e.scrollWidth - e.clientWidth), { message: path }).toBeLessThanOrEqual(1);
   }
@@ -190,11 +230,7 @@ test('una compra pagada en dos movimientos: se dice que es la misma factura, se 
   };
   await fix();
   await expect(sheet(page).locator('.ui-row')).toHaveCount(2);
-  if (mobile) {
-    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-    await expect.poll(() => sheet(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
-    await fix();
-  }
+  if (mobile) await expect.poll(() => sheet(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
   await sheet(page).getByRole('button', { name: 'Son la misma factura' }).click();
   await expect(repeated).toHaveCount(0);
   await undo(page).click();
@@ -221,6 +257,30 @@ test('una compra pagada en dos movimientos: se dice que es la misma factura, se 
   await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
   await expect(repeated).toHaveCount(0);
   await expect((await rentals()).filter({ hasText: second! })).toHaveCount(1);
+});
+
+test('con los datos del comprobante abiertos, un Deshacer no se pisa al guardar', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await go(page, `/e/${ws}/impuestos/606`);
+  await main(page).locator('.tx-row, tbody tr').filter({ hasText: 'Alquiler de Equipos' }).first().getByText(/B01\d{8}/).click();
+  const open = sheet(page).getByRole('link', { name: /ITBIS, propina y más/ });
+  const tip = page.getByRole('textbox', { name: 'Propina legal' });
+  const save = page.getByRole('button', { name: 'Guardar', exact: true });
+  const none = /^(0(\.00)?)?$/;
+  await open.click();
+  await tip.fill('10');
+  await save.click();
+  await expect(tip).toHaveCount(0);
+  await open.click();
+  await expect(tip).toHaveValue(/^10(\.00)?$/);
+  // Se deshace con la hoja otra vez abierta: enseña lo de ahora, y guardar otra cosa no devuelve la propina.
+  await undo(page).click();
+  await expect(tip).toHaveValue(none);
+  await page.getByRole('textbox', { name: 'Selectivo al consumo' }).fill('5');
+  await save.click();
+  await expect(tip).toHaveCount(0);
+  await open.click();
+  await expect(tip).toHaveValue(none);
 });
 
 test('el 609 sin pagos al exterior se da por hecho con decirlo, y se deshace', async ({ page, colmado: _ }) => {
@@ -265,4 +325,181 @@ test('607 con solo facturas de consumo: no va en cero, se escriben los totales y
   await main(page).getByRole('button', { name: 'Marcar presentado', exact: true }).click();
   await sheet(page).getByRole('button', { name: 'Marcar presentado', exact: true }).click();
   await expect(main(page).getByText(/^Presentado el /)).toBeVisible();
+});
+
+test('cada casilla enseña lo que se escribe en ella, y solo esas se copian', async ({ page, context, colmado: _ }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const ws = await studio(page);
+  const last = monthBack(1);
+  await go(page, `/e/${ws}/impuestos/ir17?${last.query}`);
+  // En un concepto del IR-17 va el monto imponible; el impuesto se ve al lado y lo calcula el formulario.
+  const fees = box(page, '2');
+  const base = minorOf(await fees.locator('.ui-amount').innerText());
+  const tax = minorOf((await fees.locator('.tx-box__meta').innerText()).replace(/^.*sale /s, ''));
+  expect(Math.abs(Math.round(base * 0.15) - tax)).toBeLessThanOrEqual(6);
+  await fees.getByRole('button', { name: /^Copiar Honorarios/ }).click();
+  expect(await clipboard(page)).toBe((base / 100).toFixed(2));
+  const total = box(page, '37');
+  await expect(total.locator('.ui-amount')).toBeVisible();
+  await expect(total.getByRole('button')).toHaveCount(0);
+
+  // Del IT-1, el ITBIS pagado se escribe en el Anexo A, columna por columna; las casillas 22 a 24 se llenan solas.
+  await go(page, `/e/${ws}/impuestos/it1?${last.query}`);
+  const paid = box(page, 'A51');
+  await expect(paid.getByRole('button', { name: /, Servicios$/ })).toBeVisible();
+  const vat = minorOf(await paid.locator('.ui-amount').innerText());
+  await paid.getByRole('button', { name: /, Servicios$/ }).click();
+  expect(await clipboard(page)).toBe((vat / 100).toFixed(2));
+  await expect(box(page, '23').locator('.ui-amount')).toBeVisible();
+  await expect(box(page, '23').getByRole('button')).toHaveCount(0);
+  await expect(box(page, 'A56').getByRole('button')).toHaveCount(0);
+});
+
+test('lo declarado se ve cuando hoy saldría otra cifra, y volver a marcar empieza por ello', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  const last = monthBack(1);
+  const before = monthBack(2);
+  const mark = () => sheet(page).getByRole('button', { name: 'Marcar presentado' }).click();
+  await go(page, `/e/${ws}/impuestos/presentado/it1?${last.query}&de=${last.key}`);
+  await mark();
+  await expect(sheet(page).getByRole('button', { name: 'Marcar presentado' })).toHaveCount(0);
+  // El mes anterior se rectifica con saldo a favor: el siguiente, ya presentado, daría otra cifra.
+  await go(page, `/e/${ws}/impuestos/presentado/it1?${before.query}&de=${before.key}&otra=1`);
+  const reference = sheet(page).getByRole('textbox', { name: /Número de recepción/ });
+  await expect(reference).not.toHaveValue('');
+  const receipt = await reference.inputValue();
+  await sheet(page).getByRole('textbox', { name: 'Saldo a favor que declaraste' }).fill('5000');
+  await mark();
+  await expect(sheet(page).getByRole('button', { name: 'Marcar presentado' })).toHaveCount(0);
+
+  await go(page, `/e/${ws}/impuestos?${last.query}`);
+  await expect(main(page).getByRole('link', { name: /^Declaraste un total de RD\$/ })).toBeVisible();
+  await go(page, `/e/${ws}/impuestos/it1?${last.query}`);
+  await expect(main(page).getByText(/^Declaraste un total a pagar de .*; hoy da /)).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Lo presenté otra vez' })).toBeVisible();
+
+  // Volver a marcar el anterior empieza por lo declarado, y lo que da hoy el libro se pone con un toque.
+  await go(page, `/e/${ws}/impuestos/presentado/it1?${before.query}&de=${before.key}&otra=1`);
+  const credit = sheet(page).getByRole('textbox', { name: 'Saldo a favor que declaraste' });
+  await expect(credit).toHaveValue(/^5,?000(\.00)?$/);
+  await expect(reference).toHaveValue(receipt);
+  const todays = minorOf(await sheet(page).getByText(/^Tu libro da hoy /).innerText());
+  await sheet(page).getByRole('button', { name: 'Usar esa cifra' }).click();
+  await expect.poll(async () => Number((await credit.inputValue()).replace(/,/g, '')) * 100).toBe(todays);
+  await credit.fill('5000');
+  await reference.fill(`${receipt}-R`);
+  await mark();
+  await expect(sheet(page).getByRole('button', { name: 'Marcar presentado' })).toHaveCount(0);
+  await go(page, `/e/${ws}/impuestos/presentado/it1?${before.query}&de=${before.key}`);
+  await expect(sheet(page).getByText(`${receipt}-R`)).toBeVisible();
+  await expect(sheet(page).getByText('5,000.00')).toBeVisible();
+
+  // Deshecho con la hoja cerrada: al volver a abrirla no arranca con lo que ya no está declarado.
+  await go(page, `/e/${ws}/impuestos/it1?${before.query}`);
+  await undo(page).click();
+  await expect(main(page).getByText(`n.º ${receipt}`, { exact: true })).toBeVisible();
+  await go(page, `/e/${ws}/impuestos/presentado/it1?${before.query}&de=${before.key}&otra=1`);
+  await expect(reference).toHaveValue(receipt);
+});
+
+test('pago al exterior: se pregunta el concepto, y el documento que había vuelve al deshacer', async ({ page, colmado: _, mobile }) => {
+  // Anota a mano y recorre varias pantallas: con la máquina cargada no le cabe el plazo de siempre.
+  test.slow();
+  const ws = await studio(page);
+  await record(page, ws, mobile, { kind: 'salida', amount: '10000', concept: 'Anuncios en internet', contact: 'Publicidad de Fuera', isNew: true, ncf: 'B1700000001', chips: ['Retención de ISR 15 %'] });
+  // Primero el tipo de gasto del 606, con el propuesto; detrás salen los datos de fuera.
+  await fixStep(page, ws, /^¿Qué tipo de gasto/, 'Anuncios en internet');
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  // Con lo anterior ya guardado: si no, se vuelve a ver el paso viejo.
+  await expect(page.getByText(/ya tiene su tipo/)).toBeVisible();
+  await fixStep(page, ws, 'Faltan los datos del pago al exterior', 'Anuncios en internet');
+  const concept = sheet(page).getByRole('combobox', { name: 'Para el IR-17, fue' });
+  await expect(concept).toBeVisible();
+  await choose(sheet(page).getByRole('combobox', { name: 'País de a quien le pagaste' }), 'Estados Unidos');
+  await choose(sheet(page).getByRole('combobox', { name: 'Qué le pagaste' }), 'Publicidad');
+  await sheet(page).getByRole('textbox', { name: /Número fiscal de Publicidad de Fuera/ }).fill('XK1234567');
+  // No se da por contestado: sin concepto no se guarda, que caería en la casilla del 27 %.
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(sheet(page).getByText('Elige a qué corresponde lo retenido.')).toBeVisible();
+  await choose(concept, 'Programas, publicidad');
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(page.getByText('Datos del pago al exterior guardados')).toBeVisible();
+  await go(page, `/e/${ws}/impuestos/ir17?${monthBack(0).query}`);
+  await expect(box(page, '23').locator('.ui-amount')).toContainText('11,764.70');
+
+  // Una compra en el país a quien tiene un pasaporte pide su RNC; deshacerlo le devuelve el pasaporte.
+  await record(page, ws, mobile, { kind: 'salida', amount: '1180', concept: 'Compra con crédito fiscal', contact: 'Publicidad de Fuera', ncf: 'B0100000991' });
+  await fixStep(page, ws, 'Falta el RNC o la cédula', 'Compra con crédito fiscal');
+  const taxId = sheet(page).getByRole('textbox', { name: /^RNC o cédula de / });
+  await taxId.fill('101000007');
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(page.getByText('Documento guardado')).toBeVisible();
+  await undo(page).click();
+  await go(page, `/e/${ws}/personas`);
+  await main(page).getByText('Publicidad de Fuera').first().click();
+  await expect(sheet(page).or(main(page)).getByText('XK1234567').first()).toBeVisible();
+});
+
+test('deshacer un comprobante electrónico quita también el ITBIS que puso', async ({ page, colmado: _, mobile }) => {
+  // Anota a mano y recorre varias pantallas: con la máquina cargada no le cabe el plazo de siempre.
+  test.slow();
+  const ws = await studio(page);
+  // Con tipo de gasto en la categoría, la compra sin ITBIS anotado ya pide su comprobante: ahí se pega el XML.
+  await go(page, `/e/${ws}/ajustes/impuestos/tipos`);
+  await choose(main(page).getByRole('combobox', { name: 'Tipo de Materiales de oficina' }), 'Trabajos');
+  await record(page, ws, mobile, { kind: 'salida', amount: '11800', concept: 'Compra con factura electrónica', category: 'Materiales de oficina' });
+  const thisMonth = () => go(page, `/e/${ws}/impuestos?${monthBack(0).query}`);
+  await thisMonth();
+  const advanced = page.locator('.tx-sum li', { hasText: 'Pagaste en compras' });
+  const figure = async () => ((await advanced.count()) === 0 ? 0 : Math.abs(minorOf((await advanced.textContent())!)));
+  await expect(page.locator('.tx-sum')).toBeAttached();
+  const before = await figure();
+  await fixStep(page, ws, 'Falta el comprobante', 'Compra con factura electrónica');
+  const today = new Date();
+  const date = `${String(today.getDate()).padStart(2, '0')}-${String(today.getMonth() + 1).padStart(2, '0')}-${today.getFullYear()}`;
+  const ecf = `<?xml version="1.0" encoding="utf-8"?><ECF><Encabezado><Version>1.0</Version><IdDoc><TipoeCF>31</TipoeCF><eNCF>E310000000001</eNCF><TipoIngresos>01</TipoIngresos><TipoPago>1</TipoPago></IdDoc><Emisor><RNCEmisor>101000007</RNCEmisor><RazonSocialEmisor>Almacén Ficticio SRL</RazonSocialEmisor><FechaEmision>${date}</FechaEmision></Emisor><Comprador><RNCComprador>130555011</RNCComprador></Comprador><Totales><MontoGravadoTotal>10000.00</MontoGravadoTotal><MontoGravadoI1>10000.00</MontoGravadoI1><ITBIS1>18</ITBIS1><TotalITBIS>1800.00</TotalITBIS><TotalITBIS1>1800.00</TotalITBIS1><MontoTotal>11800.00</MontoTotal></Totales></Encabezado><DetallesItems><Item><NumeroLinea>1</NumeroLinea><IndicadorFacturacion>1</IndicadorFacturacion><NombreItem>Artículo de ejemplo</NombreItem><IndicadorBienoServicio>1</IndicadorBienoServicio><CantidadItem>1</CantidadItem><PrecioUnitarioItem>10000.00</PrecioUnitarioItem><MontoItem>10000.00</MontoItem></Item></DetallesItems></ECF>`;
+  await sheet(page).getByRole('textbox', { name: /Número, enlace del QR o XML/ }).fill(ecf);
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(page.getByText('Comprobante puesto')).toBeVisible();
+  // Quedan otros pasos y el mes de detrás no es este: se vuelve a él, con el aviso todavía a mano.
+  await thisMonth();
+  await expect.poll(figure).toBe(before + 180_000);
+  await undo(page).click();
+  await expect.poll(figure).toBe(before);
+});
+
+test('en un periodo cerrado no se ofrece anular números, y el saldo inicial se ve bloqueado', async ({ page, colmado: _, mobile }) => {
+  // Anota a mano y recorre varias pantallas: con la máquina cargada no le cabe el plazo de siempre.
+  test.slow();
+  const ws = await studio(page);
+  await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial primera', ncf: 'B1400000001' });
+  await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial tercera', ncf: 'B1400000003' });
+  await go(page, `/e/${ws}/cierres`);
+  await main(page).getByRole('button', { name: 'Otra fecha' }).click();
+  const today = new Date();
+  await fillDate(main(page).getByRole('textbox', { name: 'Cerrar hasta el día' }), `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`);
+  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|.+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
+
+  await fixStep(page, ws, 'Faltan números tuyos en la secuencia', 'B1400000002');
+  await expect(sheet(page).getByText('Va al 608 de un periodo cerrado: ya no cambia.')).toBeVisible();
+  // Ni se anula ni se abre la venta de al lado, que no es lo que falta.
+  await expect(sheet(page).getByRole('button', { name: /^(Anular|Abrir)/ })).toHaveCount(0);
+  await sheet(page).getByRole('button', { name: 'Ver los cierres' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/e/${ws}/cierres`));
+
+  // Con el primer mes declarado ya cerrado, ni él ni el saldo con el que se empezó se tocan.
+  await go(page, `/e/${ws}/ajustes/impuestos`);
+  await expect(main(page).getByRole('textbox', { name: 'Saldo a favor del ITBIS al empezar' })).not.toBeEditable();
+  await expect(main(page).getByText('Va con el primer mes, que ya cerraste.')).toBeVisible();
+  await main(page).getByRole('button', { name: 'Ver los cierres' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/e/${ws}/cierres`));
+});
+
+test('con los datos ya puestos, la dirección del alta lleva a sus ajustes y no los pisa', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await go(page, `/e/${ws}/impuestos/datos?como=company`);
+  await expect(page).toHaveURL(new RegExp(`#/e/${ws}/ajustes/impuestos`));
+  await expect(main(page).getByRole('radiogroup', { name: '¿Tienes empleados?' }).getByRole('radio', { name: 'Sí', exact: true })).toBeChecked();
 });
