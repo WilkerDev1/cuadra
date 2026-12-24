@@ -389,8 +389,11 @@ test('pago al exterior: se pregunta el concepto, y el documento que había vuelv
   await expect(concept).toBeVisible();
   await choose(sheet(page).getByRole('combobox', { name: 'País de a quien le pagaste' }), 'Estados Unidos');
   await choose(sheet(page).getByRole('combobox', { name: 'Qué le pagaste' }), 'Publicidad');
-  await choose(concept, 'Programas, publicidad');
   await sheet(page).getByRole('textbox', { name: /Número fiscal de Publicidad de Fuera/ }).fill('XK1234567');
+  // No se da por contestado: sin concepto no se guarda, que caería en la casilla del 27 %.
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(sheet(page).getByText('Elige a qué corresponde lo retenido.')).toBeVisible();
+  await choose(concept, 'Programas, publicidad');
   await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
   await go(page, `/e/${ws}/impuestos/ir17?${monthBack(0).query}`);
   await expect(box(page, '23').locator('.ui-amount')).toContainText('11,764.70');

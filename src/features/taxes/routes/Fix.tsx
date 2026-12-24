@@ -599,7 +599,8 @@ function ForeignStep(props: StepProps<FiscalIssue> & { voucherId: Id }) {
 function ForeignForm({ fix, m, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {
   const fixes = useFixes();
   const words = useTaxWords();
-  const entry = useForeign(foreign, contact);
+  const withheld = heldIsr(m, fix);
+  const entry = useForeign(foreign, contact, withheld);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -611,7 +612,7 @@ function ForeignForm({ fix, m, skip, last, voucherId, foreign, contact }: StepPr
   };
   return (
     <Frame fix={fix} title={words.issue(fix)} save={() => void save()} busy={busy} skip={skip} last={last} {...useOpen(fix)}>
-      <ForeignFields entry={entry} contact={contact} withheld={heldIsr(m, fix)} tried={tried} />
+      <ForeignFields entry={entry} contact={contact} withheld={withheld} tried={tried} />
     </Frame>
   );
 }

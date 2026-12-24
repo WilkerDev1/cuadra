@@ -1,7 +1,7 @@
 // Lo que dice el papel y no se sabe solo con el monto: a qué casilla va lo retenido, lo del pago al exterior y lo que la
 // tarjeta se quedó. Los mismos campos sirven en «Por arreglar» y en los datos del comprobante de un movimiento.
 import { useMemo, useState } from 'react';
-import { countryNumeric, COUNTRY_CODES, SERVICE_DETAILS, type AbroadConcept, type ContactDetail, type VoucherExtra } from '../../../core';
+import { abroadConcept, countryNumeric, COUNTRY_CODES, SERVICE_DETAILS, type AbroadConcept, type ContactDetail, type VoucherExtra } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { Field, FieldGroup, Input, Segmented, Select } from '../../../ui';
@@ -29,11 +29,14 @@ export interface ForeignEntry {
   input: ForeignInput | null;
 }
 
-export function useForeign(foreign: VoucherExtra['foreign'], contact: ContactDetail | null): ForeignEntry {
+/** El concepto del IR-17, si ya se sabe: lo contestado o, por el detalle del 609, las regalías. Lo demás se pregunta. */
+const conceptOf = (v: Foreign): AbroadConcept | '' => v.concept ?? (abroadConcept(v) === 'royalties' ? 'royalties' : '');
+
+export function useForeign(foreign: VoucherExtra['foreign'], contact: ContactDetail | null, /** Se le retuvo ISR. */ withheld: boolean): ForeignEntry {
   const [value, setValue] = useState<Foreign>(() => ({ country: '', serviceDetail: null, related: false, person: 'company', ...foreign }));
   const [taxId, setTaxId] = useState(contact?.taxId?.value ?? '');
   const text = taxId.trim();
-  const missing = value.country === '' || value.serviceDetail === null || (contact !== null && text === '');
+  const missing = value.country === '' || value.serviceDetail === null || (contact !== null && text === '') || (withheld && conceptOf(value) === '');
   return {
     value,
     set: (patch) => setValue((v) => ({ ...v, ...patch })),
@@ -54,7 +57,7 @@ export function ForeignFields({ entry, contact, withheld, tried }: { entry: Fore
   }, []);
   const services = useMemo(() => [...SERVICE_DETAILS].map((n) => ({ value: String(n), label: t(`taxes.service.${n}`) })), [t]);
   const { value, set } = entry;
-  const concept: AbroadConcept = value.concept ?? (value.serviceDetail !== null && value.serviceDetail >= 81 && value.serviceDetail < 90 ? 'royalties' : 'other');
+  const concept = conceptOf(value);
   return (
     <FieldGroup>
       <Field label={t('taxes.foreign.country')} {...(tried && value.country === '' ? { error: t('taxes.foreign.bad.country') } : {})}>
@@ -75,8 +78,8 @@ export function ForeignFields({ entry, contact, withheld, tried }: { entry: Fore
         <Segmented label={t('taxes.foreign.related')} fullWidth value={value.related ? 'yes' : 'no'} onChange={(v) => set({ related: v === 'yes' })} options={(['yes', 'no'] as const).map((v) => ({ value: v, label: t(`taxes.yes.${v}`) }))} />
       </Field>
       {withheld ? (
-        <Field label={t('taxes.foreign.concept')}>
-          <Select value={concept} onChange={(v) => set({ concept: v as AbroadConcept })} options={(['other', 'royalties', 'digital'] as const).map((v) => ({ value: v, label: t(`taxes.foreign.concept.${v}`) }))} />
+        <Field label={t('taxes.foreign.concept')} {...(tried && concept === '' ? { error: t('taxes.foreign.bad.concept') } : {})}>
+          <Select value={concept} onChange={(v) => set({ concept: v as AbroadConcept })} options={(['other', 'royalties', 'digital'] as const).map((v) => ({ value: v, label: t(`taxes.foreign.concept.${v}`) }))} placeholder={t('taxes.foreign.pickConcept')} />
         </Field>
       ) : null}
     </FieldGroup>
