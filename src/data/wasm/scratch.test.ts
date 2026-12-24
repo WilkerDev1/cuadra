@@ -85,6 +85,45 @@ describe('openScratchDatabase', () => {
     expect(await db.get('SELECT COUNT(*) AS n FROM workspaces')).toEqual({ n: 0 });
   });
 
+  it('dos transacciones a la vez van una detrás de otra', async () => {
+    const db = await scratch();
+    const both = [1, 2].map((n) =>
+      db.transaction(async (tx) => {
+        await tx.run(insert, [`ws${n}`, 'W', T, T]);
+        await new Promise((r) => setTimeout(r, 5));
+      }),
+    );
+    await Promise.all(both);
+    expect(await db.get('SELECT COUNT(*) AS n FROM workspaces')).toEqual({ n: 2 });
+  });
+
+  it('lo escrito fuera mientras hay una transacción abierta no se deshace con ella', async () => {
+    const db = await scratch();
+    let written: Promise<unknown> = Promise.resolve();
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.run(insert, ['dentro', 'D', T, T]);
+        written = db.run(insert, ['fuera', 'F', T, T]);
+        await new Promise((r) => setTimeout(r, 5));
+        throw new Error('no');
+      }),
+    ).rejects.toThrow('no');
+    await written;
+    expect(await db.all('SELECT id FROM workspaces')).toEqual([{ id: 'fuera' }]);
+  });
+
+  it('los errores salen como los del libro abierto, también al preparar y al confirmar', async () => {
+    const db = await scratch();
+    await expect(db.get('SELECT * FROM no_existe')).rejects.toMatchObject({ name: 'SqlError' });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.run('PRAGMA defer_foreign_keys = ON');
+        await tx.run("INSERT INTO accounts (id, workspace_id, name, created_at, updated_at) VALUES ('a', 'nadie', 'A', ?, ?)", [T, T]);
+      }),
+    ).rejects.toMatchObject({ name: 'SqlError', resultCode: 787 });
+    expect(await db.get('SELECT COUNT(*) AS n FROM accounts')).toEqual({ n: 0 });
+  });
+
   it('cambiar el esquema no deja sentencias con las columnas de antes', async () => {
     const db = await scratch();
     await db.run(insert, ['a', 'A', T, T]);
