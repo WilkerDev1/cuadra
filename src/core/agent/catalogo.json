@@ -1777,6 +1777,95 @@
       }
     },
     {
+      "name": "contar_caja",
+      "title": "Contar la caja",
+      "description": "Arqueo: compara el efectivo contado de una caja con lo que dice el libro y deja el conteo de hoy. Si no cuadra, la persona elige: dejarlo dicho, ajustar o, si sobra, anotarlo como la venta del día. Siempre queda en propuesta, porque un conteo no se retira. Las cuentas de banco no se cuentan.",
+      "risk": "write",
+      "modules": [],
+      "anySpace": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cuenta": {
+            "type": "string",
+            "description": "La caja: nombre o referencia. Sin ella, la única de efectivo."
+          },
+          "contado": {
+            "type": "string",
+            "description": "Cuánto hay, como texto: \"4500.00\"."
+          },
+          "piezas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "valor": {
+                  "type": "string",
+                  "description": "Valor del billete o la moneda: \"500\"."
+                },
+                "cantidad": {
+                  "type": "integer",
+                  "description": "Cuántos hay de ese valor."
+                }
+              },
+              "required": [
+                "valor",
+                "cantidad"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Billetes y monedas, si se contaron así: la app suma."
+          },
+          "si_no_cuadra": {
+            "type": "string",
+            "enum": [
+              "dejar",
+              "ajustar",
+              "venta"
+            ],
+            "description": "Lo decide la persona. dejar: queda dicho y no se toca el libro. ajustar: se anota lo que falta o sobra. venta: lo que sobra es lo vendido hoy."
+          },
+          "categoria": {
+            "type": "string",
+            "description": "Con ajustar: la categoría del ajuste."
+          },
+          "descripcion": {
+            "type": "string",
+            "description": "Con ajustar: la descripción del ajuste."
+          },
+          "otras_ventas": {
+            "type": "object",
+            "properties": {
+              "cuenta": {
+                "type": "string",
+                "description": "Donde entró: nombre o referencia."
+              },
+              "monto": {
+                "type": "string",
+                "description": "Como texto: \"1200.00\"."
+              }
+            },
+            "required": [
+              "cuenta",
+              "monto"
+            ],
+            "additionalProperties": false,
+            "description": "Con venta: lo vendido hoy que no pasó por la caja."
+          },
+          "nota": {
+            "type": "string",
+            "description": "Nota del conteo."
+          },
+          "repetir": {
+            "type": "boolean",
+            "description": "true solo si la persona pide anotar otra vez algo idéntico a lo de hace un momento (dos cafés iguales). Sin esto, la misma llamada no se anota dos veces."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "organizar_libro",
       "title": "Organizar el libro",
       "description": "Crear o cambiar cuentas de dinero y su saldo inicial, categorías y otras opciones de lista, campos propios y vistas guardadas; desactivar y volver a poner. Las personas van en guardar_persona y las metas en planificar. Archivar, borrar, juntar dos categorías y lo contable o fiscal lo hace la persona.",

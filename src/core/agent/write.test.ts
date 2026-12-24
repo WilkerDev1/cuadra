@@ -345,7 +345,14 @@ const CASES: readonly Case[] = [
       return { operaciones: [{ que: 'nota_de_credito', factura: 'Yudelka', lineas: [{ descripcion: 'Instalación', precio: '200.00' }], nota: 'devolución' }] };
     },
   },
+  // Un conteo no se retira: también con permiso de anotar espera.
+  { name: 'un arqueo que ajusta lo que falta', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(-10_000), si_no_cuadra: 'ajustar' }) },
+  { name: 'la venta del día contando la caja', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(70_000), si_no_cuadra: 'venta' }) },
+  { name: 'un arqueo que deja dicho lo que falta', tool: 'contar_caja', go: 'card', input: async () => ({ contado: await boxPlus(-500), si_no_cuadra: 'dejar' }) },
 ];
+
+/** Lo que dice el libro de la caja más `delta`, como lo escribiría el modelo. */
+const boxPlus = async (delta: number) => (((await k.cuadra.cash.expected(k.acc['caja']!)).expectedMinor + delta) / 100).toFixed(2);
 
 const goal = async (name: string, initialMinor: number) => {
   await moduleOn('goals');

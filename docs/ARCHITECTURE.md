@@ -2617,6 +2617,7 @@ herramienta ─▶ plan (llamadas a servicios) ─▶ ensayo (compose) ─▶ de
 | `facturar` | Solo borradores: factura o cotización, cambiar un borrador, facturar una cotización, duplicar y nota de crédito. El precio no se supone; el impuesto de otras veces se usa y se dice. Emitir, anular, cobrar y descartar son de la pantalla |
 | `fijos_y_suscripciones` | Fijos y suscripciones: crear, cambiar, registrar o saltar una fecha, pausar, terminar y enlazar un pago ya anotado. Con dos fechas que podrían ser, pregunta |
 | `planificar` | Topes de presupuesto, metas y lo apartado en ellas, y los días de corte y pago de una tarjeta. No mueve dinero |
+| `contar_caja` | Arqueo de una caja: lo contado (total o por billetes) frente al libro. Si no cuadra pregunta: dejarlo dicho, ajustar o anotar lo que sobra como venta del día. **Siempre en tarjeta**: un conteo no se retira; deshacer anula solo lo que anotó |
 | `organizar_libro` | Cuentas y su saldo inicial, categorías y otras opciones, campos propios y vistas guardadas. Un saldo inicial espera siempre; archivar, borrar, juntar, el catálogo contable y lo fiscal no están: son de la pantalla |
 | `abrir_en_pantalla` | Llevar la app a una pantalla. No escribe |
 

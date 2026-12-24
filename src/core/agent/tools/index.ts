@@ -5,6 +5,7 @@ import { abrir } from './abrir';
 import { adelante } from './adelante';
 import { anotar } from './anotar';
 import { buscar } from './buscar';
+import { contar_caja } from './caja';
 import { calcular } from './calcular';
 import { contabilidad } from './contabilidad';
 import { contexto } from './contexto';
@@ -44,6 +45,7 @@ const writing = {
   facturar,
   fijos_y_suscripciones: fijos,
   planificar,
+  contar_caja,
   organizar_libro: organizar,
 } as const satisfies { [N in WriteTool]?: { readonly name: N } };
 /** Cada una valida su entrada con su propio esquema antes de correr: aquí da igual cuál sea. */
