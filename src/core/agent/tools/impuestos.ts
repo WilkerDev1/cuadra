@@ -77,7 +77,7 @@ async function month(desk: Desk, key: string): Promise<OutObject> {
     ),
     cosas_por_arreglar: count(fixes(m).length + (lacksTaxId(m) ? 1 : 0)),
     lo_proximo_que_vence: next === null ? own('nada') : { que: wordOf(FILING_NAMES, next.key), de: period(next.period), ...due(next) },
-    importes: own('El del IT-1 es itbis.a_pagar; lo retenido a otros está en retuvo_a_otros. La app no calcula cuánto se paga de TSS: solo cuándo vence.'),
+    importes: own('El del IT-1 es itbis.a_pagar, que ya trae dentro el ITBIS retenido a otros: no lo sumes otra vez. La renta retenida a otros no va en el IT-1 y está en retuvo_a_otros. La app no calcula cuánto se paga de TSS: solo cuándo vence.'),
     nota: own('Son cuentas hechas con lo anotado en el libro. No se declara nada desde aquí.'),
   };
 }

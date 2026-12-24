@@ -143,7 +143,7 @@ async function questions(desk: Desk): Promise<OutObject> {
 const COUNTS = 12;
 
 async function signals(desk: Desk): Promise<OutObject> {
-  const [list, counts] = await Promise.all([desk.cuadra.signals.list(desk.ws), desk.cuadra.cash.list(desk.ws, { limit: COUNTS })]);
+  const [list, counts] = await Promise.all([desk.cuadra.signals.list(desk.ws), desk.cuadra.cash.list(desk.ws, { limit: COUNTS + 1 })]);
   const accounts = new Map((await desk.accounts()).map((a) => [a.id, a.name]));
   return {
     raro_sin_revisar: rows(
@@ -161,7 +161,7 @@ async function signals(desk: Desk): Promise<OutObject> {
     ultimos_conteos_de_caja:
       counts.length === 0
         ? own('No hay ningún conteo de caja anotado.')
-        : counts.map((c) => ({
+        : counts.slice(0, COUNTS).map((c) => ({
             fecha: day(c.date),
             caja: quote(accounts.get(c.accountId) ?? ''),
             segun_el_libro: desk.money(c.expectedMinor),
@@ -170,6 +170,7 @@ async function signals(desk: Desk): Promise<OutObject> {
             nota: quoteOr(c.note === '' ? null : c.note),
             movimiento_anotado: desk.refOr('movimiento', c.adjustmentTransactionId),
           })),
+    ...(counts.length > COUNTS ? { hay_conteos_mas_viejos: phrase`Van solo los ${count(COUNTS)} últimos. De los anteriores, ver_historial con que_se_hizo "terminado" dice cuándo se hicieron.` } : {}),
     nota: own('Son avisos, no acusaciones: puede haber una explicación normal. En un conteo, diferencia positiva es que sobra y negativa que falta.'),
   };
 }
