@@ -183,7 +183,7 @@ export function Component() {
           })}
         </div>
         {closed.length === 0 ? null : (
-          <RestPanel title={t('review.questions.closedTitle')} inline="rev-section">
+          <RestPanel title={t('review.questions.closedTitle')} inline="rev-section" fit>
             <Closed questions={closed} busy={reopen.isPending} onReopen={(id) => reopen.mutate(id)} />
           </RestPanel>
         )}

@@ -62,14 +62,15 @@ export interface InspectorPanelProps {
  * se aparta solo al abrir una ficha, así que la lista no cambia de ancho. Donde la ficha es una hoja (< 1280 px) no sale:
  * lo que diga tiene que estar también en la página, o ir en ella misma (`inline`), con la clase que se le dé.
  */
-export function RestPanel({ title, inline, children }: { title: string; inline?: string; children: ReactNode }) {
+/** `fit`: el panel mide lo que lleva dentro. Para lo que son unas pocas filas, que a toda altura serían una losa vacía. */
+export function RestPanel({ title, inline, fit = false, children }: { title: string; inline?: string; fit?: boolean; children: ReactNode }) {
   const { mode, target, claim, open } = useContext(InspectorContext);
   const titleId = useId();
   const fits = mode === 'inspector' && target !== null;
   useEffect(() => (fits ? claim() : undefined), [fits, claim]);
   if (!fits) return mode === 'inspector' || inline === undefined ? null : <section className={inline} aria-labelledby={titleId}><h2 id={titleId} className="t-title-lg">{title}</h2>{children}</section>;
   return createPortal(
-    <section className="inspector__panel inspector__rest" aria-labelledby={titleId} hidden={open !== null}>
+    <section className={fit ? 'inspector__panel inspector__rest inspector__rest--fit' : 'inspector__panel inspector__rest'} aria-labelledby={titleId} hidden={open !== null}>
       <header className="inspector__bar">
         <h2 id={titleId} className="inspector__title">{title}</h2>
       </header>

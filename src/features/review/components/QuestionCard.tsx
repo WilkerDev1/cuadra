@@ -1,5 +1,5 @@
 // Una conversación sobre un movimiento: de qué se habla, qué se preguntó y qué se contestó, y debajo lo que toca hacer.
-import { Camera } from 'lucide-react';
+import { Camera, Ellipsis } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MAX_ANSWER_LENGTH, type Currency, type Field, type Question, type QuestionAnswer } from '../../../core';
 import { optionMark } from '../../../app/data/categories';
@@ -15,10 +15,11 @@ import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Button, Chip, Combobox, Field as FormField, FieldGroup, KindBadge, tap, Textarea } from '../../../ui';
+import { AmountText, Button, Combobox, Field as FormField, FieldGroup, KindBadge, Shelf, tap, Textarea } from '../../../ui';
 import { reviewDefs, type Book } from '../data';
 
-const QUICK = 4;
+/** Con la pieza de «Más», una fila del estante. */
+const QUICK = 3;
 const MOVEMENTS = 3;
 
 /** Las opciones que valen para esos movimientos, las más usadas delante. */
@@ -57,9 +58,11 @@ function Movements({ q, book, currency }: { q: Question; book: Book; currency: C
               <KindBadge kind={m.kind} iconOnly size="mark" />
               <span className="rev-q__what">
                 <span className="rev-q__name">{m.description.trim() || t(`review.kind.${m.kind}`)}</span>
-                <span className="rev-q__where">{[formatShortDate(m.date, today), book.accounts.find((a) => a.id === m.accountId)?.name].filter(Boolean).join(' · ')}</span>
+                <span className="rev-q__line">
+                  <span className="rev-q__where">{[formatShortDate(m.date, today), book.accounts.find((a) => a.id === m.accountId)?.name].filter(Boolean).join(' · ')}</span>
+                  <AmountText minor={m.amountMinor} currency={currency} {...(m.kind === 'opening' ? { neutral: true } : { kind: m.kind })} />
+                </span>
               </span>
-              <AmountText minor={m.amountMinor} currency={currency} {...(m.kind === 'opening' ? { neutral: true } : { kind: m.kind })} />
             </a>
           </li>
         );
@@ -206,21 +209,13 @@ function Reply({ question: q, book, reply, onDone }: { question: Question; book:
   return (
     <div className="rev-q__reply">
       {choices.length === 0 || field === undefined ? null : (
-        <div className="rev-q__chips" role="group" aria-label={field.label}>
-          <span className="rev-q__label" aria-hidden="true">
-            {field.label}
-          </span>
-          {choices.slice(0, QUICK).map((o) => (
-            <Chip key={o.id} disabled={busy} selected={q.answer === o.label} mark={optionMark(field, o, 'sm')} onClick={() => pick(field.id, o.id)}>
-              {o.label}
-            </Chip>
-          ))}
-          {choices.length > QUICK ? (
-            <Chip aria-expanded={other} selected={other} onClick={() => setOther(!other)}>
-              {t('review.questions.other')}
-            </Chip>
-          ) : null}
-        </div>
+        <Shelf
+          label={field.label}
+          items={choices.slice(0, QUICK).map((o) => ({ value: o.id, label: o.label, mark: optionMark(field, o), off: busy }))}
+          value={choices.find((o) => o.label === q.answer)?.id ?? null}
+          onChange={(optionId) => pick(field.id, optionId)}
+          {...(choices.length > QUICK ? { more: { label: t('review.questions.other'), icon: Ellipsis, expanded: other, onPress: () => setOther(!other) } } : {})}
+        />
       )}
       {other && field !== undefined ? (
         <FieldGroup>
