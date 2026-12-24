@@ -10,6 +10,12 @@ export function candidatesFor(line: Pick<StatementLineView, 'amountMinor' | 'dat
   return movements.filter((m) => !m.voided).sort((a, b) => rank(a) - rank(b) || away(a) - away(b) || b.seq - a.seq);
 }
 
+/** Las otras líneas del banco que pueden ir con el mismo movimiento: las del mismo sentido, la más cercana en fecha primero. */
+export function linesBeside<T extends Pick<StatementLineView, 'amountMinor' | 'date'>>(line: Pick<StatementLineView, 'amountMinor' | 'date'>, lines: readonly T[]): T[] {
+  const away = (l: T) => Math.abs(diffDays(l.date, line.date));
+  return lines.filter((l) => same(l.amountMinor, line.amountMinor)).sort((a, b) => away(a) - away(b));
+}
+
 /** Lo que coincide con lo escrito: el texto, o el monto como se lee. */
 export function search<T extends { description: string }>(rows: readonly T[], query: string, amount: (row: T) => string): T[] {
   const q = normalizeSearch(query);

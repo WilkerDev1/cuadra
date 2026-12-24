@@ -194,6 +194,48 @@ test('lo emparejado a mano entra en la misma cola: Z deshace eso, no lo anterior
   await expect(main.getByRole('button', { name: 'Más para COMISION POR TRANSFERENCIA ACH' })).toHaveCount(0);
 });
 
+test('un movimiento que el banco pasó en catorce líneas se empareja con todas', async ({ page, colmado: ws, mobile }) => {
+  test.skip(mobile, 'las mismas piezas en los dos anchos');
+  await openAccount(page, ws, 'Tarjeta de crédito');
+  const account = page.url().split('/').at(-1)!;
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Conciliar', exact: true }).click();
+  await sheet(page, mobile, '¿Cuánto dice el banco?').getByRole('button', { name: 'Traer el archivo del banco' }).click();
+  const file = test.info().outputPath('cuotas.csv');
+  const names = Array.from({ length: 14 }, (_, i) => `CUOTA ${String.fromCharCode(65 + i)} DEL SEGURO`);
+  await writeFile(file, ['Fecha,Descripción,Monto', ...names.map((name) => `${today()},${name},-101.00`)].join('\n'));
+  const bring = page.getByRole('dialog', { name: 'Traer datos' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bring.getByRole('button', { name: 'Elegir archivo' }).click()]);
+  await chooser.setFiles(file);
+  await bring.getByRole('button', { name: 'Conciliar', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: '¿Cuánto dice el banco?' });
+  await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill('5000');
+  await ask.getByRole('button', { name: 'Empezar' }).click();
+  await missing(page, 14);
+
+  const desk = page.url().split('#')[1]!;
+  await go(page, `/e/${ws}/nuevo?tipo=salida&cuenta=${account}`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  await form.getByRole('textbox', { name: 'Monto' }).fill('1414');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Seguro del local');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await go(page, desk);
+  await missing(page, 14);
+
+  await main.getByRole('button', { name: `Más para ${names[0]}` }).click();
+  await chooseItem(page, 'Emparejar a mano');
+  const pairing = sheet(page, mobile, 'Emparejar');
+  await pairing.getByRole('checkbox', { name: /Seguro del local/ }).click();
+  const lines = pairing.getByRole('checkbox', { name: /CUOTA/ });
+  await expect(lines).toHaveCount(12);
+  await pairing.getByRole('button', { name: 'Ver la otra' }).click();
+  await expect(lines).toHaveCount(13);
+  for (const box of await lines.all()) await box.click();
+  await pairing.getByRole('button', { name: 'Emparejar', exact: true }).click();
+  await expect(main.getByRole('button', { name: /^Más para CUOTA/ })).toHaveCount(0);
+});
+
 test('un archivo sin saldo: se concilia igual, preguntando cuánto dice el banco', async ({ page, colmado: ws, mobile }) => {
   await openAccount(page, ws, 'Tarjeta de crédito');
   await page.getByRole('main').getByRole('button', { name: 'Conciliar', exact: true }).click();

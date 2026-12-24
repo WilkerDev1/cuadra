@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementLineView, StatementMovement, StatementProposal, StatementView } from '../../../core';
 import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, olderThatOpens, openLines, setAside, shut, stated, withMark, withSolved, type RecordContext } from './desk';
-import { candidatesFor, search } from './pair';
+import { candidatesFor, linesBeside, search } from './pair';
 import { typedBalance } from '../../../app/data/bankBalance';
 
 const line = (id: string, more: Partial<StatementLineView> = {}): StatementLineView => ({
@@ -138,5 +138,19 @@ describe('el saldo inicial que no coincide', () => {
   it('si no suma eso, o no hay diferencia, no se ofrece nada', () => {
     expect(olderThatOpens(view(-2_000))).toBeNull();
     expect(olderThatOpens(view(0))).toBeNull();
+  });
+});
+
+describe('las otras líneas del banco que van con el mismo movimiento', () => {
+  it('salen todas las del mismo sentido, la más cercana en fecha primero', () => {
+    const others = [
+      ...Array.from({ length: 14 }, (_, i) => line(`lejos ${i}`, { date: `2026-10-${String(30 - i).padStart(2, '0')}` })),
+      line('mismo día'),
+      line('un depósito', { amountMinor: 10_000 }),
+    ];
+    const found = linesBeside(line('esta'), others).map((l) => l.id);
+    expect(found).toHaveLength(15);
+    expect(found.slice(0, 3)).toEqual(['mismo día', 'lejos 0', 'lejos 1']);
+    expect(found).not.toContain('un depósito');
   });
 });

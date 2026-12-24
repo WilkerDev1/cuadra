@@ -123,7 +123,8 @@ export default {
   'reconciliation.pair.none': 'Nada con ese nombre o monto',
   'reconciliation.pair.empty': 'No hay movimientos sin pareja',
   'reconciliation.pair.solved': 'Esta línea ya está resuelta',
-  'reconciliation.pair.rest': 'Busca para ver los otros {count}',
+  'reconciliation.pair.rest': '{count, plural, one {Busca para ver el otro} other {Busca para ver los otros #}}',
+  'reconciliation.pair.moreLines': '{count, plural, one {Ver la otra} other {Ver las otras #}}',
 
   // ── Terminada ──
   'reconciliation.done.through': 'Conciliada hasta el {date}',

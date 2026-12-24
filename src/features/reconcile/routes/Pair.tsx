@@ -15,11 +15,14 @@ import { AmountText, Banner, Button, Input, KindBadge, List, ListItem, MovementR
 import { useHistory } from '../components/useHistory';
 import { useRowName } from '../components/useRowName';
 import { openLines } from '../logic/desk';
-import { candidatesFor, search } from '../logic/pair';
+import { candidatesFor, linesBeside, search } from '../logic/pair';
 import '../reconcile.css';
 
 /** Los que se enseñan de entrada: los más parecidos van primero, y para los demás está el buscador. */
 const SHOWN = 40;
+/** Otras líneas del banco: las más cercanas en fecha, y cuántas más con cada toque. */
+const BESIDE = 12;
+const MORE_BESIDE = 40;
 
 export function Component() {
   const t = useT();
@@ -46,13 +49,14 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
   const [chosen, setChosen] = useState<ReadonlySet<Id>>(() => new Set(line.state === 'differs' ? line.movements.filter((m) => !m.voided).map((m) => m.id) : []));
   /** Otras líneas del banco que van con el mismo movimiento. */
   const [beside, setBeside] = useState<ReadonlySet<Id>>(new Set());
+  const [besideShown, setBesideShown] = useState(BESIDE);
 
   const all = useMemo(() => candidatesFor(line, [...v.missing, ...(line.state === 'differs' ? line.movements : [])]), [v.missing, line]);
   const found = useMemo(() => search(all, query, (m) => money(Math.abs(m.amountMinor))), [all, query, money]);
   const picked = all.filter((m) => chosen.has(m.id));
   // Lo elegido no desaparece al buscar otra cosa.
   const shown = [...found.slice(0, SHOWN), ...picked.filter((m) => found.indexOf(m) < 0 || found.indexOf(m) >= SHOWN)];
-  const others = openLines(v).filter((l) => l.id !== line.id && l.state === 'pending');
+  const others = linesBeside(line, openLines(v).filter((l) => l.id !== line.id && l.state === 'pending'));
   const lines = [line, ...others.filter((l) => beside.has(l.id))];
   const gap = pairGap(lines, picked);
   // Un depósito que el banco partió en dos: con un solo movimiento elegido que se pasa, las otras líneas pueden completarlo.
@@ -128,7 +132,7 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
             {t('reconciliation.pair.others')}
           </h2>
           <List label={t('reconciliation.pair.others')}>
-            {candidatesOf(others, line).map((l) => (
+            {others.slice(0, besideShown).map((l) => (
               <div role="listitem" key={l.id}>
                 <ListItem
                   rowId={l.id}
@@ -143,6 +147,11 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
               </div>
             ))}
           </List>
+          {others.length > besideShown ? (
+            <Button variant="ghost" onClick={() => setBesideShown((n) => n + MORE_BESIDE)}>
+              {t('reconciliation.pair.moreLines', { count: others.length - besideShown })}
+            </Button>
+          ) : null}
         </section>
       )}
       {all.length === 0 ? null : (
@@ -172,10 +181,3 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
     </form>
   );
 }
-
-/** Las del mismo sentido y las más cercanas en fecha; con una docena basta. */
-const candidatesOf = (lines: readonly StatementLineView[], line: StatementLineView): StatementLineView[] =>
-  lines
-    .filter((l) => Math.sign(l.amountMinor) === Math.sign(line.amountMinor))
-    .sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(line.date)) - Math.abs(Date.parse(b.date) - Date.parse(line.date)))
-    .slice(0, 12);
