@@ -1,8 +1,8 @@
 // El historial contado como pasó: varias ediciones seguidas de lo mismo son una, y lo que se hizo de una vez es una
 // sola entrada que se despliega. Lógica pura: entran las entradas de lo más reciente a lo más antiguo, y así salen.
-import type { AuditEntry, IsoDate } from '../../core';
+import { undoOutlook, type AuditEntry, type IsoDate } from '../../core';
 import { foldFixes, type Fix } from '../../app/data/fold';
-import { localDay, wholeGesture } from './model';
+import { localDay, undoOf, wholeGesture } from './model';
 
 /** Dos cosas más juntas que esto no se hacen a mano: salieron del mismo gesto. */
 const SAME_GESTURE_MS = 2_000;
@@ -48,6 +48,23 @@ export const tell = (entries: readonly AuditEntry[]): Story[] => foldGestures(fo
 
 /** Lo que cuenta una historia, entrada por entrada. */
 export const entriesOf = (s: Story): AuditEntry[] => (s.parts.length === 0 ? [s.head] : s.parts.map((p) => p.head));
+
+/** `all`: cuántos cambios se deshacen cuando la fila enseña menos. */
+export type UndoOffer = { how: 'action' } | { how: 'group'; all: number | null } | { how: null; why: 'person' | 'missing' | 'nothing' };
+
+/**
+ * Qué ofrece la fila de una historia. De un grupo decide `whole`, entero: el filtro o la página pueden enseñar solo una
+ * parte, y sin haberlo leído no se ofrece nada.
+ */
+export function undoOffer(story: Story, whole: readonly AuditEntry[] | undefined): UndoOffer | null {
+  const shown = entriesOf(story);
+  if (story.head.group === undefined) return undoOf(shown) === null ? null : { how: 'action' };
+  if (whole === undefined || whole.length === 0 || whole[0]!.reverted === 'all') return null;
+  const { why } = undoOutlook(whole);
+  if (why !== null) return why === 'undo' ? null : { how: null, why };
+  const total = tell(whole).reduce((n, s) => n + entriesOf(s).length, 0);
+  return { how: 'group', all: total > entriesOf(story).length ? total : null };
+}
 
 export type StoryItem =
   | { type: 'day'; key: string; day: IsoDate }

@@ -6,11 +6,13 @@ import { clockTime } from '../../../app/record/ChangeHistory';
 import { useCurrency } from '../../../app/data/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import type { AuditEntry } from '../../../core';
 import { hasKey, useT } from '../../../i18n';
 import { AmountText, Button, ListItem } from '../../../ui';
-import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, undoOf, withWhom, type ChangeContext } from '../model';
-import { alike, entriesOf, type Story } from '../story';
+import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, withWhom, WHOLE_GROUP, type ChangeContext } from '../model';
+import { alike, undoOffer, type Story, type UndoOffer } from '../story';
 import { EntryMark } from './EntryMark';
 
 const MAX_LINES = 3;
@@ -34,6 +36,7 @@ export function StoryRow({ story, place, part = false, said = false, row }: { st
   const lines = head.message.startsWith('audit.bulk.') ? [] : newsLines(head, row.ctx);
   const target = entryTarget(head, row.ws);
   const account = row.accountName(head.accountId);
+  const offer = useUndoOffer(part ? null : story, row.ws);
   const meta = [
     // Desplegada, la frase es la misma que la de arriba: solo se dice si trae su número.
     said && did !== null && !/\d/.test(did) ? null : did,
@@ -50,26 +53,46 @@ export function StoryRow({ story, place, part = false, said = false, row }: { st
       {...(part ? { className: 'aud-part', lead: <span className="aud-mark" /> } : { lead: <EntryMark entry={head} name={title} /> })}
       title={title}
       wrap
-      {...(meta.length === 0 ? {} : { meta: meta.join(' · ') })}
+      {...metaOf(meta.join(' · '), offer, t)}
       {...(lines.length === 0 ? {} : { extra: <ChangeLines lines={lines} max={MAX_LINES} /> })}
       {...(lines.some((l) => l.path === 'amount_minor') ? {} : { trailing: <Amount entry={head} /> })}
       {...(part ? {} : { trailingMeta: <time dateTime={head.at}>{clockTime(head.at)}</time> })}
       {...(target === null ? {} : { href: hrefOf(target), onOpen: () => go(target) })}
-      {...(part ? {} : undoControl(story, row, t))}
+      {...undoControl(offer, story, row, t)}
     />
   );
 }
 
 const undoneText = (e: AuditEntry, t: ReturnType<typeof useT>): string | null => (e.reverted === undefined ? null : t(e.reverted === 'all' ? 'undone' : 'undone.part'));
 
-function undoControl(story: Story, row: RowContext, t: ReturnType<typeof useT>) {
-  if (undoOf(entriesOf(story)) === null) return {};
+/** El grupo entero se lee aparte: solo quien usa un asistente tiene grupos. null: una parte de otra fila, sin botón. */
+function useUndoOffer(story: Story | null, ws: string): UndoOffer | null {
+  const group = story?.head.group;
+  const whole = useCuadraQuery({ ...queryDefs.audit(ws, { group: group ?? '', limit: WHOLE_GROUP }), enabled: group !== undefined }).data?.items;
+  return story === null ? null : undoOffer(story, whole);
+}
+
+function undoControl(offer: UndoOffer | null, story: Story, row: RowContext, t: ReturnType<typeof useT>) {
+  if (offer === null || offer.how === null) return {};
   return {
     stacked: true,
     control: (
       <Button size="sm" variant="secondary" icon={Undo2} loading={row.undoing === story.key} onClick={() => row.onUndo(story)}>
-        {t('undo')}
+        {offer.how === 'group' && offer.all !== null ? t('undo.all', { n: offer.all }) : t('undo')}
       </Button>
+    ),
+  };
+}
+
+/** La segunda línea y, debajo, por qué un grupo no tiene botón. */
+function metaOf(facts: string, offer: UndoOffer | null, t: ReturnType<typeof useT>) {
+  if (offer === null || offer.how !== null) return facts === '' ? {} : { meta: facts };
+  return {
+    meta: (
+      <>
+        {facts}
+        <span className="aud-why">{t(`undo.why.${offer.why}`)}</span>
+      </>
     ),
   };
 }
@@ -82,6 +105,7 @@ export function BundleRow({ story, place, open, onToggle, row }: { story: Story;
   // Seis abonos a la misma deuda la nombran una vez.
   const names = [...new Set(parts.map((p) => entryName(p.head) ?? entryParts(p.head, row.ctx).title))];
   const [a = '', b = ''] = names;
+  const offer = useUndoOffer(story, row.ws);
   return (
     <ListItem
       rowId={story.key}
@@ -89,15 +113,15 @@ export function BundleRow({ story, place, open, onToggle, row }: { story: Story;
       lead={<EntryMark entry={head} name={a} />}
       title={t(hasKey(`auditlog.${key}`) ? key : 'many', { n: parts.length })}
       wrap
-      meta={[
-        names.length === 1 ? a : names.length === 2 ? t('both', { a, b }) : t('andMore', { names: `${a}, ${b}`, n: names.length - 2 }),
-        withWhom(head, row.ctx.t),
-        undoneText(head, t),
-      ].filter((x) => x !== null).join(' · ')}
+      {...metaOf(
+        [names.length === 1 ? a : names.length === 2 ? t('both', { a, b }) : t('andMore', { names: `${a}, ${b}`, n: names.length - 2 }), withWhom(head, row.ctx.t), undoneText(head, t)].filter((x) => x !== null).join(' · '),
+        offer,
+        t,
+      )}
       trailingMeta={<time dateTime={head.at}>{clockTime(head.at)}</time>}
       expanded={open}
       onOpen={() => onToggle(story.key)}
-      {...undoControl(story, row, t)}
+      {...undoControl(offer, story, row, t)}
     />
   );
 }

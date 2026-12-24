@@ -1,7 +1,8 @@
 // Historial general: lógica pura (filtros ⇄ URL, atajos, texto de cada entrada, enlaces). Cómo se juntan, en `story.ts`.
-import { isIsoDate, presetRange, toIsoDate, undoOutlook } from '../../core';
+import { isDomainError, isIsoDate, presetRange, toIsoDate, undoOutlook } from '../../core';
 import type { Account, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
+import { entryName, entryParts, type ChangeContext } from '../../app/data/changes';
 import { movementsHref } from '../../app/data/txFilterUrl';
 import { entityPath } from '../../app/registry/entities';
 import { hrefFor } from '../../app/registry/links';
@@ -276,6 +277,17 @@ export function undoOf(entries: readonly AuditEntry[]): 'action' | 'group' | nul
   // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
   if (!wholeGesture(head) || (head.reverted === 'part' && !head.message.startsWith('audit.bulk.'))) return null;
   return 'action';
+}
+
+/** Cuánto de un grupo se lee de una vez, que es lo más que da el historial. */
+export const WHOLE_GROUP = 500;
+
+/** Si no se deshizo porque algo cambió después: cómo se llama y dónde verlo. `whole`: las entradas del grupo. */
+export function changedSince(error: unknown, whole: readonly AuditEntry[], ctx: Pick<ChangeContext, 't' | 'formatDate'>, ws: string): { name: string; to: string | null } | null {
+  if (!isDomainError(error) || error.code !== 'changed_later') return null;
+  const id = error.details?.['entityId'];
+  const entry = whole.find((e) => e.entityId === id) ?? whole.find((e) => e.changes.some((l) => l.entityId === id));
+  return entry === undefined ? null : { name: entryName(entry) ?? entryParts(entry, ctx).title, to: entryTarget(entry, ws) };
 }
 
 /** Lo que se dice al deshacer un grupo. Lo que no se borra se nombra: la cuenta que se creó sigue ahí, archivada. */

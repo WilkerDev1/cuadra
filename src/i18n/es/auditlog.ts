@@ -160,6 +160,12 @@ export default {
   // Entrada
   'auditlog.times': '{n} veces seguidas',
   'auditlog.undo': 'Deshacer',
+  'auditlog.undo.all': 'Deshacer los {n}',
+  'auditlog.undo.why.person': 'No se deshace aquí: incluye algo que solo se cambia en su pantalla.',
+  'auditlog.undo.why.missing': 'No se deshace: incluye algo sin vuelta atrás.',
+  'auditlog.undo.why.nothing': 'No hay nada que deshacer: no anotó nada.',
+  'auditlog.undo.changed': 'No se deshizo nada: «{what}» cambió después.',
+  'auditlog.undo.see': 'Ver',
   'auditlog.undone': 'Deshecho',
   'auditlog.undone.part': 'Deshecho en parte',
   'auditlog.with': 'Con {name}',
