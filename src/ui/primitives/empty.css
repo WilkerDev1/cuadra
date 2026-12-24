@@ -134,6 +134,8 @@
 .ui-piece__meta.is-warn { color: var(--c-warn); font-weight: var(--w-medium); }
 .ui-piece__do { position: relative; display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ui-piece__do .ui-btn:not(.ui-btn--filled) { background-color: color-mix(in srgb, var(--card) 72%, transparent); color: var(--c-on-surface); }
+/* Su papel, sobre su color */
+.ui-piece__page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0 var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: color-mix(in srgb, var(--card) 72%, transparent); }
 .ui-piece__draw { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 @container piece (width < 18rem) {
   .ui-piece__head { flex-direction: column; align-items: stretch; }
