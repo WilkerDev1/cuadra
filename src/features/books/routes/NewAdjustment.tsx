@@ -11,7 +11,7 @@ import { useToday } from '../../../app/state/day';
 import { Money, type AdjustmentInput, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName, getLocale } from '../../../i18n/format';
-import { Banner, Button, ctrlEnterSaves, DateField, EditableRows, Field, FieldGroup, Input, SheetSave, Skeleton, Stamp } from '../../../ui';
+import { Banner, Button, ctrlEnterSaves, DateField, EditableRows, Field, FieldGroup, FieldNote, Input, SheetSave, Skeleton, Stamp } from '../../../ui';
 import { useAdjust } from '../actions';
 import { AccountPicker, postable } from '../components/AccountPicker';
 import { booksDefs, useBook } from '../data';
@@ -145,7 +145,7 @@ function Form({ start }: { start: Draft }) {
               <strong>{t('books.adjust.even', { amount: money(check.debitMinor) })}</strong>
             </>
           ) : tried && draft.lines.every(isBlank) ? (
-            <strong>{t('books.adjust.linesEmpty')}</strong>
+            <FieldNote>{t('books.adjust.linesEmpty')}</FieldNote>
           ) : null}
         </div>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>

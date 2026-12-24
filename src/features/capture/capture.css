@@ -3,7 +3,6 @@
 
 /* ───────────────────────── Comunes ───────────────────────── */
 .cap-meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
-.cap-error { font: var(--type-body-md-em); color: var(--c-warn); }
 .cap-label { font: var(--type-label-lg); }
 .cap-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-inline-size: 0; }
 .cap-chips--scroll {
@@ -315,7 +314,7 @@ button.cap-mini__line[aria-pressed="true"] { inline-size: calc(100% + 2 * var(--
 }
 .cap-work__grid { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .cap-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s-3); }
-.cap-actions .cap-error, .cap-actions .cap-meta { margin-inline-end: auto; }
+.cap-actions .ui-field__error, .cap-actions .cap-meta { margin-inline-end: auto; }
 
 /* Rejilla: aquí las celdas sí llevan su raya, porque se escribe en ellas. */
 .cap-grid { overflow: auto; max-inline-size: 100%; max-block-size: min(36rem, 70dvh); border-radius: var(--shape-lg); background: var(--card); overscroll-behavior: contain; }
@@ -417,7 +416,7 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
   .cap-review > .ui-fields--row > .ui-fields__box > :first-child { flex-basis: 100%; }
 }
 .cap-review__list { display: grid; margin: 0; padding: 0; list-style: none; }
-.cap-review__list ~ .cap-review__actions > .cap-meta, .cap-review__list ~ .cap-review__actions > .cap-error { flex-basis: 100%; }
+.cap-review__list ~ .cap-review__actions > .cap-meta, .cap-review__list ~ .cap-review__actions > .ui-field__error { flex-basis: 100%; }
 .cap-review__list ~ .cap-review__actions > .ui-btn--primary { flex: 1; }
 /* Con letra muy grande el pie fijo taparía las filas: se suelta y va detrás de ellas. */
 .cap-review__list ~ .cap-review__actions { inset-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom) - max(0px, 20rem - 50dvh) * 99); }

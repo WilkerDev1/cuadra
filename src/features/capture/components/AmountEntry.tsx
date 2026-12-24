@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import type { Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountKeypad, AmountText, Button, Field, FieldGroup, Input, SheetSave, formatExpression, type AmountKeypadHandle } from '../../../ui';
+import { AmountKeypad, AmountText, Button, Field, FieldGroup, FieldNote, Input, SheetSave, formatExpression, type AmountKeypadHandle } from '../../../ui';
 import { useCurrency } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 
@@ -71,9 +71,7 @@ function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabe
         {...(hideKeys === true ? { hideKeys: 'collapse' as const } : dimKeys === true ? { hideKeys: 'reserve' as const } : {})}
       >
         {error === undefined || error === null ? null : (
-          <p className="cap-error" role="alert">
-            {error}
-          </p>
+          <FieldNote>{error}</FieldNote>
         )}
         {children}
       </AmountKeypad>
@@ -173,9 +171,7 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
       </FieldGroup>
       {children}
       {error === undefined || error === null ? null : (
-        <p className="cap-error" role="alert">
-          {error}
-        </p>
+        <FieldNote>{error}</FieldNote>
       )}
       <SheetSave>
         <div className="cap-form__actions">
