@@ -1,16 +1,17 @@
-import { Archive, ArchiveRestore, BookOpen, Settings, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, FolderOpen, Settings, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useToday } from '../../../app/state/day';
+import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { PurgeDialog, settingsHome } from '../../../app/settings';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, BootScreen, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
+import { Banner, BootScreen, Button, EmptyState, Input, LeafRows, Segmented, Skeleton, StartLead, Wordmark, type MenuItem, type Tint } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { Portfolio } from '../components/Portfolio';
 import { filterAndSort, resolveRoot, showsTools, splitWorkspaces, type WorkspaceSort } from '../logic';
@@ -108,6 +109,9 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
     return ws === undefined ? [] : menuFor(ws, false);
   };
   const create = () => go('/bienvenida');
+  // Sin ningún espacio a la vista, las piezas son las que crean: la cabecera no las repite.
+  const blank = !hasPortfolio && active.length === 0;
+  const tile = (id: string, label: string, icon: typeof Plus, tint: Tint, to: string) => ({ id, label, icon, tint, href: hrefOf(to), onOpen: () => go(to) });
   // Ordena la lista de espacios: con cartera, los que no son de clientes, que ya vienen por urgencia.
   const sorter = showsTools(active.length).sort ? (
     <Segmented
@@ -128,16 +132,16 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
       </p>
       <header className="wsp-head">
         <h1 className="wsp-head__title">{t('workspaces.title')}</h1>
-        <div className="wsp-head__acts">
-          {all.length === 0 ? null : (
+        {blank ? null : (
+          <div className="wsp-head__acts">
             <Button variant="secondary" icon={BookOpen} onClick={() => go('/abrir')}>
               {t('review.open.title')}
             </Button>
-          )}
-          <Button variant="primary" icon={Plus} onClick={create} className="wsp-new wsp-new--head">
-            {t('workspaces.new')}
-          </Button>
-        </div>
+            <Button variant="primary" icon={Plus} onClick={create} className="wsp-new wsp-new--head">
+              {t('workspaces.new')}
+            </Button>
+          </div>
+        )}
       </header>
 
       {tools.search || (!hasPortfolio && sorter !== null) ? (
@@ -157,7 +161,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </div>
       ) : null}
 
-      {hasPortfolio ? <Portfolio rows={clients} month={month} query={query} menuFor={menuOf} /> : null}
+      {hasPortfolio ? <Portfolio rows={clients} month={month} query={query} onClear={() => setQuery('')} menuFor={menuOf} /> : null}
       {hasPortfolio && active.length > 0 ? (
         <div className="wsp-clients__head">
           <h2 className="wsp-clients__title">{t('workspaces.others')}</h2>
@@ -165,22 +169,23 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </div>
       ) : null}
 
-      {hasPortfolio && active.length === 0 ? null : active.length === 0 ? (
+      {hasPortfolio && active.length === 0 ? null : blank ? (
         <EmptyState
-          message={t('workspaces.empty')}
-          action={
-            <div className="wsp-first">
-              <Button variant="filled" icon={Plus} onClick={() => go('/bienvenida?paso=cliente')}>
-                {t('workspaces.newClient')}
-              </Button>
-              <Button variant="secondary" icon={BookOpen} onClick={() => go('/abrir')}>
-                {t('workspaces.openBook')}
-              </Button>
-            </div>
+          kind="start"
+          ask={t('workspaces.start')}
+          // La cartera en blanco: toda ella abre el primer cliente.
+          lead={
+            <StartLead label={t('workspaces.start.client')} tint={1} icon={UserPlus} href={hrefOf('/bienvenida?paso=cliente')} onOpen={() => go('/bienvenida?paso=cliente')}>
+              <LeafRows marks blank={3} />
+            </StartLead>
           }
+          items={[
+            tile('book', t('workspaces.start.book'), FolderOpen, 3, '/abrir'),
+            ...(list.some((w) => w.isDemo) ? [] : [tile('demo', t('workspaces.start.demo'), BookOpen, 7, '/bienvenida?demo=1')]),
+          ]}
         />
       ) : shown.length === 0 ? (
-        <EmptyState message={t('workspaces.noMatch')} />
+        <EmptyState message={t('workspaces.noMatch')} action={<Button onClick={() => setQuery('')}>{t('workspaces.search.clear')}</Button>} />
       ) : (
         <ul className="wsp-list" role="list">
           {shown.map((ws) => (
@@ -206,7 +211,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </details>
       ) : null}
 
-      {all.length === 0 ? null : (
+      {blank ? null : (
         <div className="wsp-newbar">
           <Button variant="primary" icon={Plus} fullWidth onClick={create} className="wsp-new">
             {t('workspaces.new')}

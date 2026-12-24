@@ -199,3 +199,13 @@ test('un asiento de ajuste: la pieza trae el concepto y sus dos cuentas, y queda
   await expect(piece).toContainText('2,500.00');
 });
 
+test('quien lleva clientes empieza por la cartera en blanco', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('radio', { name: 'Llevo cuentas de clientes' }).click();
+  await expect(page.getByRole('heading', { name: '¿Con quién empiezas?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nuevo espacio' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ver un ejemplo' })).toBeVisible();
+  await page.getByRole('link', { name: 'Un cliente nuevo' }).click();
+  await expect(page).toHaveURL(/bienvenida\?paso=cliente/);
+});
+
