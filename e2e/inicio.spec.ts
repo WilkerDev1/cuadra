@@ -119,5 +119,8 @@ test('en el teléfono, lo pendiente se lee entero junto a una cifra larga', asyn
   const figure = row.locator('.ui-amount').first();
   const [amount, box] = [await figure.boundingBox(), await row.boundingBox()];
   expect(amount!.x + amount!.width).toBeLessThanOrEqual(box!.x + box!.width);
+  // «+ Cuenta», al final de la fila de cuentas, con su texto dentro del borde.
+  const add = page.getByRole('region', { name: 'Cuentas' }).getByRole('link', { name: 'Cuenta' });
+  expect(await add.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(colmado).toBeTruthy();
 });

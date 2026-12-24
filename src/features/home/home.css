@@ -696,7 +696,9 @@ a.pend-first__text:hover .pend-first__title { text-decoration: underline; text-u
   max-inline-size: 100%;
   font-size: min(var(--t-h3), calc(100cqi / ((var(--chars) + 3) * 0.58)));
 }
+/* `container-type`: el de la ficha mide sin contar lo de dentro, y aquí el ancho lo da el texto. */
 .ui-acct--card.home-strip__add {
+  container-type: normal;
   inline-size: auto;
   min-inline-size: 2.75rem;
   padding-inline: var(--s-4);
