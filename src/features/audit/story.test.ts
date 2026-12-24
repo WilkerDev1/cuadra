@@ -86,6 +86,16 @@ describe('lo hecho de una vez es una entrada que se despliega', () => {
     expect(stories.map((s) => s.parts.map((p) => p.head.entityId))).toEqual([['Luz', 'Agua', 'Renta'], []]);
   });
 
+  it('lo que se deshace entero nunca queda dentro de un grupo, donde no habría cómo deshacerlo', () => {
+    const many = (at: number) => entry(at, { action: 'create', entityType: 'schedule', entityId: `s${at}`, message: 'audit.schedule.post_many', params: { count: 3 } });
+    const stories = tell([many(0), schedule(0, 'Luz'), many(1), schedule(1, 'Agua')]);
+    expect(stories.map((s) => [s.head.message, s.parts.length])).toEqual([
+      ['audit.schedule.post_many', 0],
+      ['audit.schedule.create', 2],
+      ['audit.schedule.post_many', 0],
+    ]);
+  });
+
   it('hecho a mano, con segundos de por medio, cada cosa es la suya', () => {
     expect(tell([schedule(0, 'Luz'), schedule(5, 'Agua')])).toHaveLength(2);
   });

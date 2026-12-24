@@ -2,7 +2,7 @@
 // sola entrada que se despliega. Lógica pura: entran las entradas de lo más reciente a lo más antiguo, y así salen.
 import type { AuditEntry, IsoDate } from '../../core';
 import { foldFixes, type Fix } from '../../app/data/fold';
-import { localDay } from './model';
+import { localDay, wholeGesture } from './model';
 
 /** Dos cosas más juntas que esto no se hacen a mano: salieron del mismo gesto. */
 const SAME_GESTURE_MS = 2_000;
@@ -18,6 +18,9 @@ const ms = (e: AuditEntry): number => new Date(e.at).getTime();
 const sameGesture = (newer: AuditEntry, older: AuditEntry): boolean =>
   newer.group === older.group && (newer.group !== undefined || ms(newer) - ms(older) <= SAME_GESTURE_MS);
 
+/** Lo de un asistente va junto. Lo que ya es un gesto entero y se deshace entero va solo: junto a otro perdería su «Deshacer». */
+const gestureOf = (e: AuditEntry): string => e.group ?? (wholeGesture(e) ? e.id : e.message);
+
 /**
  * Lo mismo hecho a varias cosas en el mismo gesto, junto donde estaba la primera. Lo distinto se queda como está, salvo lo
  * de un asistente: se aceptó junto y se deshace junto.
@@ -29,7 +32,7 @@ function foldGestures(stories: readonly Story[]): Story[] {
     while (end < stories.length && sameGesture(stories[end - 1]!.head, stories[end]!.head)) end += 1;
     const together = new Map<string, Story[]>();
     for (const s of stories.slice(i, end)) {
-      const by = s.head.group ?? s.head.message;
+      const by = gestureOf(s.head);
       together.set(by, [...(together.get(by) ?? []), s]);
     }
     for (const same of together.values()) {

@@ -262,6 +262,8 @@ export const isContact = (e: Pick<AuditEntry, 'message'>): boolean => e.message.
 // ── Deshacer ────────────────────────────────────────────────────────────────────────────
 
 const AT_ONCE = /^audit\.(bulk\.(?!revert$)|schedule\.(post|skip)_many$|allocation\.apply$)/;
+/** Se hizo a varias cosas de una vez y se deshace entero. */
+export const wholeGesture = (e: AuditEntry): boolean => AT_ONCE.test(e.message);
 
 /**
  * Con qué se deshace desde aquí: lo que se hizo a varias cosas de una vez, o el grupo entero de un asistente. Lo demás se
@@ -272,7 +274,7 @@ export function undoOf(entries: readonly AuditEntry[]): 'action' | 'group' | nul
   if (head === undefined || head.reverted === 'all') return null;
   if (head.group !== undefined) return undoOutlook(entries).can ? 'group' : null;
   // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
-  if (!AT_ONCE.test(head.message) || (head.reverted === 'part' && !head.message.startsWith('audit.bulk.'))) return null;
+  if (!wholeGesture(head) || (head.reverted === 'part' && !head.message.startsWith('audit.bulk.'))) return null;
   return 'action';
 }
 
