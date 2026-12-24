@@ -15,6 +15,7 @@ import { Notebook } from '../components/Notebook';
 import { Helpers, Income, Sells, Spending, Tasks, useTiles } from '../components/Questions';
 import { answersAt, currencyFor, freeName, nextOf, NO_ANSWERS, pathOf, stepOf, type Step } from '../flow';
 import { PURPOSE_ICON } from '../icons';
+import { useLeave } from '../leave';
 import { notebookOf } from '../notebook';
 import { useAnswers } from '../store';
 import '../onboarding.css';
@@ -28,13 +29,15 @@ export function Component() {
   const t = useT();
   const cuadra = useCuadra();
   const navigate = useNavigate();
+  const { from, leave } = useLeave();
   const [params, setParams] = useSearchParams();
   const answers = useAnswers();
   const tiles = useTiles();
   const spaces = useWorkspaces({ includeArchived: true });
   const [currency] = useState(() => currencyFor(navigator.languages));
   const [failed, setFailed] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  /** La pregunta desde la que se sale: al retroceder por debajo hasta la primera, en pantalla sigue ella. */
+  const [leaving, setLeaving] = useState<Step | null>(null);
   const [demo, setDemo] = useState<DemoState | null>(null);
   const [client, setClient] = useState('');
   const [clientMissing, setClientMissing] = useState(false);
@@ -49,7 +52,7 @@ export function Component() {
   }, []);
 
   const { purpose } = answers;
-  const step = stepOf(params.get('paso'), purpose);
+  const step = leaving ?? stepOf(params.get('paso'), purpose);
   const path = pathOf(purpose);
   const known = spaces.data ?? [];
 
@@ -64,7 +67,7 @@ export function Component() {
     root.current?.querySelector<HTMLElement>(`#${QUESTION}`)?.focus({ preventScroll: true });
   }, [step, path]);
 
-  const goTo = (to: Step) => setParams(to === 'para' ? {} : { paso: to });
+  const goTo = (to: Step) => setParams(to === 'para' ? {} : { paso: to }, { state: { from } });
   const back = () => {
     // Atrás del botón y del sistema hacen lo mismo: retroceder en el historial, si la pregunta anterior está en él.
     if ((window.history.state as { idx?: number } | null)?.idx) void navigate(-1);
@@ -80,7 +83,7 @@ export function Component() {
     if (busy.current) return;
     busy.current = true;
     setFailed(null);
-    setLeaving(true);
+    setLeaving(step);
     const settle = new Promise((r) => setTimeout(r, prefersReducedMotion() ? 0 : LEAVE_MS));
     try {
       // Se miran al guardar, no lo que haya llegado a la pantalla: así no sale repetido un nombre.
@@ -100,12 +103,12 @@ export function Component() {
       void cuadra.settings.set('disclaimer.acceptedAt', systemClock.now().toISOString()).catch(() => undefined);
       await settle;
       if (first === null || !alive.current) return;
-      void navigate(then(first), { replace: true, viewTransition: true });
+      leave(then(first));
       answers.reset();
     } catch (e) {
       busy.current = false;
       if (!alive.current) return;
-      setLeaving(false);
+      setLeaving(null);
       setFailed(errorMessage(e, t));
     }
   };
@@ -115,7 +118,7 @@ export function Component() {
 
   const choose = (use: Purpose) => {
     answers.setPurpose(use);
-    if (use === 'accountant') void navigate('/', { state: { clients: true }, viewTransition: true });
+    if (use === 'accountant') void navigate('/', { state: { clients: true, from }, viewTransition: true });
     else goTo(pathOf(use)[1]!);
   };
   const next = () => {
@@ -138,7 +141,7 @@ export function Component() {
           if (entered) return;
           entered = true;
           void cuadra.settings.set('demo.offered', true).catch(() => undefined);
-          if (alive.current) void navigate(`/e/${made.value.workspace.id}`, { replace: true, viewTransition: true });
+          if (alive.current) leave(`/e/${made.value.workspace.id}`);
         },
       });
     } catch (e) {
@@ -177,7 +180,7 @@ export function Component() {
             <Button variant="ghost" onClick={() => goTo('excel')}>{t('onboarding.door.excel')}</Button>
             <Button variant="ghost" onClick={() => void navigate('/respaldo', { viewTransition: true })}>{t('onboarding.door.book')}</Button>
             {known.some((w) => w.isDemo) ? null : <Button variant="ghost" onClick={() => void seedDemo()}>{t('onboarding.door.demo')}</Button>}
-            {known.length === 0 ? null : <Button variant="ghost" onClick={() => void navigate('/bienvenida/plantillas', { viewTransition: true })}>{t('onboarding.door.template')}</Button>}
+            {known.length === 0 ? null : <Button variant="ghost" onClick={() => void navigate('/bienvenida/plantillas', { state: { from }, viewTransition: true })}>{t('onboarding.door.template')}</Button>}
           </div>
           <p className="start__local">
             <HardDrive aria-hidden="true" />
@@ -270,7 +273,7 @@ export function Component() {
   const asks = step !== 'para' && step !== 'excel';
   const lastSpace = useUiStore.getState().lastWorkspaceId;
   return (
-    <div ref={root} className="start" data-step={step} data-leaving={leaving ? '' : undefined} data-dir={direction ?? undefined}>
+    <div ref={root} className="start" data-step={step} data-leaving={leaving === null ? undefined : ''} data-dir={direction ?? undefined}>
       <header className="start__bar">
         {step !== 'para' ? (
           <IconButton icon={ArrowLeft} label={t('onboarding.back')} variant="on-forest" onClick={back} />

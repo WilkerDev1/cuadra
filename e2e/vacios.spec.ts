@@ -312,6 +312,11 @@ test('quien lleva clientes empieza por la cartera en blanco', async ({ page }) =
   await expect(page.getByRole('link', { name: 'Ver un ejemplo' })).toBeVisible();
   await page.getByRole('link', { name: 'Un cliente nuevo' }).click();
   await expect(page).toHaveURL(/bienvenida\?paso=cliente/);
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Ferretería Ozama');
+  await page.getByRole('button', { name: 'Crear cliente' }).click();
+  await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
+  // Ni la pregunta ni la cartera en blanco quedan detrás.
+  expect(await page.evaluate(() => (history.state as { idx: number }).idx)).toBe(0);
 });
 
 test('Resumen sin nada lleva a anotar, y con un gasto lo enseña entero, sin gráfica', async ({ page, mobile }) => {

@@ -38,6 +38,8 @@ test('las preguntas abren un espacio a medida', async ({ page }) => {
   // Lo que falta: poner un monto pasa al siguiente sin cerrar la hoja.
   await expect(page.getByRole('region', { name: '¿Cuánto tienes?' })).toBeVisible();
   await expect(page.getByRole('region', { name: '¿Qué más?' }).getByRole('link', { name: 'Corte de la tarjeta' })).toBeVisible();
+  // Las preguntas no quedan detrás: en el teléfono, Atrás desde aquí sale de la app.
+  expect(await page.evaluate(() => (history.state as { idx: number }).idx)).toBe(0);
   await page.getByRole('button', { name: '¿Cuánto hay en Efectivo?' }).click();
   const sheet = page.getByRole('dialog', { name: '¿Cuánto hay en Efectivo?' });
   for (const key of ['dos', 'cinco', 'cero', 'cero']) await sheet.getByRole('button', { name: key, exact: true }).click();
@@ -76,6 +78,25 @@ test('saltar las preguntas también abre un espacio', async ({ page }) => {
   await expect(page).toHaveURL(/\/por-venir\/suscripciones$/);
 });
 
+test('descartar el Excel del principio deja el libro abierto y se puede seguir', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Tengo un Excel' }).click();
+  await page.getByRole('radio', { name: 'Mi negocio' }).click();
+  const task = page.getByRole('dialog', { name: 'Traer datos' });
+  await task.getByLabel('O pega una lista').fill('hielo 300\ngasolina 1,500');
+  await task.getByRole('button', { name: 'Leer la lista' }).click();
+  await expect(task.getByRole('button', { name: 'Traer 2 movimientos' })).toBeVisible();
+  await task.getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByRole('alertdialog', { name: '¿Descartar los cambios?' }).getByRole('button', { name: 'Descartar' }).click();
+  await expect(task).toBeHidden();
+  await expect(page).toHaveURL(/#\/e\/[^/]+$/);
+  await expect(page).not.toHaveTitle(/Traer datos/);
+  // Nada queda frenando la salida, y ni Traer ni las preguntas están detrás.
+  expect(await page.evaluate(() => (history.state as { idx: number }).idx)).toBe(0);
+  await page.getByRole('link', { name: 'Movimientos' }).first().click();
+  await expect(page).toHaveURL(/\/movimientos$/);
+});
+
 /** Renglones que ocupa cada palabra del nombre: una palabra partida ocupa dos. */
 const wordLines = (name: HTMLElement) => {
   const text = name.firstChild as Text;
@@ -98,5 +119,8 @@ test('en el teléfono, lo pendiente se lee entero junto a una cifra larga', asyn
   const figure = row.locator('.ui-amount').first();
   const [amount, box] = [await figure.boundingBox(), await row.boundingBox()];
   expect(amount!.x + amount!.width).toBeLessThanOrEqual(box!.x + box!.width);
+  // «+ Cuenta», al final de la fila de cuentas, con su texto dentro del borde.
+  const add = page.getByRole('region', { name: 'Cuentas' }).getByRole('link', { name: 'Cuenta' });
+  expect(await add.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(colmado).toBeTruthy();
 });

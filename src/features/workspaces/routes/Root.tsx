@@ -113,9 +113,12 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
     return ws === undefined ? [] : menuFor(ws, false);
   };
   const create = () => go('/bienvenida');
+  // Si se viene de las preguntas, siguen siendo las mismas: al acabar, Atrás no pasa otra vez por ellas.
+  const from = (useLocation().state as { from?: number } | null)?.from;
+  const ask = (to: string) => go(to, { state: { from } });
   // Sin ningún espacio a la vista, las piezas son las que crean: la cabecera no las repite.
   const blank = !hasPortfolio && active.length === 0 && coming.length === 0;
-  const tile = (id: string, label: string, icon: typeof Plus, tint: Tint, to: string) => ({ id, label, icon, tint, href: hrefOf(to), onOpen: () => go(to) });
+  const tile = (id: string, label: string, icon: typeof Plus, tint: Tint, to: string) => ({ id, label, icon, tint, href: hrefOf(to), onOpen: () => ask(to) });
   // Ordena la lista de espacios: con cartera, los que no son de clientes, que ya vienen por urgencia.
   const sorter = showsTools(active.length).sort ? (
     <Segmented
@@ -179,7 +182,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
           ask={t('workspaces.start')}
           // La cartera en blanco: toda ella abre el primer cliente.
           lead={
-            <StartLead label={t('workspaces.start.client')} tint={1} icon={UserPlus} href={hrefOf('/bienvenida?paso=cliente')} onOpen={() => go('/bienvenida?paso=cliente')}>
+            <StartLead label={t('workspaces.start.client')} tint={1} icon={UserPlus} href={hrefOf('/bienvenida?paso=cliente')} onOpen={() => ask('/bienvenida?paso=cliente')}>
               <LeafRows marks blank={3} />
             </StartLead>
           }

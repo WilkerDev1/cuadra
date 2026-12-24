@@ -7,6 +7,7 @@ import type { TemplateFile } from '../../../core';
 import { useT } from '../../../i18n';
 import { List, ListItem, PageHeader } from '../../../ui';
 import { currencyFor, freeName } from '../flow';
+import { useLeave } from '../leave';
 import '../onboarding.css';
 
 const ICON: Record<string, LucideIcon> = { negocio: Store, despacho: Calculator, organizacion: HandHeart, personal: Wallet, blanco: Square };
@@ -15,6 +16,7 @@ const ICON: Record<string, LucideIcon> = { negocio: Store, despacho: Calculator,
 export function Component() {
   const t = useT();
   const navigate = useNavigate();
+  const { leave } = useLeave();
   const templates = useCuadra().templates.list();
   // Los nombres se miran al crear: tocar antes de que llegue la lista no repite ninguno.
   const create = useCuadraMutation(async (c, file: TemplateFile) => {
@@ -26,7 +28,7 @@ export function Component() {
   const start = (file: TemplateFile) => {
     if (creating.current) return;
     creating.current = true;
-    create.mutate(file, { onSuccess: (m) => void navigate(`/e/${m.value.id}`, { replace: true, viewTransition: true }), onError: () => (creating.current = false) });
+    create.mutate(file, { onSuccess: (m) => leave(`/e/${m.value.id}`), onError: () => (creating.current = false) });
   };
   return (
     <div className="start-list">

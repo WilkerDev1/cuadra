@@ -15,7 +15,8 @@ export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 50_000;
 /** Lo que se tolera de más antes de analizar (título, cabecera); el tope exacto se mira sobre las filas. */
 const PREAMBLE = 50;
-export const IMPORT_ACCEPT = '.xlsx,.csv,.tsv,.txt,.ofx,.qfx,.qif,.xml,.sta,.mt940,.zip,.cuadra,.json,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** Android no conoce `.ofx` ni `.sta`: los da como `octet-stream`, y sin nombrarlo salen en gris en su selector. */
+export const IMPORT_ACCEPT = '.xlsx,.csv,.tsv,.txt,.ofx,.qfx,.qif,.xml,.sta,.mt940,.zip,.cuadra,.json,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream';
 
 export type ReadFailure = 'unsupported' | 'xls' | 'password' | 'empty' | 'tooBig' | 'tooMany' | 'failed' | 'image' | 'fakePdf' | 'invoice';
 
