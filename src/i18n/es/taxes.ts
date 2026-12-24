@@ -476,6 +476,7 @@ export default {
 
   // ── Avisos ──
   'taxes.toast.voucher': 'Comprobante puesto',
+  'taxes.toast.voucherRepeated': 'Comprobante puesto, pero ya está en otro movimiento',
   'taxes.toast.none': 'Anotado: sin comprobante',
   'taxes.toast.taxId': 'Documento guardado',
   'taxes.toast.cost': 'ITBIS pasado al costo',
