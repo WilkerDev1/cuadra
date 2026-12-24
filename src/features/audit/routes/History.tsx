@@ -237,8 +237,9 @@ function useUndo(ws: string, ctx: ChangeContext) {
           return { ...done, value: undoReport(done.value.done, done.value.kept, t) };
         }
         whole = (await c.audit.list(ws, { group, limit: WHOLE_GROUP })).items;
+        const { filed } = await c.undo.outlook(ws, group);
         const run = await c.undo.group(null, ws, group);
-        return { value: run.status === 'already' ? undoReport(0, [], t) : groupUndone(whole, t), warnings: [], auditActionId: null };
+        return { value: run.status === 'already' ? undoReport(0, [], t) : groupUndone(whole, t, filed), warnings: [], auditActionId: null };
       } catch (error) {
         refused(error, whole);
         throw error;

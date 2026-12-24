@@ -1163,3 +1163,38 @@ describe('lo de Conciliar e Impuestos que no se deshace desde aquí', () => {
     await clean();
   });
 });
+
+describe('deshacer lo que ya va en un formulario presentado', () => {
+  const N = ncf('B01', 21);
+  const buy = (c: ComposedCuadra) =>
+    c.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 118_000, date: '2026-06-20', description: 'Con comprobante', values: { [k.categoryField]: list(k.cat['mercancia']!), [k.field.contact]: list(k.supplier), [k.field.reference]: { type: 'text', value: N } } });
+  const outlook = (group: Id) => k.cuadra.undo.outlook(k.ws, group);
+  const file = (obligation: '606' | '607' | 'it1', status?: 'not_applicable') => k.cuadra.fiscal.file(k.ws, { obligation, period: '2026-06', ...(status === undefined ? {} : { status }) });
+
+  it('no se impide, pero se dice en cuáles va', async () => {
+    const done = await save(buy);
+    expect(await outlook(done.group)).toEqual({ can: true, why: null, leaves: [] });
+    k.clock.advance(60_000);
+    await file('606');
+    await file('607');
+    await file('it1');
+    expect((await outlook(done.group)).filed).toEqual([{ obligation: '606', period: '2026-06' }, { obligation: 'it1', period: '2026-06' }]);
+    expect((await undo(done.group)).status).toBe('undone');
+  });
+
+  it('no dice nada de lo presentado antes, de lo que se quitó ni de lo que no tocaba', async () => {
+    await buy(k.cuadra as unknown as ComposedCuadra);
+    k.clock.advance(60_000);
+    await file('606');
+    k.clock.advance(60_000);
+    const done = await save((c) => spend(c));
+    expect((await outlook(done.group)).filed).toBeUndefined();
+    const second = await save((c) => c.transactions.create({ accountId: k.acc['banco']!, kind: 'expense', amountMinor: 1_000, date: '2026-06-20', description: 'x', values: { [k.categoryField]: list(k.cat['mercancia']!), [k.field.contact]: list(k.supplier), [k.field.reference]: { type: 'text', value: ncf('B01', 22) } } }));
+    k.clock.advance(60_000);
+    const filing = (await file('606')).value;
+    expect((await outlook(second.group)).filed).toEqual([{ obligation: '606', period: '2026-06' }]);
+    await k.cuadra.fiscal.unfile(filing.id, 'Era otra');
+    // La marca que queda de ese mes es la de antes del grupo.
+    expect((await outlook(second.group)).filed).toBeUndefined();
+  });
+});

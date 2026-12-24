@@ -8,12 +8,14 @@
 import { createCompose, entriesOf } from './compose';
 import { DomainError } from './errors';
 import type { ComposedCuadra, Services } from './index';
-import type { SqlDriver } from './ports';
+import type { SqlDriver, SqlExecutor } from './ports';
+import type { ObligationKey } from './fiscal/do/obligations';
 import { diffTransaction, undoneGroups } from './services/audit';
+import { filedWith } from './services/fiscal-month';
 import type { VoucherTarget } from './services/voucher-store';
 import { VOUCHER_COLUMNS } from './services/vouchers';
 import type { Actor, AuditEntry, FieldValue, Id, IsoDate, Minor, Mutation, Transaction, Warning } from './types';
-import type { CoreDeps } from './uow';
+import { readTx, type CoreDeps } from './uow';
 
 /** Lo que se deshizo y lo que se quedó como está, con su motivo (los de un cambio en bloque, o `changed_later`). */
 export interface UndoReport {
@@ -30,6 +32,8 @@ export interface UndoOutlook {
   can: boolean;
   why: NoUndo | null;
   leaves: UndoLeaves[];
+  /** Lo que ya se marcó como presentado llevando algo de esto: no impide deshacer, pero el mes dejará de coincidir. */
+  filed?: Array<{ obligation: ObligationKey; period: string }>;
 }
 
 export type GroupUndo = { status: 'undone'; group: Id; entries: AuditEntry[]; warnings: Warning[] } | { status: 'already'; group: Id };
@@ -42,6 +46,8 @@ export interface UndoService {
    * `message` de lo que lo cambió), `not_undoable` si un paso no tiene vuelta. Repetirlo no hace nada.
    */
   group(actor: Actor | null, workspaceId: Id, group: Id): Promise<GroupUndo>;
+  /** Qué pasará al deshacer un grupo, mirando también lo que se presentó con lo suyo (`undoOutlook` no ve la base). */
+  outlook(workspaceId: Id, group: Id): Promise<UndoOutlook>;
 }
 
 // ── Piezas ───────────────────────────────────────────────────────────────────────────
@@ -624,7 +630,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
 };
 
 /** Qué hará deshacer estas acciones. Puro: sirve también con las de un ensayo, para decirlo antes de aceptar. */
-export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 'undoes'>>): UndoOutlook {
+export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 'undoes'>>, filed: NonNullable<UndoOutlook['filed']> = []): UndoOutlook {
   const leaves = new Set<UndoLeaves>();
   let why: NoUndo | null = entries.length === 0 ? 'missing' : null;
   for (const e of entries) {
@@ -635,7 +641,7 @@ export function undoOutlook(entries: ReadonlyArray<Pick<AuditEntry, 'message' | 
     else if (inverse.leaves !== undefined) leaves.add(inverse.leaves);
   }
   if (why === null && entries.every((e) => (INVERSES[e.message] as { empty?: true }).empty === true)) why = 'nothing';
-  return { can: why === null, why, leaves: [...leaves] };
+  return { can: why === null, why, leaves: [...leaves], ...(why === null && filed.length > 0 ? { filed } : {}) };
 }
 
 // ── Lo que cambió después ────────────────────────────────────────────────────────────
@@ -775,6 +781,16 @@ async function settleAgain(c: ComposedCuadra, entries: readonly AuditEntry[]): P
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
+/** Las acciones de un grupo, en el orden en que se hicieron, y la posición de la última. */
+async function groupOf(driver: SqlExecutor, workspaceId: Id, group: Id): Promise<{ entries: AuditEntry[]; last: number }> {
+  const rows = await driver.all<{ id: Id; pos: number }>(
+    "SELECT a.id, k.pos FROM audit_log a JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.meta ->> '$.grupo' = ? ORDER BY k.pos",
+    [workspaceId, group],
+  );
+  if (rows.length === 0) throw new DomainError('not_found', { entity: 'group', id: group });
+  return { entries: await entriesOf(driver, rows.map((r) => r.id)), last: Number(rows.at(-1)!.pos) };
+}
+
 export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Services): UndoService {
   const own = services(deps);
   return {
@@ -794,21 +810,23 @@ export function createUndo(deps: CoreDeps, services: (core: CoreDeps) => Service
       return { ...m, value: { done: m.value.done.length, kept: kept === 0 ? [] : [{ reason: 'changed_later', count: kept }] } };
     },
 
+    outlook: (workspaceId, group) =>
+      readTx(deps, async (tx) => {
+        const { entries, last } = await groupOf(tx, workspaceId, group);
+        const things = new Set(entries.flatMap((e) => [e.entityId, ...e.changes.flatMap((l) => [l.entityId ?? null, l.path.startsWith('entry:') ? after(l.path, 'entry:') : null])]).filter((x) => x !== null));
+        return undoOutlook(entries, undoOutlook(entries).can ? await filedWith(tx, workspaceId, things, last, deps.clock.today()) : []);
+      }),
+
     async group(actor, workspaceId, group) {
       const compose = createCompose(deps, (core) => ({ cuadra: services(core), driver: core.driver }), { undoes: group });
       const run = await compose(
         actor,
         async ({ cuadra, driver }) => {
-          const rows = await driver.all<{ id: Id; pos: number }>(
-            "SELECT a.id, k.pos FROM audit_log a JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.meta ->> '$.grupo' = ? ORDER BY k.pos",
-            [workspaceId, group],
-          );
-          if (rows.length === 0) throw new DomainError('not_found', { entity: 'group', id: group });
+          const { entries, last } = await groupOf(driver, workspaceId, group);
           if ((await undoneGroups(driver, workspaceId, [group])).has(group)) return 'already' as const;
-          const entries = await entriesOf(driver, rows.map((r) => r.id));
           const { why } = undoOutlook(entries);
           if (why !== null) throw new DomainError('not_undoable', { reason: why, message: (entries.find((e) => undoOutlook([e]).why !== null) ?? entries[0]!).message });
-          await assertUntouched(driver, workspaceId, entries, Number(rows.at(-1)!.pos));
+          await assertUntouched(driver, workspaceId, entries, last);
           const made = await madeBy(driver, entries);
           const renames = createRenames();
           for (const e of [...entries].reverse()) {

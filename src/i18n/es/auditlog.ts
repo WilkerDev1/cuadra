@@ -180,6 +180,8 @@ export default {
   'auditlog.undo.left.closed': 'Lo que se abrió queda cerrado.',
   'auditlog.undo.left.ended': 'El fijo que se creó queda terminado.',
   'auditlog.undo.left.count': 'El arqueo queda anotado.',
+  'auditlog.undo.left.filed': 'Revisa en Impuestos el {what}: lo presentado ya no coincide.',
+  'auditlog.undo.filed': 'Va en lo que ya presentaste ({what}): si lo deshaces, dejará de coincidir.',
   'auditlog.undo.nothing': 'Ya no queda nada que deshacer.',
   'auditlog.undo.some': '{n, plural, one {Se deshizo #} other {Se deshicieron #}}{rest} · {why}',
   'auditlog.undo.kept': '{n, plural, one {# se queda como está} other {# se quedan como están}} · {why}',

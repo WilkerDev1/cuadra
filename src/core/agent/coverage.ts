@@ -515,6 +515,7 @@ export const COVERAGE = {
   undo: {
     action: fuera('Deshacer lo hace la persona desde el Historial.'),
     group: fuera('Deshacer lo hace la persona desde el Historial.'),
+    outlook: fuera('Deshacer lo hace la persona desde el Historial: es lo que le dice antes.'),
   },
   subscribe: fuera('Avisa a la pantalla de lo que cambió.'),
   info: {

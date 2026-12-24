@@ -1,5 +1,6 @@
 // Historial general: lógica pura (filtros ⇄ URL, atajos, texto de cada entrada, enlaces). Cómo se juntan, en `story.ts`.
-import { isDomainError, isIsoDate, presetRange, toIsoDate, undoOutlook } from '../../core';
+import { isDomainError, isIsoDate, presetRange, toIsoDate, undoOutlook, type UndoOutlook } from '../../core';
+import { formatPeriod } from '../../i18n/format';
 import type { Account, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
 import { entryName, entryParts, type ChangeContext } from '../../app/data/changes';
@@ -291,10 +292,15 @@ export function changedSince(error: unknown, whole: readonly AuditEntry[], ctx: 
 }
 
 /** Lo que se dice al deshacer un grupo. Lo que no se borra se nombra: la cuenta que se creó sigue ahí, archivada. */
-export function groupUndone(entries: readonly AuditEntry[], t: (key: string) => string): { key: string; params?: Record<string, string> } {
+export function groupUndone(entries: readonly AuditEntry[], t: (key: string, params?: Record<string, string>) => string, filed: UndoOutlook['filed'] = []): { key: string; params?: Record<string, string> } {
   const { leaves } = undoOutlook(entries);
-  return leaves.length === 0 ? { key: 'auditlog.undo.done' } : { key: 'auditlog.undo.left', params: { what: leaves.map((l) => t(`auditlog.undo.left.${l}`)).join(' ') } };
+  const more = [...leaves.map((l) => t(`auditlog.undo.left.${l}`)), ...(filed.length === 0 ? [] : [t('auditlog.undo.left.filed', { what: filedText(filed) })])];
+  return more.length === 0 ? { key: 'auditlog.undo.done' } : { key: 'auditlog.undo.left', params: { what: more.join(' ') } };
 }
+
+/** «606 de junio 2026, IT-1 de junio 2026». */
+export const filedText = (filed: NonNullable<UndoOutlook['filed']>): string =>
+  filed.map((f) => `${f.obligation.toUpperCase().replace(/^(IT|IR)/, '$1-')} de ${formatPeriod(`${f.period}-01`, 'month')}`).join(', ');
 
 /** Lo que se dice al deshacer. Si algo se quedó como está, cuánto y por qué, con las palabras del cambio en bloque. */
 export function undoReport(done: number, kept: ReadonlyArray<{ reason: string; count: number }>, t: (key: string, params?: Record<string, string | number>) => string): { key: string; params?: Record<string, string | number> } {
