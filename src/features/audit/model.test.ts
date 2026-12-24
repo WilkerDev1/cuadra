@@ -159,10 +159,11 @@ describe('texto de cada entrada', () => {
     expect(to({ entityType: 'option', entityId: 'o1', message: 'audit.contact.edit' })).toBe('/e/ws/personas/o1');
     // Lo que no tiene ficha, o ya no la tiene, no es un enlace.
     expect(to({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' })).toBeNull();
-    // Una opción vive en su campo; una conciliación sin pantalla, en su cuenta.
+    // Una opción vive en su campo.
     expect(to({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename', params: { fieldId: 'f1' } })).toBe('/e/ws/ajustes/campos/f1');
     expect(to({ entityType: 'field', entityId: 'f1', message: 'audit.field.create' })).toBe('/e/ws/ajustes/campos/f1');
-    expect(to({ action: 'reconcile', entityType: 'statement', entityId: 's1', accountId: 'a1' })).toBe('/e/ws/cuentas/a1');
+    expect(to({ action: 'reconcile', entityType: 'statement', entityId: 's1', accountId: 'a1' })).toBe('/e/ws/conciliaciones/s1');
+    expect(to({ action: 'reconcile', entityType: 'statement', entityId: null, accountId: 'a1' })).toBe('/e/ws/cuentas/a1');
     expect(to({ entityType: 'invoice', entityId: 'i1', message: 'audit.invoice.discard' })).toBeNull();
     expect(to({ entityType: 'view', entityId: 'v1' })).toBeNull();
     expect(to({ entityId: null })).toBeNull();

@@ -230,6 +230,7 @@ cuadra/
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
     │   ├── import/              # P-18 traer datos: Excel, CSV, banco o lista
+    │   ├── reconcile/           # Conciliar con el banco: empezar, la mesa, emparejar a mano y la terminada (3.12)
     │   ├── backup/              # P-14 respaldo y restauración + P-15 ajustes de instalación
     │   └── _gallery/            # galería del sistema de diseño (#/_ui), solo en dev
     └── test/
@@ -1919,7 +1920,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | `file_gap` | El archivo no suma lo que dice: su saldo inicial más sus líneas no da el final |
 | `unmarked` | A mano: lo que falta por marcar |
 
-**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. Un archivo puede traer varias cuentas (`accounts`, `index`).
+**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. OFX, CAMT, QIF y MT940 no tienen columnas: de ese `layout` solo cuenta `signs`, y se refiere a lo que la vista previa ya enseñó, con la tarjeta al derecho. Un archivo puede traer varias cuentas (`accounts`, `index`).
 
 - El signo sale del monto, de las columnas de débito y crédito, de una columna de tipo, de cómo se mueve el saldo o, si no hay nada más, de las palabras. En ese último caso avisa `signs_guessed`.
 - Una línea con el mismo identificador del banco se quita (`repeated_dropped`). Dos iguales sin nada que las distinga se dejan (`repeated_kept`): pueden ser dos compras.
@@ -1973,7 +1974,9 @@ export interface ReconciliationService {
 
 **La primera vez.** El libro ya tiene movimientos de antes del archivo. Se dan por conciliados al abrir si su suma da el saldo inicial del banco: todos, los que tenían la casilla antigua, o los primeros por fecha. Si el libro nació a mitad del estado de cuenta, lo anterior se deja fuera con el motivo «Ya está en el saldo inicial». Si nada cuadra no se marca nada, se explica con `opening_gap` y queda `markBefore`.
 
-**Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar, desmarcar y corregir el saldo del banco no deja historial: la conciliación está a medias y no toca el libro. Abrir, agrupar líneas, ignorar, anotar, terminar, reabrir y descartar sí.
+**Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar, desmarcar y corregir el saldo del banco no deja historial: la conciliación está a medias y no toca el libro. Abrir, agrupar líneas, ignorar, anotar, terminar, reabrir y descartar sí. Con qué se puede emparejar lo da `candidates(id, lineId, { text, limit })`: todo lo libre de la cuenta, sin mirar la fecha (lo de un día cerrado se anota semanas después), de lo más parecido a lo menos; `missing` se queda en los 2 000 más nuevos porque es la lista de la mesa. Lo que no cabe va resumido en `earlier`, y `markBefore(id, throughDate, beforeSeq)` marca justo eso: si el corte cae a mitad de un día, `beforeSeq` deja fuera lo de ese día que sigue en la lista.
+
+**Pantalla.** `features/reconcile`. `cuentas/:accountId/conciliar` empieza a mano, manda a Traer con la cuenta puesta (`importar?cuenta=`) o sigue la abierta; `conciliaciones/:statementId` es la mesa y, terminada, lo mismo en lectura; `conciliaciones/:statementId/emparejar/:lineId` empareja a mano. Un aviso de cuenta sin conciliar lleva a la primera y uno de conciliación a medias, a la segunda. Mientras se elige, `pairGap(líneas, movimientos)` (`core/statements/pair.ts`) dice cuánto falta y por qué no se puede, con la misma regla que `match`. `takeBack(id, done)` deshace junto lo que devolvió `record`: anula lo creado, reabre fijos y abonos y suelta las parejas. `reopenBlock(historial, id)` dice antes de intentarlo por qué una no se reabre; con ella va `useReopenStatement` (`app/data`), que usan la terminada y la ficha del movimiento. Marcar no espera: la fila cambia al momento y las cifras son las del resumen que trae la respuesta. Se guarda en PDF, Excel o CSV con las mismas filas (`logic/paper.ts`, sobre `app/paper/sheet.ts`).
 
 **Terminar.** Solo con diferencia cero y sin líneas pendientes (`statement_unbalanced`, con `differenceMinor`). Reabrir, solo la última de la cuenta y si no hay otra abierta. Descartar suelta las marcas y deja en el libro lo que se anotó. Se puede conciliar un periodo cerrado, porque conciliar no lo cambia.
 
@@ -2783,6 +2786,9 @@ Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/cuentas/:accountId          → ledger        P-05 Libro de una cuenta (saldo corrido)
 /e/:wsId/movimientos                 → ledger        Todos los movimientos (filtros, vistas, exportar)  ?periodo=&cuenta=&f=&vista=
 /e/:wsId/movimientos/:txId           → ledger        P-09 Detalle (hoja/inspector) + historial
+/e/:wsId/cuentas/:accountId/conciliar → reconcile    Empezar a conciliar (hoja); con una abierta, va a ella
+/e/:wsId/conciliaciones/:id          → reconcile     La mesa o, terminada, lo que quedó (3.12)
+/e/:wsId/conciliaciones/:id/emparejar/:lineId → reconcile Emparejar a mano (hoja)
 /e/:wsId/lotes?ver=descuadrados      → ledger        Lotes con cuadre por fila; «Todos | Descuadrados (N)», páginas de 40
 /e/:wsId/lotes/:batchId              → ledger        Movimientos de un lote + anular/restaurar lote
 /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&editar=:txId&desde=:txId&monto=   → capture P-06 (hoja, alto completo en móvil)

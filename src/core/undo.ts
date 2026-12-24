@@ -566,6 +566,7 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.statement.start': back((c, e) => c.reconciliation.discard(own(e))),
   'audit.statement.ignore': back((c, e) => c.reconciliation.unignore(own(e), idsAt(e, 'line'))),
   'audit.statement.group': back((c, e) => c.reconciliation.unmatch(own(e), idsAt(e, 'line'))),
+  'audit.statement.takeBack': never('undo'),
   ...all('statement', 'done reopen discard', never('person')),
   'audit.question.ask': back((c, e) => c.questions.close([own(e)])),
   'audit.question.close': back(async (c, e) => { for (const id of idsAt(e, 'closed_at')) await c.questions.reopen(id); }),

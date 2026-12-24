@@ -23,6 +23,8 @@ export { PageCreateButton } from './primitives/PageCreate';
 export type { PageCreate } from './primitives/PageCreate';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
 export type { ListProps, ListItemProps, ListGroupProps, RowAction } from './primitives/List';
+export { LongList } from './primitives/LongList';
+export type { LongListHandle, LongListProps } from './primitives/LongList';
 export { RowMark } from './primitives/RowMark';
 export type { RowMarkProps, RowMarkState } from './primitives/RowMark';
 export { Table } from './primitives/Table';

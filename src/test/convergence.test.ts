@@ -66,7 +66,7 @@ describe('funciones', () => {
     invoices: ['aging', 'applyPayment'],
     notices: ['rings'],
     questions: ['counts', 'get', 'reopen'],
-    reconciliation: ['current', 'discard', 'finish', 'get', 'ignore', 'mark', 'markBefore', 'match', 'record', 'reopen', 'status', 'unignore', 'unmark', 'unmatch', 'update'],
+    reconciliation: ['status'],
     reports: ['issueCode'],
     reviews: ['copies'],
     sans: ['totals', 'update'],
@@ -80,6 +80,7 @@ describe('funciones', () => {
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
+    audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
     fields: ['retireOption'],
     settings: ['all'],

@@ -166,3 +166,22 @@ test('una dirección sin pantalla lo dice y no se queda sin navegación', async 
   await page.getByRole('main').getByRole('link', { name: 'Ir al inicio' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}$`));
 });
+
+test('la barra del teléfono cabe y dice dónde estás', async ({ page, colmado: _, mobile }) => {
+  test.skip(!mobile);
+  const nav = primary(page);
+  for (const name of ['Movimientos', 'Personas']) {
+    await nav.getByRole('link', { name }).click();
+    await expect(nav.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
+    const links = await nav.getByRole('link').evaluateAll((all) =>
+      all.map((el) => {
+        const [box, label] = [el.getBoundingClientRect(), el.querySelector('.navitem__label')!];
+        return { left: box.left, right: box.right, cut: el.hasAttribute('aria-current') && label.scrollWidth > label.clientWidth };
+      }),
+    );
+    expect(links.at(-1)!.right).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+    links.forEach((l, i) => expect(l.left).toBeGreaterThanOrEqual(links[i - 1]?.right ?? 0));
+    expect(links.some((l) => l.cut)).toBe(false);
+    expect(links.every((l) => l.right - l.left >= 48)).toBe(true);
+  }
+});

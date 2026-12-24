@@ -236,7 +236,7 @@ export function entryTarget(e: AuditEntry, wsId: Id): string | null {
     case 'san':
     case 'closing':
       return id === null ? null : entityPath(wsId, e.entityType, id);
-    // Un arqueo o una conciliación sin pantalla propia se abren por su cuenta, como en Pendientes.
+    // El arqueo y la conciliación abren la suya; sin su id, la cuenta.
     case 'cash_count':
     case 'statement': {
       const own = id === null ? null : entityPath(wsId, e.entityType === 'statement' ? 'reconciliation' : 'count', id);
