@@ -186,6 +186,15 @@ describe('deshacer un grupo', () => {
   const noStamps = (x: unknown) => JSON.parse(JSON.stringify(x, (key, v: unknown) => (key === 'updatedAt' || key === 'endedAt' ? undefined : v))) as unknown;
   const bill = (contactId: Id, unitPriceMinor = 100_000) => ({ workspaceId: k.ws, contactId, issueDate: '2026-06-10', lines: [{ description: 'Trabajo', unitPriceMinor }] });
   const san = { name: 'San de prueba', quotaMinor: 1_000, numbers: 4, mine: [1], freq: 'week' as const, startDate: '2026-06-06' };
+  /** Qué comprobante respalda cada movimiento. */
+  const holding = (...ids: Id[]) => Promise.all(ids.map(async (id) => (await k.cuadra.vouchers.list(k.ws, { target: { transactionId: id } })).map((x) => [x.id, x.number])));
+  /** Dos pagos, cada uno con su copia del mismo papel. */
+  const sharedNumber = async (c: ComposeKit['cuadra']) => {
+    const [a, b] = [(await spend(c)).value.id, (await spend(c, 20_000, 'Agua')).value.id];
+    const v = (await c.vouchers.attach({ transactionId: a }, { number: ncf('B01', 92) })).value.id;
+    await c.vouchers.attach({ transactionId: b }, { number: ncf('B01', 92) });
+    return { a, b, v };
+  };
   const CASES: Record<string, Case<unknown>> = {
     'transferencias': kase({
       given: async (c) => (await out(c)).value.out.id,
@@ -262,16 +271,30 @@ describe('deshacer un grupo', () => {
     }),
     'comprobantes de dos pagos': kase({
       given: async (c) => {
-        const [a, b] = [(await spend(c)).value.id, (await spend(c, 20_000, 'Agua')).value.id];
+        const [a, b, d] = [(await spend(c)).value.id, (await spend(c, 20_000, 'Agua')).value.id, (await spend(c, 30_000, 'Pan')).value.id];
         const v = (await c.vouchers.attach({ transactionId: a }, { number: ncf('B01', 91) })).value.id;
-        return { a, b, v };
+        return { a, b, d, v };
       },
-      op: async (c, { b, v, a }) => {
+      op: async (c, { b, v, a, d }) => {
         await c.vouchers.link(v, { transactionId: b });
         await c.vouchers.unlink(v, { transactionId: a });
-        await c.vouchers.attach({ transactionId: a }, { number: null });
+        await c.vouchers.attach({ transactionId: d }, { number: null });
       },
-      state: async ({ a, b }) => Promise.all([a, b].map(async (id) => (await k.cuadra.vouchers.list(k.ws, { target: { transactionId: id } })).map((x) => x.number))),
+      state: async ({ a, b, d }) => holding(a, b, d),
+    }),
+    'enlazar quitando la copia que el otro pago tenía': kase({
+      given: async (c) => sharedNumber(c),
+      op: (c, { b, v }) => c.vouchers.link(v, { transactionId: b }),
+      state: async ({ a, b }) => holding(a, b),
+    }),
+    'separar un comprobante compartido': kase({
+      given: async (c) => {
+        const x = await sharedNumber(c);
+        await c.vouchers.link(x.v, { transactionId: x.b });
+        return x;
+      },
+      op: (c, { a, v }) => c.vouchers.unlink(v, { transactionId: a }),
+      state: async ({ a, b }) => holding(a, b),
     }),
     'opciones, campos, cuentas y vistas que se quitan y vuelven': kase({
       given: async (c) => ({

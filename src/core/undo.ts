@@ -260,6 +260,15 @@ const targetOf = (e: AuditEntry, l: Line): VoucherTarget => {
   if (column === 'invoice_id') return { invoiceId: id };
   throw stuck(e, 'missing');
 };
+/** Suelta lo que se enlazó y vuelve a enlazar lo que se soltó, todo lo que la acción movió, y lo comprueba. */
+const relink: Step = async (c, e) => {
+  const lines = e.changes.filter((l) => l.path.startsWith('link:'));
+  const [added, removed] = [lines.filter((l) => l.old == null), lines.filter((l) => l.old != null)];
+  if (added.length > 0) await c.vouchers.unlink(own(e), added.map((l) => targetOf(e, l)), { restore: true });
+  if (removed.length > 0) await c.vouchers.link(own(e), removed.map((l) => targetOf(e, l)), { restore: true });
+  const linked = new Set((await c.vouchers.get(own(e))).links.map((l) => l.transactionId ?? l.debtEntryId ?? l.invoiceId));
+  if (added.some((l) => linked.has(after(l.path, 'link:'))) || removed.some((l) => !linked.has(after(l.path, 'link:')))) throw stuck(e, 'differs');
+};
 const VOUCHER = Object.fromEntries(Object.entries(VOUCHER_COLUMNS).map(([key, column]) => [column, key]));
 const restoreVoucher: Step = async (c, e) => {
   const patch = olds(e, { ...VOUCHER, details: 'extra' });
@@ -331,8 +340,8 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   'audit.attachment.remove': back(async (c, e) => { for (const l of e.changes) await c.attachments.restore(after(l.path, 'attachment:')); }),
   ...all('voucher', 'add none', back((c, e) => c.vouchers.void(own(e), { reason: 'Se deshizo' }))),
   'audit.voucher.edit': back(restoreVoucher),
-  'audit.voucher.link': back((c, e) => c.vouchers.unlink(own(e), targetOf(e, e.changes[0]!))),
-  'audit.voucher.unlink': back((c, e) => c.vouchers.link(own(e), targetOf(e, e.changes[0]!))),
+  'audit.voucher.link': back(relink),
+  'audit.voucher.unlink': back(relink),
   'audit.voucher.void': never('person'),
 
   // ── Personas, campos, cuentas y vistas ──
@@ -442,7 +451,9 @@ export const INVERSES: Readonly<Record<string, Inverse>> = {
   ...all('books', 'archive create edit entry link unarchive void', never('person')),
   ...all('closing', 'close reopen', never('person')),
   ...all('filing', 'file void', never('person')),
-  ...all('fiscal', 'category profile profile_from sequence sequence_close unused', never('person')),
+  // Deshace el haber quitado una marca.
+  'audit.filing.restore': never('undo'),
+  ...all('fiscal', 'card category profile profile_from sequence sequence_close unused', never('person')),
   ...all('tax', 'clear_default create deactivate edit enable rate reactivate set_default', never('person')),
   ...all('review', 'apply open reapply renew', never('person')),
   ...all('workspace', 'archive create edit import import_paused periods purge rename signals unarchive', never('person')),
