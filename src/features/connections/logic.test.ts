@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentProgram, Connection, Outgoing } from '../../core';
-import { ago, byDay, cover, linesOf, SAMPLE_KEY, shortPath, slots, wayOf } from './logic';
+import { ago, byDay, cover, levelIn, linesOf, SAMPLE_KEY, shortPath, slots, wayOf } from './logic';
 
 const program = (id: string, more: Partial<AgentProgram> = {}): AgentProgram => ({ id, installed: true, file: `/home/ana/.config/${id}.json`, state: 'free', lines: `líneas de ${id}`, ...more });
 const connection = (id: string, of: string): Connection => ({ id, program: of, name: of, grant: 'read', spaces: ['e'], createdAt: '', seenAt: null, client: null, removedAt: null, total: { calls: 0, rows: 0 }, written: false });
 const terminal = { state: 'missing', command: 'cuadra', files: ['/home/ana/.local/bin/cuadra'], kept: [] } as const;
 
 describe('conexiones: lo que se enseña', () => {
+  it('editar sube donde ya podía proponer o anotar, no donde se dejó más bajo a propósito', () => {
+    const c = { grant: 'record', grants: { b: 'propose', c: 'read' } } as const;
+    expect(['a', 'b', 'c'].map((s) => levelIn(c, s, false))).toEqual(['record', 'propose', 'read']);
+    expect(['a', 'b', 'c'].map((s) => levelIn(c, s, true))).toEqual(['edit', 'propose', 'read']);
+    expect(levelIn({ grant: 'read', grants: { a: 'propose' } }, 'a', true)).toBe('edit');
+  });
+
   it('la clave se tapa entera, esté donde esté', () => {
     expect(cover(`{"env":{"C":"${SAMPLE_KEY}"}} ${SAMPLE_KEY}\n`, SAMPLE_KEY)).toBe('{"env":{"C":"cuadra_••••••••"}} cuadra_••••••••');
   });

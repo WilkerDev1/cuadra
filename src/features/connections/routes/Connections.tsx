@@ -10,7 +10,7 @@ import type { Connection, WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, Disclosure, List, ListItem, setNavDirection, Skeleton } from '../../../ui';
 import { ConnectSheet } from '../components/ConnectSheet';
-import { ADD, ProgramMark } from '../components/ProgramMark';
+import { ADD, ProgramMark } from '../../../app/proposals/ProgramMark';
 import { SpaceStack } from '../components/SpaceName';
 import { useAgo } from '../components/useAgo';
 import { isLive, useConnections, usePrograms } from '../data';

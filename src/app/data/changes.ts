@@ -4,6 +4,7 @@
 import { isIsoDate, toIsoDate } from '../../core';
 import type { AuditAction, AuditEntry, Field, Id, IsoDate, Minor, ScheduleRule } from '../../core';
 import { formatDate, formatMonthName, formatWeekdayName } from '../../i18n/format';
+import { clientName } from '../proposals/who';
 import { ruleWords } from './ruleWords';
 
 export interface ChangeLine {
@@ -261,7 +262,8 @@ export function entryText(e: AuditEntry, ctx: ChangeContext): string {
  */
 export function withWhom(e: Pick<AuditEntry, 'author'>, t: ChangeContext['t']): string | null {
   if (e.author === undefined) return null;
-  const { via, client: name } = e.author;
+  const { via, client } = e.author;
+  const name = clientName(client, t);
   if (via === 'cli' || via === 'android') return name === '' ? t(`auditlog.with.${via}`) : t(`auditlog.with.${via}.named`, { name });
   return name === '' ? t('auditlog.with.unnamed') : t('auditlog.with', { name });
 }

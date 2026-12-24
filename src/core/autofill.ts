@@ -212,19 +212,29 @@ function usualCategory(contactId: Id, category: Field, kind: 'income' | 'expense
   return null;
 }
 
-// ── Rellenar ─────────────────────────────────────────────────────────────────────────
+// ── Impuestos ────────────────────────────────────────────────────────────────────────
 
-/** Lo que se pregunta de impuestos sobre un movimiento ya relleno. null: sin tipo, o entre cuentas propias. */
-export function taxHintOf(filled: Pick<FillResult, 'kind' | 'values'>, fields: readonly Field[], date: IsoDate | null): TaxHint | null {
-  const kind = filled.kind?.value ?? null;
-  if (kind === null || kind === 'transfer') return null;
-  const of = (role: 'category' | 'contact'): Id | null => {
-    const field = fieldsFor(fields, kind).find((f) => f.type === 'list' && f.role === role);
-    const value = field === undefined ? undefined : filled.values[field.id]?.value;
-    return value?.type === 'list' ? value.optionId : null;
+/** Lo que se pregunta de impuestos sobre un movimiento tal como está puesto: su categoría, su persona y su comprobante. */
+export function taxHintOf(fields: readonly Field[], kind: 'income' | 'expense', date: IsoDate | null, values: FieldValues): TaxHint {
+  const here = fieldsFor(fields, kind);
+  const picked = (role: Field['role']) => {
+    const id = here.find((f) => f.role === role && f.type === 'list')?.id;
+    const v = id === undefined ? undefined : values[id];
+    return v?.type === 'list' ? v.optionId : null;
   };
-  return { direction: kind === 'income' ? 'in' : 'out', date, categoryOptionId: of('category'), contactId: of('contact') };
+  const reference = here.find((f) => f.role === 'reference')?.id;
+  const voucher = reference === undefined ? undefined : values[reference];
+  return { direction: kind === 'income' ? 'in' : 'out', date, categoryOptionId: picked('category'), contactId: picked('contact'), voucher: voucher?.type === 'text' ? voucher.value : null };
 }
+
+/**
+ * Los impuestos de siempre de ese movimiento. Lo mismo para quien lo anota a mano, en lote o trayendo un archivo: nadie
+ * los calcula sobre un dato que no se ve.
+ */
+export const taxesOf = ({ fields, taxes }: Pick<FillContext, 'fields' | 'taxes'>, kind: 'income' | 'expense', date: IsoDate | null, values: FieldValues): Id[] =>
+  taxes === undefined ? [] : usualTaxes(taxes, taxHintOf(fields, kind, date, values));
+
+// ── Rellenar ─────────────────────────────────────────────────────────────────────────
 
 export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
   const said = <T>(value: T): Filled<T> => ({ value, source: 'said', confidence: 'high', why: 'said' });
@@ -298,9 +308,9 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
     }
     if (past !== null) put(category, past.habit.lastValues[category.id], { source: 'habit', confidence: 'low', why: 'alike' });
   }
-  if (ctx.taxes !== undefined && known !== null) {
+  if (known !== null) {
+    const taxIds = taxesOf(ctx, known, draft.date, Object.fromEntries(Object.entries(out.values).map(([id, v]) => [id, v.value])));
     const chosen = category === undefined ? undefined : out.values[category.id];
-    const taxIds = usualTaxes(ctx.taxes, taxHintOf(out, ctx.fields, draft.date)!);
     if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen?.confidence === 'low' ? 'low' : 'medium', why: 'usual_tax' };
   }
   return out;

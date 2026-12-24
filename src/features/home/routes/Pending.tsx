@@ -1,5 +1,6 @@
 // Pendientes: qué se pasó, qué toca y qué va primero, con su botón. Arriba, cuánto hay por cobrar y por pagar; al final, lo
 // que puede esperar. Sale del libro, así que se vacía al resolverlo: no hay nada que marcar como leído.
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { CheckCheck } from 'lucide-react';
 import { itemPath } from '../../../app/data/agendaPath';
@@ -10,6 +11,8 @@ import { useCurrency, useWorkspaceId, useWorkspaces } from '../../../app/data/ho
 import { queryDefs } from '../../../app/data/queryDefs';
 import { toldIn, useAttentionLines, usePostable, useSnooze, type Pending } from '../../../app/data/useAttentionLines';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useWaiting } from '../../../app/proposals/data';
+import { Waiting } from '../../../app/proposals/Waiting';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
@@ -51,10 +54,14 @@ export function Component() {
 
 function Board({ data }: { data: Pending }) {
   const t = useT();
+  const ws = useWorkspaceId();
   const currency = useCurrency();
   const dates = usePostable();
   const [params, setParams] = useSearchParams();
-  const { lines, done } = useSettling(data.lines, data.later);
+  const waiting = useWaiting(ws);
+  // Lo que propone una IA va entero arriba, en sus tarjetas: aquí no se repite en una línea.
+  const own = useMemo(() => data.lines.filter((l) => l.kind !== 'proposal_waiting'), [data.lines]);
+  const { lines, done } = useSettling(own, data.later);
   const whole = arrange(lines, null);
   const totalled = whole.first !== null && isWorthTotalling(data.lines);
   // Un filtro que se quedó sin nada, o sin la cifra que lo quita, no deja la pantalla en blanco.
@@ -94,7 +101,8 @@ function Board({ data }: { data: Pending }) {
             onOpenOut={toggle('out')}
           />
         )}
-        {idle && tasks === null ? <AllDone data={data} /> : null}
+        {side === null ? <Waiting ws={ws} waiting={waiting} /> : null}
+        {idle && tasks === null && waiting.groups.length === 0 ? <AllDone data={data} /> : null}
         {first === null ? null : <FirstUp line={first} dates={dates(first)} done={done.has(first.id)} />}
         {groups.length === 0 ? null : (
           <List label={t('attention.title')} className="pend-groups">

@@ -110,7 +110,7 @@ async function one(desk: Desk, book: Book, m: Movement, at: (field: string) => S
   const uncategorized = (v: FieldValues): boolean => categoryField !== undefined && categoryField.active && v[categoryField.id] === undefined;
 
   let taxes: TaxInput[] | undefined;
-  const hint = desk.modules.has('taxes') && m.sin_impuestos !== true ? taxHintOf(fill, fields, date) : null;
+  const hint = desk.modules.has('taxes') && m.sin_impuestos !== true ? taxHintOf(fields, kind, date, values) : null;
   // Se pregunta solo por lo que se va a anotar: saber los impuestos de siempre de todo lee miles de movimientos.
   const proposed = hint === null ? [] : (await desk.cuadra.taxes.suggest(desk.ws, [hint]))[0]!;
   if (proposed.length > 0) {

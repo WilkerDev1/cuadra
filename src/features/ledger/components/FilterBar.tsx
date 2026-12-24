@@ -23,6 +23,7 @@ type SetFilter = (f: TxFilter, how?: { replace?: boolean }) => void;
 
 export interface FilterBarProps {
   title: string;
+  bare?: boolean;
   /** Lo que se hace con la pantalla entera. */
   actions: ReactNode;
   filter: TxFilter;
@@ -34,7 +35,11 @@ export interface FilterBarProps {
   sheet: readonly [FilterSection | null, (section: FilterSection | null) => void];
 }
 
-export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, search, typed, sheet: [section, setSection] }: FilterBarProps) {
+/**
+ * La cabecera de Movimientos en sus tres estados, siempre en este sitio: así no pierde el foco al llegar los datos. `bare`:
+ * aún no se sabe qué hay o el libro cabe en una hoja, y no hay nada que filtrar; `actions` es lo único que se ofrece.
+ */
+export function FilterBar({ bare = false, title, actions, filter, setFilter, defaultPeriod, search, typed, sheet: [section, setSection] }: FilterBarProps) {
   const t = useT();
   const currency = useCurrency();
   const today = useToday();
@@ -43,30 +48,34 @@ export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, se
   return (
     <>
       <PageHeader
-        title={active?.name ?? title}
-        {...(views.length === 0 ? {} : { titleMenu: <ViewTitle title={title} views={views} active={active} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} /> })}
+        title={bare ? title : (active?.name ?? title)}
+        {...(bare || views.length === 0 ? {} : { titleMenu: <ViewTitle title={title} views={views} active={active} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} /> })}
         actions={actions}
-        className="lg-head"
-        tools={
-          <div className="lg-find">
-            <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
-            <SearchBox ref={search} value={filter.text ?? ''} onChange={(text) => typed.write(text, { replace: true })} />
-            <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" aria-label={t('ledger.filter.button')} className="lg-filters">
-              <span>{t('ledger.filter.button')}</span>
-            </Chip>
-          </div>
-        }
+        {...(bare ? {} : {
+          className: 'lg-head',
+          tools: (
+            <div className="lg-find">
+              <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
+              <SearchBox ref={search} value={filter.text ?? ''} onChange={(text) => typed.write(text, { replace: true })} />
+              <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" aria-label={t('ledger.filter.button')} className="lg-filters">
+                <span>{t('ledger.filter.button')}</span>
+              </Chip>
+            </div>
+          ),
+        })}
       />
-      <FilterSheet
-        section={section}
-        filter={filter}
-        accounts={accounts}
-        fields={fields}
-        minorDigits={currency.minorDigits}
-        onChange={(f) => setFilter(f, { replace: true })}
-        onClear={typed.clear}
-        onClose={() => setSection(null)}
-      />
+      {bare ? null : (
+        <FilterSheet
+          section={section}
+          filter={filter}
+          accounts={accounts}
+          fields={fields}
+          minorDigits={currency.minorDigits}
+          onChange={(f) => setFilter(f, { replace: true })}
+          onClear={typed.clear}
+          onClose={() => setSection(null)}
+        />
+      )}
     </>
   );
 }

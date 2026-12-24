@@ -8,6 +8,7 @@ import { usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { readPdf } from '../../../app/data/pdf';
 import { usePhotoUrl, useWindowFiles } from '../../../app/record/Receipts';
+import type { Proposed } from '../../../app/proposals/useProposed';
 import { useSheet } from '../../../app/registry/sheet';
 import { SheetBar } from '../../../app/registry/SheetBar';
 import { useSpaceSetting } from '../../../app/settings';
@@ -25,7 +26,8 @@ import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION } from '../logic/grid';
 import type { Reading } from '../logic/quick';
 import { pdfLines } from '../logic/receipt';
 import { repeatName, repeatedRows } from '../logic/repeat';
-import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, type SheetRow } from '../logic/sheet';
+import { proposedRows } from '../logic/proposed';
+import { COL_ACCOUNT, COL_KIND, isBlank, readLine, readRow, routeText, usualFor, type SheetRow } from '../logic/sheet';
 import { isTable, pasteTable } from '../logic/table';
 import { DropZones } from './DropZones';
 import { GapCard } from './GapCard';
@@ -68,12 +70,14 @@ export interface ManyProps {
   kind: QuickKind;
   incoming: Reading | null;
   onRead: (r: Reading) => void;
+  /** Lo que propone una IA, para cambiarlo antes de anotarlo. */
+  asked?: Pick<Proposed, 'proposal' | 'things'> | null;
   onDraft: (d: CaptureSheetDraft | undefined) => void;
   /** Escribe ya el borrador. */
   flush: () => Promise<void>;
 }
 
-export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush }: ManyProps) {
+export function Many({ drafts, accountId, kind, incoming, onRead, asked = null, onDraft, flush }: ManyProps) {
   const t = useT('capture');
   const frame = useSheet();
   const width = useBreakpoint();
@@ -131,13 +135,23 @@ export function Many({ drafts, accountId, kind, incoming, onRead, onDraft, flush
     takeText(incoming);
     onRead(incoming);
   }, [incoming, sheet.ready, takeText, onRead]);
+  // Volver a abrir la misma no la repite: sus filas ya están.
+  useEffect(() => {
+    if (asked === null || !sheet.ready) return;
+    if (sheet.now().rows.some((r) => r.proposal === asked.proposal.id)) return;
+    const rows = proposedRows(asked, sheet.line, sheet.makeId);
+    sheet.add(rows);
+    setFresh(new Set(rows.map((r) => r.id)));
+  }, [asked, sheet.ready]);
   /** Una tabla entra en sus columnas; lo demás se lee renglón a renglón. `at`: la celda donde se pega. */
   const readPasted = (pasted: string, at: { row: string; columns: string[] } | null = null) => {
     const before = new Set(data.rows.map((r) => r.id));
     const table = at === null && !isTable(pasted) ? null : pasteTable(data.rows, pasted, at, { fields: sheet.fields, locale: sheet.locale, minorDigits: sheet.currency.minorDigits, kind: data.kind, money: sheet.money, makeId: sheet.makeId });
     if (table === null) return void read(pasted).then(takeText);
-    sheet.change((d) => ({ ...d, rows: table }));
-    setFresh(new Set(table.filter((r) => !before.has(r.id)).map((r) => r.id)));
+    // A lo que trae la tabla, lo habitual en lo que no dice, como al traer el archivo.
+    const filled = table.map((r) => (data.rows.includes(r) ? r : usualFor(r, sheet.line)));
+    sheet.change((d) => ({ ...d, rows: filled }));
+    setFresh(new Set(filled.filter((r) => !before.has(r.id)).map((r) => r.id)));
   };
   const putPaper = (words: string, name: string) => papers.put([{ id: crypto.randomUUID(), name, text: words.slice(0, MAX_TEXT) }]);
   /** Un papel de texto. Con la hoja vacía salen de él las filas; si ya las hay, es solo para mirar. */

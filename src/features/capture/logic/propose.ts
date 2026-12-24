@@ -1,6 +1,6 @@
 // Lo que el formulario rellena solo. Lo dicho por la persona se queda como está; encima va lo habitual
 // (`core/autofill.ts`), que se nota y se puede quitar. Lo que se quita no se vuelve a proponer.
-import { autofill, type FieldValues, type FillContext, type Id } from '../../../core';
+import { autofill, taxesOf, type FieldValues, type FillContext, type Id } from '../../../core';
 import type { EntryState } from './entry';
 
 export type ProposedPart = 'account' | 'taxes' | `field:${Id}`;
@@ -22,11 +22,9 @@ export interface ProposeInput {
   declined: ReadonlySet<ProposedPart>;
   /** El espacio lleva impuestos. */
   taxes: boolean;
-  /** Impuestos que con lo escrito ya no tocan, aunque sean los de siempre. */
-  drop?: ReadonlySet<Id>;
 }
 
-export function propose(said: EntryState, { ctx, fields, accountSaid, declined, taxes, drop }: ProposeInput): Proposal {
+export function propose(said: EntryState, { ctx, fields, accountSaid, declined, taxes }: ProposeInput): Proposal {
   if (ctx === undefined) return { state: said, parts: [] };
   const concept = said.description.trim();
   const fill = autofill(
@@ -47,12 +45,18 @@ export function propose(said: EntryState, { ctx, fields, accountSaid, declined, 
     parts.push(`field:${id}`);
   }
   state.values = values;
-  if (taxes && said.taxes === undefined && fill.taxIds !== null && !declined.has('taxes')) {
-    const usual = fill.taxIds.value.filter((id) => drop?.has(id) !== true);
-    if (usual.length > 0 || fill.taxIds.value.length === 0) {
+  if (taxes && said.taxes === undefined && !declined.has('taxes')) {
+    // Sobre lo que el formulario enseña: quitada la categoría, se van con ella los impuestos que traía.
+    const shown = Object.fromEntries(fields.flatMap(({ id }) => (values[id] === undefined ? [] : [[id, values[id]]])));
+    const usual = taxesOf(ctx, said.kind, said.date, shown);
+    if (usual.length > 0) {
       state.taxes = usual;
       parts.push('taxes');
     }
   }
   return { state, parts };
 }
+
+/** Si `next` cambiaría la cuenta o los impuestos de lo que está a la vista: eso no se guarda sin haberlo enseñado. */
+export const movesUnseen = (next: Proposal, shown: Proposal): boolean =>
+  next.state.accountId !== shown.state.accountId || (next.state.taxes ?? []).join() !== (shown.state.taxes ?? []).join();

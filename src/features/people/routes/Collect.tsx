@@ -8,9 +8,10 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useProposed } from '../../../app/proposals/useProposed';
 import { useAskedFor, useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { isOpenAccount, type DebtSide, type DebtStatus, type Id, type Minor } from '../../../core';
+import { isOpenAccount, type DebtSide, type DebtStatus, type Id, type IsoDate, type Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, DateField, EmptyState, Input, PersonMark, Select, Skeleton } from '../../../ui';
@@ -85,26 +86,43 @@ function Debts({ side, debts, named }: { side: DebtSide; debts: readonly DebtSta
   const which: Extra[] = debts.length === 1 ? [] : [{ id: 'debt', label: t('debts.which'), value: debt.name, icon: Handshake, field: <Select value={debt.id} onChange={setPicked} options={debts.map((d) => ({ value: d.id, label: d.name, hint: dueText(d.nextDueDate, today, t) ?? undefined }))} /> }];
   // Se le cobra a la persona, no a su libreta.
   const who = useCuadraQuery({ ...queryDefs.contact(ws, debt.contactId ?? ''), enabled: debt.contactId !== null });
-  if (debt.contactId !== null && who.data === undefined && !who.isError) return <Skeleton rows={4} />;
+  const { pending, proposed, onSaved } = useProposed();
+  if (pending || (debt.contactId !== null && who.data === undefined && !who.isError)) return <Skeleton rows={4} />;
+  const asked = proposed?.things.find((x) => x.entityId === debt.id);
   const name = who.data?.name ?? debt.name;
   const meta = [named && name !== debt.name ? debt.name : null, dueText(debt.nextDueDate, today, t)].filter((x) => x !== null).join(' · ');
-  return <Pay key={debts.length} side={side} subject={{ type: 'debt', debt }} who={debt.contactId ?? debt.id} name={name} meta={meta === '' ? null : meta} pendingMinor={debt.balanceMinor} first={which} />;
+  return <Pay key={debts.length} side={side} subject={{ type: 'debt', debt }} who={debt.contactId ?? debt.id} name={name} meta={meta === '' ? null : meta} pendingMinor={debt.balanceMinor} first={which} {...(asked === undefined ? {} : { start: { minor: asked.minor, date: asked.date, accountId: asked.accountId }, onSaved })} />;
 }
 
 type Subject = { type: 'debt'; debt: DebtStatus } | { type: 'invoice'; id: Id; number: number | null };
 type Paid = { transactionId: Id | null; leftMinor: Minor };
 
-function Pay({ side, subject, who, name, meta, pendingMinor, first = [] }: { side: DebtSide; subject: Subject; who: Id; name: string; meta: string | null; pendingMinor: Minor; first?: readonly Extra[] }) {
+interface PayProps {
+  side: DebtSide;
+  subject: Subject;
+  who: Id;
+  name: string;
+  meta: string | null;
+  pendingMinor: Minor;
+  first?: readonly Extra[];
+  /** Con qué llega puesto, si no es con lo que falta: lo que propone una IA. */
+  start?: { minor: Minor | null; date: IsoDate | null; accountId: Id | null };
+  onSaved?: () => void;
+}
+
+function Pay({ side, subject, who, name, meta, pendingMinor, first = [], start, onSaved }: PayProps) {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
   const money = useMoneyFormat();
   const currency = useCurrency();
   const sheet = useSheet();
-  const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
-  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
-  const [picked, setPicked] = useState<Id | null>(null);
-  const [date, setDate] = useState(today);
+  const all = useAccounts();
+  const accounts = (all.data ?? []).filter((a) => isOpenAccount(a));
+  const usualQuery = useCuadraQuery(queryDefs.captureDefaults(ws));
+  const defaults = usualQuery.data;
+  const [picked, setPicked] = useState<Id | null>(start?.accountId ?? null);
+  const [date, setDate] = useState(start?.date ?? today);
   const [note, setNote] = useState('');
   const [toDebt, setToDebt] = useState<Minor | null>(null);
   const usual = [picked, ...(defaults?.accountIds ?? [])].find((id) => id !== null && accounts.some((a) => a.id === id));
@@ -127,6 +145,8 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [] }: { sid
       },
     },
   );
+  // Sin la cuenta de siempre puesta, un Enter rápido cobraba en otra.
+  if (all.isPending || usualQuery.isPending) return <Skeleton rows={4} />;
   if (accounts.length === 0) return <EmptyState message={t('contacts.noAccount')} />;
   const loan = subject.type === 'debt' && (side === 'owe' || subject.debt.scheduleIds.length > 0);
   const extras: Extra[] = [
@@ -140,7 +160,7 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [] }: { sid
   const toward = (m: Minor | null): Minor | null => (m !== null && toDebt !== null && toDebt < m ? toDebt : m);
   return (
     <MoneyForm
-      propose={pendingMinor}
+      propose={start?.minor ?? pendingMinor}
       hint={(m) => {
         // Pagar de más se puede: se dice antes a dónde va la diferencia.
         const down = toward(m);
@@ -154,6 +174,7 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [] }: { sid
         save.mutate(amount, {
           onSuccess: () => {
             sheet.setDirty(false);
+            onSaved?.();
             sheet.back();
           },
         })

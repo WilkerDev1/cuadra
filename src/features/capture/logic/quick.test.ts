@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FIELDS, list, one, read, SUGGESTIONS, TODAY } from '../../../core/quicktext/quicktext.fixture';
+import { FIELDS, list, one, read, TODAY } from '../../../core/quicktext/quicktext.fixture';
 import type { EntryState } from './entry';
 import { clearInbox, deliver, peekInbox } from './inbox';
-import { conceptsToLookUp, destination, echo, fillEntry, fillTransfer, mergeSuggestions, unfill, unseen, type Reading } from './quick';
+import { destination, echo, fillEntry, fillTransfer, unfill, unseen, type Reading } from './quick';
 
 const blank: EntryState = { kind: 'expense', accountId: 'caja', expr: '', date: TODAY, description: '', notes: '', values: {} };
 const fill = (text: string, state = blank) => fillEntry(state, one(text), FIELDS, 2);
@@ -22,6 +22,10 @@ describe('rellenar el formulario', () => {
   });
   it('un monto dudoso no se rellena', () => {
     expect(fill('luz 500 agua 300').expr).toBe('');
+  });
+  it('lo que salió de la costumbre no se escribe: lo propone el formulario', () => {
+    expect(one('pan del día 200').values['Categoría']?.source).toBe('history');
+    expect(fill('pan del día 200')).toMatchObject({ description: 'Pan del día', expr: '200', values: {} });
   });
   it('releer el texto corregido no arrastra lo anterior, pero sí respeta lo cambiado a mano', () => {
     const first = fill('luz 500 ayer');
@@ -77,16 +81,5 @@ describe('a dónde va', () => {
     expect(peekInbox('a', 'transfer')).toBe(reading);
     clearInbox(reading);
     expect(peekInbox('a', 'transfer')).toBeNull();
-  });
-});
-
-describe('costumbres', () => {
-  it('busca solo conceptos nuevos, sin repetir y con tope', () => {
-    expect(conceptsToLookUp(read('Hielo para la nevera 200\nTornillos 50\ntornillos 70'), SUGGESTIONS)).toEqual(['Tornillos']);
-    const many = Array.from({ length: 30 }, (_, i) => `cosa${'abcdefghijklmnopqrstuvwxyzñáéí'[i]} 100`).join('\n');
-    expect(conceptsToLookUp(read(many), []).length).toBeLessThanOrEqual(12);
-  });
-  it('junta listas sin repetir concepto y tipo', () => {
-    expect(mergeSuggestions(SUGGESTIONS, SUGGESTIONS)).toHaveLength(SUGGESTIONS.length);
   });
 });

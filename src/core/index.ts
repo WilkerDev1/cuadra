@@ -304,7 +304,7 @@ export type { AgentLink, AgentProgram, AgentRefusal, AgentTerminal, AgentWritten
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
 export type { Also, BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference, WrittenMovement } from './compose';
 export type { Level, Verdict, Why } from './agent/decide';
-export type { AgentProposal, AgentProposalAccept, AgentProposalPreview, AgentProposalReview, AgentProposalStatus, AgentProposalsService } from './services/proposals';
+export type { AgentEntered, AgentProposal, AgentProposalAccept, AgentProposalPreview, AgentProposalReview, AgentProposalStatus, AgentProposalsService } from './services/proposals';
 export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
 export { err, ok, type Result } from './result';
 export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type MoneyParseOptions } from './money';
@@ -365,6 +365,7 @@ export {
 export {
   autofill,
   matchExpected,
+  taxesOf,
   type ExpectedMatch,
   type FillContext,
   type Filled,
@@ -520,7 +521,7 @@ export type { AccountsOverview, AccountStanding } from './services/account-overv
 export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
-export { MAX_OUTGOING, type Connection, type ConnectionsService, type Face, type Grant, type Outgoing } from './services/connections';
+export { MAX_OUTGOING, type Connection, type ConnectionLevel, type ConnectionsService, type Face, type Grant, type Outgoing } from './services/connections';
 export type {
   BackupExport,
   BackupFile,

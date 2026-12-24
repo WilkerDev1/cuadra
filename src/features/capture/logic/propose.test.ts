@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Field, type FieldOption, type FillContext } from '../../../core';
 import type { EntryState } from './entry';
-import { propose, type ProposedPart } from './propose';
+import { movesUnseen, propose, type ProposedPart } from './propose';
 
 const opt = (id: string, fieldId: string): FieldOption => ({ id, fieldId, key: null, label: id, color: null, appliesTo: 'both', sortOrder: 0, active: true, mergedIntoId: null }) as FieldOption;
 const list = (id: string, role: Field['role'], options: string[]): Field =>
@@ -45,6 +45,16 @@ describe('lo que Nuevo rellena solo', () => {
   });
   it('solo lo que el formulario enseña: ni campos de otro tipo, ni impuestos en un espacio sin ellos', () => {
     expect(go(said({ description: 'Factura de luz' }), { fields: [cat], taxes: false }).parts).toEqual(['account', 'field:cat']);
+  });
+  it('quitada la categoría, se van con ella los impuestos que traía', () => {
+    const p = go(said({ description: 'Factura de luz' }), { declined: ['field:cat'] });
+    expect(p.state.taxes).toBeUndefined();
+    expect(p.parts).toEqual(['account', 'field:who']);
+  });
+  it('dice si guardar metería una cuenta o un impuesto que no está a la vista', () => {
+    const blank = go(said());
+    expect(movesUnseen(go(said({ description: 'Factura de luz' })), blank)).toBe(true);
+    expect(movesUnseen(go(said({ description: 'Café' })), blank)).toBe(false);
   });
   it('sin concepto, sin costumbre o al editar no toca nada', () => {
     const blank = said();

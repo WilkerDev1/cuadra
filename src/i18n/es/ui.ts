@@ -35,6 +35,7 @@ export default {
   'ui.mark.actions': 'Acciones sobre lo marcado',
   'ui.mark.more': 'Más acciones',
   'ui.mark.clear': 'Quitar las marcas',
+  'ui.pencil.none': 'Nada',
   'ui.edit.change': '{label}: {value}. Cambiar',
   'ui.edit.add': '{label}. Añadir',
   'ui.edit.failed': 'No se pudo guardar.',

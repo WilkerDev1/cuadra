@@ -44,7 +44,8 @@ export function classify(relPath: string): Node {
   if (top === 'app') {
     // `app/settings` es el marco de Ajustes que comparten las features: mismas reglas que el registro.
     // `app/record`, lo que comparten la ficha de una cosa y el formulario que la anota.
-    if (second === 'registry' || second === 'settings' || second === 'record') return { layer: 'registry', path };
+    // `app/proposals`, lo que propone o hace otra IA: lo pintan Pendientes, su hoja, Conexiones y el marco.
+    if (second === 'registry' || second === 'settings' || second === 'record' || second === 'proposals') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
     // `app/paper` dibuja, imprime y guarda en PDF cualquier documento: lo comparten las features.
     if (second === 'state' || second === 'moments' || second === 'paper') return { layer: 'app-state', path };
