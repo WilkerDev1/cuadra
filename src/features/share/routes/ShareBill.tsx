@@ -137,7 +137,6 @@ function Bill({ accounts, usual, contacts }: { accounts: readonly AccountWithBal
               p.id === 'blank' ? (
                 <Field label={t('share.with')} {...noOne}>
                   <Combobox
-                    key={people.length}
                     options={known.filter((o) => !people.some((x) => x.id === o.value))}
                     value={null}
                     onChange={(id) => dirty(setPeople)([...people, person(id, known.find((o) => o.value === id)?.label ?? '')])}
