@@ -9,7 +9,7 @@ import type { DifferencePartCode, StatementMovement } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, cx, HeroAmount, List, ListItem, Stamp } from '../../../ui';
-import { byHand, partsOf, stated } from '../logic/desk';
+import { byHand, olderThatOpens, partsOf, stated } from '../logic/desk';
 import type { Desk } from './useDesk';
 
 export interface BalanceProps {
@@ -27,6 +27,7 @@ export function Balance({ desk, editable, onFix, onFinish, onPart }: BalanceProp
   const { view: v, card, today } = desk;
   const listId = useId();
   const parts = partsOf(v);
+  const older = editable ? olderThatOpens(v) : null;
   const movements = [...v.missing, ...v.marked, ...v.lines.flatMap((l) => l.movements)];
   const hints = byHand(v) ? [] : v.hints.flatMap((h) => {
     const movement = movements.find((m) => m.id === h.transactionId);
@@ -111,11 +112,29 @@ export function Balance({ desk, editable, onFix, onFinish, onPart }: BalanceProp
               {hints.map((h) => (
                 <Hint key={`${h.code}-${h.movement.id}`} {...h} desk={desk} editable={editable} />
               ))}
-              {parts.map((p) => (
-                <div role="listitem" key={p.code}>
-                  <ListItem title={t(`reconciliation.part.${p.code}`, { count: p.count })} trailing={<AmountText minor={p.amountMinor} currency={currency} neutral />} onOpen={() => onPart(p.code)} chevron wrap />
-                </div>
-              ))}
+              {parts.map((p) => {
+                // Si lo de antes suma justo eso, el arreglo es marcarlo y no corregir lo que dice el banco.
+                const fix = p.code === 'opening_gap' ? older : null;
+                return (
+                  <div role="listitem" key={p.code}>
+                    <ListItem
+                      title={t(`reconciliation.part.${p.code}`, { count: p.count })}
+                      trailing={<AmountText minor={p.amountMinor} currency={currency} neutral />}
+                      onOpen={() => onPart(fix === null ? p.code : 'unmarked')}
+                      wrap
+                      {...(fix === null
+                        ? { chevron: true }
+                        : {
+                            control: (
+                              <Button variant="filled" size="sm" loading={desk.busy === 'all'} onClick={() => void desk.markThrough(fix.through)}>
+                                {t('reconciliation.book.markAll', { count: fix.count })}
+                              </Button>
+                            ),
+                          })}
+                    />
+                  </div>
+                );
+              })}
             </List>
           </div>
         ) : null}

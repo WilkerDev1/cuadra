@@ -147,5 +147,19 @@ export function aboutOf(line: StatementLineView): Id | undefined {
 /** De qué está hecha la diferencia, sin lo que no dice nada que no se vea ya. */
 export const partsOf = (v: Pick<StatementView, 'parts'>): DifferencePart[] => v.parts.filter((p) => p.code !== 'unmarked');
 
+/**
+ * El saldo inicial no coincide y lo libre de antes de la primera línea suma justo esa diferencia: eso es lo que falta por
+ * marcar. `through`: el último día de «antes».
+ */
+export function olderThatOpens(v: Pick<StatementView, 'statement' | 'lines' | 'missing' | 'earlier' | 'parts'>): { count: number; through: IsoDate } | null {
+  const gap = v.parts.find((p) => p.code === 'opening_gap')?.amountMinor;
+  const start = v.statement.fromDate ?? v.lines.reduce<IsoDate | null>((a, l) => (a === null || l.date < a ? l.date : a), null);
+  if (gap === undefined || start === null) return null;
+  const older = v.missing.filter((m) => m.date < start);
+  const count = older.length + (v.earlier?.count ?? 0);
+  const minor = older.reduce((sum, m) => sum + m.amountMinor, v.earlier?.amountMinor ?? 0);
+  return count > 0 && minor === gap ? { count, through: addDays(start, -1) } : null;
+}
+
 /** En una tarjeta el saldo es lo que se debe: se dice en positivo, como en su ficha. */
 export const stated = (minor: Minor, card: boolean): { minor: Minor; owed: boolean } => (card && minor < 0 ? { minor: -minor, owed: true } : { minor, owed: false });

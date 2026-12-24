@@ -41,7 +41,9 @@ export function Desk({ view: v }: { view: StatementView }) {
   const book = useMemo(() => bookRows(v, desk.kept), [v, desk.kept]);
   const byId = useMemo(() => new Map(v.missing.map((m) => [m.id, m])), [v.missing]);
   const mixed = clear.some((l) => l.proposal?.as === 'match');
-  const allOf = clear.length === lines.length ? (mixed ? 'reconciliation.lines.allMixed' : 'reconciliation.lines.all') : mixed ? 'reconciliation.lines.readyMixed' : 'reconciliation.lines.ready';
+  const allOf = mixed ? 'reconciliation.lines.allMixed' : 'reconciliation.lines.all';
+  /** Lo marcado que sigue en su sitio. */
+  const stayed = book.filter((r) => r.checked).length;
   const hinted = manual ? v.hints.find((h) => h.code !== 'opposite')?.transactionId : undefined;
 
   const discard = useCuadraMutation((c, id: Id) => c.reconciliation.discard(id), { successToast: 'reconciliation.toast.discarded' });
@@ -111,6 +113,21 @@ export function Desk({ view: v }: { view: StatementView }) {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => (frame.current = requestAnimationFrame(() => settle(90))));
   }, [rows]);
+  // Marcar varios de una vez se lleva su propio botón: el foco va a «Terminar» o al título, no al fondo de la página.
+  const bulk = useRef(false);
+  useEffect(() => {
+    if (desk.busy === 'all') return void (bulk.current = true);
+    if (!bulk.current) return;
+    bulk.current = false;
+    let next = 0;
+    const watch = (tries: number) => {
+      const now = document.activeElement;
+      if (now === null || now === document.body) (keys.ref.current?.querySelector<HTMLElement>('[data-finish]') ?? keys.ref.current?.querySelector<HTMLElement>('h1'))?.focus();
+      else if (tries > 0) next = requestAnimationFrame(() => watch(tries - 1));
+    };
+    next = requestAnimationFrame(() => (next = requestAnimationFrame(() => watch(120))));
+    return () => cancelAnimationFrame(next);
+  }, [desk.busy]);
   /** Resuelta una, el foco pasa a la que ocupa su sitio; sin más líneas y en cero, a «Terminar». */
   const advance = (line: StatementLineView, act: () => Promise<boolean>) => {
     const at = lines.indexOf(line);
@@ -145,7 +162,7 @@ export function Desk({ view: v }: { view: StatementView }) {
 
   const onPart = useCallback((code: DifferencePartCode) => {
     if (code === 'opening_gap' || code === 'file_gap') return setFixing(true);
-    const at = document.getElementById(code === 'lines_ignored' ? 'rec-ignored' : 'rec-lines');
+    const at = document.getElementById(code === 'lines_ignored' ? 'rec-ignored' : code === 'unmarked' ? 'rec-book' : 'rec-lines');
     const fold = at?.querySelector('details');
     if (fold != null) fold.open = true;
     at?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
@@ -202,7 +219,14 @@ export function Desk({ view: v }: { view: StatementView }) {
           <div className="rec-part__head">
             <h2 id="rec-book-h" className="t-title-lg" tabIndex={-1}>
               {t(manual ? 'reconciliation.book.byHand' : 'reconciliation.book.title')} {manual ? null : <span className="rec-count num">{v.missing.length + (v.earlier?.count ?? 0)}</span>}
+              {manual || stayed === 0 ? null : <span className="rec-count"> · {t('reconciliation.book.marked', { count: stayed })}</span>}
             </h2>
+            {/* Con archivo, marcarlo todo sería decir que pasó lo que el banco no trae. */}
+            {editable && manual && v.missing.length > 1 ? (
+              <Button variant="filled" loading={desk.busy === 'all'} onClick={() => void desk.markAll(v.missing.map((m) => m.id))}>
+                {t('reconciliation.book.markAll', { count: v.missing.length })}
+              </Button>
+            ) : null}
           </div>
           <LongList ref={bookList} items={book} keyOf={(r) => r.movement.id} label={t(manual ? 'reconciliation.book.byHand' : 'reconciliation.book.title')}>
             {({ movement, checked }, place) => <BookRow desk={desk} movement={movement} checked={checked} editable={editable} solves={movement.id === hinted} place={place} />}
@@ -217,7 +241,7 @@ export function Desk({ view: v }: { view: StatementView }) {
                   {...(editable
                     ? {
                         control: (
-                          <Button size="sm" loading={desk.busy === 'all'} onClick={() => void desk.markEarlier()}>
+                          <Button size="sm" loading={desk.busy === 'all'} onClick={() => void desk.markThrough(v.earlier?.throughDate)}>
                             {t('reconciliation.earlier.mark')}
                           </Button>
                         ),

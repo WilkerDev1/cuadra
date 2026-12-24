@@ -11,8 +11,8 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { playMoment, statementDone } from '../../../app/moments';
 import { useModule } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
-import { DomainError, type Id, type StatementLineView, type StatementRecordItem, type StatementSummary, type StatementView, type Tax } from '../../../core';
-import { t as tGlobal, useT } from '../../../i18n';
+import { DomainError, type Id, type IsoDate, type StatementLineView, type StatementRecordItem, type StatementSummary, type StatementView, type Tax } from '../../../core';
+import { t as tGlobal } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { itemsOf, itemOf, offeredOf, withMark, withSolved, type RecordContext } from '../logic/desk';
 import { useHistory } from './useHistory';
@@ -20,7 +20,6 @@ import { useHistory } from './useHistory';
 const NO_TAXES: readonly Tax[] = [];
 
 export function useDesk(view: StatementView) {
-  const t = useT();
   const ws = useWorkspaceId();
   const cuadra = useCuadra();
   const client = useQueryClient();
@@ -122,14 +121,20 @@ export function useDesk(view: StatementView) {
       reload();
     }
   };
-  const markEarlier = (): Promise<boolean> =>
+  /** Varios de una vez, con un solo «Deshacer». */
+  const markSet = (act: () => Promise<StatementSummary>): Promise<boolean> =>
     run('all', async () => {
       const before = new Set((await cuadra.reconciliation.get(id)).marked.map((m) => m.id));
-      const { value } = await cuadra.reconciliation.markBefore(id, view.earlier?.throughDate);
-      settle(value);
+      settle(await act());
       const added = (await cuadra.reconciliation.get(id)).marked.filter((m) => !before.has(m.id)).map((m) => m.id);
       remember(async () => settle((await cuadra.reconciliation.unmark(id, added)).value), { key: 'reconciliation.toast.marked', params: { count: added.length } });
     });
+  /** Todo lo libre hasta ese día. */
+  const markThrough = (date: IsoDate | undefined) => markSet(async () => (await cuadra.reconciliation.markBefore(id, date)).value);
+  const markAll = (ids: readonly Id[]) => {
+    setKept((k) => new Set([...k, ...ids]));
+    return markSet(async () => (await cuadra.reconciliation.mark(id, [...ids])).value);
+  };
 
   const update = (next: Parameters<typeof cuadra.reconciliation.update>[1]): Promise<boolean> =>
     run('all', async () => {
@@ -159,7 +164,7 @@ export function useDesk(view: StatementView) {
     });
 
   return {
-    view, ctx, chosen, failed, busy, kept, category, taxes, account,
+    view, ctx, failed, busy, kept, category, taxes,
     card: account?.type === 'card',
     /** Se ve y no se cambia. */
     paused: spaceArchived ? ('space' as const) : account?.archivedAt != null ? ('account' as const) : null,
@@ -170,9 +175,8 @@ export function useDesk(view: StatementView) {
     },
     accept: (line: StatementLineView, own?: Partial<StatementRecordItem>) => record([line], [own === undefined ? offeredOf(line, ctx) : itemOf(line, ctx, own)]),
     acceptAll: (lines: readonly StatementLineView[]) => record(lines, itemsOf(lines, ctx), true),
-    release, setAside, bringBack, mark, markEarlier, update, finish, undoLast,
+    release, setAside, bringBack, mark, markThrough, markAll, update, finish, undoLast,
     today,
-    t,
   };
 }
 export type Desk = ReturnType<typeof useDesk>;

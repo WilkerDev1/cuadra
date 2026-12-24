@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementLineView, StatementMovement, StatementProposal, StatementView } from '../../../core';
-import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, openLines, setAside, shut, stated, withMark, withSolved, type RecordContext } from './desk';
+import { bookRows, clearLines, dateOf, itemOf, itemsOf, offerOf, olderThatOpens, openLines, setAside, shut, stated, withMark, withSolved, type RecordContext } from './desk';
 import { candidatesFor, search } from './pair';
 import { typedBalance } from '../../../app/data/bankBalance';
 
@@ -120,5 +120,23 @@ describe('emparejar a mano', () => {
     expect(search(list, 'cafe', amount).map((m) => m.id)).toEqual(['Café']);
     expect(search(list, '1,234', amount).map((m) => m.id)).toEqual(['Café']);
     expect(search(list, ' ', amount)).toHaveLength(2);
+  });
+});
+
+describe('el saldo inicial que no coincide', () => {
+  const view = (gap: number, earlier: StatementView['earlier'] = null) => ({
+    statement: { fromDate: '2026-11-10' } as StatementView['statement'],
+    lines: [],
+    missing: [move('antes', { amountMinor: -3_000, date: '2026-11-01' }), move('dentro', { amountMinor: -500, date: '2026-11-12' })],
+    earlier,
+    parts: gap === 0 ? [] : [{ code: 'opening_gap' as const, amountMinor: gap, count: 0 }],
+  });
+  it('si lo de antes suma justo la diferencia, se ofrece marcarlo', () => {
+    expect(olderThatOpens(view(-3_000))).toEqual({ count: 1, through: '2026-11-09' });
+    expect(olderThatOpens(view(-10_000, { count: 4, amountMinor: -7_000, throughDate: '2026-09-01' }))).toEqual({ count: 5, through: '2026-11-09' });
+  });
+  it('si no suma eso, o no hay diferencia, no se ofrece nada', () => {
+    expect(olderThatOpens(view(-2_000))).toBeNull();
+    expect(olderThatOpens(view(0))).toBeNull();
   });
 });
