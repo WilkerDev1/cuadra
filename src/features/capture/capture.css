@@ -46,7 +46,7 @@
 .cap-photo__large { display: none; }
 /* De una hoja se ve su cabecera, no el medio; el borde separa el papel blanco del fondo claro. */
 .cap-photo[data-pdf] .cap-photo__face img { object-position: top; }
-.cap-photo[data-pdf] .cap-photo__face:not(:focus-visible) { outline: var(--bw-1) solid var(--c-outline-variant); outline-offset: calc(-1 * var(--bw-1)); }
+.cap-photo[data-pdf] .cap-photo__face:not(:focus-visible) { outline: var(--bw) solid var(--c-outline-variant); outline-offset: calc(-1 * var(--bw)); }
 /* La pieza ya dice «PDF con contraseña»: el rótulo del campo queda para quien lee la pantalla, y en un teléfono bajo no
    quita sitio a las categorías. */
 .cap-photo .rec-unlock .ui-field__head { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
