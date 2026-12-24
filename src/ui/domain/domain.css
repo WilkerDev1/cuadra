@@ -577,3 +577,9 @@ a.ui-year__month:hover .ui-year__jar { filter: brightness(0.96); }
 }
 @media (prefers-reduced-motion: reduce) { .ui-year__fill { animation-name: none; } }
 @media (forced-colors: active) { .ui-year__fill { background: CanvasText !important; } }
+
+/* ---------- Cuántas quedan ---------- */
+.ui-counthead { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.ui-counthead__count { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin: 0; }
+.ui-counthead__count strong { font: var(--type-display-lg-em); font-variant-numeric: var(--num); letter-spacing: var(--track-display); line-height: 1; }
+.ui-counthead__count span { font: var(--type-title-lg); color: var(--c-on-surface-variant); }

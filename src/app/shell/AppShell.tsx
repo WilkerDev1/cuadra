@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { PageActionsSlot } from '../../ui';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
 import { SpaceDateRules } from '../data/SpaceDateRules';
-import { useDestinations, useSettingsSections } from '../registry/hooks';
+import { useDestinations, useNavGaps, useSettingsSections } from '../registry/hooks';
 import { InspectorContext } from '../registry/inspector';
 import { entryKey, trailOf } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
@@ -90,7 +90,8 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const pagePath = page.pathname;
   const place = useMemo(() => locate(destinations, wsSettings, pagePath, wsId), [destinations, wsSettings, pagePath, wsId]);
   const destination = destinations.find((d) => d.id === place?.destination);
-  const tabs = tabsOf(destination);
+  const gaps = useNavGaps(wsId || undefined);
+  const tabs = tabsOf(destination, gaps, place?.section);
   const active = place?.destination ?? null;
   // En el teléfono el título lo pone el marco, menos en Inicio, que es el propio espacio.
   const spot: PhoneSpot | null = destination === undefined || place?.section == null || destination.id === 'home' ? null : { destination, tabs, current: tabFor(tabs, place.section) };

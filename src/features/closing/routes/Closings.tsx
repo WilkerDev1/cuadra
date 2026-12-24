@@ -37,7 +37,6 @@ export function Component() {
   const closed = past.data?.find((c) => c.id === closedId && c.reopenedAt === null) ?? null;
   const review = useCuadraQuery({ ...closingDefs.review(ws, through), enabled: through !== null && closed === null && !table, keepPrevious: true });
   const error = suggestion.error ?? past.error ?? months.error ?? review.error;
-  if (error !== null) return <Banner tone="error" title={errorMessage(error, t)} />;
   const waiting = suggestion.data === undefined || past.data === undefined || months.data === undefined || (!table && closed === null && through !== null && review.data === undefined);
 
   const latest = past.data?.find((c) => c.reopenedAt === null);
@@ -68,7 +67,9 @@ export function Component() {
               ),
             })}
       />
-      {waiting ? (
+      {error !== null ? (
+        <Banner tone="error" title={errorMessage(error, t)} />
+      ) : waiting ? (
         <Skeleton rows={6} />
       ) : table ? (
         <ClosingTable closings={past.data!} />

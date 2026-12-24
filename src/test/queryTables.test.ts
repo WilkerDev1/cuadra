@@ -304,6 +304,7 @@ function casesFor(): Cases {
       bookCopy: each((w) => queryDefs.bookCopy(w.id)),
       reviewDraft: [queryDefs.reviewDraft(copy)],
       questionCounts: each((w) => queryDefs.questionCounts(w.id)),
+      anyQuestion: each((w) => queryDefs.anyQuestion(w.id)),
       closing: each((w) => queryDefs.closing(w.id)),
       closingSuggestion: each((w) => queryDefs.closingSuggestion(w.id)),
       moduleUsage: each((w) => queryDefs.moduleUsage(w.id)),

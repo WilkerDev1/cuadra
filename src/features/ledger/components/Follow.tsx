@@ -5,9 +5,10 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
+import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { Button, DetailSection } from '../../../ui';
+import { Button, DetailSection, tap } from '../../../ui';
 import { ledgerDefs, useBulkApply, useLookups } from '../data';
 
 export function Similar({ tx }: { tx: Transaction }) {
@@ -55,12 +56,24 @@ export function Asked({ tx }: { tx: Transaction }) {
     >
       {questions.length === 0 ? null : (
         <dl className="lg-asked">
-          {questions.map((q) => (
-            <div key={q.id}>
-              <dt>{q.text}</dt>
-              <dd>{q.answer ?? t('ledger.asked.open')}</dd>
-            </div>
-          ))}
+          {questions.map((q) => {
+            const to = `/e/${ws}/preguntas?pregunta=${q.id}`;
+            return (
+              <div key={q.id}>
+                <dt>
+                  {/* Una cerrada se lee aquí; lo que aún se puede contestar lleva a su conversación. */}
+                  {q.closedAt === null ? (
+                    <a href={hrefOf(to)} onClick={tap(() => go(to))}>
+                      {q.text}
+                    </a>
+                  ) : (
+                    q.text
+                  )}
+                </dt>
+                <dd>{q.answer ?? t('ledger.asked.open')}</dd>
+              </div>
+            );
+          })}
         </dl>
       )}
     </DetailSection>

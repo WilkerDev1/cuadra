@@ -1,11 +1,7 @@
 /* Señales. Solo tokens; clases con prefijo `sig-`. */
 .sig { container: sig / inline-size; display: grid; align-content: start; gap: var(--section-gap); inline-size: 100%; min-inline-size: 0; max-inline-size: 80rem; }
 
-/* La cifra de la pantalla: cuántas quedan. */
-.sig-head { display: grid; gap: var(--s-3); min-inline-size: 0; }
-.sig-head__count { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin: 0; }
-.sig-head__count strong { font: var(--type-display-lg-em); font-variant-numeric: var(--num); letter-spacing: var(--track-display); line-height: 1; }
-.sig-head__count span { font: var(--type-title-lg); color: var(--c-on-surface-variant); }
+/* Con qué clase quedarse. */
 .sig-head__rules { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 .sig-list { display: grid; gap: var(--s-3); align-items: start; min-inline-size: 0; }
@@ -68,5 +64,8 @@
 .sig-done__body { display: grid; gap: var(--s-2); justify-items: start; min-inline-size: 0; }
 .sig-done__body > .ui-list { justify-self: stretch; }
 
-@media (prefers-reduced-motion: reduce) { .sig-bars__track > span { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes sig-grow { from { opacity: 0; } }
+  .sig-bars__track > span { animation: none; }
+}
 @media (forced-colors: active) { .sig-bars__track > span { background: CanvasText; } .sig-line__gap::before { background: CanvasText; } }

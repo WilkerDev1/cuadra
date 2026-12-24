@@ -293,6 +293,8 @@ export const queryDefs = {
   reviewDraft: (ws: Id) =>
     def(['reviews.draft', ws], tablesOf(TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log'), (c) => c.reviews.draft(ws)),
   questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  /** ¿Se ha preguntado algo en este libro, aunque ya esté cerrado? De ello depende que salga la pestaña de Preguntas. */
+  anyQuestion: (ws: Id) => def(['questions.list', ws, 'any'], ['questions', 'question_items', 'transactions'], async (c) => (await c.questions.list(ws, { state: 'all' })).length > 0),
   /** El último cierre en pie: hasta ahí no se escribe. */
   closing: (ws: Id) => def(['closings.current', ws], CLOSING_TABLES, async (c) => ({ closing: await c.closings.current(ws) })),
   closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions', 'workspaces'], (c) => c.closings.suggest(ws)),

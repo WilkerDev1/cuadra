@@ -65,7 +65,7 @@ describe('funciones', () => {
     integrity: ['issueCode'],
     invoices: ['aging', 'applyPayment'],
     notices: ['rings'],
-    questions: ['counts', 'get', 'reopen'],
+    questions: ['counts', 'get'],
     reconciliation: ['status'],
     reports: ['issueCode'],
     reviews: ['copies'],

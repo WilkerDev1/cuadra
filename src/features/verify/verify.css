@@ -41,4 +41,7 @@
 .vfy-diff :is(th, td) { padding: var(--s-2) 0; border-block-end: 1px solid var(--c-outline-variant); }
 .vfy-diff td { font: var(--type-title-md); padding-inline-start: var(--s-3); }
 
-@media (prefers-reduced-motion: reduce) { .vfy-seal__again[data-busy] svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes vfy-turn { to { opacity: 1; } }
+  .vfy-seal__again[data-busy] svg { animation: none; }
+}
