@@ -190,7 +190,7 @@ describe('decidir', () => {
   const WITH_EDIT: Record<Go, string> = {
     enter: `
       account.create account.edit account.rename account.unarchive allocation.apply attachment.add attachment.remove attachment.restore
-      batch.capture batch.restore batch.void budget.clear budget.clear_goal budget.set budget.set_goal budget.set_many bulk.account
+      batch.append batch.capture batch.restore batch.void budget.clear budget.clear_goal budget.set budget.set_goal budget.set_many bulk.account
       bulk.date bulk.reclassify bulk.taxes bulk.void card.clear card.terms cash.adjusted cash.count cash.sold contact.create contact.edit
       credit.create credit.edit credit.undiscard debt.apply_payment debt.charge debt.create debt.edit debt.link_charge debt.link_payment
       debt.payment debt.reopen debt.void_charge debt.void_payment field.create field.deactivate field.edit field.reactivate field.rename

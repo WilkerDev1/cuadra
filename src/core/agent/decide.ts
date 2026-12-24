@@ -114,7 +114,7 @@ const EDITABLE: ReadonlySet<string> = new Set([
   ...of('transfer', 'create edit void restore'),
   ...of('split', 'create edit void restore split change join'),
   ...of('bulk', 'reclassify date taxes void account'),
-  ...of('batch', 'capture restore void'),
+  ...of('batch', 'capture append restore void'),
   ...of('share', 'mine theirs'),
   ...of('attachment', 'add restore remove'),
   ...of('voucher', 'add none edit link unlink'),
