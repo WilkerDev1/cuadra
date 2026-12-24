@@ -169,7 +169,7 @@ export default {
   'upcoming.form.unit.month': 'Meses',
   'upcoming.form.unit.year': 'Años',
   'upcoming.form.on': 'La próxima fecha',
-  'upcoming.form.says': '{rule}. La próxima, el {date}.',
+  'upcoming.form.says': 'La próxima, el {date}',
   'upcoming.form.account.expense': 'Sale de',
   'upcoming.form.account.income': 'Entra a',
   'upcoming.form.account.transfer': 'Sale de',

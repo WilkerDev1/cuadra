@@ -126,7 +126,7 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
   await page.keyboard.press('Enter');
   await page.getByRole('textbox', { name: 'Nombre' }).fill('Gas E2E');
   await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('1200');
-  await expect(page.getByText(/^Cada día \d+\. La próxima, el /).or(page.getByText(/^El último día del mes\. La próxima, el /))).toBeVisible();
+  await expect(page.getByText(/^La próxima, el /)).toBeVisible();
   await page.keyboard.press('Enter');
   const row = main.getByRole('link', { name: /Gas E2E/ });
   await expect(row).toBeVisible();

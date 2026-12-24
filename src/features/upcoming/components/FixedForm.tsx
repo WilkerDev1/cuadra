@@ -123,7 +123,7 @@ function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFo
         </Field>
         <Checkbox label={t('upcoming.form.estimate')} checked={draft.estimate} onChange={(estimate) => set({ estimate })} />
       </FieldGroup>
-      <RuleEditor value={draft.rule} onChange={(rule) => set({ rule })} today={today} errors={errors} says={sayRule(draft.rule, original, today, (rule, date) => t('upcoming.form.says', { rule: words.rule(rule), date: words.long(date) }))} />
+      <RuleEditor value={draft.rule} onChange={(rule) => set({ rule })} today={today} errors={errors} says={sayRule(draft.rule, original, today, (_, date) => t('upcoming.form.says', { date: words.long(date) }))} />
       <FieldGroup>
         <Field label={t(`upcoming.form.account.${draft.kind}`)} {...bad('account')} half={draft.kind === 'transfer' || category !== undefined ? 'wide' : false}>
           <AccountPicker accounts={accounts} value={draft.accountId} onChange={(accountId) => set({ accountId })} />

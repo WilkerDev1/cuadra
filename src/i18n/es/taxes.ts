@@ -557,8 +557,8 @@ export default {
   // ── La tarjeta ──
   'taxes.card.title': 'Lo que retuvo la tarjeta',
   'taxes.card.amount': 'ITBIS que te retuvo la tarjeta',
-  'taxes.card.why': 'Cobraste {collected} con tarjeta. La retención sale en el estado de cuenta de la tarjeta; lo propuesto es el 2 % de lo cobrado.',
-  'taxes.card.none': 'No hay cobros con tarjeta anotados en {month}. Si te retuvieron ITBIS, escríbelo como sale en el estado de cuenta de la tarjeta.',
+  'taxes.card.why': 'Se propone el 2 % de {collected} cobrados con tarjeta.',
+  'taxes.card.none': 'Sin cobros con tarjeta en {month}.',
   'taxes.card.save': 'Guardar',
   'taxes.card.go': 'Anotar lo que retuvo la tarjeta',
   'taxes.card.bad': 'Escribe un monto. Si no te retuvo nada, pon 0.',
