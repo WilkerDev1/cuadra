@@ -88,11 +88,14 @@ export function Component() {
     </Button>
   );
   const last = (c: ContactSummary | null) => (c === null || c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) }));
+  // Quien apareció por un nombre de antes lo dice en lugar de la fecha: así se sabe que es esta y el nombre cabe entero.
+  const formerly = (c: ContactSummary | null) => (c?.formerName === undefined ? null : t('contacts.formerly', { name: c.formerName }));
   const owing = (r: PersonRow, place?: ListItemProps['place']) => {
     // Con parte vencida y parte no, se dice cuánto es lo que urge. Una cuota ya lo dice ella.
     const some = r.part.amountMinor === r.minor || r.part.installment?.amountMinor === r.part.amountMinor ? null : t(`contacts.part.${r.part.when as DueWhen}`, { amount: money(r.part.amountMinor) });
     const other = r.otherMinor === 0 ? null : t(r.side === 'owed' ? 'contacts.also' : 'contacts.alsoOwes', { amount: money(r.otherMinor) });
-    const more = [some, r.side === 'owed' ? remindedText(reminded?.[r.who], today, t) : null, other].filter((x) => x !== null).join(' · ');
+    const was = formerly(r.contact);
+    const more = was ?? [some, r.side === 'owed' ? remindedText(reminded?.[r.who], today, t) : null, other].filter((x) => x !== null).join(' · ');
     return (
       <WideRow
         key={r.id}
@@ -100,7 +103,7 @@ export function Component() {
         lead={<WhoMark contactId={r.contactId} name={r.name} />}
         title={r.name}
         cells={[
-          { id: 'when', value: partText(r.part, today, money, t), ...(r.part.when === 'overdue' ? { tone: 'warn' as const } : {}) },
+          { id: 'when', value: partText(r.part, today, money, t), ...(r.part.when === 'overdue' ? { tone: 'warn' as const } : {}), ...(was === null ? {} : { wide: true }) },
           more === '' ? { id: 'more', value: last(r.contact), wide: true } : { id: 'more', value: more },
         ]}
         muted={r.contact?.active === false}
@@ -120,7 +123,7 @@ export function Component() {
       rowId={c.id}
       lead={<PersonMark id={c.id} name={c.name} />}
       title={c.name}
-      cells={[{ id: 'last', value: [...creditTexts(c, money, t), last(c)].filter((x) => x !== null).join(' · ') }]}
+      cells={[{ id: 'last', value: [formerly(c), ...creditTexts(c, money, t), formerly(c) === null ? last(c) : null].filter((x) => x !== null).join(' · ') }]}
       muted={!c.active}
       selected={opened === c.id}
       {...(place === undefined ? {} : { place })}

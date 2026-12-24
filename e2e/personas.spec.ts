@@ -414,3 +414,20 @@ test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo tr
   await expect(panel.getByRole('region', { name: 'Vencido' }).locator('time[data-late]')).toHaveCount(1);
   await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
 });
+
+test('buscar el nombre de antes de dos fichas juntadas encuentra la que quedó y lo dice', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/personas/nueva`);
+  const form = sheet(page, mobile, /persona/i);
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Distribuidora Sol Nasiente');
+  await form.getByRole('button', { name: 'Crear persona' }).click();
+  await page.waitForURL(/\/personas\/(?!nueva)[^/?]+$/);
+  await go(page, `/e/${colmado}/personas`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Juntarlas' }).click();
+  await expect(main.getByRole('button', { name: 'Juntarlas' })).toHaveCount(0);
+
+  await main.getByRole('searchbox').fill('nasiente');
+  const found = main.getByRole('link', { name: /Distribuidora Sol Naciente/ });
+  await expect(found.first()).toBeVisible();
+  await expect(main.getByText('Antes «Distribuidora Sol Nasiente»')).toBeVisible();
+});

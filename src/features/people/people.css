@@ -4,6 +4,7 @@
 .ppl-late, .ppl-late .ui-amount { color: var(--c-warn); }
 .ppl-link { color: inherit; text-decoration: none; display: block; }
 .ppl-link:hover { text-decoration: underline; }
+.ppl-was { display: block; color: var(--c-on-surface-variant); }
 .ppl-search { max-inline-size: 28rem; }
 
 /* En blanco: las dos mitades de siempre, con sus renglones por llenar. Cada una abre lo suyo. */

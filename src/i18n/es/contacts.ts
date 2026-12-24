@@ -162,6 +162,7 @@ export default {
   'contacts.owes.nothing': 'No te debe nada',
   'contacts.owe.amount': 'Le debes {amount}',
   'contacts.owe.nothing': 'No le debes nada',
+  'contacts.formerly': 'Antes «{name}»',
   'contacts.pick.owed': 'debe',
   'contacts.pick.owe': 'le debes',
   'contacts.after': 'quedará en {amount}',
