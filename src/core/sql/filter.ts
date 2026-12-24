@@ -6,10 +6,11 @@
 // que aceptan los adaptadores (node:sqlite y sqlite-wasm aceptan ambas formas).
 import type { Clock, SqlValue } from '../ports';
 import { resolvePeriod } from '../recipes';
-import { escapeLike, searchTerms } from '../text';
+import { escapeLike } from '../text';
 import type { FieldCondition, Id, TxFilter } from '../types';
 import { reconciledSql } from './statements';
 import { ledgerAccountSql } from './ledger-account-filter';
+import { textConditions } from './text-filter';
 
 export interface CompiledFilter {
   where: string;
@@ -185,8 +186,8 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
   if (filter.amount?.min !== undefined) where.push(`${t}.amount_minor >= ${p.add(filter.amount.min)}`);
   if (filter.amount?.max !== undefined) where.push(`${t}.amount_minor <= ${p.add(filter.amount.max)}`);
 
-  for (const term of searchTerms(filter.text ?? '')) {
-    where.push(`${t}.search_text LIKE ${p.add(`%${escapeLike(term)}%`)} ESCAPE '\\'`);
+  if (filter.text !== undefined && filter.text.trim() !== '') {
+    where.push(...textConditions(filter.text, { t, ws, today: ctx.clock.today(), add: (v) => p.add(v) }));
   }
   if (filter.batchId !== undefined) where.push(`${t}.id IN (${batchRowsSql(p.add(filter.batchId))})`);
   where.push(...linkConditions(filter, t, ws, p));

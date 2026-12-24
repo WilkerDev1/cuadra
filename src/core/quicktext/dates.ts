@@ -155,6 +155,55 @@ export function scanDates(folded: string, source: string, within: Span, today: I
   return hits.sort((a, b) => a.start - b.start);
 }
 
+export interface PeriodHit extends Span {
+  from: IsoDate;
+  to: IsoDate;
+}
+
+const FULL_MONTH = `(${Object.keys(MONTHS).filter((m) => m.length > 3 && m !== 'sept').join('|')})`;
+
+/**
+ * Meses, semanas y años dichos enteros («marzo», «marzo 2025», «el mes pasado»). Solo para buscar: un movimiento se
+ * anota en un día, así que `scanDates` no los lee. Un mes sin año es la última vez que empezó.
+ */
+export function scanPeriods(folded: string, within: Span, today: IsoDate, taken: readonly Span[] = []): PeriodHit[] {
+  const text = folded.slice(within.start, within.end);
+  const hits: PeriodHit[] = [];
+  const each = (re: RegExp, range: (m: RegExpMatchArray) => readonly [IsoDate, IsoDate] | null) => {
+    for (const m of text.matchAll(re)) {
+      const s = spanOf(m, within.start);
+      const r = range(m);
+      if (r === null || taken.some((h) => overlaps(h, s)) || hits.some((h) => overlaps(h, s))) continue;
+      hits.push({ ...extendBack(folded, s, LEAD, within.start), from: r[0], to: r[1] });
+    }
+  };
+  const month = (y: number, m: number): readonly [IsoDate, IsoDate] => {
+    const from = `${y}-${String(m).padStart(2, '0')}-01`;
+    return [from, addDays(addMonths(from, 1), -1)];
+  };
+  const thisYear = Number(today.slice(0, 4));
+  const thisMonth = `${today.slice(0, 7)}-01`;
+
+  each(new RegExp(`(?<![a-z\\d/.-])${MONTH} (?:de |del )?(20\\d{2})(?![\\d.,]*\\d)`, 'g'), (m) => month(Number(m[2]), MONTHS[m[1]!]!));
+  each(new RegExp(`(?<![a-z])${FULL_MONTH}(?![a-z])`, 'g'), (m) => {
+    const n = MONTHS[m[1]!]!;
+    return month(n <= Number(today.slice(5, 7)) ? thisYear : thisYear - 1, n);
+  });
+  each(/(?<![a-z])este mes(?![a-z])/g, () => month(thisYear, Number(today.slice(5, 7))));
+  each(/(?<![a-z])(?:el )?mes (?:pasado|anterior)(?![a-z])/g, () => {
+    const from = addMonths(thisMonth, -1);
+    return month(Number(from.slice(0, 4)), Number(from.slice(5, 7)));
+  });
+  const whole = (y: number): readonly [IsoDate, IsoDate] => [`${y}-01-01`, `${y}-12-31`];
+  each(/(?<![a-z])este ano(?![a-z])/g, () => whole(thisYear));
+  each(/(?<![a-z])(?:el )?ano (?:pasado|anterior)(?![a-z])/g, () => whole(thisYear - 1));
+  each(/(?<![a-z])ano (20\d{2})(?!\d)/g, (m) => whole(Number(m[1])));
+  const monday = addDays(today, -((fromIsoDate(today).getDay() + 6) % 7));
+  each(/(?<![a-z])esta semana(?![a-z])/g, () => [monday, addDays(monday, 6)]);
+  each(/(?<![a-z])(?:la )?semana (?:pasada|anterior)(?![a-z])/g, () => [addDays(monday, -7), addDays(monday, -1)]);
+  return hits.sort((a, b) => a.start - b.start);
+}
+
 function ago(n: number, unit: string, today: IsoDate): IsoDate | null {
   if (n > 400) return null;
   if (unit.startsWith('dia')) return addDays(today, -n);
