@@ -205,6 +205,8 @@ describe('texto de cada entrada', () => {
     expect(withWhom(entry({}), translate)).toBeNull();
     expect(withWhom(entry({ author: { via: 'mcp', client: 'Claude', model: null } }), translate)).toBe('Con Claude');
     expect(withWhom(entry({ author: { via: 'mcp', client: '', model: null } }), translate)).toBe('Con un asistente');
+    const from = (via: 'cli' | 'android', client: string) => withWhom(entry({ author: { via, client, model: null } }), translate);
+    expect([from('cli', ''), from('cli', 'Claude Code'), from('android', ''), from('android', 'Gemini')]).toEqual(['Desde la terminal', 'Desde la terminal con Claude Code', 'Desde el teléfono', 'Desde el teléfono con Gemini']);
   });
 
   it('rótulos de lo que no se dice igual en todas partes', () => {

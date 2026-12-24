@@ -50,12 +50,14 @@ describe('en el historial', () => {
     expect((await k.cuadra.integrity.verify(k.ws)).ok).toBe(false);
   });
 
-  it('viaja en el respaldo', async () => {
-    const r = await k.cuadra.compose(CLAUDE, (c) => note(c, 'x'), { workspaceId: k.ws, mode: 'commit', expect: null });
+  it.each(['assistant', 'mcp', 'cli', 'android'] as const)('lo que entra por «%s» se dice, se filtra y viaja en el respaldo', async (via) => {
+    const actor = { ...CLAUDE, via };
+    const r = await k.cuadra.compose(actor, (c) => note(c, 'x'), { workspaceId: k.ws, mode: 'commit', expect: null });
     if (r.status !== 'committed') throw new Error(r.status);
+    expect((await k.cuadra.audit.list(k.ws, { assisted: true })).items).toMatchObject([{ author: actor }]);
     const file = await k.cuadra.backup.export({ scope: 'all' });
     await k.cuadra.backup.restoreAll(file.blob, { confirm: true });
-    expect((await k.cuadra.audit.list(k.ws, { group: r.group })).items).toMatchObject([{ author: CLAUDE }]);
+    expect((await k.cuadra.audit.list(k.ws, { group: r.group })).items).toMatchObject([{ author: actor }]);
     expect((await k.cuadra.integrity.verify(k.ws)).ok).toBe(true);
   });
 });

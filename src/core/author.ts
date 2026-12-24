@@ -4,6 +4,8 @@
 import type { Actor, AuditEntry, Id } from './types';
 
 const MAX_NAME = 60;
+const VIAS: readonly unknown[] = ['assistant', 'mcp', 'cli', 'android'] satisfies ReadonlyArray<Actor['via']>;
+const isVia = (v: unknown): v is Actor['via'] => VIAS.includes(v);
 
 /** El nombre lo dice un programa de fuera: sin saltos, sin caracteres invisibles y corto. */
 const cleanLabel = (text: string): string =>
@@ -31,7 +33,7 @@ export function readMeta(json: string): Pick<AuditEntry, 'author' | 'group' | 'u
   const m = raw as Record<string, unknown>;
   const text = (v: unknown): v is string => typeof v === 'string' && v !== '';
   return {
-    ...(m['via'] === 'assistant' || m['via'] === 'mcp'
+    ...(isVia(m['via'])
       ? { author: { via: m['via'], client: text(m['cliente']) ? m['cliente'] : '', model: text(m['modelo']) ? m['modelo'] : null } }
       : {}),
     ...(text(m['grupo']) ? { group: m['grupo'] } : {}),

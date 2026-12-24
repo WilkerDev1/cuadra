@@ -254,9 +254,16 @@ export function entryText(e: AuditEntry, ctx: ChangeContext): string {
   return message === e.message || message.startsWith('⟦') ? label : message;
 }
 
-/** «Con Claude», si lo hizo un asistente. Lo de la persona no lleva firma: es su libro. */
-export const withWhom = (e: Pick<AuditEntry, 'author'>, t: ChangeContext['t']): string | null =>
-  e.author === undefined ? null : e.author.client === '' ? t('auditlog.with.unnamed') : t('auditlog.with', { name: e.author.client });
+/**
+ * «Con Claude», si lo hizo un asistente; si entró por la terminal o por el teléfono, también se dice. Lo que la persona
+ * anota en la app no lleva firma: es su libro.
+ */
+export function withWhom(e: Pick<AuditEntry, 'author'>, t: ChangeContext['t']): string | null {
+  if (e.author === undefined) return null;
+  const { via, client: name } = e.author;
+  if (via === 'cli' || via === 'android') return name === '' ? t(`auditlog.with.${via}`) : t(`auditlog.with.${via}.named`, { name });
+  return name === '' ? t('auditlog.with.unnamed') : t('auditlog.with', { name });
+}
 
 /** De la primera a la última. Dos del mismo instante salen como se escribieron: el alta delante. */
 export function oldestFirst(entries: readonly AuditEntry[]): AuditEntry[] {

@@ -352,9 +352,9 @@ export type EntityRef =
   /** El id de una señal es su clave. */
   | { type: 'signal'; id: string };
 
-/** Quien actúa en nombre de la persona: el asistente de la app o un programa conectado. */
+/** Quien actúa en nombre de la persona y por dónde entró: el asistente de la app, un programa conectado, la terminal o el teléfono. */
 export interface Actor {
-  via: 'assistant' | 'mcp';
+  via: 'assistant' | 'mcp' | 'cli' | 'android';
   /** El programa, tal como se presenta: «Claude». */
   client: string;
   model: string | null;
