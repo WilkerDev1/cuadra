@@ -74,9 +74,7 @@ export function LedgerPane({ view }: { view: LedgerView }) {
       ) : compact ? (
         <LedgerList book={book} lines={lines} running={!byPeriod} />
       ) : (
-        <div className="lb-sheet">
-          <LedgerTable book={book} lines={lines} />
-        </div>
+        <LedgerTable book={book} lines={lines} />
       )}
       <More query={query} />
     </Frame>

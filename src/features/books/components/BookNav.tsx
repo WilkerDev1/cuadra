@@ -1,61 +1,53 @@
-import { ChevronDown } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { InfoTip, Menu } from '../../../ui';
-import { bookHref, type BookId } from '../open';
+import { ButtonGroup } from '../../../ui';
+import { bookHref, groupOf, GROUPS, type BookId, type GroupId } from '../open';
 
-const GROUPS: ReadonlyArray<{ key: 'read' | 'make'; books: readonly BookId[] }> = [
-  { key: 'read', books: ['income', 'balance', 'cash', 'trial', 'ledger', 'journal'] },
-  { key: 'make', books: ['review', 'adjustments', 'chart', 'links', 'deliver'] },
-];
-
-/** El índice de los libros, a la izquierda en ancho. En estrecho lo sustituye el título, que es un menú. */
-export function BookIndex({ current, review }: { current: BookId; /** Cuántas cosas quedan por mirar. */ review: number }) {
-  const t = useT();
-  const ws = useWorkspaceId();
-  const [search] = useSearchParams();
-  return (
-    <nav className="lb-index" aria-label={t('books.title')}>
-      {GROUPS.map((g) => (
-        <ul key={g.key}>
-          {g.books.map((b) => (
-            <li key={b}>
-              <Link className="ui-state" to={bookHref(ws, b, search)} aria-current={b === current ? 'page' : undefined} viewTransition>
-                {t(`books.name.${b}`)}
-                {b === 'review' && review > 0 ? <span className="lb-count num">{review}</span> : null}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ))}
-    </nav>
-  );
-}
-
-/** Nombre del libro. En estrecho es el menú para pasar a otro. */
-export function BookTitle({ book, review, tip }: { book: BookId; review: number; tip?: string }) {
+/** El único sitio para pasar de un libro a otro, igual en el teléfono y en ancho: para qué se abre y, al lado, cuál. */
+export function BookNav({ current, review }: { current: BookId; /** Cuántas cosas quedan por mirar. */ review: number }) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
   const [search] = useSearchParams();
-  const name = t(`books.name.${book}`);
+  const group = groupOf(current);
+  const books: readonly BookId[] = GROUPS[group];
+  const list = useRef<HTMLUListElement>(null);
+  // En estrecho la fila se desliza: el libro abierto siempre queda a la vista.
+  useEffect(() => {
+    const el = list.current;
+    const on = el?.querySelector<HTMLElement>('[aria-current]');
+    if (el === null || el === undefined || on === null || on === undefined) return;
+    el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
+  }, [current]);
   return (
-    <div className="lb-heading">
-      <h2 className="lb-heading__name t-title-lg">{name}</h2>
-      <Menu
-        className="lb-heading__menu"
-        label={t('books.other', { name })}
-        trigger={(props) => (
-          <button type="button" className="lb-switch ui-state" aria-label={t('books.other', { name })} {...props}>
-            {name}
-            <ChevronDown aria-hidden="true" />
-          </button>
-        )}
-        items={GROUPS.flatMap((g) => g.books).map((b) => ({ id: b, label: b === 'review' && review > 0 ? t('books.review.count', { n: review }) : t(`books.name.${b}`), onSelect: () => go(bookHref(ws, b, search)) }))}
+    <div className="lb-nav">
+      <ButtonGroup<GroupId>
+        label={t('books.group')}
+        className="lb-nav__groups"
+        value={group}
+        onChange={(g) => go(bookHref(ws, GROUPS[g][0], search))}
+        options={(Object.keys(GROUPS) as GroupId[]).map((g) => ({
+          value: g,
+          label: g === 'fix' && review > 0 ? <>{t('books.group.fix')} <b className="lb-count num">{review}</b></> : t(`books.group.${g}`),
+        }))}
       />
-      {tip === undefined ? null : <InfoTip label={t('books.what', { name })}>{tip}</InfoTip>}
+      {books.length < 2 ? null : (
+        <nav aria-label={t('books.title')}>
+          <ul ref={list} className="lb-nav__books">
+            {books.map((b) => (
+              <li key={b}>
+                <Link className="ui-state" to={bookHref(ws, b, search)} aria-current={b === current ? 'page' : undefined} viewTransition>
+                  {t(`books.name.${b}`)}
+                  {b === 'review' && review > 0 ? <b className="lb-count num">{review}</b> : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
     </div>
   );
 }

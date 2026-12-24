@@ -51,6 +51,8 @@ export const booksDefs = {
   check: (ws: Id, { from, to }: Range) => def(ws, 'check', { from, to }, tablesOf(BOOK_TABLES, 'schedules'), (c) => c.books.check(ws, { from, asOf: to })),
   catalog: (ws: Id) => def(ws, 'catalog', null, BOOK_TABLES, (c) => c.books.catalog(ws)),
   links: (ws: Id) => def(ws, 'links', null, BOOK_TABLES, (c) => c.books.links(ws)),
+  /** Los papeles que ya salieron con su código. */
+  issued: (ws: Id) => def(ws, 'issued', null, CLOSING_TABLES, (c) => c.integrity.issued(ws)),
   /** El último cierre: los cambios de cuenta valen desde el día siguiente. */
   closed: (ws: Id) => def(ws, 'closed', null, CLOSING_TABLES, (c) => c.closings.current(ws)),
   adjustments: (ws: Id, range: Range) =>

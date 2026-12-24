@@ -1,15 +1,14 @@
 import { ChevronDown } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type CSSProperties } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf } from '../../../app/registry/links';
-import { useGo } from '../../../app/registry/navigation';
 import type { Currency, Figure } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountText, cx, List, ListGroup, ListItem } from '../../../ui';
-import { lineTitle, shareText, type StatementBlock, type StatementGroup } from '../model';
+import { cx } from '../../../ui';
+import { lineTitle, shareText, TINT, type StatementBlock, type StatementGroup } from '../model';
 import { openHref } from '../open';
 import { Cell, RowName } from './Figure';
+import { BookRows, type BookRow, type BookSection } from './Rows';
 
 export interface StatementProps {
   /** Nombre accesible de la tabla. */
@@ -106,7 +105,7 @@ export function StatementTable({ caption, blocks, currency, now, before, paper =
         </tr>
       </thead>
       {blocks.map((b) => (
-        <tbody key={b.key}>
+        <tbody key={b.key} {...(paper || TINT[b.key] === undefined ? {} : { className: 'lb-tinted', style: { '--part': TINT[b.key] } as CSSProperties })}>
           {b.type === 'group' ? (
             groupRows(b, 0)
           ) : (
@@ -128,46 +127,13 @@ export function StatementTable({ caption, blocks, currency, now, before, paper =
 export function StatementList({ caption, blocks, currency, before }: Omit<StatementProps, 'now'>) {
   const t = useT();
   const ws = useWorkspaceId();
-  const go = useGo();
-  const row = (key: string, title: string, f: Figure, strong = false) => {
-    const href = openHref(ws, f.open);
-    return (
-      <ListItem
-        key={key}
-        title={strong ? <strong>{title}</strong> : title}
-        name={title}
-        trailing={<AmountText minor={f.minor} currency={currency} symbol={false} neutral />}
-        {...(before === null || f.changeShare === null || f.changeShare === 0 ? {} : { trailingMeta: shareText(f.changeShare, getLocale()) })}
-        {...(href === null ? {} : { href: hrefOf(href), onOpen: () => go(href) })}
-      />
-    );
-  };
-  const group = (g: StatementGroup) => (
-    <Fragment key={g.key}>
-      {g.groups.map(group)}
-      {g.lines.length === 0 ? null : (
-        <ListGroup label={t(g.title)} {...(g.lines.length === 1 ? {} : { total: <AmountText minor={g.total.minor} currency={currency} symbol={false} neutral /> })}>
-          {g.lines.map((l) => row(l.key, lineTitle(l, t), l))}
-        </ListGroup>
-      )}
-      {g.groups.length === 0 ? null : (
-        <div role="listitem">
-          <List>{row(g.key, t(g.close), g.total, true)}</List>
-        </div>
-      )}
-    </Fragment>
-  );
-  return (
-    <div className="lb-list" role="list" aria-label={caption}>
-      {blocks.map((b) =>
-        b.type === 'group' ? (
-          group(b)
-        ) : (
-          <div key={b.key} role="listitem">
-            <List>{row(b.key, t(b.title), b.figure, true)}</List>
-          </div>
-        ),
-      )}
-    </div>
-  );
+  const row = (key: string, name: string, f: Figure, strong = false): BookRow => ({
+    key, name, minor: f.minor, strong, href: openHref(ws, f.open), note: before === null || f.changeShare === null || f.changeShare === 0 ? undefined : shareText(f.changeShare, getLocale()),
+  });
+  const group = (g: StatementGroup, inner = false): BookSection[] => [
+    { key: g.key, title: t(g.title), tint: inner ? undefined : TINT[g.key], inner, total: { minor: g.total.minor, href: openHref(ws, g.total.open) }, rows: g.lines.map((l) => row(l.key, lineTitle(l, t), l)) },
+    ...g.groups.flatMap((x) => group(x, true)),
+  ];
+  const sections = blocks.flatMap((b): BookSection[] => (b.type === 'group' ? group(b) : [{ key: b.key, title: '', rows: [row(b.key, t(b.title), b.figure, true)] }]));
+  return <BookRows label={caption} sections={sections} currency={currency} />;
 }

@@ -1,22 +1,24 @@
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
-import { useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { useAnalysisPeriod } from '../../../app/data/period';
-import { hrefOf, resolveTo } from '../../../app/registry/links';
+import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
-import { Button, cx, ListGroup, ListItem, Skeleton } from '../../../ui';
+import { Button, cx, Skeleton } from '../../../ui';
 import { booksDefs, useBook } from '../data';
-import { chartGroups, type ChartRow } from '../model';
+import { chartGroups, TINT, type ChartRow } from '../model';
 import { Frame } from './Frame';
+import { BookRows } from './Rows';
 
 /** El catálogo, por clases. Se enseña lo que se usa; el resto, con «Ver sin usar». */
 export function Chart() {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
+  const currency = useCurrency();
   const { to } = useAnalysisPeriod();
   const compact = useBreakpoint() === 'compact';
   const [all, setAll] = useState(false);
@@ -38,25 +40,20 @@ export function Chart() {
   return (
     <Frame book="chart" action={add}>
       {compact ? (
-        <div className="lb-list" role="list" aria-label={t('books.name.chart')}>
-          {shown.map((g) => (
-            <ListGroup key={g.class} label={t(`books.class.${g.class}`)}>
-              {g.rows.map((r) => (
-                <ListItem
-                  key={r.account.id}
-                  lead={<span className="lb-codemark num">{r.account.code}</span>}
-                  title={r.account.name}
-                  {...(r.account.archivedAt !== null ? { meta: t('books.chart.archived') } : from(r) === '' ? {} : { meta: t('books.chart.from', { names: from(r) }) })}
-                  muted={r.account.archivedAt !== null}
-                  href={hrefOf(hrefTo(r))}
-                  onOpen={() => go(hrefTo(r))}
-                />
-              ))}
-            </ListGroup>
-          ))}
-        </div>
+        <BookRows
+          label={t('books.name.chart')}
+          currency={currency}
+          sections={shown.map((g) => ({
+            key: g.class,
+            title: t(`books.class.${g.class}`),
+            tint: TINT[g.class],
+            rows: g.rows.map((r) => ({
+              key: r.account.id, name: r.account.name, minor: null, note: r.account.code, muted: r.account.archivedAt !== null, href: hrefTo(r),
+              meta: r.account.archivedAt !== null ? t('books.chart.archived') : from(r) === '' ? undefined : t('books.chart.from', { names: from(r) }),
+            })),
+          }))}
+        />
       ) : (
-        <div className="lb-sheet">
           <table className="lb-table lb-table--chart">
             <caption className="visually-hidden">{t('books.name.chart')}</caption>
             <thead>
@@ -67,10 +64,10 @@ export function Chart() {
               </tr>
             </thead>
             {shown.map((g) => (
-              <tbody key={g.class}>
+              <tbody key={g.class} className="lb-tinted" style={{ '--part': TINT[g.class] } as CSSProperties}>
                 <tr className="lb-title lb-l0">
                   <td className="lb-code" />
-                  <th scope="rowgroup" colSpan={2}>{t(`books.class.${g.class}`)}</th>
+                  <th scope="rowgroup" colSpan={2}><span>{t(`books.class.${g.class}`)}</span></th>
                 </tr>
                 {g.rows.map((r) => (
                   <tr key={r.account.id} className={cx('lb-line', r.account.archivedAt !== null && 'is-archived')}>
@@ -82,7 +79,6 @@ export function Chart() {
               </tbody>
             ))}
           </table>
-        </div>
       )}
       {all || hidden === 0 ? null : <Button className="lb-more" onClick={() => setAll(true)}>{t('books.chart.all', { n: hidden })}</Button>}
     </Frame>
