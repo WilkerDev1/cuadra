@@ -30,7 +30,7 @@ import { selectColumns, type FilingRecord } from '../sql/rows';
 import { isVatWithholding } from '../tax-math';
 import type { EntityRef, Id, IsoDate, Minor, Timestamp } from '../types';
 import { profileOn, type StoredFiscalProfile } from './fiscal-profile';
-import { groupByVoucher, loadFiscalRows, refOf, type FiscalRows, type OutsideReason, type VoucherGroup } from './fiscal-rows';
+import { grossOf, groupByVoucher, loadFiscalRows, refOf, type FiscalRows, type OutsideReason, type VoucherGroup } from './fiscal-rows';
 import { isOwn, loadSequences } from './fiscal-sequences';
 import type { VoucherTarget } from './voucher-store';
 import { loadTaxDocuments, loadUses, positionOf, receivedNumbers, repeatedUses, reportMonthOf, type TaxDocument, type TaxPositionLine } from './taxes';
@@ -301,8 +301,9 @@ export function fileOfMonth(form: FilingForm, { month, today, profile, rows }: M
   }
 }
 
+/** Lo que se retuvo al adelantar un pago se declara ese mes, aunque la compra se informe en otro. */
 export const it1Of = ({ month, rows }: MonthBook, previousCreditMinor: Minor): It1Sheet =>
-  it1Sheet({ period: month, sales: rows.sales, purchases: purchasesFor(month, rows.purchases), withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
+  it1Sheet({ period: month, sales: rows.sales, purchases: [...purchasesFor(month, rows.purchases), ...rows.purchases.filter((p) => p.reportMonth > month)], withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
 /** null: el formulario de ese mes no se conoce. */
 export const ir17Of = ({ month, rows }: MonthBook): Ir17Sheet | null => ir17Sheet({ period: month, entries: rows.isr });
 
@@ -358,7 +359,7 @@ export function documentsOf({ rows }: MonthBook): FiscalDocument[] {
     const lines = docs.flatMap((d) => d.breakdown.lines.filter((l) => !d.alreadyTaxed || !isVat(l.taxId)).map((l) => ({ ...l, tax: rows.taxes.get(l.taxId) })));
     const add = (which: (l: (typeof lines)[number]) => boolean) => lines.filter(which).reduce((n, l) => n + l.amountMinor, 0);
     const vatMinor = add((l) => isVat(l.taxId));
-    const totalMinor = docs.reduce((n, d) => n + d.breakdown.grossMinor, 0);
+    const totalMinor = grossOf(docs);
     const known = told.get(id);
     return {
       id, ids: [...new Set([id, ...docs.map((d) => d.id)])], ref, side: first.direction === 'out' ? 'purchase' : 'sale', number, date: first.voucher?.docDate ?? first.date, reportMonth: reportMonthOf(first), description: first.description,
@@ -481,7 +482,7 @@ function knownOf(g: VoucherGroup, isVat: (id: Id) => boolean): Known {
       id: g.id, side: first.direction === 'out' ? 'received' : 'issued', number, declined: g.voucher !== null && text === null, voided: false, party: first.contact?.taxId ?? null,
       date: g.voucher?.docDate ?? first.date, reportMonth: reportMonthOf(first), expenseType: text !== null && number === null ? null : (g.voucher?.purchaseType ?? null),
       vat: g.docs.flatMap((d) => (d.alreadyTaxed ? [] : d.breakdown.lines.filter((l) => isVat(l.taxId)).map((l) => ({ baseMinor: l.baseMinor, amountMinor: l.amountMinor })))),
-      vatToCostMinor: g.voucher?.vatToCostMinor ?? 0, totalMinor: g.docs.reduce((s, d) => s + d.breakdown.grossMinor, 0), modifies: g.voucher?.modifies ?? null, changedAt: g.voucher?.updatedAt ?? '',
+      vatToCostMinor: g.voucher?.vatToCostMinor ?? 0, totalMinor: grossOf(g.docs), modifies: g.voucher?.modifies ?? null, changedAt: g.voucher?.updatedAt ?? '',
     },
     ref: g.ref, target: targetOf(first), voucherId: g.voucher?.id ?? null, contact: first.contact === null ? null : { id: first.contact.id, name: first.contact.name }, description: first.description,
   };
@@ -687,7 +688,7 @@ function untypedOf(b: MonthBook, known: ReadonlyMap<Id, Known>): FiscalIssue[] {
     return {
       code: 'untyped', fix: category === null ? { do: 'open' } : { do: 'set_type', optionId: key }, ref: first.ref, target: targetOf(first.docs[0]!), voucherId: first.voucher?.id ?? null, others: list.slice(1).map((g) => g.ref),
       date: first.voucher?.docDate ?? first.docs[0]!.date, contact: k?.contact ?? null, description: first.docs[0]!.description,
-      totalMinor: list.reduce((n, g) => n + g.docs.reduce((m, d) => m + d.breakdown.grossMinor, 0), 0), data: { count: list.length },
+      totalMinor: list.reduce((n, g) => n + grossOf(g.docs), 0), data: { count: list.length },
     };
   });
 }
