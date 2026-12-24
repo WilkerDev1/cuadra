@@ -2067,7 +2067,7 @@ export interface SplitsService {                                 // dentro de cu
 // Puro, para el formulario: shareOut(total, pesos) reparte sin perder un centavo; splitBalance(total, montos) dice lo que falta.
 ```
 
-**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir.
+**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir. `due` trae esas partidas, y la cifra sale de sumarlas: la lista «Por salir» no puede decir otra cosa.
 
 - Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores. Con `once` rige un solo mes: el siguiente vuelve al de antes, salvo que ya tuviera el suyo.
 - Una devolución (una entrada en una categoría de gasto) resta de lo usado. Transferencias, saldos iniciales y anulados no cuentan.

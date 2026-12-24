@@ -1,6 +1,7 @@
 // «¿De dónde lo sacas?»: a la que no le alcanza le pone otra que va sobrada, solo por este mes. Y, si no falta nada, en qué se
 // fue lo más grande.
 import { useState } from 'react';
+import { Ellipsis } from 'lucide-react';
 import { CategoryIcon } from '../../../app/data/categories';
 import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useCurrency, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
@@ -13,8 +14,8 @@ import { useToday } from '../../../app/state/day';
 import { monthRange, type BudgetMonth, type BudgetRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName, formatShortDate } from '../../../i18n/format';
-import { AmountText, Button, CategoryMark, Chip, List, WideRow } from '../../../ui';
-import { byNeed, lenders, roughly, shortOf, stillDue, type Lender } from '../logic/budget';
+import { AmountText, Button, CategoryMark, Chip, List, TintMark, WideRow } from '../../../ui';
+import { byNeed, lenders, roughly, shortOf, type Lender } from '../logic/budget';
 import { useItemMark } from './ItemMark';
 import { useWords } from './words';
 
@@ -80,38 +81,50 @@ export function Cover({ b, short }: { b: BudgetMonth; short: ReturnType<typeof u
   );
 }
 
-/** Lo que aún sale del mes: con qué se llena lo rayado de la barra. */
+/** Lo que aún sale del mes: con qué se llena lo rayado de la barra. Las partidas vienen del presupuesto y suman su cifra. */
 export function Due({ b, under = false }: { b: BudgetMonth; under?: boolean }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const today = useToday();
+  const currency = useCurrency();
   const mark = useItemMark();
-  const { rules } = useSpaceProfile();
-  const schedules = useCuadraQuery(queryDefs.schedules(ws)).data;
-  const items = useCuadraQuery(queryDefs.agenda(ws, monthRange(b.month, rules))).data;
-  if (schedules === undefined || items === undefined) return null;
-  const values = new Map(schedules.map((s) => [s.id, s.values]));
-  const due = stillDue(items, schedules, b).slice(0, BIGGEST);
-  if (due.length === 0) return null;
+  const [all, setAll] = useState(false);
+  const { due } = b.out;
+  const field = b.field;
+  if (field === null || due.length === 0) return null;
+  // Si sobra una sola, se dice ella y no «1 más».
+  const shown = all || due.length <= BIGGEST + 1 ? due : due.slice(0, BIGGEST);
+  const rest = due.slice(shown.length);
   return (
     <section>
       {under ? <h3>{t('upcoming.budget.due')}</h3> : null}
       <List label={t('upcoming.budget.due')}>
-        {due.map((i) => {
-          const to = hrefFor({ type: 'schedule', id: i.scheduleId! }, ws);
+        {shown.map((i) => {
+          const to = i.scheduleId !== null && i.transactionId === null ? hrefFor({ type: 'schedule', id: i.scheduleId }, ws) : `/e/${ws}/movimientos/${i.transactionId}`;
+          const title = i.description.trim() === '' ? t(`ui.kind.${i.kind}`) : i.description;
           return (
             <WideRow
               key={i.key}
-              lead={mark({ ...i, values: values.get(i.scheduleId!) ?? {} })}
-              title={i.description}
-              cells={[{ id: 'date', value: formatShortDate(i.dueDate, today) }]}
-              amount={<FixedAmount minor={i.amountMinor} kind={i.kind} estimate={i.amountIsEstimate} plain />}
+              lead={mark({ ...i, values: { [field.id]: { type: 'list', optionId: i.optionId } } })}
+              title={title}
+              cells={[{ id: 'date', value: formatShortDate(i.date, today) }]}
+              // Lo que entra resta de la lista, y se ve con su signo.
+              amount={<FixedAmount minor={i.amountMinor} kind={i.kind} estimate={i.amountIsEstimate} plain={i.kind === 'expense'} />}
               href={hrefOf(to)}
               onOpen={() => go(to)}
             />
           );
         })}
+        {rest.length === 0 ? null : (
+          <WideRow
+            key="rest"
+            lead={<TintMark soft tint={8} icon={Ellipsis} />}
+            title={t('upcoming.mosaic.rest', { n: rest.length })}
+            amount={<AmountText minor={rest.reduce((n, i) => n + (i.kind === 'income' ? -i.amountMinor : i.amountMinor), 0)} currency={currency} size="row" neutral />}
+            onOpen={() => setAll(true)}
+          />
+        )}
       </List>
     </section>
   );

@@ -65,7 +65,7 @@ export default {
   'debts.coming.owe': 'Cuota',
   'debts.interest': 'De ella, intereses',
   'debts.coming.owed': 'Te pagan una cuota',
-  'debts.coming.none': 'Nada con fecha por pagar ni por cobrar',
+  'debts.coming.none': 'Nada con fecha por cobrar ni por pagar',
   'debts.as.paid': 'Pagada',
   'debts.as.forgiven': 'Perdonada',
   'debts.closedOn.paid': 'Pagada el {date}',

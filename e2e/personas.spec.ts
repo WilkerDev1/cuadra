@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { chooseItem, keypad, sheet } from './helpers';
+import { chooseItem, fillDate, keypad, sheet } from './helpers';
 
 /** Escribe el monto donde toque, en el teclado propio del móvil o en el campo, y lo guarda. */
 async function put(page: Page, mobile: boolean, form: Locator, value: string, button: string) {
@@ -368,4 +368,40 @@ test('un san que llevas tú: apuntar quién puso, y tu cuota', async ({ page, co
   await expect((mobile ? san : main).getByRole('button', { name: 'Yohanna', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(san.getByRole('button', { name: 'Yohanna', exact: true })).toHaveCount(mobile ? 1 : 0);
   await expect(san.getByRole('list', { name: 'Ya cobraron' }).getByRole('link')).toHaveCount(4);
+});
+
+test('«Te deben» va antes que «Debes»: en la cabecera de Deudas, en la tabla y al anotar una', async ({ page, colmado: _ }) => {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  const main = page.getByRole('main');
+  await go(page, `/e/${ws}/deudas`);
+  await expect(main.getByRole('button', { name: /^(Te deben|Debes)/ })).toHaveText([/^Te deben/, /^Debes/]);
+  await go(page, `/e/${ws}/deudas?vista=tabla`);
+  await expect(main.getByRole('heading', { level: 2, name: /^(Te deben|Debes)$/ })).toHaveText(['Te deben', 'Debes']);
+  await go(page, `/e/${ws}/deudas/nueva`);
+  await expect(page.getByRole('radio', { name: /^(Me deben|Debo)$/ })).toHaveCount(2);
+  await expect(page.getByRole('radio', { name: /^(Me deben|Debo)$/ }).first()).toHaveAccessibleName('Me deben');
+});
+
+test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo trae', async ({ page, colmado, mobile }) => {
+  test.skip(mobile, 'en el teléfono no hay panel al lado: la lista ya empieza por «Vencido»');
+  // El ejemplo trae un solo vencido, que ya va arriba: se anota otro, de ayer.
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owed&que=${encodeURIComponent('Lo de la nevera')}`);
+  const form = sheet(page, mobile, 'Nueva deuda');
+  await form.getByRole('textbox', { name: 'Monto' }).fill('500');
+  await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), 'ayer');
+  await fillDate(form.getByRole('textbox', { name: 'Vence', exact: true }), 'ayer');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.waitForURL(/\/deudas\/(?!nueva)[^/?]+$/);
+
+  for (const route of ['personas', 'deudas']) {
+    await go(page, `/e/${colmado}/${route}`);
+    const panel = page.locator('.ppl-today');
+    const late = panel.getByRole('region', { name: 'Vencido' });
+    await expect(late).toContainText('Lo de la nevera');
+    await expect(late.locator('time:not([data-late])')).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'Lo siguiente' }).locator('time[data-late]')).toHaveCount(0);
+  }
 });

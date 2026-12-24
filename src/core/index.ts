@@ -518,6 +518,7 @@ export type * from './books/types';
 export { paceOf } from './services/budgets';
 export { arrivalMonth, paceToArrive } from './services/goals';
 export type {
+  BudgetDue,
   BudgetItemInput,
   BudgetMonth,
   BudgetPace,

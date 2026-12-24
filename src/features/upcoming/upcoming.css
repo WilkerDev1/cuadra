@@ -225,11 +225,25 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 /* Lo que no cabe entero no se corta: se va, y la pieza sigue diciendo cuánto pesa. Primero el icono, si hay sitio para el nombre. */
 @container tile (width >= 6.5rem) and (height >= 6rem) { .up-tile__in { grid-template-rows: 1fr; } }
 @container tile (width >= 6.5rem) and (height >= 7.5rem) { .up-tile__name { -webkit-line-clamp: 2; line-clamp: 2; } }
-@container tile (width >= 6.5rem) and (height >= 3.5rem) and (height < 6rem) { .up-tile__icon { display: none; } }
+/* En una pieza baja, el icono va pequeño: encima si cabe; si no, al lado de la cifra; y si es además estrecha, ocupa el
+   sitio del nombre, que está en la lista. Ni el nombre ni la cifra se aprietan. */
+@container tile (width >= 6.5rem) and (height >= 3.5rem) and (height < 6rem) {
+  .up-tile__icon { inline-size: 1.25rem; block-size: 1.25rem; margin: 0; border-radius: var(--shape-sm); font: var(--type-label-sm-em); }
+  .up-tile__icon svg { inline-size: 0.875rem; block-size: 0.875rem; }
+}
+@container tile (width >= 8.5rem) and (height >= 3.5rem) and (height < 5rem) {
+  .up-tile__in:has(> .up-tile__icon) { grid-template-columns: minmax(0, 1fr) auto; }
+  .up-tile__in:has(> .up-tile__icon) > .up-tile__name { grid-area: 1 / 1 / 2 / -1; }
+  .up-tile__in > .up-tile__icon { grid-area: 2 / 2; align-self: center; }
+  .up-tile__in:has(> .up-tile__icon) > .ui-amount { grid-area: 2 / 1; }
+}
+@container tile (width >= 6.5rem) and (width < 8.5rem) and (height >= 3.5rem) and (height < 5rem) { .up-tile__in:has(> .up-tile__icon) > .up-tile__name { display: none; } }
 @container tile (width < 7.5rem) { .up-tile__in[data-long] > .ui-amount { display: none; } }
 @container tile (width < 6.5rem) or (height < 3.5rem) { .up-tile__in { padding: var(--s-2); align-content: start; } .up-tile__in > :not(.up-tile__icon) { display: none; } .up-tile__icon { margin: 0; } }
 @container tile (width < 3rem) or (height < 3rem) { .up-tile__in { padding: 0; place-content: center; justify-items: center; } .up-tile__icon { inline-size: 1.25rem; block-size: 1.25rem; border-radius: var(--shape-sm); font: var(--type-label-sm-em); } .up-tile__icon svg { inline-size: 0.875rem; block-size: 0.875rem; } }
-@container tile (width < 1.75rem) or (height < 1.75rem) { .up-tile__icon { display: none; } }
+/* En una astilla no cabe la chapa: queda el dibujo, con su color. */
+@container tile (width < 1.75rem) or (height < 1.75rem) { .up-tile__icon { background: none; color: var(--tint); font: var(--type-label-sm-em); } .up-tile__icon svg { inline-size: 0.75rem; block-size: 0.75rem; } }
+@container tile (width < 0.75rem) or (height < 0.75rem) { .up-tile__icon { display: none; } }
 @container tile (width >= 14rem) and (height >= 9rem) { .up-tile__in { padding: var(--s-3) var(--s-4); } .up-tile__name { font: var(--type-title-md); } .up-tile__icon { inline-size: 3rem; block-size: 3rem; } .up-tile__icon svg { inline-size: 1.5rem; block-size: 1.5rem; } }
 .up-tile:hover { background-color: color-mix(in oklab, var(--tint) 16%, var(--tint-soft)); }
 .up-tile[data-rest] { --tint-soft: var(--c-surface-container-highest); --tint: var(--c-on-surface-variant); cursor: default; }
@@ -287,6 +301,18 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-bar[data-over] .up-bar__track::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: calc(100% * var(--cap) - 1.5px); inline-size: 3px; background: var(--card); }
 /* En el teléfono, lo que queda en su línea; lo del día y el tope, en la suya. */
 @container page (width < 37.5rem) { .up-gauge__say > :first-child:has(+ .up-gauge__day) { flex-basis: 100%; } }
+/* Las filas del teléfono, apretadas, para que doce categorías no pidan tres pantallas: cara pequeña, barra fina y un renglón
+   con lo que queda y el tope. Lo del día, solo en la que pide cuidado. El tope se sigue tocando con 48 px: su zona sale. */
+@container page (width < 37.5rem) {
+  .up-under .ui-row__main { min-block-size: 0; padding-block: var(--s-2) 0; }
+  .up-under .ui-row__lead > * { --size: 2rem; --mark-size: 2rem; }
+  .up-under .ui-row__control { padding-block-end: var(--s-1); }
+  .up-under .up-cap .ui-edit__value { min-block-size: 1.75rem; }
+  .up-under .up-gauge { gap: 0; padding-block-start: 0; }
+  .up-under .up-bar { --bar: 0.5rem; margin-block: var(--s-2) var(--s-1); }
+  .up-under .up-gauge__say > :first-child:not(.up-warn):has(+ .up-gauge__day) { flex-basis: auto; }
+  .up-under .up-gauge__say > :not(.up-warn) + .up-gauge__day { display: none; }
+}
 /* Hoy, yendo justo. */
 .up-bar > b { position: absolute; inset-block: -0.3125rem; inset-inline-start: calc(100% * var(--at)); inline-size: 4px; translate: -50% 0; border-radius: var(--shape-full); background: var(--c-on-surface); box-shadow: 0 0 0 2px var(--card); }
 .up-gauge__say > .up-gauge__day { color: var(--c-on-surface-variant); }
@@ -372,8 +398,17 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
   .up-jars:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .up-jars:has(> :nth-child(3)) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-/* Estrecho, las rayas van sin su mes: ahí está el nombre. */
-@container jar (width < 12rem) { .up-jar__say { max-inline-size: 100%; } .up-jar__wall li:not([data-top]) > span { display: none; } .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); } }
+/* Estrecho, la pared es una columna a la derecha: el mes va encima de su raya (y la bandera encima del mes), y lo escrito
+   le deja su sitio. */
+@container jar (width < 12rem) {
+  .up-jar__say, .up-jar__foot { max-inline-size: calc(100% - 1.25rem); }
+  .up-jar__say .ui-amount { font: var(--type-title-md-em); }
+  .up-jar__wall li[data-top] { padding-inline-end: var(--s-4); }
+  .up-jar__wall li:not([data-top]) { flex-direction: column; align-items: flex-end; gap: 0; translate: none; margin-block-end: -1px; line-height: 1.1; }
+  .up-jar__wall li:not([data-top]) > :is(span, svg) { margin-inline-end: var(--s-1); }
+  .up-jar__wall li[data-due] svg { inline-size: 0.75rem; block-size: 0.75rem; }
+  .up-jar__wall li:is([data-due], :not([data-top]))::after { inline-size: 1rem; }
+}
 
 /* ---------- ¿Y si apartas más? ---------- */
 .up-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block-end: var(--s-5); }

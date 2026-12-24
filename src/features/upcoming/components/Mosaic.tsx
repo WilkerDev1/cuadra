@@ -5,7 +5,7 @@ import { useCurrency } from '../../../app/data/hooks';
 import type { Id, Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, tintVars, type Tint } from '../../../ui';
-import { gather, mosaic, readable, splitMonth } from '../logic/mosaic';
+import { drawnWeight, gather, mosaic, readable, splitMonth } from '../logic/mosaic';
 
 export interface MosaicItem {
   id: Id;
@@ -59,7 +59,7 @@ export function Mosaic({ items, inMinor = 0, leftMinor = 0, cut, wide }: MosaicP
     const weight = (i: MosaicItem | null) => (i === null ? sum(rest) : i.monthlyMinor);
     // Lo libre, a la derecha; en el teléfono, debajo.
     const box = wide ? { x: 0, y: 0, w: share, h: 1 } : { x: 0, y: 0, w: 1, h: share };
-    return { tiles: mosaic(all.sort((a, b) => weight(b) - weight(a)), weight, wide ? ASPECT.wide : ASPECT.narrow, box), rest, more, free: share < 1 ? (wide ? { x: share, y: 0, w: 1 - share, h: 1 } : { x: 0, y: share, w: 1, h: 1 - share }) : null };
+    return { tiles: mosaic(all.sort((a, b) => weight(b) - weight(a)), drawnWeight(all, weight), wide ? ASPECT.wide : ASPECT.narrow, box), rest, more, free: share < 1 ? (wide ? { x: share, y: 0, w: 1 - share, h: 1 } : { x: 0, y: share, w: 1, h: 1 - share }) : null };
   }, [items, inMinor, wide]);
   const at = (b: { x: number; y: number; w: number; h: number }) => ({ '--x': b.x, '--y': b.y, '--w': b.w, '--h': b.h }) as CSSProperties;
   const inside = (name: string, minor: Minor, icon?: ReactNode, animate = false) => (

@@ -68,6 +68,14 @@ export function gather<T>(items: readonly T[], weight: (item: T) => number, most
   return { shown: list.slice(0, n), rest: list.slice(n) };
 }
 
+/** Lo menos que ocupa una pieza, en parte del total: la de un fijo pequeño tiene que dejar ver su icono. */
+const LEAST_DRAWN = 0.02;
+/** El peso con el que se dibuja cada una: las pequeñas, un poco más de lo que les toca. */
+export function drawnWeight<T>(items: readonly T[], weight: (item: T) => number): (item: T) => number {
+  const least = items.reduce((n, i) => n + weight(i), 0) * LEAST_DRAWN;
+  return (item) => Math.max(weight(item), least);
+}
+
 /** Si lo que va junto pesa más que esto, el dibujo ya no dice en qué se va el mes. */
 const TOO_MUCH = 0.4;
 /** ¿Se entiende pieza a pieza? Con cientos parecidos, no: casi todo cae en «y 188 más». */

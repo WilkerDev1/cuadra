@@ -25,7 +25,8 @@ import { debtStanding, isRealDebt } from '../logic/people';
 import { sideWord, usePlace } from '../use';
 import '../people.css';
 
-const SIDES = ['owe', 'owed'] as const;
+/** «Te deben» y «Debes», siempre en ese orden. */
+const SIDES = ['owed', 'owe'] as const;
 
 export function Component() {
   const t = useT();

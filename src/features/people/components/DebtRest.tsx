@@ -6,10 +6,11 @@ import type { DebtPlan, DebtStatus } from '../../../core';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { Agenda, AmountText, Button, tap } from '../../../ui';
+import { AmountText, Button, tap } from '../../../ui';
 import { comingOf, type Coming } from '../logic/debts';
 import { dueText } from '../logic/people';
 import { sideWord, usePlace } from '../use';
+import { Ahead } from './Ahead';
 import { WhoMark } from './WhoMark';
 
 const NEXT = 8;
@@ -25,12 +26,7 @@ export function DebtRest({ plans, loose }: { plans: readonly DebtPlan[]; loose: 
     <RestPanel title={t('contacts.today')}>
       <div className="ppl-today">
         {first === undefined ? <p className="ppl-today__none">{t('debts.coming.none')}</p> : <First c={first} what={what(first)} />}
-        {rest.length === 0 ? null : (
-          <section aria-labelledby="ppl-next">
-            <h3 id="ppl-next">{t('contacts.today.next')}</h3>
-            <Agenda items={rest.slice(0, NEXT).map((c) => ({ id: c.debtId, day: formatShortDate(c.date, today), date: c.date, late: c.late, title: c.name, meta: what(c), amount: <AmountText minor={c.minor} currency={currency} neutral />, ...open(`deudas/${c.debtId}`) }))} />
-          </section>
-        )}
+        <Ahead items={rest.slice(0, NEXT).map((c) => ({ id: c.debtId, day: formatShortDate(c.date, today), date: c.date, late: c.late, title: c.name, meta: what(c), amount: <AmountText minor={c.minor} currency={currency} neutral />, ...open(`deudas/${c.debtId}`) }))} />
       </div>
     </RestPanel>
   );
