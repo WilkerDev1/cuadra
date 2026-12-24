@@ -8,6 +8,7 @@ import { entryKey, type Trail } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { elementScroller, find, locate, placeOf, remember, returnTo } from './placeMemory';
 import { useDocumentTitle } from './useRouteEffects';
+import { openAfterLeaving } from './leaveTo';
 
 interface Meta {
   path: string;
@@ -59,6 +60,19 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   );
   const close = useCallback(() => leave(true), [leave]);
   const back = useCallback(() => leave(false), [leave]);
+  const leaveTo = useCallback(
+    (page: string) => {
+      if (leaving.current === key) return;
+      leaving.current = key;
+      // Con la página de detrás en el historial se vuelve a ella y la nueva va encima; si no, ocupa su sitio.
+      const steps = trail.below + (trail.linked ? 1 : 0);
+      if (steps === 0) return void navigate(page, { replace: true });
+      openAfterLeaving(key, page, !trail.linked);
+      setGone(true);
+      void navigate(-steps);
+    },
+    [key, navigate, trail],
+  );
 
   const api = useMemo<SheetApi>(() => {
     const patch = (part: Partial<Meta>) => {
@@ -69,6 +83,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       mode,
       close,
       back,
+      leaveTo,
       setDirty(value) {
         if (value) unsaved.current = pathname;
         else if (unsaved.current === pathname) unsaved.current = null;
@@ -77,7 +92,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       setTitle: (value) => patch({ title: value }),
       slot,
     };
-  }, [mode, close, back, pathname, trail.below, slot]);
+  }, [mode, close, back, leaveTo, pathname, trail.below, slot]);
 
   // Salir con cambios sin guardar por otro camino (barra lateral, cambio de espacio, Atrás del navegador) pregunta como
   // lo hace la ×. Cambiar solo la búsqueda (?tipo=…) no sale de la hoja.

@@ -155,8 +155,31 @@ describe('abrir', () => {
     expect(v.lines.map((l) => [l.amountMinor, l.state])).toEqual([[-50_000, 'matched'], [30_000, 'pending']]);
     expect(v).toMatchObject({ closingMinor: -120_000, differenceMinor: 30_000 });
     await R().discard(v.statement.id);
-    // A mano se escribe lo que se debe, sin pensar en signos.
-    expect((await start({ accountId: card, closingMinor: 150_000, throughDate: '2026-06-30' })).closingMinor).toBe(-150_000);
+  });
+
+  it('un OFX de tarjeta se lee igual después de corregir las columnas', async () => {
+    await opening(-100_000, '2026-06-01', card);
+    const tx = (day: string, amount: string, name: string) => `<STMTTRN><DTPOSTED>${day}<TRNAMT>${amount}<FITID>${day}<NAME>${name}</STMTTRN>`;
+    const text = `<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>DOP<CCACCTFROM><ACCTID>77</CCACCTFROM><BANKTRANLIST>${tx('20260605', '500.00', 'RESTAURANTE')}${tx('20260620', '-300.00', 'PAGO')}</BANKTRANLIST><LEDGERBAL><BALAMT>1200.00<DTASOF>20260630</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`;
+    const read = async (layout?: StatementInput['layout']) => {
+      const p = await R().preview({ accountId: card, source: { kind: 'text', text }, ...(layout === undefined ? {} : { layout }) });
+      return [p.lines.map((l) => l.amountMinor), p.closingMinor];
+    };
+    const right = [[-50_000, 30_000], -120_000];
+    expect(await read()).toEqual(right);
+    // Aquí no hay columnas: los signos que se dicen son sobre lo que ya se enseñó.
+    expect(await read({ signs: 'as_is' })).toEqual(right);
+    expect(await read({ signs: 'inverted' })).toEqual([[50_000, -30_000], 120_000]);
+  });
+
+  it('a mano el saldo va con su signo: un sobregiro en el banco y una tarjeta a favor', async () => {
+    await opening(-500_000);
+    const v = await start({ closingMinor: -500_000, throughDate: '2026-06-30' });
+    expect((await R().mark(v.statement.id, [v.missing[0]!.id])).value).toMatchObject({ closingMinor: -500_000, differenceMinor: 0 });
+    // Con la tarjeta debiendo en el libro, un saldo a favor se queda a favor: quien lo escribe ya dice el sentido.
+    await add('2026-06-05', -50_000, 'Restaurante', {}, card);
+    expect((await R().preview({ accountId: card, closingMinor: 50_000, throughDate: '2026-06-30' })).closingMinor).toBe(50_000);
+    expect((await start({ accountId: card, closingMinor: 50_000, throughDate: '2026-06-30' })).closingMinor).toBe(50_000);
   });
 });
 
@@ -202,6 +225,24 @@ describe('la primera conciliación', () => {
     expect(s.value.differenceMinor).toBe(-55_000);
     expect(await codeOf(R().markBefore(v.statement.id, '2026-12-01'))).toBe('invalid_date');
   });
+
+  it('si no caben todos y el corte cae a mitad de un día, «marcar» lo de antes no toca lo que sigue en la lista', async () => {
+    await opening(1_000_000, '2026-01-01');
+    await T().createMany({
+      workspaceId: ws,
+      batch: { source: 'import', accountId: bank, label: 'banco.csv' },
+      drafts: Array.from({ length: 2_100 }, (_, i) => ({ accountId: bank, kind: 'expense' as const, amountMinor: 100 + i, date: '2026-06-10', description: `Venta ${i}` })),
+      audit: { action: 'import', message: 'audit.batch.import' },
+    });
+    const v = await start({ closingMinor: 0, throughDate: '2026-06-30' });
+    expect(v.missing).toHaveLength(2_000);
+    expect(v.earlier).toMatchObject({ throughDate: '2026-06-10', beforeSeq: expect.any(Number) });
+    await R().markBefore(v.statement.id, v.earlier!.throughDate, v.earlier!.beforeSeq);
+    const after = await R().get(v.statement.id);
+    expect(after.earlier).toBeNull();
+    expect(after.marked.length - v.marked.length).toBe(v.earlier!.count);
+    expect(after.missing.map((m) => m.id)).toEqual(v.missing.map((m) => m.id));
+  });
 });
 
 describe('emparejar', () => {
@@ -217,6 +258,43 @@ describe('emparejar', () => {
     expect(s.auditActionId).toBeNull();
     expect((await R().unmatch(id, [one.id])).value).toMatchObject({ differenceMinor: v.differenceMinor, reconciledMinor: v.reconciledMinor, ready: false });
     expect(await R().get(id)).toEqual(v);
+  });
+
+  it('a mano se llega a cualquier movimiento libre de la cuenta, por viejo que sea', async () => {
+    await opening(1_000_000, '2025-01-01');
+    const old = await add('2025-02-10', -80_000, 'Cheque del taller', {});
+    await add('2026-06-08', -79_000, 'Café y jabón');
+    await add('2026-06-12', 80_000, 'Reembolso');
+    await add('2026-06-12', -4_200, 'Luz');
+    await add('2026-06-12', -80_000, 'De otra cuenta', {}, cash);
+    const v = await start({ source: csv(1_000_000, [['2026-06-12', -80_000, 'CHEQUE 0042'], ['2026-06-12', -4_200, 'PAGO LUZ']]) });
+    const id = v.statement.id;
+    const cheque = line(v, 'CHEQUE');
+    expect(v.missing.map((m) => m.id)).not.toContain(old);
+    const ids = async (opts: { text?: string; limit?: number } = {}) => (await R().candidates(id, cheque.id, { limit: 40, ...opts })).list.map((m) => m.description);
+
+    // Justo ese monto, luego el mismo sentido y al final lo contrario. Lo ya conciliado y lo de otra cuenta, no.
+    expect(await ids()).toEqual(['Cheque del taller', 'Café y jabón', 'Reembolso']);
+    expect(await R().candidates(id, cheque.id, { limit: 1 })).toMatchObject({ list: [{ id: old }], total: 3 });
+    expect(await ids({ text: 'CAFE jab' })).toEqual(['Café y jabón']);
+    expect(await ids({ text: '790.0' })).toEqual(['Café y jabón']);
+    expect(await ids({ text: '100%' })).toEqual([]);
+    expect(await codeOf(R().candidates(id, 'no-existe', { limit: 1 }))).toBe('not_found');
+
+    await R().match(id, [{ lineIds: [cheque.id], transactionIds: [old] }]);
+    expect(line(await R().get(id), 'CHEQUE')).toMatchObject({ state: 'matched', movements: [{ id: old }] });
+  });
+
+  it('a mano también se llega a lo que se anotó mucho después porque el mes estaba cerrado', async () => {
+    await opening(1_000_000, '2026-05-01');
+    await close('2026-06-15');
+    const parts = [await add('2026-06-16', -30_000, 'Compra uno'), await add('2026-06-16', -20_000, 'Compra dos')];
+    const v = await start({ source: csv(1_000_000, [['2026-05-31', -50_000, 'COMPRAS']]) });
+    const compras = line(v, 'COMPRAS');
+    const { list } = await R().candidates(v.statement.id, compras.id, { limit: 40 });
+    expect(list.map((m) => m.id).sort()).toEqual([...parts].sort());
+    await R().match(v.statement.id, [{ lineIds: [compras.id], transactionIds: parts }]);
+    expect(line(await R().get(v.statement.id), 'COMPRAS').state).toBe('matched');
   });
 
   it('un depósito que junta varias ventas', async () => {
@@ -247,6 +325,18 @@ describe('emparejar', () => {
     const back = await R().get(v.statement.id);
     expect(back.lines).toEqual(v.lines);
     expect(back.differenceMinor).toBe(v.differenceMinor);
+  });
+
+  it('a una pareja de varias líneas que dejó de cuadrar se le suma otra sin soltarla antes', async () => {
+    await opening(100_000);
+    const rent = await add('2026-06-10', -10_000, 'Alquiler');
+    const v = await start({ source: csv(100_000, [['2026-06-10', -6_000, 'TRANSF 1'], ['2026-06-10', -4_000, 'TRANSF 2'], ['2026-06-11', -1_000, 'TRANSF 3']]) });
+    const [one, two, three] = v.lines.map((l) => l.id) as [Id, Id, Id];
+    await R().match(v.statement.id, [{ lineIds: [one, two], transactionIds: [rent] }]);
+    await T().update(rent, { amountMinor: 11_000 });
+    expect((await R().get(v.statement.id)).lines.map((l) => [l.state, l.groupLineIds])).toEqual([['differs', [two]], ['differs', [one]], ['pending', []]]);
+    await R().match(v.statement.id, [{ lineIds: [one, two, three], transactionIds: [rent] }]);
+    expect((await R().get(v.statement.id)).lines.map((l) => [l.state, l.groupLineIds.length])).toEqual([['matched', 2], ['matched', 2], ['matched', 2]]);
   });
 
   it('solo se une lo que suma igual, y nada se empareja dos veces', async () => {
@@ -411,6 +501,119 @@ describe('anotar lo que falta', () => {
     expect((await R().record(v.statement.id, [{ lineId: id('VIEJA') }])).value.failed).toMatchObject([{ code: 'statement_unbalanced', details: { reason: 'line_resolved' } }]);
   });
 
+  it('deshacer lo aceptado lo quita todo junto: anula lo creado, suelta parejas y el fijo vuelve a pedirse', async () => {
+    await opening(5_000_000);
+    const rent = (await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: bank, amountMinor: 1_800_000, description: 'Alquiler del local', rule: { freq: 'month', startDate: '2026-06-28' } })).value.id;
+    const owed = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owed', name: 'Pedro Ejemplo', initial: { amountMinor: 200_000, date: '2026-05-01' } })).value.id;
+    const sales = [await add('2026-06-20', 30_000, 'Venta uno'), await add('2026-06-20', 12_000, 'Venta dos')];
+    const v = await start({
+      source: csv(5_000_000, [
+        ['2026-06-21', 42_000, 'DEPOSITO'],
+        ['2026-06-25', 80_000, 'TRANSFERENCIA PEDRO EJEMPLO'],
+        ['2026-06-26', -300_000, 'RETIRO CAJERO CENTRO'],
+        ['2026-06-29', -1_800_000, 'PAGO ALQUILER LOCAL'],
+        ['2026-06-30', -17_500, 'COMISION MANEJO DE CUENTA'],
+      ]),
+    });
+    const id = v.statement.id;
+    await R().unmatch(id, v.lines.filter((l) => l.state === 'matched').map((l) => l.id));
+    const before = await R().get(id);
+    const items = before.lines.filter((l) => l.state === 'pending').map((l) => (l.description.startsWith('RETIRO') ? { lineId: l.id, as: 'transfer' as const, otherAccountId: cash } : { lineId: l.id }));
+    const { done } = (await R().record(id, items)).value;
+    expect(done.map((d) => d.as).sort()).toEqual(['debt', 'match', 'movement', 'schedule', 'transfer']);
+    const audits = await countRows(h.driver, 'audit_log');
+
+    const back = await R().takeBack(id, done);
+    expect(await countRows(h.driver, 'audit_log')).toBe(audits + 1);
+    const { statement: _, ...summary } = back.value;
+    expect(summary).toEqual({ closingMinor: before.closingMinor, reconciledMinor: before.reconciledMinor, differenceMinor: before.differenceMinor, parts: before.parts, hints: before.hints, lineCount: 5, pendingLines: 5, ready: false });
+    expect(brief(await R().get(id))).toEqual(brief(before));
+    expect(await balanceOf(h.driver, bank)).toBe(5_000_000 + 42_000);
+    expect(await balanceOf(h.driver, cash)).toBe(0);
+    expect((await h.cuadra.debts.get(owed)).balanceMinor).toBe(200_000);
+    expect(await h.cuadra.schedules.agenda(ws, { from: '2026-06-01', to: '2026-06-30' })).toMatchObject([{ scheduleId: rent, dueDate: '2026-06-28' }]);
+    // Lo que ya estaba anotado se suelta, no se anula.
+    for (const s of sales) expect(await T().get(s)).toMatchObject({ status: 'active', statement: null });
+    // Dos veces no hace nada más.
+    expect((await R().takeBack(id, done)).value.pendingLines).toBe(5);
+  });
+
+  it('lo anotado con el día cerrado se reconoce después: ni soltando ni volviendo a traer se anota dos veces', async () => {
+    await opening(1_000_000, '2026-05-01');
+    await close('2026-06-15');
+    const source = csv(1_000_000, [['2026-05-29', -2_000, 'COMISION', '00046110']]);
+    const v = await start({ source, throughDate: '2026-05-31' });
+    const [done] = (await R().record(v.statement.id, [{ lineId: v.lines[0]!.id, date: '2026-06-16' }])).value.done;
+    const [made] = done!.transactionIds;
+    await R().unmatch(v.statement.id, [v.lines[0]!.id]);
+    const loose = await R().get(v.statement.id);
+    // Se ofrece, no se marca sola: va fechado después que la línea.
+    expect(loose.lines[0]!.proposal).toMatchObject({ as: 'match', transactionIds: [made], sure: false });
+    await R().discard(v.statement.id);
+    const again = await start({ source, throughDate: '2026-05-31' });
+    expect(again.lines[0]).toMatchObject({ state: 'pending', proposal: { as: 'match', transactionIds: [made] } });
+    await R().record(again.statement.id, [{ lineId: again.lines[0]!.id }]);
+    expect(await countRows(h.driver, 'transactions')).toBe(2);
+    expect(line(await R().get(again.statement.id), 'COMISION')).toMatchObject({ state: 'matched', movements: [{ id: made }] });
+  });
+
+  it('deshacer en bloque aguanta lo que cambió después: anula lo creado y respeta lo que se emparejó a mano', async () => {
+    await opening(1_000_000);
+    const v = await start({ source: csv(1_000_000, [['2026-06-10', -1_000, 'CARGO UNO'], ['2026-06-11', -2_000, 'CARGO DOS'], ['2026-06-12', -3_000, 'CARGO TRES']]) });
+    const id = v.statement.id;
+    const [one, two] = v.lines.map((l) => l.id);
+    const { done } = (await R().record(id, v.lines.map((l) => ({ lineId: l.id })))).value;
+    const other = await add('2026-06-11', -2_000, 'Otro');
+    await R().unmatch(id, [one!, two!]);
+    await R().match(id, [{ lineIds: [two!], transactionIds: [other] }]);
+    await R().takeBack(id, done);
+    for (const d of done) expect((await T().get(d.transactionIds[0]!)).status).toBe('voided');
+    expect((await T().get(other)).status).toBe('active');
+    expect((await R().get(id)).lines.map((l) => [l.state, l.movements.map((m) => m.id)])).toEqual([['pending', []], ['matched', [other]], ['pending', []]]);
+  });
+
+  it('deshacer una transferencia que el otro banco ya confirmó la suelta de aquí y no la anula', async () => {
+    const savings = await seedAccount(h, ws, { name: 'Ahorro', type: 'bank' });
+    await opening(1_000_000);
+    await opening(0, '2026-06-01', savings);
+    const from = await start({ source: csv(1_000_000, [['2026-06-10', -40_000, 'TRANSFERENCIA PROPIA'], ['2026-06-11', -2_000, 'COMISION']]) });
+    const [moved, fee] = from.lines.map((l) => l.id) as [Id, Id];
+    const { done } = (await R().record(from.statement.id, [{ lineId: moved, as: 'transfer', otherAccountId: savings }, { lineId: fee }])).value;
+    const into = await start({ accountId: savings, source: csv(0, [['2026-06-10', 40_000, 'DEPOSITO']]) });
+    expect(into.lines[0]!.state).toBe('matched');
+
+    await R().takeBack(from.statement.id, done);
+    expect((await R().get(into.statement.id)).lines[0]!).toMatchObject({ state: 'matched' });
+    expect(await balanceOf(h.driver, savings)).toBe(40_000);
+    const after = await R().get(from.statement.id);
+    const own = done.find((d) => d.lineId === moved)!.transactionIds;
+    expect(after.lines.find((l) => l.id === moved)).toMatchObject({ state: 'pending', proposal: { as: 'match', transactionIds: own } });
+    expect((await T().get(done.find((d) => d.lineId === fee)!.transactionIds[0]!)).status).toBe('voided');
+  });
+
+  it('aceptar una pareja que ya no vale lo dice y no anota otra cosa', async () => {
+    await opening(1_000_000);
+    const fee = await add('2026-06-10', -2_000, 'Cargo');
+    const v = await start({ source: csv(1_000_000, [['2026-06-10', -2_000, 'CARGO XYZ']]) });
+    const id = v.statement.id;
+    const lineId = v.lines[0]!.id;
+    await R().unmatch(id, [lineId]);
+    await T().void(fee);
+    const r = await R().record(id, [{ lineId, as: 'match', transactionIds: [fee] }]);
+    expect(r.value.done).toEqual([]);
+    expect(r.value.failed).toMatchObject([{ lineId, code: 'statement_unbalanced', details: { reason: 'changed' } }]);
+    expect(await countRows(h.driver, 'transactions')).toBe(2);
+  });
+
+  it('deshacer no toca lo que no salió de esas líneas', async () => {
+    await opening(1_000_000);
+    const other = await add('2026-06-05', -5_000, 'Otra cosa');
+    const v = await start({ source: csv(1_000_000, [['2026-06-10', -2_000, 'BUENA']]) });
+    const { done } = (await R().record(v.statement.id, [{ lineId: v.lines[0]!.id }])).value;
+    expect(await codeOf(R().takeBack(v.statement.id, [{ ...done[0]!, transactionIds: [other] }]))).toBe('not_found');
+    expect((await T().get(other)).status).toBe('active');
+  });
+
   it('un pago con interés baja la deuda solo por el capital', async () => {
     await opening(1_000_000);
     const debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Cooperativa Norte', initial: { amountMinor: 500_000, date: '2026-05-01' } })).value.id;
@@ -472,6 +675,18 @@ describe('lo conciliado queda fijo', () => {
     await T().update(f.sale, { amountMinor: 200_000 });
     expect(line(await R().get(f.id), 'JUANA').state).toBe('differs');
     expect(await codeOf(R().finish(f.id))).toBe('statement_unbalanced');
+
+    // Corregir la pareja es de una vez: si la nueva no vale se queda la de antes; si vale, la sustituye entera.
+    const juana = line(await R().get(f.id), 'JUANA');
+    const gone = await add('2026-06-07', 50_000, 'Propina');
+    await T().void(gone);
+    expect(await codeOf(R().match(f.id, [{ lineIds: [juana.id], transactionIds: [f.sale, gone] }]))).toBe('already_voided');
+    expect(line(await R().get(f.id), 'JUANA')).toEqual(juana);
+    const whole = await add('2026-06-05', 250_000, 'Venta entera');
+    await R().match(f.id, [{ lineIds: [juana.id], transactionIds: [whole] }]);
+    const fixed = await R().get(f.id);
+    expect(line(fixed, 'JUANA')).toMatchObject({ state: 'matched', movements: [{ id: whole }] });
+    expect(fixed.missing.map((m) => m.id)).toContain(f.sale);
   });
 
   it('en una transferencia basta con que un lado esté conciliado', async () => {
@@ -603,6 +818,16 @@ describe('terminar, reabrir y descartar', () => {
     expect(await codeOf(R().update(v.statement.id, { closingMinor: 0.5 }))).toBe('invalid_amount');
     expect(await codeOf(R().update(v.statement.id, { throughDate: '2027-01-01' }))).toBe('invalid_date');
     expect((await R().markBefore(v.statement.id)).value.ready).toBe(true);
+  });
+
+  it('acortar la fecha suelta lo marcado que queda después', async () => {
+    const first = await opening(100_000);
+    const sale = await add('2026-06-28', 5_000, 'Venta');
+    const v = await start({ closingMinor: 105_000, throughDate: '2026-06-30' });
+    await R().mark(v.statement.id, [first, sale]);
+    const s = await R().update(v.statement.id, { throughDate: '2026-06-15' });
+    expect(s.value).toMatchObject({ reconciledMinor: 100_000, differenceMinor: 5_000, ready: false });
+    expect((await R().get(v.statement.id)).marked.map((t) => t.id)).toEqual([first]);
   });
 });
 

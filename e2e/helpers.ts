@@ -19,7 +19,14 @@ export async function balanceOf(page: Page, ws: string, name: string): Promise<n
 /** Elige en un `Select`, sea una lista bajo el campo o una hoja en el teléfono. `option`: cómo empieza su nombre. */
 export async function choose(select: Locator, option: string): Promise<void> {
   await select.click();
-  await select.page().getByRole('option', { name: new RegExp(`^${option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click();
+  await tap(select.page().getByRole('option', { name: new RegExp(`^${option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first());
+}
+
+/** Escribe en un combobox y elige la opción que queda. */
+export async function searchAndChoose(combo: Locator, text: string): Promise<void> {
+  await combo.click();
+  await combo.fill(text);
+  await tap(combo.page().getByRole('option', { name: text }).first());
 }
 
 /** Escribe en un `DateField` como una persona: «23/12/2026», «ayer», «15/3». Sin abrir el calendario. */
@@ -28,13 +35,18 @@ export async function fillDate(field: Locator, text: string): Promise<void> {
   await field.blur();
 }
 
+/** Elige una opción del menú abierto. */
+export const chooseItem = (page: Page, name: string): Promise<void> => tap(page.getByRole('menuitem', { name }));
+
 /**
- * Elige una opción del menú abierto. Espera a que termine de abrirse: con la máquina cargada, los reintentos del clic
- * sobre algo que aún crece desplazan la página, y el clic cae fuera y lo cierra.
+ * Toca algo de una lista o un menú abiertos. Espera a que terminen de abrirse: con la máquina cargada, los reintentos
+ * del clic sobre algo que aún crece desplazan la página, y el clic cae fuera.
  */
-export async function chooseItem(page: Page, name: string): Promise<void> {
-  const item = page.getByRole('menuitem', { name });
+async function tap(item: Locator): Promise<void> {
   await item.evaluate((el) => Promise.allSettled((el.closest('[popover]')?.getAnimations() ?? []).map((a) => a.finished)));
+  // El menú se mueve con la página: lo que haya que desplazar, antes del clic, y con el menú ya quieto en su sitio.
+  await item.scrollIntoViewIfNeeded();
+  await item.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await item.click();
 }
 

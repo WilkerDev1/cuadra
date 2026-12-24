@@ -43,7 +43,9 @@ export function naturalBehind(routes: RouteObject[], pathname: string): string {
   for (let path = pathname; path.length > home.length; ) {
     path = path.slice(0, path.lastIndexOf('/'));
     const leaf = matchRoutes(routes, path)?.at(-1);
-    if (leaf?.params['wsId'] === wsId && handleOf(leaf.route)?.presentation === 'page') return path;
+    const handle = handleOf(leaf?.route);
+    // Un tramo que no es de nadie cae en «no encontrada», que también es página: no vale de fondo.
+    if (leaf?.params['wsId'] === wsId && handle?.presentation === 'page' && handle.lost !== true) return path;
   }
   return home;
 }
