@@ -147,6 +147,8 @@ export default {
   'ui.period.to': 'Hasta',
   'ui.period.apply': 'Aplicar',
   'ui.period.range': '{from} al {to}',
+  'ui.period.since': 'Desde el {from}',
+  'ui.period.upTo': 'Hasta el {to}',
   'ui.period.until': 'hasta el {to}',
 
   'ui.filters.label': 'Filtros',

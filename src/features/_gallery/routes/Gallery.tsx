@@ -490,6 +490,7 @@ function Tasks() {
 function Lists() {
   const [open, setOpen] = useState<string | null>('t2');
   const [voided, setVoided] = useState(true);
+  const [more, setMore] = useState(false);
   return (
     <>
       <ListGroup label="Hoy" total={<AmountText currency={DOP} minor={320000} />}>
@@ -514,6 +515,10 @@ function Lists() {
           <ListItem icon={Lock} title="Bloqueo" control={<Switch label={<span className="visually-hidden">Bloqueo</span>} defaultChecked />} />
           <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText currency={DOP} minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
+          <ListItem stacked wrap title="Panadería El Sol (ejemplo)" meta="Venció hace 4 días" trailing={<AmountText currency={DOP} minor={435000} neutral />} control={<Button size="sm" variant="secondary">Cobrar</Button>} />
+          <ListItem icon={Tag} wrap title="Compra de harina (ejemplo)" meta="Se editó el n.º 12" extra="Motivo: el recibo decía otra cosa" trailingMeta="5:32 p. m." onOpen={noop} />
+          <ListItem icon={Layers} title="Se crearon 6 fijos" meta="Luz, Agua y 4 más" trailingMeta="10:00 a. m." expanded={more} onOpen={() => setMore(!more)} />
+          {more ? <ListItem title="Luz" meta="Se creó el fijo" /> : null}
         </List>
       </Row>
     </>

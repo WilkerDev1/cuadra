@@ -27,6 +27,8 @@ export interface AuditService {
       accountId?: Id;
       actions?: AuditAction[];
       entityType?: string;
+      /** Alguno de estos tipos de cosa. */
+      entityTypes?: readonly string[];
       limit?: number;
       cursor?: string;
     },
@@ -34,7 +36,7 @@ export interface AuditService {
   forEntity(entityType: string, entityId: Id): Promise<AuditEntry[]>;
 }
 
-export type AuditRecordInput = Omit<AuditEntry, 'id' | 'at' | 'changes'> & {
+export type AuditRecordInput = Omit<AuditEntry, 'id' | 'at' | 'changes' | 'reverted'> & {
   changes: Array<{ entityId?: Id; path: string; old?: unknown; new?: unknown }>;
 };
 
@@ -183,6 +185,19 @@ export async function transactionHistory(ex: SqlExecutor, id: Id): Promise<Audit
   return withChanges(ex, records, sides);
 }
 
+/** Lo que otra acción ya deshizo. Se mira en todo el historial: ni los filtros ni las páginas lo cambian. */
+async function withReverted(ex: SqlExecutor, workspaceId: Id, items: AuditEntry[]): Promise<AuditEntry[]> {
+  const rows = await ex.all<{ id: Id; rest: number | null }>(
+    `SELECT params ->> '$.reverts' AS id, params ->> '$.left' AS rest FROM audit_log
+     WHERE workspace_id = ? AND message IN ('audit.bulk.revert', 'audit.schedule.undo', 'audit.allocation.undo')
+       AND params ->> '$.reverts' IN (SELECT value FROM json_each(?)) ORDER BY rowid`,
+    [workspaceId, JSON.stringify(items.map((e) => e.id))],
+  );
+  // La última vuelta atrás dice cómo quedó.
+  const by = new Map(rows.map((r) => [r.id, r.rest === null ? ('all' as const) : ('part' as const)]));
+  return items.map((e) => (by.has(e.id) ? { ...e, reverted: by.get(e.id)! } : e));
+}
+
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
 
@@ -227,6 +242,13 @@ export function createAuditService(deps: CoreDeps): AuditService {
         where.push('a.entity_type = :et');
         params['et'] = input.entityType;
       }
+      if (input.entityTypes && input.entityTypes.length > 0) {
+        const keys = input.entityTypes.map((type, i) => {
+          params[`et${i}`] = type;
+          return `:et${i}`;
+        });
+        where.push(`a.entity_type IN (${keys.join(', ')})`);
+      }
       if (input.accountId !== undefined) {
         // La cuenta de la acción, la de cualquier movimiento que la acción tocó (otro lado de una
         // transferencia, filas de un lote anulado) o la de los movimientos de un lote multi-cuenta.
@@ -252,7 +274,7 @@ export function createAuditService(deps: CoreDeps): AuditService {
           params,
         );
         const page = records.slice(0, limit);
-        const items = await withChanges(tx, page);
+        const items = await withReverted(tx, workspaceId, await withChanges(tx, page));
         const last = page[page.length - 1];
         return { items, nextCursor: records.length > limit && last ? encodeCursor(last) : null };
       });

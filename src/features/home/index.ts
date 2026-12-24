@@ -1,6 +1,6 @@
 // Inicio del espacio (DESIGN §10.3): el saldo, siempre, y debajo las tarjetas que cada feature aporta y el espacio elige.
 // El orden de partida es el de `order`; los ids son los que nombran las plantillas y los perfiles (`home.cards`).
-import { House } from 'lucide-react';
+import { House, ListChecks } from 'lucide-react';
 import type { FeatureModule, FeatureRoute } from '../../app/registry/types';
 
 /** La pantalla y las tarjetas de siempre, a la vez. Lo demás lo trae quien lo lleve puesto. */
@@ -15,9 +15,13 @@ export const feature: FeatureModule = {
   routes: [
     { path: '', scope: 'workspace', titleKey: 'home.title', lazy: open },
     { path: 'hasta-cobrar', scope: 'workspace', presentation: 'sheet', titleKey: 'home.payday.title', behind: '', lazy: () => import('./routes/Payday') },
-    { path: 'pendientes', scope: 'workspace', presentation: 'sheet', titleKey: 'attention.title', behind: '', lazy: () => import('./routes/Pending') },
+    { path: 'pendientes', scope: 'workspace', titleKey: 'attention.title', lazy: () => import('./routes/Pending') },
   ],
-  nav: [{ id: 'home', destination: 'home', to: '', labelKey: 'home.title', icon: House, order: 10, goKey: 'i' }],
+  nav: [
+    { id: 'home', destination: 'home', to: '', labelKey: 'home.title', icon: House, order: 10, goKey: 'i' },
+    // Se llega desde su tarjeta de Inicio, desde Buscar y desde «Más»: no es una pestaña.
+    { id: 'pending', destination: 'home', to: 'pendientes', labelKey: 'attention.title', icon: ListChecks, order: 20, within: 'home' },
+  ],
   homeCards: [
     { id: 'balance', titleKey: 'home.balance.label', order: 0, size: 'full', defaultVisible: true, pinned: true, lazy: () => import('./cards/Balance') },
     // En el móvil ocupa la pizarra del saldo; en el panel, el primer sitio de la columna estrecha.

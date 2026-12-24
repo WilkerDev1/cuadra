@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { AttentionItem, AttentionKind, Id } from '../types';
 import type { CreateScheduleInput } from './schedules';
-import { attentionAmount, waitingCount } from './attention';
+import { attentionAmount, attentionTotals, waitingCount } from './attention';
 import { seedAccount, seedField, seedWorkspace, type SeededField } from './movements.testkit';
 
 const T = '2026-06-01T00:00:00.000Z';
@@ -74,6 +74,18 @@ describe('fijos', () => {
     expect(attentionAmount(items)).toBe(999);
     expect(attentionAmount([])).toBe(0);
     expect(attentionAmount(items.map((i) => ({ ...i, amountMinor: Number.MAX_SAFE_INTEGER })))).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('por cobrar y por pagar: lo que llega y lo que sale, sin lo que se mueve entre cuentas ni lo que descuadra un lote', async () => {
+    const [due] = await fixed({ amountMinor: 333 }).then(list);
+    const with_ = (kind: AttentionKind, amountMinor: number, facts: AttentionItem['facts'] = {}): AttentionItem => ({ ...due!, kind, amountMinor, facts });
+    expect(
+      attentionTotals([
+        with_('schedule_due', 10, { kind: 'income' }), with_('schedule_held', 20, { kind: 'expense' }), with_('schedule_due', 4_000, { kind: 'transfer' }),
+        with_('debt_due', 1, { side: 'owed' }), with_('debt_due', 2, { side: 'owe' }), with_('invoice_overdue', 100), with_('card_due', 200),
+        with_('batch_unbalanced', -9_000), with_('account_negative', -9_000), with_('duplicate', 9_000, { kind: 'expense' }), with_('filing_due', 0),
+      ]),
+    ).toEqual({ inMinor: 111, outMinor: 222 });
   });
 
   it('si algo lo impide lo dice, y con qué motivo', async () => {

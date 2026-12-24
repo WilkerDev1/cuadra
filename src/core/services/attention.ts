@@ -18,7 +18,7 @@ import type { FiscalProfile } from '../fiscal/do/types';
 import { LEAD_DAYS, type RingSource } from '../notices/rings';
 import type { SqlExecutor } from '../ports';
 import { addCapped } from '../projection';
-import type { AccountType, AttentionItem, AttentionKind, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
+import type { AccountType, AttentionItem, AttentionKind, DebtSummary, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
@@ -221,13 +221,15 @@ function owedAttention(st: UpcomingState): AttentionItem[] {
     const { amountMinor, date } = it;
     if (it.invoice !== undefined) {
       if (date >= st.today) return [];
-      return [item('invoice_overdue', it.invoice.id, { amountMinor, date, ref: { type: 'invoice', id: it.invoice.id }, facts: { name: debt.name, number: it.invoice.number } })];
+      return [item('invoice_overdue', it.invoice.id, { amountMinor, date, ref: { type: 'invoice', id: it.invoice.id }, facts: { ...who(debt), number: it.invoice.number } })];
     }
     const ahead = date > st.today;
     if (ahead && debt.side !== 'owe') return [];
-    return [item('debt_due', id, { ...(ahead ? { urgency: 'soon' } : {}), destination: debt.side === 'owe' ? 'upcoming' : 'people', amountMinor, date, ref: { type: 'debt', id }, facts: { name: debt.name, side: debt.side } })];
+    return [item('debt_due', id, { ...(ahead ? { urgency: 'soon' } : {}), destination: debt.side === 'owe' ? 'upcoming' : 'people', amountMinor, date, ref: { type: 'debt', id }, facts: { ...who(debt), side: debt.side } })];
   });
 }
+/** De quién es: su nombre y, si está en Personas, quién. Con eso se le reconoce igual en las dos pantallas. */
+const who = (debt: DebtSummary) => ({ name: debt.name, ...(debt.contactId === null ? {} : { contactId: debt.contactId }) });
 
 // ── Tarjetas ─────────────────────────────────────────────────────────────────────────
 
@@ -377,6 +379,32 @@ export const loudSpaces = (tx: Pick<SqlExecutor, 'all'>): Promise<Array<{ id: Id
 
 /** Lo que suman las fechas de un mismo asunto. */
 export const attentionAmount = (items: readonly AttentionItem[]): Minor => items.reduce((sum, it) => addCapped(sum, it.amountMinor ?? 0), 0);
+
+/**
+ * Hacia dónde va el dinero que espera: lo que hay que cobrar o lo que hay que pagar. `null`, no es dinero por moverse con
+ * nadie: lo que le falta a un lote, un saldo en negativo o pasar de una cuenta a otra.
+ */
+export function attentionSide(it: Pick<AttentionItem, 'kind' | 'facts'>): 'in' | 'out' | null {
+  switch (it.kind) {
+    case 'schedule_due':
+    case 'schedule_held':
+      return it.facts['kind'] === 'income' ? 'in' : it.facts['kind'] === 'expense' ? 'out' : null;
+    case 'debt_due':
+      return it.facts['side'] === 'owe' ? 'out' : 'in';
+    case 'invoice_overdue':
+      return 'in';
+    case 'card_due':
+      return 'out';
+    default:
+      return null;
+  }
+}
+
+/** Lo que hay por cobrar y por pagar entre esos asuntos. */
+export function attentionTotals(items: readonly AttentionItem[]): { inMinor: Minor; outMinor: Minor } {
+  const of = (side: 'in' | 'out'): Minor => attentionAmount(items.filter((it) => attentionSide(it) === side));
+  return { inMinor: of('in'), outMinor: of('out') };
+}
 
 /** Lo que cuenta la insignia. */
 export const waitingCount = (items: readonly AttentionItem[]): number => items.reduce((n, it) => (it.urgency === 'now' ? n + it.count : n), 0);

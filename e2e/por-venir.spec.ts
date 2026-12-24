@@ -28,9 +28,9 @@ test('agenda: lo atrasado se paga con su monto, y se deshace', async ({ page, co
   await amount.fill('1950');
   await page.getByRole('button', { name: 'Pagado', exact: true }).click();
   await expect(page.getByText('Mantenimiento del edificio, pagado: RD$1,950.00').last()).toBeVisible();
-  await expect(page.getByRole('heading', { name: /^Tocaba el/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^Venció/ })).toHaveCount(0);
   await undo(page).click();
-  await expect(page.getByRole('heading', { name: /^Tocaba el/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Venció/ })).toBeVisible();
 });
 
 test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', async ({ page, colmado: _ }) => {

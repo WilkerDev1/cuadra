@@ -151,6 +151,24 @@ describe('anular, editar e historial', () => {
     expect(page.items.map((e) => e.id)).toEqual([merged.auditActionId]);
   });
 
+  it('historial general filtra por varios tipos de cosa a la vez, también al pasar de página', async () => {
+    await t.cuadra.accounts.update(cash, { name: 'Caja chica' });
+    await income(1_000);
+    const types = async (entityTypes: readonly string[]) => {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await t.cuadra.audit.list(ws, { entityTypes, limit: 1, ...(cursor === undefined ? {} : { cursor }) });
+        seen.push(...page.items.map((e) => e.entityType));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return seen.sort();
+    };
+    expect(await types(['transaction', 'account'])).toEqual(['account', 'transaction']);
+    expect(await types(['account'])).toEqual(['account']);
+    expect(await types([])).toEqual((await t.cuadra.audit.list(ws, {})).items.map((e) => e.entityType).sort());
+  });
+
   it('historial general filtra por cuenta y por tipo de acción', async () => {
     const a = await income(1_000, 'Venta caja');
     const b = await income(2_000, 'Venta banco', bank);

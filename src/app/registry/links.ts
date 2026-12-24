@@ -1,4 +1,4 @@
-import { monthRange, type EntityRef, type Id } from '../../core';
+import { Money, monthRange, type EntityRef, type Id, type Minor } from '../../core';
 import { formatPeriodParam, movementsHref, PARAM } from '../data/txFilterUrl';
 import type { Scope } from './types';
 
@@ -13,6 +13,10 @@ export function resolveTo(scope: Scope, to: string, wsId: string | undefined): s
 export function hrefOf(path: string): string {
   return `#${path}`;
 }
+
+/** Pagar una tarjeta es una transferencia hacia ella, con el monto ya puesto. */
+export const payCardPath = (wsId: Id, accountId: Id, minor: Minor, minorDigits: number): string =>
+  resolveTo('workspace', `transferencia?hacia=${accountId}&monto=${Money.toDecimalString(minor, minorDigits)}`, wsId);
 
 /**
  * A dónde lleva una cosa de la libreta. Es el único sitio que conoce la ruta de cada una, y su `switch` no tiene
