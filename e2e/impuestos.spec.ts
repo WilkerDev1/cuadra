@@ -28,10 +28,13 @@ function monthBack(back: number) {
 async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entrada' | 'salida'; amount: string; concept: string; category?: string; contact?: string; isNew?: boolean; ncf?: string; chips?: string[] }): Promise<void> {
   await go(page, `/e/${ws}/nuevo?tipo=${m.kind}&monto=${m.amount}`);
   const form = entrySheet(page, mobile, 'Nuevo movimiento');
-  await form.getByRole('textbox', { name: 'Concepto' }).fill(m.concept);
-  if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
-  // En el teléfono las categorías de siempre son botones; en escritorio, una lista.
-  if (m.category !== undefined) await (mobile ? form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: m.category, exact: true }).click() : choose(form.getByRole('combobox', { name: 'Categoría' }), m.category));
+  await concept(form).fill(m.concept);
+  if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
+  if (m.category !== undefined) {
+    // Las de siempre son botones; las demás salen de «Todas».
+    await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
+    await choose(form.getByRole('combobox', { name: 'Categoría' }), m.category);
+  }
   if (m.contact !== undefined) {
     const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
     await person.fill(m.contact);
@@ -41,7 +44,7 @@ async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entra
   }
   if (m.ncf !== undefined) await form.getByRole('textbox', { name: 'NCF' }).fill(m.ncf);
   for (const chip of m.chips ?? []) await form.getByRole('button', { name: chip, exact: true }).click();
-  await form.getByRole('button', { name: mobile ? `Anotar ${m.kind}` : 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: `Anotar ${m.kind}`, exact: true }).click();
   await expect(form).toBeHidden();
 }
 /** Abre «Por arreglar» de este mes y pasa hasta ese paso de ese papel. */
