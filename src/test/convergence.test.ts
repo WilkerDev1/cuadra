@@ -66,7 +66,7 @@ describe('funciones', () => {
     invoices: ['aging', 'applyPayment'],
     notices: ['rings'],
     questions: ['counts', 'get', 'reopen'],
-    reconciliation: ['current', 'discard', 'finish', 'get', 'ignore', 'mark', 'markBefore', 'match', 'record', 'reopen', 'status', 'unignore', 'unmark', 'unmatch', 'update'],
+    reconciliation: ['status'],
     reports: ['issueCode'],
     reviews: ['copies'],
     sans: ['totals', 'update'],
