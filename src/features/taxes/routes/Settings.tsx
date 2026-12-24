@@ -67,6 +67,8 @@ function Profile({ p, save, closedThrough }: { p: StoredFiscalProfile; save: Sav
   const today = useToday();
   const go = useGo();
   const ws = useWorkspaceId();
+  // Uno cuyo último dígito no cuadra se avisa una vez y, si se insiste, se guarda: hay documentos así.
+  const warned = useRef('');
   // Con el primer mes declarado ya cerrado, ni él ni el saldo con el que se empezó se cambian: se dice antes de tocarlos.
   const lock = sinceClosed(p.since, closedThrough) ? { lock: t('taxes.settings.sinceClosed', { month: monthText(p.since!) }) } : {};
   const unsure = (k: ProfileQuestion) => p.unknown?.includes(k) === true;
@@ -96,7 +98,10 @@ function Profile({ p, save, closedThrough }: { p: StoredFiscalProfile; save: Sav
           check={(v) => {
             if (v === '') return null;
             const id = guessTaxId(v);
-            return id === null ? t('contacts.taxId.length') : id.problem === 'digit' ? t('contacts.taxId.digit') : null;
+            if (id === null) return t('contacts.taxId.length');
+            if (id.problem !== 'digit' || warned.current === id.value) return null;
+            warned.current = id.value;
+            return t('contacts.taxId.digitField');
           }}
           onSave={(v) => {
             const id = guessTaxId(v);

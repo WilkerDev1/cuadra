@@ -69,7 +69,7 @@ function NewProfile() {
     e.preventDefault();
     focusBad(e.currentTarget);
     if (taxId.trim() !== '' && id === null) return setError(t('contacts.taxId.length'));
-    if (id?.problem === 'digit' && error === null) return setError(t('contacts.taxId.digit'));
+    if (id?.problem === 'digit' && error === null) return setError(t('contacts.taxId.digit', { button: t('taxes.profile.save') }));
     save.mutate({ ...input, ...(id === null ? {} : { taxId: { kind: id.kind, value: id.value } }), ...(legalName.trim() === '' ? {} : { legalName: legalName.trim() }) }, {
       onSuccess: () => {
         sheet.setDirty(false);

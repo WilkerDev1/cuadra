@@ -305,3 +305,20 @@ test('formatos: lo elegido se ve al momento en los últimos movimientos', async 
   await main(page).getByRole('button', { name: '2026-11-24' }).or(main(page).getByRole('radio', { name: '2026-11-24' })).click();
   await expect(sample).toContainText(/\d{4}-\d\d-\d\d/);
 });
+
+test('perfil fiscal: un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guarda', async ({ page, colmado }) => {
+  // El estudio es el que ya tiene perfil fiscal.
+  await go(page, `/e/${colmado}`);
+  await go(page, '/');
+  await page.getByRole('main').getByText('Estudio Creativo Brisa, SRL', { exact: true }).first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await go(page, `${new URL(page.url()).hash.slice(1)}/ajustes/impuestos`);
+  const rnc = main(page).getByRole('textbox', { name: /RNC|cédula/i }).first();
+  await rnc.fill('101000001');
+  await rnc.press('Enter');
+  await expect(main(page).getByText('Si está bien escrito, confírmalo otra vez.')).toBeVisible();
+  await rnc.press('Enter');
+  await expect(main(page).getByText('Si está bien escrito, confírmalo otra vez.')).toHaveCount(0);
+  await page.reload();
+  await expect(rnc).toHaveValue('1-01-00000-1');
+});

@@ -165,7 +165,7 @@ test('un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guar
   await rnc.fill('101000001');
   // Con Enter va sin guiones; el campo se los pone al salir de él, y sigue siendo el mismo documento.
   await rnc.press('Enter');
-  await expect(form.getByText('Si está bien escrito, guarda otra vez.')).toBeVisible();
+  await expect(form.getByText('Si está bien escrito, toca «Crear persona» otra vez.')).toBeVisible();
   await form.getByRole('button', { name: 'Crear persona' }).click();
   await expect(page).toHaveURL(/\/personas\/(?!nueva)[^/?]+$/);
 });
