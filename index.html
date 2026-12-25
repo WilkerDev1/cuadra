@@ -3,16 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Ninguna petición lleva la dirección de la página: puede traer texto compartido (src/app/state/sharedText.ts) -->
+    <meta name="referrer" content="no-referrer" />
     <meta name="description" content="Cuadra: libreta financiera para tu negocio. Anota lo que entra y lo que sale." />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f7ef" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d15" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eff4ec" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1511" />
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" sizes="any" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon-180x180.png" />
     <title>Cuadra</title>
+    <!-- Lo primero que se ve, antes de descargar nada más. LoadingScreen pinta lo mismo en el mismo sitio y toma el relevo.
+         Los colores son los de tokens.css, que aquí aún no ha llegado. -->
+    <style>
+      .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 24px; background: light-dark(#eff4ec, #0f1511); color: light-dark(#004d2a, #8dd7a4); color-scheme: light dark; }
+      [data-theme="light"] .boot { color-scheme: light; }
+      [data-theme="dark"] .boot { color-scheme: dark; }
+      .boot__name { margin: 0; font: 700 40px/1 "Radio Canada Variable", ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; }
+      .boot__bar { inline-size: 112px; block-size: 6px; border-radius: 3px; overflow: clip; background: color-mix(in srgb, currentColor 18%, transparent); }
+      .boot__bar::before { content: ""; display: block; inline-size: 40%; block-size: 100%; border-radius: inherit; background: currentColor; animation: boot 1.1s ease-in-out infinite alternate; }
+      @keyframes boot { to { translate: 150% 0; } }
+      @media (prefers-reduced-motion: reduce) { .boot__bar::before { inline-size: 100%; } @keyframes boot { from { opacity: 0.4; } } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="status" aria-label="Abriendo Cuadra">
+        <p class="boot__name" aria-hidden="true">Cuadra</p>
+        <div class="boot__bar"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

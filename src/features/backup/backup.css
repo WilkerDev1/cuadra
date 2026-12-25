@@ -1,76 +1,5 @@
-/* Feature backup: Respaldo, Ajustes de instalación y Plantillas. Solo tokens de src/ui/tokens.css; clases con prefijo bk-.
+/* Feature backup: Respaldo y Plantillas. Solo tokens de src/ui/tokens.css; clases con prefijo bk-.
    Layout con container queries (DESIGN §8.1): el contenedor es la propia página, que ocupa el ancho del contenido. */
-
-.bk-page {
-  container-type: inline-size;
-  container-name: bk;
-  display: grid;
-  align-content: start;
-  gap: var(--s-6);
-  inline-size: 100%;
-  max-inline-size: var(--content-max);
-  margin-inline: auto;
-  padding: var(--s-4) var(--gutter) var(--s-16);
-}
-.bk-page--embedded {
-  padding: 0;
-}
-.bk-head {
-  display: grid;
-  gap: var(--s-1);
-  justify-items: start;
-}
-.bk-title {
-  margin: 0;
-}
-.bk-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  min-block-size: var(--target);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  text-decoration: none;
-}
-.bk-back svg {
-  inline-size: 1rem;
-  block-size: 1rem;
-}
-@media (hover: hover) {
-  .bk-back:hover {
-    color: var(--ink);
-    text-decoration: underline;
-  }
-}
-
-/* ───────────── Rejillas ───────────── */
-.bk-grid,
-.bk-settings {
-  display: grid;
-  gap: var(--s-6);
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-}
-.bk-col {
-  display: grid;
-  gap: var(--s-6);
-  align-content: start;
-  min-inline-size: 0;
-}
-.bk-narrow {
-  max-inline-size: 40rem;
-}
-@container bk (width >= 56rem) {
-  .bk-grid {
-    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  }
-  .bk-grid--even {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .bk-settings {
-    grid-template-columns: 13rem minmax(0, 40rem);
-  }
-}
 
 /* ───────────── Tarjetas y encabezados ───────────── */
 .bk-card {
@@ -102,23 +31,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-3);
-}
-.bk-linkbtn {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--target);
-  padding-inline: var(--s-4);
-  border: var(--bw) solid var(--control);
-  border-radius: var(--r-2);
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: var(--w-strong);
-  text-decoration: none;
-}
-@media (hover: hover) {
-  .bk-linkbtn:hover {
-    background: var(--surface-2);
-  }
 }
 
 /* ───────────── Estado del respaldo ───────────── */
@@ -166,16 +78,6 @@
   gap: var(--s-4);
   min-inline-size: 0;
 }
-.bk-scope {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  flex-wrap: wrap;
-}
-.bk-encrypt {
-  display: grid;
-  gap: var(--s-3);
-}
 .bk-plainwarn {
   display: flex;
   align-items: flex-start;
@@ -189,6 +91,23 @@
   inline-size: 1rem;
   block-size: 1rem;
   margin-block-start: 0.15em;
+}
+/* Lo que se comprobó: el sello y, al lado, qué archivo es */
+.bk-proof {
+  display: flex;
+  gap: var(--s-4);
+  align-items: flex-start;
+  min-block-size: 3rem;
+}
+.bk-proof__text {
+  display: grid;
+  gap: var(--s-1);
+  min-inline-size: 0;
+  animation: ui-fade-in var(--motion-effects) both;
+}
+.bk-proof__title {
+  margin: 0;
+  font: var(--type-title-md);
 }
 .bk-result {
   margin: 0;
@@ -282,6 +201,8 @@
 }
 .bk-space__act {
   grid-area: act;
+  display: flex;
+  align-items: center;
 }
 
 /* ───────────── Hechos (dl) y medidor ───────────── */
@@ -319,7 +240,7 @@
   block-size: 100%;
   background: var(--ink-2);
 }
-@container bk (width < 30rem) {
+@container ajpage (width < 30rem) {
   .bk-facts {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s-1);
@@ -327,53 +248,6 @@
   .bk-facts dd {
     margin-block-end: var(--s-3);
   }
-}
-
-/* ───────────── Ajustes: índice ───────────── */
-.bk-index {
-  display: none;
-}
-@container bk (width >= 56rem) {
-  .bk-index {
-    display: block;
-    position: sticky;
-    inset-block-start: var(--s-4);
-  }
-  .bk-index ul {
-    display: grid;
-    gap: var(--s-1);
-    margin: 0;
-  }
-  .bk-index a {
-    display: flex;
-    align-items: center;
-    min-block-size: var(--target);
-    padding-inline: var(--s-3);
-    border-inline-start: var(--bw-2) solid var(--rule);
-    color: var(--ink-2);
-    text-decoration: none;
-  }
-  .bk-index__sep {
-    margin-block-start: var(--s-4);
-  }
-}
-@media (hover: hover) {
-  .bk-index a:hover {
-    color: var(--ink);
-    border-inline-start-color: var(--ink);
-  }
-}
-.bk-inline {
-  max-inline-size: 24rem;
-}
-.bk-inline__row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-}
-.bk-inline__row > .ui-input {
-  flex: 1 1 8rem;
-  min-inline-size: 0;
 }
 
 /* ───────────── Plantillas ───────────── */
@@ -389,62 +263,35 @@
   font-size: var(--t-meta);
   color: var(--ink-3);
 }
+/* Lo que trae el archivo, bajo el nombre: qué es, cuánto y, plegado, el detalle. */
+.bk-contents {
+  display: grid;
+  gap: var(--s-2);
+  min-inline-size: 0;
+}
 .bk-lists {
   display: grid;
-}
-.bk-details {
-  border-block-start: var(--bw) solid var(--rule);
-}
-.bk-details:last-child {
-  border-block-end: var(--bw) solid var(--rule);
-}
-.bk-details > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  min-block-size: var(--target);
-  cursor: pointer;
-  font-weight: var(--w-strong);
-}
-.bk-details__n {
-  color: var(--ink-3);
-  font-weight: var(--w-body);
+  gap: var(--s-4);
 }
 .bk-detaillist {
   display: grid;
-  margin: 0 0 var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .bk-detaillist li {
   display: flex;
   justify-content: space-between;
   gap: var(--s-3);
-  padding-block: var(--s-2);
-  font-size: var(--t-small);
-  border-block-start: var(--bw) solid var(--rule);
+  padding-block: var(--s-1);
+  font: var(--type-body-sm);
 }
 .bk-detaillist__meta {
-  color: var(--ink-3);
+  color: var(--c-on-surface-variant);
   text-align: end;
 }
-.bk-include {
-  display: grid;
-  gap: var(--s-2);
-  margin: 0;
-}
 .bk-legend {
-  margin-block-end: var(--s-1);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
-@supports (interpolate-size: allow-keywords) {
-  .bk-details::details-content {
-    block-size: 0;
-    overflow: clip;
-    transition: block-size var(--d-micro) var(--ease-out), content-visibility var(--d-micro) allow-discrete;
-  }
-  .bk-details[open]::details-content {
-    block-size: auto;
-  }
+  margin: 0 0 var(--s-1);
+  color: var(--c-on-surface-variant);
+  font: var(--type-title-sm);
 }

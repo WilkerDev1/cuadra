@@ -1,36 +1,36 @@
-// /e/:wsId/historial — historial general del espacio, agrupado por día. DESIGN 10.12.
-import { useMemo, useState } from 'react';
+// Historial: qué cambió en el libro, contado por días. Lo primero son los cambios; arriba, una sola fila con el periodo, los
+// filtros y lo que un contador mira primero.
+import { useCallback, useMemo, useState, type RefObject } from 'react';
 import { useSearchParams } from 'react-router';
+import { SlidersHorizontal } from 'lucide-react';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { FileDown } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useAccounts, useFields, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
-import { useUiStore } from '../../../app/state/uiStore';
-import { systemClock } from '../../../core';
+import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
+import { useAccounts, useSpaceProfile, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { exportTranslate } from '../../../app/data/sheets';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useChangeContext } from '../../../app/record/ChangeHistory';
+import { useRefused, useUndoGroup } from '../../../app/record/useUndoGroup';
+import { useBreakpoint } from '../../../app/state/breakpoint';
+import { useToday } from '../../../app/state/day';
+import { placeOf } from '../../../app/state/dayList';
+import { useListKeys } from '../../../app/state/useListKeys';
+import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
-import { Banner, Button, EmptyState, Field, LedgerDay, PeriodPicker, Select, Skeleton } from '../../../ui';
-import { EntryRow } from '../EntryRow';
-import { downloadCsv, fileName } from '../download';
-import { exportTranslate, historyCsv, historySheet } from '../exportAudit';
-import {
-  dayHeading,
-  ACTION_GROUP_KEYS,
-  AUDIT_PERIODS,
-  ENTITY_TYPES,
-  NO_FILTERS,
-  filtersFromParams,
-  filtersToParams,
-  groupByDay,
-  isFiltered,
-  mergePages,
-  toQuery,
-  type AuditFilters,
-} from '../model';
+import { formatDayTitle } from '../../../i18n/format';
+import { Banner, Button, Chip, cx, EmptyState, FilterChips, PageHeader, PeriodPicker, Skeleton } from '../../../ui';
+import { HistoryFilters } from '../components/HistoryFilters';
+import { auditDefs } from '../data';
+import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
+import { historySheet } from '../exportAudit';
+import { AUDIT_PERIODS, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoReport, type AuditFilters, type ChangeContext, type Quick } from '../model';
+import { flatten, tell, type Story, type StoryItem } from '../story';
 import '../audit.css';
 
-const PAGE = 50;
+const PAGE = 100;
 const EXPORT_PAGE = 500;
 const EXPORT_MAX_PAGES = 40;
 
@@ -39,42 +39,39 @@ export function Component() {
   const tAll = useT();
   const wsId = useWorkspaceId();
   const cuadra = useCuadra();
-  const pushToast = useUiStore((s) => s.pushToast);
+  const today = useToday();
+  const { rules, modules } = useSpaceProfile();
   const [params, setParams] = useSearchParams();
-  const [exporting, setExporting] = useState(false);
-  const accounts = useAccounts({ includeArchived: true });
-  const fields = useFields({ includeInactive: true });
-  const workspace = useWorkspace();
-  const formatMoney = useMoneyFormat();
-
-  const today = systemClock.today();
   const filters = useMemo(() => filtersFromParams(params), [params]);
-  const query = useMemo(() => toQuery(filters, today), [filters, today]);
-  const setFilters = (next: AuditFilters) => setParams(filtersToParams(next), { replace: true });
+  const query = useMemo(() => toQuery(filters, today, rules), [filters, today, rules]);
+  const setFilters = (next: AuditFilters) => setParams(filtersToParams(next), { replace: true, preventScrollReset: true });
+  const [choosing, setChoosing] = useState(false);
 
+  const accounts = useAccounts({ includeArchived: true }).data;
+  const workspace = useWorkspace().data;
+  const closing = useCuadraQuery(queryDefs.closing(wsId)).data?.closing ?? null;
+  const closedOn = closing === null ? null : localDay(closing.closedAt);
+  const quick = quickOf(filters, closedOn);
+  const ctx = useChangeContext();
+  // Solo se mira al abrir los filtros: quien no usa asistente no lo ve ni lo paga.
+  const assisted = useCuadraQuery({ ...queryDefs.audit(wsId, { assisted: true, limit: 1 }), enabled: choosing }).data;
+
+  const listed = auditDefs.history(wsId, query, PAGE);
   const pages = useInfiniteQuery({
-    queryKey: ['audit.infinite', wsId, query],
-    queryFn: ({ pageParam }) => cuadra.audit.list(wsId, { ...query, limit: PAGE, ...(pageParam === undefined ? {} : { cursor: pageParam }) }),
+    queryKey: listed.key,
+    queryFn: ({ pageParam }) => listed.fn(cuadra, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
-    meta: { tables: ['audit_log'] },
+    meta: { tables: listed.tables },
   });
+  const closedAt = closing?.closedAt ?? null;
+  const entries = useMemo(() => sinceClosed(mergePages(pages.data?.pages ?? []), quick, closedAt), [pages.data, quick, closedAt]);
 
-  const entries = useMemo(() => mergePages(pages.data?.pages ?? []), [pages.data]);
-  const days = useMemo(() => groupByDay(entries), [entries]);
-  const accountName = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a.name])), [accounts.data]);
-  const ctx = useMemo(
-    () => ({ t: tAll, formatMoney, formatDate, fields: fields.data ?? [] }),
-    [tAll, formatMoney, fields.data],
-  );
-  const currency = workspace.data?.currency;
-  const filtered = isFiltered(filters);
-
-  const exportCsv = async () => {
-    if (currency === undefined) return;
-    setExporting(true);
-    try {
+  const source: ExportSource = {
+    name: `${t('title')} ${workspace?.name ?? ''} ${today}`,
+    sheets: async () => {
+      if (workspace === undefined) return [];
       const all: AuditEntry[] = [];
       let cursor: string | undefined;
       for (let i = 0; i < EXPORT_MAX_PAGES; i += 1) {
@@ -83,123 +80,163 @@ export function Component() {
         if (page.nextCursor === null) break;
         cursor = page.nextCursor;
       }
-      const sheet = historySheet(
-        all,
-        { accounts: accounts.data ?? [], currency, amountHeader: t('export.amount'), actionLabel: (e) => t(`action.${e.action}`), change: ctx, emptyValue: t('empty.value') },
-        exportTranslate(tAll),
-      );
-      const name = fileName(t('export.base'), workspace.data?.name ?? '', today);
-      downloadCsv(historyCsv(sheet), name);
-      pushToast({ message: 'auditlog.exported', params: { name } });
-    } catch {
-      pushToast({ message: 'auditlog.exportFailed', tone: 'warn' });
-    } finally {
-      setExporting(false);
-    }
+      return [historySheet(sinceClosed(all, quick, closedAt), { accounts: accounts ?? [], currency: workspace.currency, amountHeader: t('export.amount'), change: ctx, emptyValue: t('empty.value') }, exportTranslate(tAll))];
+    },
   };
+
+  const accountName = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a.name])), [accounts]);
+  // Lo que un atajo ya dice no se repite debajo.
+  const chips = quick === 'voided' ? [] : [
+    ...(filters.group === null ? [] : [{ id: 'group', label: t('filter.action'), value: t(`group.${filters.group}`), without: { ...filters, group: null } }]),
+    ...(filters.thing === null ? [] : [{ id: 'thing', label: t('filter.thing'), value: t(`thing.${filters.thing}`), without: { ...filters, thing: null } }]),
+    ...(filters.accountId === null ? [] : [{ id: 'account', label: t('filter.account'), value: accountName.get(filters.accountId) ?? '', without: { ...filters, accountId: null } }]),
+    ...(filters.assisted ? [{ id: 'who', label: t('filter.who'), value: filters.via === null ? t('who.assistant') : t(`via.${filters.via}`), without: { ...filters, assisted: false, via: null } }] : []),
+  ];
+  // El atajo puesto queda a la vista: en el teléfono la fila se desliza y puede haber quedado fuera.
+  const chosen = useCallback((el: HTMLButtonElement | null) => {
+    const strip = el?.parentElement;
+    if (el != null && strip != null) strip.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - strip.clientWidth / 2 });
+  }, []);
+  // «Desde el cierre» solo pone y quita su corte: lo demás que esté filtrado se queda.
+  const toggle = (id: Quick): AuditFilters => {
+    if (id === 'voided') return quick === id ? NO_FILTERS : quickFilters(id, today);
+    const { period } = quick === id ? NO_FILTERS : quickFilters(id, closedOn ?? today);
+    return { ...filters, period };
+  };
+  const shortcut = (id: Quick) => (
+    <Chip ref={quick === id ? chosen : undefined} selected={quick === id} onClick={() => setFilters(toggle(id))}>
+      {t(`quick.${id}`)}
+    </Chip>
+  );
+
+  // Junto al título solo donde caben los dos: antes, las pestañas se quedarían a medias.
+  const beside = useBreakpoint() === 'wide';
+  const tools = (
+    <div className="aud-tools" role="group" aria-label={t('filter.group')}>
+      <PeriodPicker value={filters.period} onChange={(period) => setFilters({ ...filters, period })} today={today} presets={AUDIT_PERIODS} />
+      <Chip icon={SlidersHorizontal} onClick={() => setChoosing(true)} aria-haspopup="dialog">
+        {t('filter.group')}
+      </Chip>
+      {shortcut('voided')}
+      {closedOn === null ? null : shortcut('sinceClosing')}
+    </div>
+  );
 
   return (
     <div className="aud">
-      <header className="aud-head">
-        <h1 className="aud-title">{t('title')}</h1>
-        <Button variant="secondary" icon={FileDown} loading={exporting} disabled={currency === undefined || entries.length === 0} onClick={() => void exportCsv()}>
-          {t('csv')}
-        </Button>
-      </header>
-      <p className="aud-note">{t('note')}</p>
-
-      <div className="aud-filters" role="group" aria-label={t('filter.group')}>
-        <div className="aud-filters__period">
-          <span className="aud-filters__label">{t('filter.period')}</span>
-          <PeriodPicker value={filters.period} onChange={(period) => setFilters({ ...filters, period })} today={today} presets={AUDIT_PERIODS} />
-        </div>
-        <Field label={t('filter.account')}>
-          <Select
-            value={filters.accountId ?? ''}
-            placeholder={t('filter.allAccounts')}
-            options={(accounts.data ?? []).map((a) => ({ value: a.id, label: a.name }))}
-            onChange={(v) => setFilters({ ...filters, accountId: v === '' ? null : v })}
-          />
-        </Field>
-        <Field label={t('filter.action')}>
-          <Select
-            value={filters.group ?? ''}
-            placeholder={t('filter.allActions')}
-            options={ACTION_GROUP_KEYS.map((g) => ({ value: g, label: t(`group.${g}`) }))}
-            onChange={(v) => setFilters({ ...filters, group: v === '' ? null : (v as AuditFilters['group']) })}
-          />
-        </Field>
-        <Field label={t('filter.entity')}>
-          <Select
-            value={filters.entity ?? ''}
-            placeholder={t('filter.allEntities')}
-            options={ENTITY_TYPES.map((e) => ({ value: e, label: t(`entity.${e}`) }))}
-            onChange={(v) => setFilters({ ...filters, entity: v === '' ? null : (v as AuditFilters['entity']) })}
-          />
-        </Field>
-        {filtered ? (
-          <Button variant="ghost" className="aud-filters__clear" onClick={() => setFilters(NO_FILTERS)}>
-            {t('clear')}
-          </Button>
-        ) : null}
-      </div>
-
+      <PageHeader
+        title={t('title')}
+        actions={<ExportButton source={source} disabled={workspace === undefined || entries.length === 0} />}
+        {...(beside ? { tools } : {})}
+      />
+      {beside ? null : tools}
+      {chips.length === 0 ? null : (
+        <FilterChips
+          filters={chips.map(({ without, ...c }) => ({ ...c, onOpen: () => setChoosing(true), onRemove: () => setFilters(without) }))}
+          onClear={() => setFilters({ ...NO_FILTERS, period: filters.period })}
+        />
+      )}
       {pages.isError ? (
-        <Banner
-          tone="warn"
-          action={
-            <Button variant="secondary" onClick={() => void pages.refetch()}>
-              {t('retry')}
-            </Button>
-          }
-        >
+        <Banner tone="warn" action={<Button onClick={() => void pages.refetch()}>{t('retry')}</Button>}>
           {t('error')}
         </Banner>
-      ) : pages.data === undefined || currency === undefined ? (
+      ) : pages.data === undefined ? (
         <Skeleton label={t('loading')} rows={6} />
-      ) : days.length === 0 ? (
+      ) : entries.length === 0 ? (
         <EmptyState
-          variant={filtered ? 'no-results' : 'first-use'}
-          message={t(filtered ? 'emptyFiltered' : 'empty')}
-          {...(filtered
-            ? {
-                action: (
-                  <Button variant="secondary" onClick={() => setFilters(NO_FILTERS)}>
-                    {t('clear')}
-                  </Button>
-                ),
-              }
-            : {})}
+          message={t(quick === 'voided' ? 'emptyVoided' : isFiltered(filters) ? 'emptyFiltered' : 'empty')}
+          {...(isFiltered(filters) ? { action: <Button onClick={() => setFilters(NO_FILTERS)}>{t('clear')}</Button> } : {})}
         />
       ) : (
-        <>
-          <div role="list" aria-label={t('listLabel')} className="aud-list ui-ledger" aria-busy={pages.isFetching}>
-            {days.map((d) => (
-              <LedgerDay
-                key={d.day}
-                label={
-                  <>
-                    {dayHeading(d.day, today)}
-                    <span className="aud-day__date num"> · {formatDate(d.day)}</span>
-                  </>
-                }
-                total={<span className="num">{t('count', { n: d.entries.length })}</span>}
-              >
-                {d.entries.map((e) => (
-                  <EntryRow key={e.id} entry={e} wsId={wsId} currency={currency} accountName={e.accountId === null ? null : (accountName.get(e.accountId) ?? null)} ctx={ctx} />
-                ))}
-              </LedgerDay>
-            ))}
-          </div>
-          {pages.hasNextPage ? (
-            <div className="aud-more">
-              <Button variant="secondary" loading={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-                {t('more')}
-              </Button>
-            </div>
-          ) : null}
-        </>
+        <Days
+          entries={entries}
+          more={pages.hasNextPage}
+          loadMore={() => {
+            if (pages.hasNextPage && !pages.isFetching) void pages.fetchNextPage();
+          }}
+          row={{ ws: wsId, ctx, accountName: (id) => (id === null ? null : (accountName.get(id) ?? null)) }}
+        />
       )}
+      <HistoryFilters open={choosing} filters={filters} accounts={accounts ?? []} modules={modules} assisted={filters.assisted || (assisted?.items.length ?? 0) > 0} onChange={setFilters} onClose={() => setChoosing(false)} />
     </div>
   );
+}
+
+function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]; more: boolean; loadMore: () => void; row: Pick<RowContext, 'ws' | 'ctx' | 'accountName'> }) {
+  const t = useT('auditlog');
+  const today = useToday();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const stories = useMemo(() => tell(entries), [entries]);
+  const items = useMemo(() => flatten(stories, open), [stories, open]);
+  const undo = useUndo(row.ws, row.ctx);
+
+  const rows = useMemo(() => items.filter((it) => it.type !== 'day'), [items]);
+  const px = useTokenPx({ row: 'calc(var(--row-h) + 1.5rem)', day: 'var(--ctl-h)', above: 'var(--sticky-top)' });
+  const scrollTo = (i: number) => v.scrollToIndex(items.indexOf(rows[i]!));
+  const keys = useListKeys({ rows: rows.map((it) => rowId(it)), scrollTo });
+  const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd: loadMore });
+  const toggle = useCallback((key: string) => setOpen((now) => new Set(now.has(key) ? [...now].filter((k) => k !== key) : [...now, key])), []);
+  // El botón se apaga mientras deshace y luego se va: el foco vuelve a la entrada que se deshizo.
+  const onUndo = (story: Story) => undo.run(story, () => { if (document.activeElement === document.body) keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(story.key)}"] .ui-row__main`)?.focus({ preventScroll: true }); });
+  const ctx: RowContext = { ...row, undoing: undo.doing, onUndo };
+
+  return (
+    <>
+      <div ref={keys.ref as RefObject<HTMLDivElement | null>} role="list" aria-label={t('listLabel')} className="aud-list" style={{ blockSize: v.getTotalSize() }}>
+        {virtual.map((vi) => {
+          const item = items[vi.index];
+          if (item === undefined) return null;
+          const stuck = vi.index === active;
+          const at = { ref: v.measureElement, 'data-index': vi.index, role: 'listitem', ...(stuck ? {} : { style: { transform: `translateY(${vi.start - margin}px)` } }) };
+          if (item.type === 'day')
+            return (
+              <div key={vi.key} {...at} className={cx('aud-day', stuck ? 'aud-day--stuck' : 'aud-at')}>
+                <h2>{formatDayTitle(item.day, today)}</h2>
+              </div>
+            );
+          const place = placeOf(items, vi.index);
+          return (
+            <div key={vi.key} {...at} className="aud-at">
+              {item.type === 'story' && item.story.parts.length > 0 ? (
+                <BundleRow story={item.story} place={place} open={open.has(item.key)} onToggle={toggle} row={ctx} />
+              ) : (
+                <StoryRow story={item.story} place={place} part={item.type === 'part'} said={item.type === 'part' && item.said} row={ctx} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {more ? <Skeleton rows={2} /> : null}
+    </>
+  );
+}
+
+const rowId = (it: StoryItem): string => (it.type === 'day' ? it.key : it.story.key);
+
+/** Deshacer lo que se hizo de una vez: el grupo entero de un asistente, o un cambio en bloque de la persona. */
+function useUndo(ws: string, ctx: ChangeContext) {
+  const t = useT();
+  const refused = useRefused(ws, ctx);
+  const group = useUndoGroup(ws, ctx);
+  const action = useCuadraMutation(
+    async (c, id: string) => {
+      try {
+        const done = await c.undo.action(id);
+        return { ...done, value: undoReport(done.value.done, done.value.kept, t) };
+      } catch (error) {
+        refused(error, []);
+        throw error;
+      }
+    },
+    { successToast: (said) => said, errorToast: false },
+  );
+  const [doing, setDoing] = useState<string | null>(null);
+  return {
+    doing: group.isPending || action.isPending ? doing : null,
+    run({ key, head }: Story, onDone: () => void) {
+      setDoing(key);
+      if (head.group === undefined) action.mutate(head.id, { onSuccess: onDone });
+      else group.mutate(head.group, { onSuccess: onDone });
+    },
+  };
 }

@@ -1,0 +1,133 @@
+---
+import '../styles/site.css';
+import { HANDOFF_HASH, HANDOFF_SCRIPT } from '../lib/handoff';
+import Open from './Open.astro';
+import { outline } from '../lib/letters';
+import { absolute, APP, ISSUES, NAME, path, REPO } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Ruta de la página dentro del sitio, sin barra inicial: `docs/instalar/`. */
+  at: string;
+  /** La portada: la única con scripts, y con el pie a pantalla completa. */
+  home?: boolean;
+  index?: boolean;
+  type?: 'website' | 'article';
+}
+
+const { title, description, at, home = false, type = 'website' } = Astro.props;
+// Una muestra sin la app no compite en los buscadores con el sitio de verdad.
+const index = (Astro.props.index ?? true) && APP !== null;
+const fullTitle = title === NAME ? `${NAME}: la libreta de tu dinero` : `${title} · ${NAME}`;
+const url = absolute(at);
+
+// Todo sale de este sitio y solo la portada lleva scripts. `frame-ancestors` no vale en <meta>.
+const csp = [
+  "default-src 'none'",
+  `script-src ${!home ? "'none'" : APP === null ? "'self'" : `'self' '${HANDOFF_HASH}'`}`,
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const nav = [
+  { to: 'docs/', label: 'Guía' },
+  { to: 'descargar/', label: 'Instalar' },
+  { to: 'novedades/', label: 'Novedades' },
+];
+const foot = [
+  [...nav.map(({ to, label }) => ({ to, href: path(to), label })), { to: 'docs/problemas/', href: path('docs/problemas/'), label: 'Problemas y preguntas' }],
+  [
+    { to: 'privacidad/', href: path('privacidad/'), label: 'Privacidad' },
+    { to: 'terminos/', href: path('terminos/'), label: 'Términos' },
+    { to: 'licencias/', href: path('licencias/'), label: 'Licencias' },
+  ],
+  [{ href: REPO, label: 'Código en GitHub' }, { href: ISSUES, label: 'Avisar de un fallo' }],
+];
+// El nombre al pie, medido por la tinta: así toca los dos bordes. El punto es el cuadro de la marca.
+const word = outline('cuadra', 700, 100, -0.045);
+const dot = { side: word.em * 0.2, x: word.ink.right + word.em * 0.07 };
+const wordBox = [word.ink.left, -word.ink.top, dot.x + dot.side - word.ink.left, word.ink.top - word.ink.bottom].map(Math.round).join(' ');
+const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true' : undefined);
+---
+
+<!doctype html>
+<html lang="es" data-type="software">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content={csp} />
+    {home && APP !== null && <script is:inline set:html={HANDOFF_SCRIPT} />}
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    {index ? <link rel="canonical" href={url} /> : <meta name="robots" content="noindex" />}
+    <meta property="og:type" content={type} />
+    <meta property="og:site_name" content={NAME} />
+    <meta property="og:locale" content="es_DO" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    {index && <meta property="og:url" content={url} />}
+    <meta property="og:image" content={absolute('og.png')} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Que todo cuadre. Cuadra, la libreta de tu dinero." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#00391e" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d15" />
+    <link rel="icon" href={path('favicon.ico')} sizes="48x48" />
+    <link rel="icon" href={path('favicon.svg')} sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href={path('apple-touch-icon-180x180.png')} />
+  </head>
+  <body class:list={{ home }}>
+    <header class="nav site-header">
+      <a class="skip-link" href="#contenido">Saltar al contenido</a>
+      <div class="wrap">
+        <a class="brand" href={path()} aria-current={at === '' ? 'page' : undefined}>
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" /></svg>
+          {NAME}
+        </a>
+        <nav aria-label="Principal">
+          <ul>
+            {nav.map(({ to, label }) => (
+              <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
+            ))}
+            <li><a href={REPO}>GitHub</a></li>
+          </ul>
+        </nav>
+        {!home && APP !== null && <Open />}
+      </div>
+    </header>
+    <main id="contenido">
+      <slot />
+    </main>
+    <footer class:list={['site-footer', 'closing', { 'site-footer--home': home }]}>
+      <div class="wrap">
+        <slot name="closing" />
+        <div class="foot-links">
+          {foot.map((links, i) => (
+            <nav aria-label={['Uso', 'Legal', 'Proyecto'][i]}>
+              <ul>
+                {links.map(({ href, label, ...link }) => (
+                  <li><a href={href} aria-current={'to' in link && link.to ? current(link.to) : undefined}>{label}</a></li>
+                ))}
+              </ul>
+              {i === 2 && <p>Código abierto con licencia MIT.{home && ' Las cifras de esta página son de ejemplo.'}</p>}
+            </nav>
+          ))}
+        </div>
+        <svg class="foot-word" viewBox={wordBox} aria-hidden="true" data-word>
+          {word.glyphs.map(({ x, d }) => <path transform={`matrix(1 0 0 -1 ${x} 0)`} d={d} />)}
+          <rect x={dot.x} y={-dot.side} width={dot.side} height={dot.side} />
+        </svg>
+      </div>
+    </footer>
+  </body>
+</html>

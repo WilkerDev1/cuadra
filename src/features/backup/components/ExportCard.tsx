@@ -1,22 +1,27 @@
 import { CircleAlert, Download, Share2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { useId, useMemo, useState, type FormEvent } from 'react';
 import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
+import { ageText, backupAge } from '../../../app/data/backupAge';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { saveBackup } from '../../../app/data/backupFile';
+import { canShareFile, shareFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { backupVerified, playMoment, useMoment } from '../../../app/moments';
+import { useSettingsSpace } from '../../../app/settings';
 import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupScope } from '../../../core';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
-import { Button, Card, Field, InfoTip, Segmented, Select, Switch } from '../../../ui';
-import { canShareFile, saveTextFile, shareFile } from '../files';
-import { backupAge, formatBytes, localIsoDate, sealBackup } from '../logic';
+import { Button, ButtonGroup, Card, Field, FieldGroup, InfoTip, Select, StampSlot, Switch } from '../../../ui';
+import { formatBytes, localIsoDate } from '../logic';
 
 interface ExportResult {
   name: string;
   bytes: number;
   encrypted: boolean;
-  text: string;
+  blob: Blob;
+  /** El primero de este libro: hay que decir que se saque del equipo. */
+  first: boolean;
 }
 
 /** Estado del último respaldo + descarga: la acción principal de la pantalla. */
@@ -28,19 +33,20 @@ export function ExportCard() {
   const [lastAt] = useSetting('backup.lastVerifiedAt');
   const [reminder] = useSetting('backup.reminderDays');
   const workspaces = useWorkspaces();
+  const current = useSettingsSpace();
   const ids = useId();
 
   const [scope, setScope] = useState<'all' | 'workspace'>('all');
-  const [wsId, setWsId] = useState('');
+  const [picked, setPicked] = useState('');
   // Con la contraseña activada, el respaldo sale cifrado con ella salvo que la persona lo apague a propósito.
   const [encrypt, setEncrypt] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
+  const stamp = useMoment('backup_verified', null);
 
   const list = workspaces.data ?? [];
-  useEffect(() => {
-    if (wsId === '' || !list.some((w) => w.id === wsId)) setWsId(list[0]?.id ?? '');
-  }, [list, wsId]);
+  // Se propone el espacio en el que se está.
+  const wsId = list.some((w) => w.id === picked) ? picked : ((list.find((w) => w.id === current?.id) ?? list[0])?.id ?? '');
 
   const canEncrypt = auth.enabled;
   const cryptoOk = useMemo(() => isCryptoAvailable(), []);
@@ -50,15 +56,7 @@ export function ExportCard() {
   const showWarn = age.overdue && !loadingLast;
   const lastDate = lastAt === null || lastAt === undefined ? null : localIsoDate(lastAt);
 
-  const ageText = loadingLast
-    ? '—'
-    : age.kind === 'never'
-      ? t('backup.last.never')
-      : age.kind === 'today'
-        ? t('backup.age.today')
-        : t(`backup.age.${age.kind}`, { n: age.n });
-
-  const noSpaces = scope === 'workspace' && list.length === 0;
+  const noSpaces = scope === 'workspace' && workspaces.data?.length === 0;
   const withPassword = encrypt && canEncrypt && cryptoOk;
   const plainOnPurpose = canEncrypt && cryptoOk && !encrypt;
 
@@ -68,18 +66,18 @@ export function ExportCard() {
     setBusy(true);
     setResult(null);
     try {
-      const target: BackupScope = scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: wsId };
-      // El núcleo exporta en claro y lo verifica; si toca, se cifra con la contraseña de la sesión (cuadra.auth).
-      const out = await cuadra.backup.export(target);
-      const sealed = await sealBackup(out, withPassword ? cuadra.auth : null, localIsoDate(new Date().toISOString()) ?? '');
-      const saved = await saveTextFile({ name: sealed.name, text: sealed.text, description: t('backup.export.download') });
-      if (saved === 'cancelled') {
+      // Si se guarda antes de que llegue la lista, se espera por ella.
+      const target: BackupScope = scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: wsId || (await cuadra.workspaces.list())[0]!.id };
+      // Se mira antes de guardar: después ya queda marcado.
+      const first = (await cuadra.settings.get('backup.lastVerifiedAt')) === null;
+      // El núcleo lo escribe, lo vuelve a leer entero y lo compara antes de entregarlo.
+      const out = await saveBackup(cuadra, target, { encrypt: withPassword, ask: t('backup.export.download'), mark: true });
+      if (out.outcome === 'cancelled') {
         toast({ message: 'backup.export.cancelled' });
         return;
       }
-      await cuadra.backup.markVerified();
-      setResult({ name: sealed.name, bytes: sealed.bytes, encrypted: sealed.encrypted, text: sealed.text });
-      toast({ message: 'backup.export.saved' });
+      setResult({ name: out.suggestedName, bytes: out.bytes, encrypted: out.encrypted, blob: out.blob, first });
+      playMoment(backupVerified({ verified: out.verified, first }));
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     } finally {
@@ -87,11 +85,11 @@ export function ExportCard() {
     }
   };
 
-  const shareFileObj = result === null ? null : new File([result.text], result.name, { type: 'application/json' });
+  const canShare = result !== null && canShareFile(result.name, result.blob.type);
   const share = async () => {
-    if (shareFileObj === null) return;
+    if (result === null) return;
     try {
-      await shareFile(shareFileObj, t('backup.nav'));
+      await shareFile(result.blob, result.name, t('backup.nav'));
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     }
@@ -105,43 +103,33 @@ export function ExportCard() {
       <div className="bk-status">
         <p className="bk-status__label">{t('backup.last.label')}</p>
         <p className={showWarn ? 'bk-age bk-age--warn' : 'bk-age'} data-testid="backup-age">
-          {showWarn ? <CircleAlert aria-hidden="true" /> : null}
-          <span>{ageText}</span>
-          {showWarn ? (
-            <InfoTip tone="warn" label={t('backup.last.overdueLink')}>
-              {t('backup.last.overdue', { n: reminderDays })} <Link to="/ajustes">{t('backup.last.overdueLink')}</Link>
-            </InfoTip>
-          ) : null}
+          {/* Cada cuánto se pidió está justo debajo, en «Recordar cada» */}
+          {showWarn ? <CircleAlert role="img" aria-label={t('backup.last.overdueLabel')} /> : null}
+          <span>{loadingLast ? '—' : ageText(age.days)}</span>
         </p>
-        <p className="bk-status__meta">{loadingLast ? '' : lastDate === null ? t('backup.last.neverDesc') : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>
+        {lastDate === null && !loadingLast ? null : <p className="bk-status__meta">{lastDate === null ? '' : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>}
       </div>
 
       <form className="bk-form" onSubmit={(e) => void onSubmit(e)} noValidate>
-        <div className="bk-scope">
-          <Segmented
-            label={t('backup.export.scope')}
-            value={scope}
-            onChange={setScope}
-            options={[
-              { value: 'all', label: t('backup.export.all') },
-              { value: 'workspace', label: t('backup.export.one') },
-            ]}
-          />
-          {!canEncrypt ? <InfoTip label={t('backup.export.encrypt')}>{t('backup.export.plainTip')}</InfoTip> : null}
-        </div>
-
-        {scope === 'workspace' ? (
-          list.length === 0 ? (
-            <p className="bk-note">{t('backup.export.noSpaces')}</p>
-          ) : (
+        <FieldGroup>
+          <Field label={t('backup.export.scope')}>
+            <ButtonGroup
+              fullWidth
+              label={t('backup.export.scope')}
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: 'all', label: t('backup.export.all') },
+                { value: 'workspace', label: t('backup.export.one') },
+              ]}
+            />
+          </Field>
+          {scope === 'workspace' && list.length > 0 ? (
             <Field label={t('backup.export.space')}>
-              <Select options={list.map((w) => ({ value: w.id, label: w.name }))} value={wsId} onChange={setWsId} />
+              <Select options={list.map((w) => ({ value: w.id, label: w.name }))} value={wsId} onChange={setPicked} />
             </Field>
-          )
-        ) : null}
-
-        {canEncrypt ? (
-          <div className="bk-encrypt">
+          ) : null}
+          {canEncrypt ? (
             <Switch
               label={t('backup.export.encrypt')}
               description={cryptoOk ? t('backup.export.encryptDesc') : t('backup.export.noCrypto')}
@@ -149,31 +137,43 @@ export function ExportCard() {
               disabled={!cryptoOk}
               onChange={setEncrypt}
             />
-            {plainOnPurpose ? (
-              <p className="bk-plainwarn" data-testid="backup-plain-warn">
-                <CircleAlert aria-hidden="true" />
-                <span>{t('backup.export.plainWarn')}</span>
-              </p>
-            ) : null}
-          </div>
+          ) : null}
+        </FieldGroup>
+        {plainOnPurpose ? (
+          <p className="bk-plainwarn" data-testid="backup-plain-warn">
+            <CircleAlert aria-hidden="true" />
+            <span>{t('backup.export.plainWarn')}</span>
+          </p>
         ) : null}
 
         <div className="bk-actions">
-          <Button type="submit" variant="primary" icon={Download} loading={busy} disabled={noSpaces}>
+          <Button type="submit" variant="filled" icon={Download} loading={busy} disabled={noSpaces} disabledReason={t('backup.export.noSpaces')}>
             {busy ? t('backup.export.preparing') : plainOnPurpose ? t('backup.export.downloadPlain') : t('backup.export.download')}
           </Button>
-          {result !== null && shareFileObj !== null && canShareFile(shareFileObj) ? (
+          {canEncrypt ? null : <InfoTip label={t('backup.export.encrypt')}>{t('backup.export.plainTip')}</InfoTip>}
+          {result !== null && canShare ? (
             <Button variant="secondary" icon={Share2} onClick={() => void share()}>
               {t('backup.share')}
             </Button>
           ) : null}
         </div>
-        {result === null ? null : (
-          <p className="bk-result" role="status">
-            {t('backup.export.result', { name: result.name, size: formatBytes(result.bytes, getLocale()) })} ·{' '}
-            {result.encrypted ? t('backup.export.encryptedTag') : t('backup.export.plainTag')}
-          </p>
-        )}
+        {/* Se dice una vez y por el momento: aquí no hay otra región viva. */}
+        {busy || result !== null ? (
+          <div className="bk-proof">
+            <StampSlot state={result === null ? 'working' : stamp} />
+            {result === null ? null : (
+              <div className="bk-proof__text">
+                <p className="bk-proof__title">{t('moments.backup_verified')}</p>
+                <p className="bk-result">
+                  {t('backup.export.result', { name: result.name, size: formatBytes(result.bytes, getLocale()).replace(' ', '\u00a0') })}
+                  {'\u00a0· '}
+                  {result.encrypted ? t('backup.export.encryptedTag') : t('backup.export.plainTag')}
+                </p>
+                {result.first ? <p className="bk-result">{t('backup.export.takeOut')}</p> : null}
+              </div>
+            )}
+          </div>
+        ) : null}
       </form>
     </Card>
   );

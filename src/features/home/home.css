@@ -4,6 +4,7 @@
 .home {
   container: home / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-8);
   inline-size: 100%;
@@ -256,6 +257,9 @@
   .home-grid { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
 }
 .home-main, .home-side { display: grid; align-content: start; gap: var(--s-8); min-inline-size: 0; }
+/* Una columna sin tarjetas (o con todas calladas) le deja su sitio a la otra. */
+.home-grid > :empty { display: none; }
+.home-grid:has(> :empty) { grid-template-columns: minmax(0, 1fr); }
 @container home (width >= 40rem) and (width < 60rem) {
   .home-side { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-8); }
   .home-side > .home-rec, .home-side > .home-acc:first-child { grid-column: 1 / -1; }
@@ -263,7 +267,6 @@
 
 /* Flujo mensual */
 .home-flow { margin: 0; display: grid; gap: var(--s-3); min-inline-size: 0; }
-/* Título y totales siempre en dos renglones: la cabecera mide lo mismo con un título corto («2026») o largo. */
 .home-flow__head {
   display: grid;
   justify-items: start;
@@ -373,13 +376,6 @@
 }
 .home-bd__row.is-inactive .home-bd__label { color: var(--ink-3); }
 .home-bd__label { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; font-size: var(--t-small); }
-.home-bd__dot {
-  flex-shrink: 0;
-  inline-size: var(--s-2);
-  block-size: var(--s-2);
-  border-radius: 2px;
-  background: var(--tint-8);
-}
 .home-bd__track { position: relative; block-size: var(--s-3); min-inline-size: 0; }
 .home-bd__bar {
   display: block;
@@ -413,37 +409,94 @@
   .home-bd__share { display: none; }
 }
 
-/* Lo que pide atención */
-.home-att {
+/* Pendientes: la tarjeta de Inicio y su pantalla. Solo lo atrasado va en tinta de aviso. */
+.pend { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+.pend__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); }
+.pend__head h2 { display: flex; align-items: center; gap: var(--s-2); }
+.pend__count {
   display: grid;
-  gap: var(--s-2);
-  padding: var(--s-4);
-  border-radius: var(--r-2);
-  background: var(--warn-wash);
+  place-items: center;
+  min-inline-size: 1.5rem;
+  block-size: 1.5rem;
+  padding-inline: var(--s-1);
+  border-radius: var(--shape-full);
+  background: var(--c-warn-container);
+  color: var(--c-on-warn-container);
+  font: var(--type-label-md);
 }
-.home-att__h { display: flex; align-items: center; gap: var(--s-2); color: var(--ink); }
-.home-att__h svg { inline-size: 1.125rem; block-size: 1.125rem; color: var(--warn-ink); flex-shrink: 0; }
-.home-att__count { margin-inline-start: auto; font-size: var(--t-meta); font-weight: var(--w-medium); color: var(--ink-2); }
-.home-att__list { display: grid; margin: 0; padding: 0; list-style: none; }
-.home-att__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  min-block-size: var(--target);
-  padding-block: var(--s-1);
-  border-block-start: var(--bw) solid color-mix(in oklch, var(--warn-ink) 22%, transparent);
-  color: var(--ink);
-  text-decoration: none;
-  font-size: var(--t-small);
+.pend__none { display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--card); font: var(--type-body-lg); }
+
+.pend-row [data-late] { color: var(--c-warn); font-weight: var(--w-medium); }
+/* El icono ocupa lo mismo que una marca: los nombres empiezan a la misma altura en todas las listas. */
+.pend-icon { display: grid; place-items: center; inline-size: 2.5rem; color: var(--c-on-surface-variant); }
+.pend-icon svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+/* Lo que se hace al abrir la fila, dentro de ella: no es otro botón al mismo sitio. */
+.pend-go { font: var(--type-title-sm); color: var(--c-primary); }
+.pend-row--done .ui-row__meta { color: var(--c-in); font-weight: var(--w-medium); }
+/* En ancho los botones no miden lo mismo: con su sitio reservado, las cifras quedan en columna. */
+@container (width >= 28rem) { .pend-row.ui-row-swipe--stacked .ui-row__control { min-inline-size: 9.5rem; justify-content: flex-end; } }
+.pend-row .ui-row__meta .ui-amount { font: inherit; color: inherit; }
+/* El nombre de lo pendiente se lee entero: nunca se corta, y no se parte con guion mientras quepa la palabra. */
+.pend-row .ui-row__two { -webkit-line-clamp: none; line-clamp: none; }
+@container (width >= 15rem) { .pend-row .ui-row__two { hyphens: manual; } }
+/* Sin sitio para dos columnas (teléfono estrecho o letra grande), la cifra y su botón bajan bajo el nombre. */
+@container (15rem <= width < 22rem) {
+  .pend-row.ui-row-swipe--stacked > .ui-row { grid-template: auto auto auto / auto minmax(0, 1fr) auto; }
+  .pend-row.ui-row-swipe--stacked .ui-row__lead { align-self: start; }
+  .pend-row.ui-row-swipe--stacked .ui-row__text { grid-area: 1 / 2 / 2 / -1; }
+  .pend-row.ui-row-swipe--stacked .ui-row__trail { grid-area: 2 / 2 / 3 / -1; align-items: flex-start; align-self: start; }
+  .pend-row.ui-row-swipe--stacked .ui-row__control,
+  .pend-row.ui-row-swipe--stacked .ui-row__main:not(:has(> .ui-row__trail)) + .ui-row__control { grid-area: 3 / 2 / 4 / -1; padding-block: 0 var(--s-2); }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.up-amount) { flex-wrap: wrap; row-gap: var(--s-1); }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.up-amount) .ui-row__text { flex: 1 1 0; }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.up-amount) .ui-row__trail { order: 1; flex: 1 0 100%; flex-direction: row; justify-content: space-between; align-items: baseline; padding-inline-start: calc(2.5rem + var(--s-3)); }
 }
-@media (hover: hover) {
-  .home-att__item:hover .home-att__text { text-decoration: underline; text-underline-offset: 3px; }
+/* Con la letra agrandada, la palabra («Respaldar», «Ver») y los tres puntos bajan juntos: al lado partían el nombre. */
+@container (width < 20rem) {
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(.pend-go) { position: relative; }
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(.pend-go) > .ui-row__control { position: absolute; inset: auto 0 var(--s-2) auto; }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.pend-go) { flex-basis: 100%; flex-wrap: wrap; row-gap: var(--s-1); }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.pend-go) .ui-row__text { flex: 1 1 0; }
+  .pend-row:not(.ui-row-swipe--stacked) .ui-row__main:has(.pend-go) .ui-row__trail { order: 1; flex: 1 0 100%; justify-content: center; align-items: flex-start; min-block-size: var(--touch); padding-inline: calc(2.5rem + var(--s-3)) var(--touch); }
 }
-.home-att__text { min-inline-size: 0; text-wrap: pretty; }
-.home-att__item .ui-amount--row { font-size: var(--t-small); flex-shrink: 0; margin-inline-start: auto; }
-.home-att__go { flex-shrink: 0; inline-size: 1rem; block-size: 1rem; margin-inline-start: calc(-1 * var(--s-1)); color: var(--ink-3); }
-.home-att__text + .home-att__go { margin-inline-start: auto; }
+/* Letra al 200 %: también la cifra comparte renglón con los tres puntos, y la cuenta de otro espacio va junto a su flecha. */
+@container (width < 15rem) {
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(> .ui-row__control) { position: relative; }
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row > .ui-row__control { position: absolute; inset: auto 0 var(--s-2) auto; }
+  .pend-row:not(.ui-row-swipe--stacked) > .ui-row:has(> .ui-row__control) .ui-row__trail { justify-content: center; min-block-size: var(--touch); padding-inline: 0 var(--touch); }
+  .pend-space .ui-row__trail { order: 0; flex: none; }
+}
+
+.pend-page { container: pend / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.pend-two, .pend-main, .pend-aside { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-content: start; }
+.pend-groups { gap: 0; }
+/* Filtrando lo que se cobra, lo demás no viene al caso. */
+.pend-two--side > .pend-aside { display: none; }
+/* Con el panel abierto al lado, o a 1024, una sola columna: dos dejarían los nombres en tres letras. */
+@container pend (width >= 62rem) {
+  .pend-two:has(> .pend-aside > *) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-8); }
+  .pend-two--side > .pend-aside { display: grid; }
+}
+
+/* Lo primero */
+.pend-first { container-type: inline-size; }
+.pend-first__what { display: flex; align-items: center; gap: var(--s-4); }
+.pend-first__text { flex: 1 1 0; display: grid; min-inline-size: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+a.pend-first__text:hover .pend-first__title { text-decoration: underline; text-underline-offset: 0.15em; }
+.pend-first__title { font: var(--type-title-lg); }
+.pend-first__detail { font: var(--type-body-md); color: var(--c-on-forest-variant); }
+.pend-first__later { align-self: start; margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 calc(-1 * var(--s-3)); }
+.pend-first__do { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-3); margin-block-start: var(--s-4); }
+.pend-first__amount .t-meta { color: var(--c-on-forest-variant); }
+/* «aprox.» se apoya en la misma línea que la cifra. */
+.pend-first__amount .up-amount { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); }
+.pend-first__amount { flex: 1 1 10rem; min-inline-size: 0; container-type: inline-size; }
+.pend-first__do .ui-btn { min-inline-size: 7rem; margin-inline-start: auto; }
+/* Letra al 200 %: el nombre baja a todo el ancho; al lado de la marca quedaba en una letra por renglón. */
+@container (width < 15rem) {
+  .pend-first__what { display: grid; grid-template-columns: 1fr auto; }
+  .pend-first__text { grid-row: 2; grid-column: 1 / -1; }
+}
 
 /* Cuentas */
 .home-acc { display: grid; gap: var(--s-2); }
@@ -533,6 +586,46 @@
   background: var(--forest);
   color: var(--on-forest);
 }
+.home-mslab[aria-busy='true'] { min-block-size: 9rem; }
+
+/* El libro empieza: la pizarra con un renglón por cuenta, escrito o con su hueco */
+.home-open { align-content: start; gap: var(--s-4) var(--s-10); }
+.home-open__main { container-type: inline-size; display: grid; align-content: start; gap: var(--s-2); min-inline-size: 0; }
+.home-open__main > .ui-amount { justify-self: start; align-items: flex-start; }
+/* La única cuenta escrita: toda su cifra la abre */
+.home-open__main:has(> .home-slab__label > a) { position: relative; border-radius: var(--shape-md); }
+.home-open__only { display: inline-flex; align-items: center; gap: var(--s-1); color: inherit; text-decoration: none; }
+.home-open__only::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; }
+.home-open__only svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.home-open__main:has(.home-open__only:hover) .home-open__only { text-decoration: underline; text-underline-offset: 0.2em; }
+.home-open__main:has(.home-open__only:focus-visible) { outline: 3px solid var(--c-on-forest); outline-offset: 4px; }
+.home-open__only:focus-visible { outline: none; }
+.home-open__ask { font: var(--type-display-sm-em); letter-spacing: var(--track-display); text-wrap: balance; }
+.home-open__rows { container: slots / inline-size; display: grid; align-content: start; margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
+.home-open__rows > li { border-block-start: 1px solid color-mix(in srgb, var(--c-on-forest) 22%, transparent); }
+.home-open__row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-3);
+  inline-size: 100%; min-block-size: 4rem; padding: var(--s-2) 0; border: 0; border-radius: var(--shape-xs); background-color: transparent;
+  color: var(--c-on-forest); font: var(--type-title-md); text-align: start; text-decoration: none; cursor: pointer;
+}
+.home-open__row > svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-forest-variant); }
+.home-open__row:focus-visible { outline-color: var(--c-on-forest); }
+.home-open__name { overflow-wrap: anywhere; }
+.home-open__rest { grid-template-columns: 1fr; color: var(--c-on-forest-variant); }
+.home-open { --hole-bg: var(--c-forest-high); --hole-ink: var(--c-on-forest-variant); }
+.home-open__row:active > .ui-hole { border-radius: var(--shape-xl); }
+@container home (width >= 56rem) { .home-open--blank { align-items: center; } .home-open__ask { font: var(--type-display-md-em); } }
+@container slots (width < 17rem) {
+  .home-open__row { grid-template-columns: auto minmax(0, 1fr); }
+  .home-open__row > :is(.ui-hole, .ui-amount) { grid-column: 2; }
+}
+/* Los pocos que hay, a la par; lo que falta por poner, a todo el ancho */
+.home-few { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-8); align-items: start; }
+@container home (width >= 60rem) {
+  .home-few { grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); }
+  .home-few > .ui-empty { grid-column: 1 / -1; }
+}
+.home-leaf { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); padding: var(--s-5) var(--s-4) var(--s-4); border-radius: var(--shape-xl); background: var(--card); }
 .home-mslab__spark { display: flex; inline-size: 100%; margin-block-start: var(--s-2); }
 .home-mslab__spark .ui-spark { overflow: visible; }
 .home-mslab__spark .ui-spark__path { stroke-width: 2; }
@@ -554,7 +647,7 @@
   box-shadow: var(--sh-1);
   color: var(--ink);
   text-decoration: none;
-  transition: transform var(--d-press) var(--ease-out), border-color var(--d-micro) var(--ease-out);
+  transition: transform var(--motion-spatial-fast), border-color var(--d-micro) var(--ease-out);
 }
 .home-month__cell:active { transform: scale(.97); }
 .home-month__cell { container-type: inline-size; }
@@ -603,7 +696,9 @@
   max-inline-size: 100%;
   font-size: min(var(--t-h3), calc(100cqi / ((var(--chars) + 3) * 0.58)));
 }
+/* `container-type`: el de la ficha mide sin contar lo de dentro, y aquí el ancho lo da el texto. */
 .ui-acct--card.home-strip__add {
+  container-type: normal;
   inline-size: auto;
   min-inline-size: 2.75rem;
   padding-inline: var(--s-4);
@@ -638,14 +733,14 @@
   .home-flow__out { transform-origin: top; }
   .home-bd__bar { animation: home-grow-x 320ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
   .is-settled :is(.home-bal__line, .home-bal__area, .home-bal__prev, .home-flow__net-g, .home-flow__in, .home-flow__out) { animation: none; }
+  @keyframes home-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes home-grow { from { scale: 1 0; } }
+  @keyframes home-grow-x { from { scale: 0 1; } }
 }
-@keyframes home-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes home-fade { from { opacity: 0; } }
-@keyframes home-grow { from { scale: 1 0; } }
-@keyframes home-grow-x { from { scale: 0 1; } }
 
 /* Tableta (riel, sin encabezado móvil): la tarjeta de saldo deja de ir a sangre. */
-@container page (width >= 600px) {
+@container page (width >= 37.5rem) {
   .home-mslab { margin: 0; border-radius: var(--r-2); padding-inline: var(--s-6); }
 }
 
@@ -681,3 +776,23 @@
 @media (prefers-reduced-motion: no-preference) {
   .home-tip { animation: home-fade var(--d-micro) var(--ease-out); }
 }
+
+/* ───────────────────────── Hasta que cobres ───────────────────────── */
+.home-mslab__more {
+  justify-self: start; display: inline-flex; align-items: center; gap: var(--s-1);
+  min-block-size: var(--touch); margin-block: 0 calc(-1 * var(--s-3));
+  font: var(--type-label-lg); color: var(--c-on-forest); text-decoration: none;
+}
+.home-mslab__more svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.home-payday__link {
+  position: relative; display: grid; justify-items: start; gap: var(--s-1);
+  padding: var(--s-5) var(--s-12) var(--s-5) var(--s-5);
+  border-radius: var(--shape-lg); background: var(--card); color: inherit; text-decoration: none;
+}
+.home-payday__link:hover { background: var(--c-surface-container-high); }
+.home-payday__link > svg { position: absolute; inset-inline-end: var(--s-4); inset-block-start: 50%; translate: 0 -50%; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.home-payday__label { font: var(--type-title-sm); }
+.home-payday__pace { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.payday { display: grid; gap: var(--s-5); }
+.payday__have { display: flex; justify-content: space-between; gap: var(--s-4); font: var(--type-title-sm); }
+.payday__part { display: grid; gap: var(--s-3); }

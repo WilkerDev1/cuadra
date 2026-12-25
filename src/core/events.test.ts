@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEventBus, type ChangeEvent } from './events';
 
-const event: ChangeEvent = { workspaceId: 'ws', tables: ['transactions', 'audit_log'], reason: 'tx.create' };
+const event: ChangeEvent = { workspaceId: 'ws', tables: ['transactions', 'audit_log'], reason: 'tx.create', action: null, facts: [] };
 
 describe('EventBus', () => {
   it('entrega a todos los oyentes y permite darse de baja', () => {
@@ -52,5 +52,9 @@ describe('EventBus', () => {
     bus.emit(event);
     expect(Object.isFrozen(got)).toBe(true);
     expect(Object.isFrozen(got?.tables)).toBe(true);
+    expect(Object.isFrozen(got?.facts)).toBe(true);
+    // Quien emite sin acción ni hechos (los datos de ejemplo) los entrega vacíos.
+    bus.emit({ workspaceId: 'ws', tables: [], reason: 'demo.seed' });
+    expect(got).toEqual({ workspaceId: 'ws', tables: [], reason: 'demo.seed', action: null, facts: [] });
   });
 });

@@ -14,30 +14,13 @@ import type { Cuadra } from '../core';
 import { addDays } from '../core/dates';
 import type { DateRange, GroupBy, Id, IsoDate, StatementLine, TxFilter } from '../core/types';
 import { createTestCuadra, type TestCuadra } from './harness';
+import { prng } from './prng';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {
   await h?.driver.close();
   h = undefined;
 });
-
-/** mulberry32: PRNG de 32 bits, determinista. */
-function prng(seed: number) {
-  let a = seed >>> 0;
-  const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    next,
-    int: (lo: number, hi: number) => lo + Math.floor(next() * (hi - lo + 1)),
-    pick: <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)] as T,
-    chance: (p: number) => next() < p,
-  };
-}
 
 interface ModelTx {
   id: Id;
@@ -190,7 +173,7 @@ async function run(seed: number, steps: number) {
       }
     }
   }
-  return { c, ws, accounts, model, fields: { cat, fondo, conc, ref, units, when } };
+  return { c, ws, accounts, archived, model, fields: { cat, fondo, conc, ref, units, when } };
 }
 
 function modelBalance(model: Map<Id, ModelTx>, accountId: Id | null, asOf?: IsoDate): bigint {
@@ -228,7 +211,8 @@ const identity = (l: StatementLine) =>
 describe('identidad de saldos con operaciones aleatorias deterministas', () => {
   for (const seed of [7, 2026, 31337]) {
     it(`semilla ${seed}: saldos, estado de cuenta y resúmenes cuadran con un modelo independiente`, async () => {
-      const { c, ws, accounts, model, fields } = await run(seed, 260);
+      const { c, ws, accounts, archived, model, fields } = await run(seed, 260);
+      const today = h!.clock.today();
       expect(model.size).toBeGreaterThan(150);
       const all = [...model.values()];
       // La mezcla ejercita de verdad cada camino: si una semilla deja alguno sin tocar, la prueba lo dice.
@@ -239,15 +223,19 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       expect(all.filter((t) => t.batchId !== null).length).toBeGreaterThan(30);
       expect(all.some((t) => t.amount === 0)).toBe(true);
 
-      // I-1 / I-2, también con asOf.
+      // I-1 / I-2, también con asOf: sin fecha, hoy. El total son las cuentas activas; lo archivado, aparte.
       for (const asOf of [undefined, '2025-03-31', '2025-12-31', '2026-02-28']) {
         const b = await c.queries.balances(ws, asOf ? { asOf } : {});
-        for (const a of accounts) expect(b.byAccount[a] ?? 0, `cuenta ${a} asOf ${asOf}`).toBe(Number(modelBalance(model, a, asOf)));
-        expect(b.totalMinor).toBe(Number(modelBalance(model, null, asOf)));
-        expect(b.totalMinor).toBe(Object.values(b.byAccount).reduce((x, y) => x + y, 0));
+        for (const a of accounts) expect(b.byAccount[a] ?? 0, `cuenta ${a} asOf ${asOf}`).toBe(Number(modelBalance(model, a, asOf ?? today)));
+        const sum = (ids: Id[]) => ids.reduce((s, a) => s + Number(modelBalance(model, a, asOf ?? today)), 0);
+        expect(b.totalMinor).toBe(sum(accounts.filter((a) => !archived.has(a))));
+        expect(b.archivedMinor).toBe(sum([...archived]));
       }
       const listed = await c.accounts.list(ws, { includeArchived: true });
-      for (const a of listed) expect(a.balanceMinor).toBe(Number(modelBalance(model, a.id)));
+      for (const a of listed) {
+        expect(a.balanceMinor).toBe(Number(modelBalance(model, a.id, today)));
+        expect(a.balanceMinor + a.scheduledMinor).toBe(Number(modelBalance(model, a.id)));
+      }
 
       // I-3 / I-4
       const totals = await c.queries.totals(ws, {});
@@ -268,12 +256,16 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       for (const p of periods) {
         const doc = await c.reports.build(ws, c.reports.preset('summary', p.range));
         const label = JSON.stringify(p.range);
+        // Un informe cuenta hasta hoy: lo ya fechado va aparte y, sumado, da el periodo entero.
+        const end = (p.from === null || p.from <= today) && (p.to === null || p.to > today) ? today : p.to;
         expect(identity(doc.statement), label).toBe(doc.statement.closingMinor);
-        expect(doc.statement, label).toEqual(modelStatement(model, null, p.from, p.to));
+        expect(doc.statement, label).toEqual(modelStatement(model, null, p.from, end));
+        expect(doc.statement.closingMinor + (doc.scheduled?.balanceMinor ?? 0), label).toBe(modelStatement(model, null, p.from, p.to).closingMinor);
         for (const line of doc.byAccount) {
           expect(identity(line), label).toBe(line.closingMinor);
-          const { account, ...rest } = line;
-          expect(rest, `${label} ${account.name}`).toEqual(modelStatement(model, account.id, p.from, p.to));
+          const { account, scheduledMinor, ...rest } = line;
+          expect(rest, `${label} ${account.name}`).toEqual(modelStatement(model, account.id, p.from, end));
+          expect(rest.closingMinor + scheduledMinor, `${label} ${account.name}`).toBe(modelStatement(model, account.id, p.from, p.to).closingMinor);
         }
         const sum = (k: keyof StatementLine) => doc.byAccount.reduce((s, l) => s + l[k], 0);
         for (const k of Object.keys(doc.statement) as Array<keyof StatementLine>) expect(sum(k), `${label} Σ${k}`).toBe(doc.statement[k]);
@@ -302,7 +294,8 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
         { status: 'all', period: { from: '2025-06-01', to: '2026-01-31' } },
       ];
       for (const filter of filters) {
-        const t = await c.queries.totals(ws, filter);
+        // Un resumen cuenta hasta hoy: lo ya fechado aún no ha entrado ni salido.
+        const t = await c.queries.totals(ws, filter, { untilToday: true });
         for (const groupBy of groupings) {
           const s = await c.queries.summarize(ws, { filter, groupBy, split: { by: 'account' } });
           const label = `${JSON.stringify(filter)} ${JSON.stringify(groupBy)}`;
@@ -336,7 +329,7 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       // I-15: exportar → restaurar deja los mismos saldos.
       const before = await c.queries.balances(ws);
       const ex = await c.backup.export({ scope: 'all' });
-      await c.backup.restoreAll(ex.text, { confirm: true });
+      await c.backup.restoreAll(ex.blob, { confirm: true });
       expect(await c.queries.balances(ws)).toEqual(before);
     }, 60_000);
   }

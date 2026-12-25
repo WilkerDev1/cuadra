@@ -4,26 +4,10 @@ import type { Field, FieldOption } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
-import { Banner, Dialog, Field as FormField, Select } from '../../../ui';
+import { Banner, Dialog, Field as FormField, FieldGroup, Select } from '../../../ui';
+import { settingsDefs } from '../data';
 import { defaultMergeTarget, mergeCandidates } from '../lib/merge';
 import { useRun } from '../lib/useRun';
-
-/** Cuántos movimientos (también anulados) tienen esta opción: es lo que `mergeOptions` mueve. */
-export function useOptionUses(field: Pick<Field, 'id'>, optionId: string, enabled = true) {
-  const ws = useWorkspaceId();
-  return useCuadraQuery({
-    key: ['fields.optionUses', ws, optionId],
-    tables: ['transactions', 'transaction_field_values', 'field_options'],
-    enabled,
-    fn: async (c) => {
-      const totals = await c.queries.totals(ws, {
-        status: 'all',
-        fields: [{ fieldId: field.id, op: 'any_of', optionIds: [optionId] }],
-      });
-      return totals.count;
-    },
-  });
-}
 
 export function MergeDialog({ field, source, onClose }: { field: Field; source: FieldOption | null; onClose: () => void }) {
   return source === null ? null : <MergeBody key={source.id} field={field} source={source} onClose={onClose} />;
@@ -34,11 +18,7 @@ function MergeBody({ field, source, onClose }: { field: Field; source: FieldOpti
   const ws = useWorkspaceId();
   const { run, error, busy } = useRun();
   const candidates = mergeCandidates(field.options, source.id);
-  const similar = useCuadraQuery({
-    key: ['fields.similar', ws, field.id, source.label],
-    tables: ['field_options'],
-    fn: (c) => c.fields.similarOptions(field.id, source.label),
-  });
+  const similar = useCuadraQuery(settingsDefs.similarOptions(ws, field.id, source.label));
   const [target, setTarget] = useState<string>(() => defaultMergeTarget(candidates, []) ?? '');
   const similarData = similar.data;
   useEffect(() => {
@@ -48,13 +28,16 @@ function MergeBody({ field, source, onClose }: { field: Field; source: FieldOpti
   }, [similarData]);
 
   const targetOption = candidates.find((o) => o.id === target);
-  const uses = useOptionUses(field, source.id);
+  const preview = useCuadraQuery(settingsDefs.mergePreview(ws, source)).data;
 
   const merge = async () => {
     if (targetOption === undefined) return;
     const r = await run(
       (c) => c.fields.mergeOptions(source.id, targetOption.id),
-      (m) => ({ key: 'settings.merge.done', params: { n: m.value.movedCount, from: source.label, to: targetOption.label } }),
+      ({ value: { movedCount, keptCount } }) => ({
+        key: keptCount === 0 ? 'settings.merge.done' : 'settings.merge.doneKept',
+        params: { n: movedCount, kept: keptCount, from: source.label, to: targetOption.label },
+      }),
     );
     if (r.ok) onClose();
   };
@@ -70,18 +53,21 @@ function MergeBody({ field, source, onClose }: { field: Field; source: FieldOpti
     >
       <div className="set-dialog">
         {error === null ? null : <Banner tone="warn">{error}</Banner>}
-        <FormField label={t('merge.target')}>
-          <Select
-            value={target}
-            onChange={setTarget}
-            options={candidates.map((o) => ({ value: o.id, label: o.label }))}
-          />
-        </FormField>
-        <p className="set-merge" role="status">
-          {targetOption === undefined || uses.data === undefined
-            ? t('merge.counting')
-            : t('merge.preview', { n: uses.data, from: source.label, to: targetOption.label })}
-        </p>
+        <FieldGroup>
+          <FormField label={t('merge.target')}>
+            <Select value={target} onChange={setTarget} options={candidates.map((o) => ({ value: o.id, label: o.label }))} />
+          </FormField>
+        </FieldGroup>
+        <div className="set-merge" role="status">
+          {targetOption === undefined || preview === undefined ? (
+            <p>{t('merge.counting')}</p>
+          ) : (
+            <>
+              {preview.moved === 0 && preview.kept > 0 ? null : <p>{t('merge.preview', { n: preview.moved, from: source.label, to: targetOption.label })}</p>}
+              {preview.kept === 0 ? null : <p>{t('merge.kept', { n: preview.kept, to: targetOption.label })}</p>}
+            </>
+          )}
+        </div>
       </div>
     </Dialog>
   );

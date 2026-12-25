@@ -58,7 +58,9 @@ describe('mutate (unidad de trabajo)', () => {
     const result = await insertWorkspace(deps, 'ws-1', 'Colmado');
     expect(result.auditActionId).toBe(result.value);
     expect(result.warnings).toEqual([{ code: 'zero_amount' }]);
-    expect(events).toEqual([{ workspaceId: 'ws-1', tables: ['audit_log', 'workspaces'], reason: 'workspace.create' }]);
+    expect(events).toEqual([{ workspaceId: 'ws-1', tables: ['audit_log', 'workspaces'], reason: 'workspace.create',
+      action: { id: result.value, action: 'create', entityType: 'workspace', entityId: 'ws-1', params: { name: 'Colmado' } }, facts: [],
+    }]);
 
     const log = await deps.driver.all('SELECT * FROM audit_log');
     expect(log).toHaveLength(1);
@@ -68,6 +70,23 @@ describe('mutate (unidad de trabajo)', () => {
       { action_id: result.value, ord: 0, entity_id: 'ws-1', path: '*', old_value: null, new_value: '{"name":"Colmado"}' },
       { action_id: result.value, ord: 1, entity_id: null, path: 'name', old_value: 'null', new_value: '"Colmado"' },
     ]);
+  });
+
+  it('los hechos salen en el evento, sin repetir; si se deshace, no salen', async () => {
+    const { deps, events } = await setup();
+    const reached = { fact: 'goal_reached', goalId: 'g', name: 'Viaje' } as const;
+    const run = (fail: boolean) =>
+      mutate(deps, null, 'x', async (ctx) => {
+        ctx.touch('goals');
+        ctx.fact(reached);
+        ctx.fact({ ...reached });
+        ctx.fact(null);
+        if (fail) throw new Error('no');
+      });
+    await expect(run(true)).rejects.toThrow('no');
+    expect(events).toEqual([]);
+    await run(false);
+    expect(events).toEqual([{ workspaceId: null, tables: ['goals'], reason: 'x', action: null, facts: [reached] }]);
   });
 
   it('si fn lanza hace ROLLBACK: no queda nada escrito ni se emite evento', async () => {

@@ -2,6 +2,7 @@
 // aparecen solos en el formulario, los filtros y las agrupaciones. Se desactivan en vez de borrarse; solo
 // se borra lo que nunca se usó (ni siquiera en un anulado). El tipo no cambia nunca (F-31).
 import { DomainError } from '../errors';
+import { closedThrough } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
 import {
   insertSql,
@@ -15,6 +16,8 @@ import {
 import { editDistance, normalizeSearch } from '../text';
 import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { warnContactBalance } from './contacts';
+import { assertRoleFree, countOptionUses, countRoleUses, countStandingUses, mergeOptionLinks, optionLinksWarning, optionsUsedElsewhere } from './option-links';
 import { requireWorkspace } from './workspaces';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
 
@@ -22,6 +25,16 @@ export interface FormSchema {
   // F-25: lo que el formulario pinta, ya ordenado
   fields: Array<Field & { options: FieldOption[] /* solo activas y aplicables al tipo */ }>;
 }
+
+/** Quién usa una opción: cuántos movimientos, y si además la usa otra cosa. */
+export interface OptionUse {
+  movements: number;
+  elsewhere: boolean;
+}
+
+/** Lo que usa un campo sin ser un movimiento: los fijos que lo rellenan y lo que cuelga de sus opciones. */
+const usedElsewhere = async (tx: Pick<SqlExecutor, 'get'>, fieldId: Id): Promise<number> =>
+  Number((await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM schedule_field_values WHERE field_id = ?', [fieldId]))?.n ?? 0) + (await countRoleUses(tx, fieldId));
 
 export interface FieldsService {
   list(workspaceId: Id, opts?: { includeInactive?: boolean }): Promise<Field[]>;
@@ -43,8 +56,9 @@ export interface FieldsService {
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
   deactivate(id: Id): Promise<Mutation<Field>>;
   reactivate(id: Id): Promise<Mutation<Field>>;
-  usage(id: Id): Promise<{ total: number; active: number; voided: number }>;
-  /** Solo si usage.total === 0 (incluye anulados) → si no, 'field_in_use'. */
+  /** Movimientos que lo usan. `elsewhere` solo sale si además lo usa otra cosa: un fijo, una ficha, una deuda, un tope… */
+  usage(id: Id): Promise<{ total: number; active: number; voided: number; elsewhere?: true }>;
+  /** Solo si `usage` da 0 movimientos (ni anulados) y nada más → si no, 'field_in_use'. */
   delete(id: Id): Promise<void>;
 
   addOption(fieldId: Id, input: { label: string; color?: string; appliesTo?: AppliesTo }): Promise<Mutation<FieldOption>>;
@@ -56,10 +70,25 @@ export interface FieldsService {
   deactivateOption(optionId: Id): Promise<Mutation<FieldOption>>;
   reactivateOption(optionId: Id): Promise<Mutation<FieldOption>>;
   deleteOption(optionId: Id): Promise<void>; // solo nunca usada
+  /**
+   * La vuelta atrás de crear una opción o una persona: deja de ofrecerse y suelta su RNC, para poder crearla otra vez.
+   * `option_in_use` con `count` si algo en pie la usa. Es una fila más del historial: no se borra.
+   */
+  retireOption(optionId: Id): Promise<Mutation<FieldOption>>;
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
-  /** F-36: mueve valores al destino, desactiva el origen con merged_into_id, una acción de historial. */
-  mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number }>>;
+  /**
+   * Quién usa cada opción. `movements`: de cualquier fecha y anulados incluidos, que son los que mueve una fusión; lo
+   * fusionado cuenta por su destino. `elsewhere`: la usa algo más (un fijo, una deuda, un tope…). Se puede eliminar la
+   * que no sale: nadie la usa.
+   */
+  optionUses(fieldId: Id): Promise<Record<Id, OptionUse>>;
+  /**
+   * F-36: junta el origen en el destino y lo desactiva, en una acción. Pasa lo abierto (movimientos, fijos, deudas,
+   * borradores, ficha); lo cerrado y lo emitido se queda como estaba y cuenta por el destino (canonical.ts). Dos
+   * documentos distintos son dos contribuyentes: `contact_exists`. Repetirla tras reabrir un periodo pasa lo que quedó.
+   */
+  mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number; /** En periodos cerrados. */ keptCount: number }>>;
 }
 
 export const FIELD_TYPES: readonly FieldType[] = ['text', 'number', 'date', 'list', 'bool'];
@@ -249,6 +278,7 @@ export async function insertFieldTx(ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids'>, i
     throw new DomainError('options_require_list_field', { type: input.type });
   }
   await assertFieldLabelFree(ctx.tx, input.workspaceId, label, null);
+  await assertRoleFree(ctx.tx, input.workspaceId, input.role ?? null, null);
   const rows = await ctx.tx.all<{ key: string; sort_order: number }>('SELECT key, sort_order FROM fields WHERE workspace_id = ?', [
     input.workspaceId,
   ]);
@@ -346,7 +376,10 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
     return mutate(deps, workspaceId, active ? 'field.reactivate' : 'field.deactivate', async (ctx) => {
       const current = await requireField(ctx.tx, id);
       if ((current.deactivated_at === null) === active) return loadField(ctx.tx, id);
-      if (active) await assertFieldLabelFree(ctx.tx, workspaceId, current.label, id);
+      if (active) {
+        await assertFieldLabelFree(ctx.tx, workspaceId, current.label, id);
+        await assertRoleFree(ctx.tx, workspaceId, current.role as FieldRole | null, id);
+      }
       const now = ctx.clock.now().toISOString();
       const deactivatedAt = active ? null : now;
       await ctx.tx.run('UPDATE fields SET deactivated_at = ?, updated_at = ? WHERE id = ?', [deactivatedAt, now, id]);
@@ -368,44 +401,32 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
     return mutate(deps, workspaceId, active ? 'option.reactivate' : 'option.deactivate', async (ctx) => {
       const current = await requireOption(ctx.tx, optionId);
       if ((current.deactivated_at === null) === active) return toFieldOption(current);
+      // Sus movimientos ya son de la otra: volvería vacía y con lo cerrado contando en las dos.
+      if (current.merged_into_id !== null) throw new DomainError('option_inactive', { optionId, reason: 'merged', mergedIntoId: current.merged_into_id });
       if (active) await assertOptionLabelFree(ctx.tx, current.field_id, current.label, optionId);
+      else {
+        await warnContactBalance(ctx, workspaceId, optionId);
+        const linked = await optionLinksWarning(ctx.tx, optionId);
+        if (linked !== null) ctx.warn(linked);
+      }
       const now = ctx.clock.now().toISOString();
       const next: FieldOptionRecord = {
         ...current,
         deactivated_at: active ? null : now,
-        merged_into_id: active ? null : current.merged_into_id,
         updated_at: now,
       };
-      await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, merged_into_id = ?, updated_at = ? WHERE id = ?', [
-        next.deactivated_at,
-        next.merged_into_id,
-        now,
-        optionId,
-      ]);
-      const changes: Change[] = [{ path: 'active', old: !active, new: active }];
-      if (current.merged_into_id !== next.merged_into_id) {
-        changes.push({ path: 'merged_into_id', old: current.merged_into_id, new: null });
-      }
+      await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id = ?', [next.deactivated_at, now, optionId]);
       await audit(ctx, workspaceId, {
         action: 'config',
         entityType: 'option',
         entityId: optionId,
         message: active ? 'audit.option.reactivate' : 'audit.option.deactivate',
         params: { label: current.label, fieldId: current.field_id },
-        changes,
+        changes: [{ path: 'active', old: !active, new: active }],
       });
       ctx.touch('field_options');
       return toFieldOption(next);
     });
-  }
-
-  async function optionUsage(tx: SqlExecutor, optionId: Id): Promise<number> {
-    const r = await tx.get<{ n: number }>(
-      `SELECT (SELECT COUNT(*) FROM transaction_field_values WHERE value_option_id = :id)
-            + (SELECT COUNT(*) FROM field_options WHERE merged_into_id = :id) AS n`,
-      { id: optionId },
-    );
-    return r?.n ?? 0;
   }
 
   const list: FieldsService['list'] = (workspaceId, opts = {}) =>
@@ -489,6 +510,11 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
             new: col === 'show_in_list' ? next[col] === 1 : next[col],
           }));
         if (changes.length === 0) return loadField(ctx.tx, id);
+        if (next.role !== current.role) {
+          if (current.deactivated_at === null) await assertRoleFree(ctx.tx, workspaceId, next.role as FieldRole | null, id);
+          const uses = await countRoleUses(ctx.tx, id);
+          if (uses > 0) throw new DomainError('field_in_use', { fieldId: id, count: uses, reason: 'role' });
+        }
         if (next.label !== current.label && current.deactivated_at === null) {
           await assertFieldLabelFree(ctx.tx, workspaceId, next.label, id);
         }
@@ -545,7 +571,13 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
            WHERE v.field_id = ?`,
           [id],
         );
-        return { total: Number(r?.total ?? 0), active: Number(r?.active ?? 0), voided: Number(r?.voided ?? 0) };
+        const elsewhere = await usedElsewhere(tx, id);
+        return {
+          total: Number(r?.total ?? 0),
+          active: Number(r?.active ?? 0),
+          voided: Number(r?.voided ?? 0),
+          ...(elsewhere > 0 ? { elsewhere: true as const } : {}),
+        };
       });
     },
 
@@ -554,7 +586,8 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
       await mutate(deps, workspaceId, 'field.delete', async (ctx) => {
         const field = await loadField(ctx.tx, id);
         const used = await ctx.tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM transaction_field_values WHERE field_id = ?', [id]);
-        if ((used?.n ?? 0) > 0) throw new DomainError('field_in_use', { fieldId: id, count: used?.n });
+        const uses = Number(used?.n ?? 0) + (await usedElsewhere(ctx.tx, id));
+        if (uses > 0) throw new DomainError('field_in_use', { fieldId: id, count: uses });
         await ctx.tx.run('UPDATE field_options SET merged_into_id = NULL WHERE field_id = ?', [id]);
         await ctx.tx.run('DELETE FROM field_options WHERE field_id = ?', [id]);
         await ctx.tx.run('DELETE FROM fields WHERE id = ?', [id]);
@@ -587,8 +620,8 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           action: 'create',
           entityType: 'option',
           entityId: record.id,
-          message: 'audit.option.create',
-          params: { label: record.label, fieldId, fieldLabel: field.label },
+          // Una persona dada de alta al anotar es la misma persona que dada de alta en su pantalla.
+          ...(field.role === 'contact' ? { message: 'audit.contact.create', params: { name: record.label } } : { message: 'audit.option.create', params: { label: record.label, fieldId, fieldLabel: field.label } }),
           changes: [{ path: '*', new: { fieldId, label: record.label, color: record.color, appliesTo: record.applies_to } }],
         });
         ctx.touch('field_options');
@@ -660,11 +693,40 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
     deactivateOption: (optionId) => setOptionActive(optionId, false),
     reactivateOption: (optionId) => setOptionActive(optionId, true),
 
+    async retireOption(optionId) {
+      const workspaceId = await workspaceOfOption(optionId);
+      return mutate(deps, workspaceId, 'option.retire', async (ctx) => {
+        const current = await requireOption(ctx.tx, optionId);
+        if (current.deactivated_at !== null) return toFieldOption(current);
+        const uses = await countStandingUses(ctx.tx, optionId);
+        if (uses > 0) throw new DomainError('option_in_use', { optionId, count: uses });
+        const now = ctx.clock.now().toISOString();
+        await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id = ?', [now, now, optionId]);
+        ctx.touch('field_options');
+        const changes: Change[] = [{ path: 'active', old: true, new: false }];
+        const { role } = await requireField(ctx.tx, current.field_id);
+        const card = await ctx.tx.get<{ tax_id: string; tax_id_kind: string }>('SELECT tax_id, tax_id_kind FROM contacts WHERE option_id = ? AND tax_id IS NOT NULL', [optionId]);
+        if (card !== undefined) {
+          await ctx.tx.run('UPDATE contacts SET tax_id = NULL, tax_id_kind = NULL, updated_at = ? WHERE option_id = ?', [now, optionId]);
+          ctx.touch('contacts');
+          changes.push({ path: 'contact:tax_id', old: card.tax_id, new: null }, { path: 'contact:tax_id_kind', old: card.tax_id_kind, new: null });
+        }
+        await audit(ctx, workspaceId, {
+          action: 'config',
+          entityType: 'option',
+          entityId: optionId,
+          ...(role === 'contact' ? { message: 'audit.contact.retire', params: { name: current.label } } : { message: 'audit.option.deactivate', params: { label: current.label, fieldId: current.field_id } }),
+          changes,
+        });
+        return toFieldOption({ ...current, deactivated_at: now, updated_at: now });
+      });
+    },
+
     async deleteOption(optionId) {
       const workspaceId = await workspaceOfOption(optionId);
       await mutate(deps, workspaceId, 'option.delete', async (ctx) => {
         const current = await requireOption(ctx.tx, optionId);
-        const uses = await optionUsage(ctx.tx, optionId);
+        const uses = await countOptionUses(ctx.tx, optionId);
         if (uses > 0) throw new DomainError('option_in_use', { optionId, count: uses });
         // Una opción fusionada sí se usó (sus valores viven ahora en el destino): queda como rastro.
         if (current.merged_into_id !== null) {
@@ -680,6 +742,21 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           changes: [{ path: '*', old: { fieldId: current.field_id, label: current.label } }],
         });
         ctx.touch('field_options');
+      });
+    },
+
+    async optionUses(fieldId) {
+      return readTx(deps, async (tx) => {
+        await requireField(tx, fieldId);
+        const rows = await tx.all<{ id: string; n: number }>(
+          `SELECT COALESCE(o.merged_into_id, o.id) AS id, COUNT(*) AS n
+           FROM transaction_field_values v JOIN field_options o ON o.id = v.value_option_id
+           WHERE v.field_id = ? GROUP BY 1`,
+          [fieldId],
+        );
+        const uses: Record<Id, OptionUse> = Object.fromEntries((await optionsUsedElsewhere(tx, fieldId)).map((id) => [id, { movements: 0, elsewhere: true }]));
+        for (const r of rows) uses[r.id] = { movements: Number(r.n), elsewhere: uses[r.id]?.elsewhere ?? false };
+        return uses;
       });
     },
 
@@ -722,12 +799,26 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           throw new DomainError('merge_different_field', { sourceId, targetId });
         }
         if (target.deactivated_at !== null) throw new DomainError('option_inactive', { optionId: targetId });
-        const moved = await ctx.tx.all<{ transaction_id: string }>(
-          'SELECT transaction_id FROM transaction_field_values WHERE value_option_id = ? ORDER BY transaction_id',
-          [sourceId],
+        // Solo vuelve a juntarse con la misma: lo que ya pasó a una no se puede llevar a otra desde aquí.
+        if (source.merged_into_id !== null && source.merged_into_id !== targetId) {
+          throw new DomainError('option_inactive', { optionId: sourceId, reason: 'merged', mergedIntoId: source.merged_into_id });
+        }
+        const closed = await closedThrough(ctx.tx, workspaceId);
+        const uses = await ctx.tx.all<{ transaction_id: string; open: number }>(
+          `SELECT v.transaction_id, t.date > ? AS open FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
+           WHERE v.value_option_id = ? ORDER BY v.transaction_id`,
+          [closed ?? '', sourceId],
         );
+        const moved = uses.filter((u) => Number(u.open) === 1);
+        const keptCount = uses.length - moved.length;
         const now = ctx.clock.now().toISOString();
-        await ctx.tx.run('UPDATE transaction_field_values SET value_option_id = ? WHERE value_option_id = ?', [targetId, sourceId]);
+        await ctx.tx.run(
+          `UPDATE transaction_field_values SET value_option_id = :target WHERE value_option_id = :source
+             AND transaction_id IN (SELECT id FROM transactions WHERE date > :closed)`,
+          { target: targetId, source: sourceId, closed: closed ?? '' },
+        );
+        const chained = await ctx.tx.all<{ id: string }>('SELECT id FROM field_options WHERE merged_into_id = ? ORDER BY id', [sourceId]);
+        const linked = await mergeOptionLinks(ctx, { workspaceId, source, target, closed });
         // Lo que antes se fusionó en el origen apunta ahora al destino (sin cadenas).
         await ctx.tx.run('UPDATE field_options SET merged_into_id = ?, updated_at = ? WHERE merged_into_id = ?', [
           targetId,
@@ -752,16 +843,19 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
             targetId,
             targetLabel: target.label,
             movedCount: moved.length,
+            ...(keptCount > 0 ? { keptCount } : {}),
           },
           changes: [
             { path: 'merged_into_id', old: source.merged_into_id, new: targetId },
             // Una línea por movimiento afectado: su historial muestra el cambio de valor.
             ...moved.map((m) => ({ entityId: m.transaction_id, path: fieldPath, old: sourceId, new: targetId })),
+            ...linked,
+            ...chained.map((o) => ({ entityId: o.id, path: 'merged_into_id', old: sourceId, new: targetId })),
           ],
         });
         ctx.touch('field_options');
         if (moved.length > 0) ctx.touch('transaction_field_values');
-        return { movedCount: moved.length };
+        return { movedCount: moved.length, keptCount };
       });
     },
   };

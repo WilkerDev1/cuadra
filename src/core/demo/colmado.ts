@@ -388,8 +388,6 @@ export function planColmado(opts: PlanOptions): DemoPlan {
     if (i === 0) b.step({ t: 'void', at: addDays(orig.date, 3), ref: copy, reason: 'Registrado dos veces' });
   });
 
-  b.reconcile(rng, ['banco', 'tarjeta'], 'conciliado', 10, 0.85);
-
   // ── Historia: anulados con motivo, uno restaurado, ediciones (algunas con varios cambios) ──
   const voids = b.pickTx(rng, 6, (it) => it.account !== 'ahorro_anterior', taken);
   voids.forEach((it, i) => {
@@ -449,10 +447,11 @@ export function planColmado(opts: PlanOptions): DemoPlan {
         { key: 'inmobiliaria', label: 'Inmobiliaria Los Pinos' },
         { key: 'contador_externo', label: 'Servicios Contables del Este' },
       ],
-      categoria: [{ key: 'luz', label: 'Luz' }],
+      categoria: [{ key: 'luz', label: 'Luz' }, { key: 'equipos', label: 'Equipos del negocio', appliesTo: 'out' }],
     },
     items: b.items,
     steps: b.steps,
+    reconciled: ['banco', 'tarjeta'],
     views: [
       {
         name: 'Compras a Almacenes del Norte',

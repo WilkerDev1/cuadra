@@ -2,16 +2,11 @@
 // El color de la barra del navegador (`theme-color`) acompaña a la elección manual.
 import type { ThemeChoice } from './uiStore';
 
-export const THEME_COLOR = { light: '#f4f7ef', dark: '#0f1d15' } as const;
+export const THEME_COLOR = { light: '#eff4ec', dark: '#0f1511' } as const;
 const META_ID = 'cuadra-theme-color';
 
 export function themeAttribute(choice: ThemeChoice): 'light' | 'dark' | null {
   return choice === 'system' ? null : choice;
-}
-
-/** Siguiente en el ciclo del botón compacto: sistema → claro → oscuro → sistema. */
-export function nextTheme(choice: ThemeChoice): ThemeChoice {
-  return choice === 'system' ? 'light' : choice === 'light' ? 'dark' : 'system';
 }
 
 export function applyTheme(choice: ThemeChoice, doc: Document = document): void {

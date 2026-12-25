@@ -11,20 +11,28 @@ import type {
   Transaction,
   TxDraft,
   TxPatch,
+  Warning,
 } from '../../../core';
-import { normalizeSearch } from '../../../core';
+import { isOpenAccount, normalizeSearch, requiredFields } from '../../../core';
 
 export type EntryKind = 'income' | 'expense';
+
+/** Lo que un aviso cuenta del saldo. Con el aparato prestado no salen: probando montos se adivinaría cuánto hay. */
+const TELLS_BALANCE: ReadonlySet<Warning['code']> = new Set(['negative_balance', 'reserved_over_balance']);
+export const hideBalances = (warnings: readonly Warning[]): Warning[] => warnings.filter((w) => !TELLS_BALANCE.has(w.code));
 
 export interface EntryState {
   kind: EntryKind;
   accountId: Id | null;
   /** Expresión canónica del monto (`1500+350`). */
   expr: string;
+  /** `''`: falta. Solo pasa con una factura de consumo leída de su foto, que no la trae. */
   date: IsoDate;
   description: string;
   notes: string;
   values: FieldValues;
+  /** Los impuestos que lleva. Sin él, nadie los ha tocado: se propone lo habitual. */
+  taxes?: readonly Id[];
 }
 
 // ── Parámetros de la ruta ─────────────────────────────────────────────────────────────
@@ -36,6 +44,8 @@ export interface EntryParams {
   fromTxId: Id | null;
   /** `editar`: editar este movimiento. */
   editId: Id | null;
+  /** `persona`: anotar con ella ya puesta. */
+  contactId: Id | null;
 }
 
 const KIND_PARAM: Record<string, EntryKind | 'transfer'> = {
@@ -49,7 +59,7 @@ const KIND_PARAM: Record<string, EntryKind | 'transfer'> = {
 
 const nonEmpty = (v: string | null): string | null => (v === null || v.trim() === '' ? null : v.trim());
 
-/** `?tipo=entrada|salida&cuenta=&desde=&editar=` → parámetros tipados. Valores desconocidos se ignoran. */
+/** `?tipo=entrada|salida&cuenta=&persona=&desde=&editar=` → parámetros tipados. Valores desconocidos se ignoran. */
 export function parseEntryParams(search: URLSearchParams): EntryParams {
   const tipo = nonEmpty(search.get('tipo'));
   return {
@@ -57,6 +67,7 @@ export function parseEntryParams(search: URLSearchParams): EntryParams {
     accountId: nonEmpty(search.get('cuenta')),
     fromTxId: nonEmpty(search.get('desde')),
     editId: nonEmpty(search.get('editar')),
+    contactId: nonEmpty(search.get('persona')),
   };
 }
 
@@ -69,7 +80,7 @@ export function kindParam(kind: EntryKind | 'transfer'): string {
 
 /** Primera cuenta activa entre las preferidas (por orden), o la primera activa. */
 export function pickAccount(accounts: readonly AccountWithBalance[], preferred: ReadonlyArray<Id | null | undefined>): Id | null {
-  const active = accounts.filter((a) => a.archivedAt === null);
+  const active = accounts.filter((a) => isOpenAccount(a));
   for (const id of preferred) {
     if (id === null || id === undefined) continue;
     if (active.some((a) => a.id === id)) return id;
@@ -99,31 +110,44 @@ export function keepSchemaValues(values: FieldValues, fields: readonly Field[]):
   return out;
 }
 
-/** Concepto efectivo: el escrito o, si está vacío, el nombre de la categoría elegida (anotar en tres toques). */
-export function resolveDescription(description: string, values: FieldValues, fields: readonly Field[]): string {
+/**
+ * Concepto efectivo: el escrito; si no, el nombre de la categoría elegida; si no, `word` («Salida»). Así se anota con solo
+ * el monto y lo demás se completa después.
+ */
+export function resolveDescription(description: string, values: FieldValues, fields: readonly Field[], word = ''): string {
   const typed = description.trim();
   if (typed !== '') return typed;
   const cat = categoryField(fields);
   const v = cat === undefined ? undefined : values[cat.id];
-  if (cat === undefined || v?.type !== 'list') return '';
-  return cat.options.find((o) => o.id === v.optionId)?.label ?? '';
+  if (cat === undefined || v?.type !== 'list') return word;
+  return cat.options.find((o) => o.id === v.optionId)?.label ?? word;
 }
 
 // ── Validación y borradores ───────────────────────────────────────────────────────────
 
-export type EntryError = 'amount' | 'account' | 'description';
+/** `field:<id>`: un campo que el espacio exige y está vacío. */
+export type EntryError = 'amount' | 'account' | 'date' | `field:${string}`;
 
-export function validateEntry(state: EntryState, minor: Minor | null, fields: readonly Field[]): EntryError[] {
+/** Con el aparato prestado no se elige persona: la lista de clientes y de quién debe es de quien lo presta. */
+export const lentFields = <F extends Pick<Field, 'role'>>(fields: readonly F[]): F[] => fields.filter((f) => f.role !== 'contact');
+
+/** Los campos exigidos que están vacíos, en el orden del formulario. Un sí/no nunca lo está. */
+export function missingFields<F extends Field>(values: FieldValues, fields: readonly F[], required: readonly Id[]): F[] {
+  return requiredFields(fields, required).filter((f) => values[f.id] === undefined);
+}
+
+export function validateEntry(state: EntryState, minor: Minor | null, fields: readonly Field[], required: readonly Id[] = []): EntryError[] {
   const errors: EntryError[] = [];
   if (minor === null || minor <= 0) errors.push('amount');
   if (state.accountId === null) errors.push('account');
-  if (resolveDescription(state.description, state.values, fields) === '') errors.push('description');
+  if (state.date === '') errors.push('date');
+  for (const f of missingFields(state.values, fields, required)) errors.push(`field:${f.id}`);
   return errors;
 }
 
-/** Borrador para `transactions.create` / `check`. `null` si falta cuenta o monto. */
-export function buildTxDraft(state: EntryState, minor: Minor | null, fields: readonly Field[]): TxDraft | null {
-  if (state.accountId === null || minor === null || minor <= 0) return null;
+/** Borrador para `transactions.create` / `check`. `null` si falta cuenta, fecha o monto. `word`: el concepto cuando no hay otro. */
+export function buildTxDraft(state: EntryState, minor: Minor | null, fields: readonly Field[], word = ''): TxDraft | null {
+  if (state.accountId === null || state.date === '' || minor === null || minor <= 0) return null;
   const notes = state.notes.trim();
   const values = keepSchemaValues(state.values, fields);
   return {
@@ -131,9 +155,10 @@ export function buildTxDraft(state: EntryState, minor: Minor | null, fields: rea
     kind: state.kind,
     amountMinor: minor,
     date: state.date,
-    description: resolveDescription(state.description, state.values, fields),
+    description: resolveDescription(state.description, state.values, fields, word),
     ...(notes === '' ? {} : { notes }),
     ...(Object.keys(values).length === 0 ? {} : { values }),
+    ...(state.taxes === undefined || state.taxes.length === 0 ? {} : { taxes: state.taxes.map((taxId) => ({ taxId })) }),
   };
 }
 
@@ -174,6 +199,7 @@ export function buildPatch(
   minor: Minor,
   fields: readonly Field[],
   fromFields?: readonly Field[],
+  word = '',
 ): TxPatch {
   const patch: TxPatch = {};
   if ((original.kind === 'income' || original.kind === 'expense') && state.kind !== original.kind) patch.kind = state.kind;
@@ -182,7 +208,7 @@ export function buildPatch(
   for (const s of stale) delete current[s.field.id];
   if (minor !== original.amountMinor) patch.amountMinor = minor;
   if (state.date !== original.date) patch.date = state.date;
-  const description = resolveDescription(state.description, current, fields);
+  const description = resolveDescription(state.description, current, fields, word);
   if (description !== original.description) patch.description = description;
   if (state.notes.trim() !== original.notes) patch.notes = state.notes.trim();
   const shown = new Set([...fields.map((f) => f.id), ...stale.map((s) => s.field.id)]);
@@ -195,8 +221,14 @@ export function buildPatch(
     values[id] = after ?? null;
   }
   if (Object.keys(values).length > 0) patch.values = values;
+  // Los que ya llevaba se quedan con su cuenta mientras el monto sea el mismo: puede venir escrita del recibo.
+  if (state.taxes !== undefined && !sameIds(state.taxes, original.taxes.map((x) => x.taxId))) {
+    patch.taxes = state.taxes.map((taxId) => (patch.amountMinor === undefined ? original.taxes.find((x) => x.taxId === taxId) : undefined) ?? { taxId });
+  }
   return patch;
 }
+
+const sameIds = (a: readonly Id[], b: readonly Id[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
 
 export function isEmptyPatch(patch: TxPatch): boolean {
   return Object.keys(patch).length === 0;
@@ -207,13 +239,14 @@ export function isDirty(initial: EntryState, current: EntryState): boolean {
   if (initial.expr !== current.expr || initial.description.trim() !== current.description.trim()) return true;
   if (initial.notes.trim() !== current.notes.trim() || initial.kind !== current.kind) return true;
   if (initial.accountId !== current.accountId || initial.date !== current.date) return true;
+  if (!sameIds(initial.taxes ?? [], current.taxes ?? [])) return true;
   const ids = new Set([...Object.keys(initial.values), ...Object.keys(current.values)]);
   for (const id of ids) if (!fieldValueEquals(initial.values[id], current.values[id])) return true;
   return false;
 }
 
-/** Tras «Guardar y otro»: se vacían monto, concepto y notas; cuenta, fecha, tipo y categoría se quedan (Ráfaga). */
-export function nextEntry(state: EntryState): EntryState {
+/** Tras «Guardar y otro»: se vacían monto, concepto, notas e impuestos; cuenta, fecha, tipo y categoría se quedan. */
+export function nextEntry({ taxes: _, ...state }: EntryState): EntryState {
   return { ...state, expr: '', description: '', notes: '' };
 }
 
@@ -222,23 +255,19 @@ export function nextEntry(state: EntryState): EntryState {
 export interface Suggestion {
   description: string;
   uses: number;
-  lastValues: FieldValues;
 }
 
-/** Elegir una sugerencia: pone el concepto y completa SOLO los campos vacíos con los últimos valores usados. */
-export function applySuggestion(state: EntryState, s: Suggestion, fields: readonly Field[]): EntryState {
-  const values: FieldValues = { ...state.values };
-  for (const [id, v] of Object.entries(keepSchemaValues(s.lastValues, fields))) {
-    if (values[id] === undefined) values[id] = v;
-  }
-  return { ...state, description: s.description, values };
+/** Lo que se repite con el mismo monto («Café · 75»): se anota con un toque, antes de escribir nada. */
+export function frequent<S extends { usualMinor: Minor | null }>(list: readonly S[], state: Pick<EntryState, 'expr' | 'description'>, limit = 3): Array<S & { usualMinor: Minor }> {
+  if (state.expr !== '' || state.description.trim() !== '') return [];
+  return list.filter((s): s is S & { usualMinor: Minor } => s.usualMinor !== null).slice(0, limit);
 }
 
 /** Sugerencias que vale la pena mostrar: distintas de lo ya escrito, sin repetir y como mucho `limit`. */
-export function visibleSuggestions(list: readonly Suggestion[], typed: string, limit = 3): Suggestion[] {
+export function visibleSuggestions<S extends Suggestion>(list: readonly S[], typed: string, limit = 3): S[] {
   const t = normalizeSearch(typed);
   const seen = new Set<string>();
-  const out: Suggestion[] = [];
+  const out: S[] = [];
   for (const s of list) {
     const k = normalizeSearch(s.description);
     if (k === t || seen.has(k)) continue;
@@ -270,6 +299,13 @@ export function topOptions<O extends { id: Id }>(
   return out;
 }
 
+/** Lo que cabe en el estante con la elegida siempre dentro: si no estaba, ocupa el sitio de la última y las demás no se mueven. */
+export function onShelf<O extends { id: Id }>(options: readonly O[], counts: ReadonlyArray<{ key: string | null; count: number }>, chosen: Id | null, n: number): O[] {
+  const top = topOptions(options, counts, n);
+  const own = options.find((o) => o.id === chosen);
+  return own === undefined || top.includes(own) ? top : [...top.slice(0, n - 1), own];
+}
+
 // ── Prefill ───────────────────────────────────────────────────────────────────────────
 
 export function stateFromTransaction(tx: Transaction, expr: string): EntryState {
@@ -281,5 +317,6 @@ export function stateFromTransaction(tx: Transaction, expr: string): EntryState 
     description: tx.description,
     notes: tx.notes,
     values: { ...tx.values },
+    taxes: tx.taxes.map((x) => x.taxId),
   };
 }

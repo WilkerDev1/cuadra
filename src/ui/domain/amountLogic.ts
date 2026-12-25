@@ -1,5 +1,5 @@
 // Lógica pura de cifras para la UI: expresión del teclado propio, partes de un monto formateado
-// (DESIGN.md §5) y saneado de pegado. Nunca usa flotantes: todo pasa por strings y BigInt.
+// y saneado de pegado. Nunca usa flotantes: todo pasa por strings y BigInt.
 import type { Currency, Minor, TxKind } from '../../core/types';
 
 export const MINUS = '−';
@@ -181,6 +181,32 @@ export function sanitizePastedAmount(text: string, locale: string, minorDigits: 
 
 // ── Partes de un monto ──────────────────────────────────────────────────────────────────
 
+const DIGIT = /\d/;
+
+/** De dónde sale lo que antes no estaba: del hueco, no de un cero que nadie tenía. */
+export const ROLL_FROM_BLANK = -1;
+
+/** Las cifras que ruedan: su sitio, contado desde la derecha, y el dígito del que salen. */
+export type Roll = ReadonlyMap<number, number>;
+
+/**
+ * Qué ruedan de una cifra a la siguiente: solo los dígitos que cambian, comparando las unidades con las unidades. Lo
+ * que ya rodaba (`running`) sigue rodando aunque vuelva a su valor de antes: se corrige en marcha, no da un salto.
+ * Una cifra más larga entra desde el hueco, y con ella su separador.
+ */
+export function rollBetween(before: string, after: string, running: Roll | null = null): Roll {
+  const roll = new Map<number, number>();
+  for (let place = 1; place <= after.length; place += 1) {
+    const now = after.at(-place) ?? '';
+    const old = before.at(-place) ?? '';
+    if (!DIGIT.test(now) && old !== '' && running?.has(place) !== true) continue;
+    const going = running?.get(place);
+    if (going !== undefined) roll.set(place, going);
+    else if (old !== now) roll.set(place, DIGIT.test(old) ? Number(old) : ROLL_FROM_BLANK);
+  }
+  return roll;
+}
+
 export type AmountNotation = 'sign' | 'parens' | 'plain';
 
 export interface AmountPartsOptions {
@@ -230,7 +256,7 @@ function currencyFormatter(locale: string, currency: Currency): Intl.NumberForma
   return f;
 }
 
-/** Descompone un monto en partes según las reglas de cifras de DESIGN.md §5. */
+/** Descompone un monto en partes según las reglas de cifras. */
 export function amountParts(minor: Minor, opts: AmountPartsOptions): AmountParts {
   if (!Number.isSafeInteger(minor)) throw new RangeError('amountParts espera un entero en unidad menor');
   const notation = opts.notation ?? 'sign';

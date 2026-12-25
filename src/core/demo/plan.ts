@@ -37,6 +37,8 @@ export type DemoItem =
       description: string;
       notes?: string;
       values: DemoValues;
+      /** ITBIS y retenciones que van dentro del monto (perfiles con impuestos). */
+      taxes?: DemoTax[];
     }
   | {
       t: 'transfer';
@@ -122,6 +124,151 @@ export interface DemoView {
   recipe: Record<string, unknown> & { kind: 'filter' | 'summary' | 'report' };
 }
 
+/** Un fijo, por claves. Se crea al final de la carga, con los servicios de siempre. */
+export interface DemoSchedule {
+  kind: 'income' | 'expense' | 'transfer';
+  account: string;
+  toAccount?: string;
+  amountMinor: Minor;
+  /** Monto aproximado: hay que confirmarlo cada vez. */
+  estimate?: boolean;
+  description: string;
+  values?: DemoValues;
+  /** Clave de la deuda que abona. */
+  debt?: string;
+  mode: 'auto' | 'confirm';
+  /** Es una suscripción; con `trialEndsOn`, todavía a prueba. */
+  subscription?: { trialEndsOn?: IsoDate };
+  rule: { freq: 'week' | 'month'; startDate: IsoDate; days?: number[]; weekend?: 'keep' | 'before' | 'after'; maxTimes?: number };
+}
+
+/** Impuestos por lo que son; el servicio elige la tasa que valía ese día. */
+export type DemoTax = 'itbis' | 'itbis_reducido' | 'exento' | 'ret_itbis_30' | 'ret_itbis_100' | 'ret_isr';
+
+/** Una deuda, por claves: lo que se debía al empezar a apuntarla, otros cargos y los pagos ya anotados en el libro. */
+export interface DemoDebt {
+  key: string;
+  side: 'owe' | 'owed';
+  name: string;
+  /** De quién es. Si no está entre los contactos del espacio, se crea. */
+  person?: string;
+  notes?: string;
+  dueDate?: IsoDate;
+  /**
+   * El primero abre la deuda. Sin `account` no mueve dinero (fiado, a crédito, saldo que ya se traía) y lleva
+   * `category` para que los libros sepan de qué fue; con `account` es dinero que se prestó o se recibió prestado.
+   */
+  charges: Array<{ amountMinor: Minor; date: IsoDate; note?: string; category?: string; account?: string }>;
+  /** Abonos: un movimiento del plan (`ref`) y cuánto es capital, o uno nuevo en `account`. */
+  payments: Array<{ ref: string; principalMinor: Minor } | { account: string; amountMinor: Minor; date: IsoDate; values?: DemoValues }>;
+}
+
+/** Ficha de un contacto del plan (opción de un campo de contacto). */
+export interface DemoContact {
+  field: string;
+  key: string;
+  taxId?: string;
+  creditDays?: number;
+  phone?: string;
+}
+
+export interface DemoInvoiceLine {
+  description: string;
+  unitPriceMinor: Minor;
+  quantityMilli?: number;
+  discountBp?: number;
+  tax: 'itbis' | 'exento';
+}
+
+/** Una factura o cotización. Sin `issue` se queda en borrador. */
+export interface DemoInvoice {
+  key: string;
+  kind: 'quote' | 'invoice';
+  /** Clave de la opción del cliente en `client.field`. */
+  client: { field: string; key: string };
+  category: string;
+  date: IsoDate;
+  lines: DemoInvoiceLine[];
+  /** Clave de la cotización de la que sale. */
+  fromQuote?: string;
+  issue: boolean;
+  /** `amountMinor`: lo que entró; sin darlo, todo lo que falta menos lo retenido. */
+  collections: Array<{ date: IsoDate; account: string; amountMinor?: Minor; withhold?: DemoTax[] }>;
+  /** `code` es el motivo de anulación de la DGII que pide el formato 608. */
+  void?: { date: IsoDate; reason: string; code: number };
+}
+
+/** Quién declara y cómo, sus rangos de comprobantes, el membrete de sus facturas y los meses ya presentados. */
+export interface DemoFiscal {
+  legalName: string;
+  taxId: string;
+  /** 'YYYY-MM': primer mes que declara en Cuadra. */
+  since: string;
+  sequences: Array<{ prefix: string; from: number; to: number; expiresOn: IsoDate }>;
+  issuer: { legalName: string; taxId: string; address: string; phone: string; email: string; footer: string };
+  /** Tipo de gasto del formato 606 que lleva cada compra con comprobante: el usual y los de algunos suplidores. */
+  expenseTypes: { usual: number; byContact: Array<{ field: string; key: string; type: number }> };
+  filings: Array<{ obligation: 'tss' | 'ir3' | 'infotep' | 'ir17' | '606' | '607' | '608' | 'it1'; period: string; filedAt: IsoDate; reference: string }>;
+}
+
+/** Un conteo de caja hecho ese día: `differenceMinor` = contado − libro. Con diferencia, deja su ajuste. */
+export interface DemoCount {
+  account: string;
+  date: IsoDate;
+  differenceMinor: Minor;
+  note: string;
+}
+
+/** Una conciliación a medias del mes en curso: el estado del banco trae parte de lo anotado y algo que no está. */
+export interface DemoStatement {
+  account: string;
+  bankOnly: Array<{ description: string; amountMinor: Minor }>;
+}
+
+/** Un apartado con sus aportes (con signo: negativo es sacar). */
+export interface DemoGoal {
+  account: string;
+  name: string;
+  targetMinor: Minor;
+  targetDate?: IsoDate;
+  moves: Array<{ amountMinor: Minor; date: IsoDate; note: string }>;
+}
+
+/** Una cuenta compartida: la pagué yo (con `others`) o la pagó otra persona (con `paidBy`). */
+export interface DemoShare {
+  date: IsoDate;
+  description: string;
+  amountMinor: Minor;
+  category: string;
+  mineMinor: Minor;
+  account?: string;
+  others?: Array<{ person: string; amountMinor: Minor; paidBack?: { date: IsoDate; account: string } }>;
+  paidBy?: string;
+}
+
+/** Un asiento manual entre dos cuentas del catálogo (por su clave de sistema). */
+export interface DemoAdjustment {
+  date: IsoDate;
+  memo: string;
+  debit: string;
+  credit: string;
+  amountMinor: Minor;
+}
+
+/** Un san que ya va por la mitad: lo puesto antes de llevarlo aquí no está en el libro. */
+export interface DemoSan {
+  account: string;
+  name: string;
+  organizer: boolean;
+  quotaMinor: Minor;
+  numbers: number;
+  mine: number[];
+  freq: 'week' | 'month';
+  startDate: IsoDate;
+  priorRounds: number;
+  members: string[];
+}
+
 export interface DemoPlan {
   profile: DemoProfileId;
   templateId: DemoTemplateId;
@@ -141,6 +288,26 @@ export interface DemoPlan {
   steps: DemoStep[];
   /** Vistas guardadas extra (filtros, resúmenes e informes), además de las de la plantilla. */
   views: DemoView[];
+  /** «Por venir»: los pone demo/upcoming.ts a partir del plan. */
+  debts: DemoDebt[];
+  schedules: DemoSchedule[];
+  sans: DemoSan[];
+  /** Corte y fecha de pago de las tarjetas. */
+  cards: Array<{ account: string; closingDay: number; dueDay: number }>;
+  /** Cuentas conciliadas con el banco hasta el fin del mes anterior al ancla. */
+  reconciled: string[];
+  /** Módulos que la demo pone además de los de la plantilla. */
+  modules: Record<string, boolean>;
+  contacts: DemoContact[];
+  invoices: DemoInvoice[];
+  fiscal: DemoFiscal | null;
+  counts: DemoCount[];
+  statements: DemoStatement[];
+  goals: DemoGoal[];
+  shares: DemoShare[];
+  adjustments: DemoAdjustment[];
+  /** Mes cerrado: nada anterior a este día se puede tocar. */
+  closing: { throughDate: IsoDate; note: string } | null;
   /** Días desde el último respaldo verificado que se registra si no había ninguno (vencido a propósito). */
   backupVerifiedDaysAgo: number;
 }
@@ -169,12 +336,22 @@ export function recordedOn(it: DemoItem, anchor: IsoDate): IsoDate {
   return compareIsoDate(sunday, anchor) > 0 ? anchor : sunday;
 }
 
-export function sortPlan(plan: DemoPlan): DemoPlan {
+/** Lo que se añade encima del libro (demo/upcoming.ts y demo/extras.ts). */
+type Added = 'debts' | 'schedules' | 'sans' | 'cards' | 'modules' | 'contacts' | 'invoices' | 'fiscal' | 'counts' | 'statements' | 'goals' | 'shares' | 'adjustments' | 'closing';
+/** El plan de un perfil, todavía sin lo que va encima. */
+export type LedgerPlan = Omit<DemoPlan, Added>;
+
+export function sortPlan(plan: LedgerPlan): DemoPlan {
   const items = plan.items.map((it, i) => ({ it, i }));
   items.sort((a, b) => compareIsoDate(itemDate(a.it), itemDate(b.it)) || a.i - b.i);
   const steps = plan.steps.map((s, i) => ({ s, i }));
   steps.sort((a, b) => compareIsoDate(a.s.at, b.s.at) || a.i - b.i);
-  return { ...plan, items: items.map((x) => x.it), steps: steps.map((x) => x.s) };
+  return {
+    ...plan,
+    items: items.map((x) => x.it),
+    steps: steps.map((x) => x.s),
+    debts: [], schedules: [], sans: [], cards: [], modules: {}, contacts: [], invoices: [], fiscal: null, counts: [], statements: [], goals: [], shares: [], adjustments: [], closing: null,
+  };
 }
 
 /** Huella determinista del plan (prueba 104). */
@@ -187,11 +364,18 @@ export function hashPlan(plan: DemoPlan): string {
 /** Número de movimientos (filas de `transactions`) que crea el plan, contando saldos iniciales y los dos lados. */
 export function countPlanTransactions(plan: DemoPlan): number {
   let n = Object.keys(plan.openings).length + plan.extraAccounts.filter((a) => a.opening).length;
+  // Lo ya puesto en un san entra como saldo inicial de su cuenta.
+  n += plan.sans.filter((s) => s.priorRounds > 0).length;
   for (const it of plan.items) {
     if (it.t === 'tx') n += 1;
     else if (it.t === 'transfer') n += 2;
     else n += it.rows.length;
   }
+  // Lo que anotan los servicios de encima: cobros, ajustes de arqueo, préstamos, abonos y cuentas compartidas.
+  for (const i of plan.invoices) n += i.collections.length;
+  n += plan.counts.filter((c) => c.differenceMinor !== 0).length;
+  for (const d of plan.debts) n += d.charges.filter((c) => c.account !== undefined).length + d.payments.filter((p) => 'account' in p).length;
+  for (const s of plan.shares) if (s.others !== undefined) n += (s.mineMinor > 0 ? 1 : 0) + s.others.length + s.others.filter((o) => o.paidBack !== undefined).length;
   return n;
 }
 

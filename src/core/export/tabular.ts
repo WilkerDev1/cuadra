@@ -7,6 +7,7 @@
 // - Los textos salen de `t(clave)`; si no hay traducción (t ausente o devuelve la clave) se usa el español
 //   por defecto de LABELS_ES, así la exportación nunca muestra claves crudas.
 import { toIsoDate } from '../dates';
+import { FISCAL_LABELS } from './fiscal-labels';
 import { Money } from '../money';
 import type {
   Account,
@@ -15,6 +16,7 @@ import type {
   Field,
   FieldValue,
   Id,
+  IsoDate,
   SummaryGroup,
   SummaryResult,
   TransactionRow,
@@ -43,17 +45,40 @@ export interface Sheet {
   rows: Cell[][];
   /** Moneda de las columnas 'money' (decimales y símbolo). */
   currency?: Currency;
+  /** Celdas que en Excel son una fórmula. Su valor ya calculado sigue en `rows` (o en `footer`): es el que lee el CSV. */
+  formulas?: SheetFormula[];
+  /** Filas de totales solo para Excel. En un CSV serían movimientos para quien lo lea. */
+  footer?: Cell[][];
 }
 
+export interface SheetFormula {
+  /** Índice en `rows`; los que siguen al último son los de `footer`. */
+  row: number;
+  column: number;
+  /** Sin el «=», con los nombres en inglés que guarda el archivo. */
+  formula: string;
+}
+
+/** Celda de Excel de una de `rows`: la cabecera ocupa la fila 1. */
+function cellRef(row: number, column: number): string {
+  let letters = '';
+  for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  return `${letters}${row + 2}`;
+}
+/** Columna entera de datos: las primeras `count` filas. */
+const columnRef = (column: number, count: number) => `${cellRef(0, column)}:${cellRef(count - 1, column)}`;
+
 export const LABELS_ES: Readonly<Record<string, string>> = {
+  ...FISCAL_LABELS,
   'export.sheet.movements': 'Movimientos',
   'export.sheet.voided': 'Anulados',
   'export.sheet.summary': 'Resumen',
   'export.sheet.statement': 'Estado',
-  'export.sheet.byAccount': 'Por cuenta',
+  'export.sheet.byAccount': 'Cuentas',
   'export.sheet.transfers': 'Transferencias',
   'export.sheet.audit': 'Historial',
   'export.col.date': 'Fecha',
+  'export.col.scheduled': 'Con lo ya fechado',
   'export.col.seq': 'Nº',
   'export.col.account': 'Cuenta',
   'export.col.kind': 'Tipo',
@@ -64,6 +89,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.running': 'Saldo',
   'export.col.counterpart': 'Contrapartida',
   'export.col.notes': 'Notas',
+  'export.col.part': 'Parte',
   'export.col.status': 'Estado',
   'export.col.voidReason': 'Motivo de anulación',
   'export.col.count': 'Movimientos',
@@ -78,6 +104,10 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.entity': 'Elemento',
   'export.col.message': 'Detalle',
   'export.col.changes': 'Cambios',
+  'export.col.author': 'Hecho con',
+  'export.author.unnamed': 'Asistente',
+  'export.author.cli': 'Terminal',
+  'export.author.android': 'Teléfono',
   'export.col.periodOpening': 'Saldo inicial del periodo',
   'export.col.openingsInPeriod': 'Saldos iniciales en el periodo',
   'export.col.transfersIn': 'Transferencias entrantes',
@@ -89,15 +119,89 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.kind.opening': 'Saldo inicial',
   'export.status.active': 'Activo',
   'export.status.voided': 'Anulado',
+  'export.status.scheduled': 'Programado',
+  'export.part': '{part} de {parts}',
   'export.bool.true': 'Sí',
   'export.bool.false': 'No',
   'export.total': 'Total',
+  'export.total.transfers': 'Total transferencias',
+  'export.total.opening': 'Total saldos iniciales',
+  'export.total.scheduled': 'Total programado',
   'export.meta.workspace': 'Espacio: {name}',
   'export.meta.owner': 'Titular: {name}',
   'export.meta.period': 'Periodo: {label}',
   'export.meta.generatedAt': 'Generado: {at}',
   'export.meta.filter': 'Filtro: {text}',
   'export.meta.unfiltered': 'Sin filtros',
+  // ── Libros (books.ts). Los 'books.*' son copia de src/i18n/es/books.ts; una prueba vigila que no se separen. ──
+  'export.sheet.books': 'Libros',
+  'export.sheet.income': 'Resultados',
+  'export.sheet.balance': 'Balance general',
+  'export.sheet.cash': 'Flujo de efectivo',
+  'export.sheet.trial': 'Balanza',
+  'export.sheet.journal': 'Diario',
+  'export.sheet.ledger': 'Mayor',
+  'export.col.document': 'Documento',
+  'export.col.period': 'Periodo',
+  'export.col.basis': 'Qué cuenta',
+  'export.col.code': 'Código',
+  'export.col.class': 'Clase',
+  'export.col.change': 'Cambio',
+  'export.col.entry': 'Asiento',
+  'export.col.memo': 'Detalle',
+  'export.col.source': 'De dónde sale',
+  'export.col.against': 'Contra',
+  'export.col.debit': 'Debe',
+  'export.col.credit': 'Haber',
+  'export.col.openingDebit': 'Saldo inicial, debe',
+  'export.col.openingCredit': 'Saldo inicial, haber',
+  'export.col.closingDebit': 'Saldo final, debe',
+  'export.col.closingCredit': 'Saldo final, haber',
+  'export.books.range': '{from} a {to}',
+  'export.books.until': 'Hasta el {to}',
+  'export.books.opening': 'Saldo inicial',
+  'export.books.totalIncome': 'Total de ingresos',
+  'export.books.totalCost': 'Total del costo',
+  'export.books.totalOtherIncome': 'Total de otros ingresos',
+  'export.books.totalExpense': 'Total de gastos',
+  'export.books.total_operating': 'Total de operación',
+  'export.books.total_investing': 'Total de inversión',
+  'export.books.total_financing': 'Total de financiación',
+  'books.basis.accrual': 'Cuenta lo que se vendió y se gastó, aunque no se haya cobrado o pagado',
+  'books.basis.cash': 'Cuenta el dinero cuando se mueve',
+  'books.class.asset': 'Activo',
+  'books.class.liability': 'Pasivo',
+  'books.class.equity': 'Patrimonio',
+  'books.class.income': 'Ingresos',
+  'books.class.cost': 'Costos',
+  'books.class.expense': 'Gastos',
+  'books.source.movement': 'Movimiento n.º {seq}',
+  'books.source.debt': 'Deuda',
+  'books.source.invoice': 'Factura n.º {number}',
+  'books.source.journal': 'Asiento n.º {number}',
+  'books.income.income': 'Ingresos',
+  'books.income.cost': 'Costo de lo vendido',
+  'books.income.gross': 'Ganancia bruta',
+  'books.income.other_income': 'Otros ingresos',
+  'books.income.expense': 'Gastos',
+  'books.income.net': 'Resultado',
+  'books.income.net.scheduled': 'Resultado con lo ya fechado',
+  'books.balance.current': 'Corriente',
+  'books.balance.non_current': 'No corriente',
+  'books.balance.assets': 'Total activo',
+  'books.balance.liabilities': 'Total pasivo',
+  'books.balance.equity': 'Total patrimonio',
+  'books.balance.liabilitiesAndEquity': 'Total pasivo y patrimonio',
+  'books.balance.accumulated': 'Resultados de años anteriores',
+  'books.balance.year_result': 'Resultado del ejercicio',
+  'books.cash.opening': 'Dinero al empezar',
+  'books.cash.operating': 'Operación',
+  'books.cash.investing': 'Inversión',
+  'books.cash.financing': 'Financiación',
+  'books.cash.openingBalances': 'Saldos iniciales anotados en el periodo',
+  'books.cash.net': 'Aumento o disminución',
+  'books.cash.net.scheduled': 'Aumento o disminución con lo ya fechado',
+  'books.cash.closing': 'Dinero al terminar',
   'export.unknownAccount': '(cuenta desconocida)',
   'export.unknownOption': '(opción desconocida)',
 };
@@ -140,6 +244,7 @@ const FIXED_COLUMNS = [
   'running',
   'counterpart',
   'notes',
+  'part',
   'status',
   'voidReason',
 ] as const;
@@ -155,6 +260,7 @@ const FIXED_TYPES: Record<FixedColumn, ColumnType> = {
   running: 'money',
   counterpart: 'text',
   notes: 'text',
+  part: 'text',
   status: 'text',
   voidReason: 'text',
 };
@@ -187,16 +293,19 @@ function fieldCell(field: Field, value: FieldValue | undefined, t: Translate | u
   }
 }
 
+/** Lo fechado después de hoy todavía no se ha movido: la app no lo cuenta en los saldos. */
+const isScheduled = (r: TransactionRow, today: IsoDate | undefined): boolean => r.status === 'active' && today !== undefined && r.date > today;
+
 /**
  * Listado de movimientos como hoja. `columns` (opcional) elige y ordena: claves fijas
- * (date, seq, account, kind, description, in, out, running, counterpart, notes, status, voidReason) e ids de
- * campo. Sin `columns`: todas las fijas que tengan sentido (saldo solo si alguna fila lo trae, motivo solo si
- * hay anulados) y los campos activos más los inactivos que tengan algún valor en estas filas.
+ * (date, seq, account, kind, description, in, out, running, counterpart, notes, part, status, voidReason) e ids de
+ * campo. Sin `columns`: todas las fijas que tengan sentido (saldo solo si alguna fila lo trae, parte
+ * solo si hay compras divididas, motivo solo si hay anulados) y los campos activos más los inactivos que tengan algún valor en estas filas.
  */
 export function transactionsToSheet(
   rows: TransactionRow[],
   fields: Field[],
-  ctx: { accounts: Account[]; currency: Currency; columns?: string[]; name?: string },
+  ctx: { accounts: Account[]; currency: Currency; columns?: string[]; name?: string; today?: IsoDate },
   t?: Translate,
 ): Sheet {
   const accountName = new Map(ctx.accounts.map((a) => [a.id, a.name]));
@@ -207,9 +316,10 @@ export function transactionsToSheet(
   } else {
     const hasRunning = rows.some((r) => r.runningMinor !== null);
     const hasVoided = rows.some((r) => r.status === 'voided');
+    const hasSplits = rows.some((r) => r.split !== null);
     const hasTransfers = rows.some((r) => r.counterpart !== null);
     keys = FIXED_COLUMNS.filter(
-      (k) => (k !== 'running' || hasRunning) && (k !== 'voidReason' || hasVoided) && (k !== 'counterpart' || hasTransfers),
+      (k) => (k !== 'running' || hasRunning) && (k !== 'voidReason' || hasVoided) && (k !== 'counterpart' || hasTransfers) && (k !== 'part' || hasSplits),
     );
     const used = new Set(rows.flatMap((r) => Object.keys(r.values)));
     keys.push(...fields.filter((f) => f.active || used.has(f.id)).map((f) => f.id));
@@ -243,8 +353,10 @@ export function transactionsToSheet(
           return r.counterpart ? account(r.counterpart.accountId) : null;
         case 'notes':
           return r.notes === '' ? null : r.notes;
+        case 'part':
+          return r.split === null ? null : label(t, 'export.part', { part: r.split.part, parts: r.split.parts });
         case 'status':
-          return label(t, `export.status.${r.status}`);
+          return label(t, `export.status.${isScheduled(r, ctx.today) ? 'scheduled' : r.status}`);
         case 'voidReason':
           return r.voidReason;
         default: {
@@ -254,7 +366,52 @@ export function transactionsToSheet(
       }
     }),
   );
-  return { name: ctx.name ?? label(t, 'export.sheet.movements'), columns, rows: out, currency: ctx.currency };
+  const sheet: Sheet = { name: ctx.name ?? label(t, 'export.sheet.movements'), columns, rows: out, currency: ctx.currency };
+  return { ...sheet, ...movementsTotal(sheet, rows, t, ctx.today) };
+}
+
+/**
+ * Los totales al pie, solo para Excel. «Total» es lo que entró y salió de verdad, como en la app; las transferencias y los
+ * saldos iniciales van en renglones propios (entre los tres sale el saldo) y lo programado, en el suyo. Con un solo renglón
+ * `SUBTOTAL` sigue al filtro que ponga quien lo abre; si hay que separar, se suma por tipo y estado. Sin la columna que
+ * separa no hay pie: mejor sin total que con uno que miente.
+ */
+function movementsTotal(sheet: Sheet, rows: readonly TransactionRow[], t: Translate | undefined, today: IsoDate | undefined): Pick<Sheet, 'formulas' | 'footer'> {
+  const index = (key: string) => sheet.columns.findIndex((c) => c.key === key);
+  const kindAt = index('kind');
+  const statusAt = index('status');
+  const done = rows.filter((r) => r.status === 'active' && !isScheduled(r, today));
+  const scheduled = rows.filter((r) => isScheduled(r, today));
+  // Qué hay que mirar para que cada renglón sume solo lo suyo.
+  const byKind = done.some((r) => r.kind === 'transfer' || r.kind === 'opening');
+  const byStatus = scheduled.length > 0 || rows.some((r) => r.status === 'voided');
+  if ((byKind && kindAt < 0) || (byStatus && statusAt < 0)) return {};
+  const groups: Array<{ title: string; rows: readonly TransactionRow[]; kinds: Record<'in' | 'out', TxKind> | null }> = [
+    { title: 'export.total', rows: done.filter((r) => r.kind === 'income' || r.kind === 'expense'), kinds: { in: 'income', out: 'expense' } },
+    { title: 'export.total.transfers', rows: done.filter((r) => r.kind === 'transfer'), kinds: { in: 'transfer', out: 'transfer' } },
+    { title: 'export.total.opening', rows: done.filter((r) => r.kind === 'opening'), kinds: { in: 'opening', out: 'opening' } },
+    { title: 'export.total.scheduled', rows: scheduled, kinds: null },
+  ];
+  const footer: Cell[][] = [];
+  const formulas: SheetFormula[] = [];
+  for (const group of groups.filter((g) => g.rows.length > 0)) {
+    const line: Cell[] = sheet.columns.map(() => null);
+    for (const direction of ['in', 'out'] as const) {
+      const column = index(direction);
+      if (column < 0) continue;
+      const range = columnRef(column, rows.length);
+      const where = [
+        ...(byKind && group.kinds !== null ? [`${columnRef(kindAt, rows.length)},"${label(t, `export.kind.${group.kinds[direction]}`)}"`] : []),
+        ...(byStatus ? [`${columnRef(statusAt, rows.length)},"${label(t, `export.status.${group.kinds === null ? 'scheduled' : 'active'}`)}"`] : []),
+      ];
+      line[column] = group.rows.reduce((sum, r) => (r.direction === direction ? Money.add(sum, r.amountMinor) : sum), 0);
+      formulas.push({ row: rows.length + footer.length, column, formula: where.length === 0 ? `SUBTOTAL(109,${range})` : `SUMIFS(${range},${where.join(',')})` });
+    }
+    const title = sheet.columns.findIndex((c, i) => c.type === 'text' && line[i] === null);
+    if (title >= 0) line[title] = label(t, group.title);
+    footer.push(line);
+  }
+  return formulas.length === 0 ? {} : { formulas, footer };
 }
 
 // ── Resúmenes ─────────────────────────────────────────────────────────────────────────
@@ -297,7 +454,14 @@ function groupsSheet(
     sum((g) => g.netMinor),
     groups.reduce((s, g) => s + g.count, 0),
   ]);
-  return { name, columns, rows, currency };
+  // Con detalle, solo suman las filas de grupo: las que no tienen nada en la columna del detalle.
+  const last = rows.length - 1;
+  const formulas = columns.flatMap(({ type }, column): SheetFormula[] => {
+    if (type === 'text' || last === 0) return [];
+    const range = columnRef(column, last);
+    return [{ row: last, column, formula: hasSplit ? `SUMIFS(${range},${columnRef(1, last)},"=")` : `SUM(${range})` }];
+  });
+  return { name, columns, rows, currency, formulas };
 }
 
 /** Resumen agrupado como hoja: una fila por grupo (y por subgrupo si hay split) más el total. */
@@ -320,6 +484,13 @@ function changeText(c: AuditEntry['changes'][number]): string {
   return `${c.path}: ${show(c.old)} → ${show(c.new)}`;
 }
 
+/** El programa y, si no fue en la app, por dónde entró. */
+function madeWith({ via, client }: NonNullable<AuditEntry['author']>, t: Translate | undefined): string {
+  if (via !== 'cli' && via !== 'android') return client || label(t, 'export.author.unnamed');
+  const door = label(t, `export.author.${via}`);
+  return client === '' ? door : `${client} (${door.toLowerCase()})`;
+}
+
 /** Historial como hoja. El mensaje se traduce con `t(message, params)` (claves 'audit.*'). */
 export function auditToSheet(
   entries: AuditEntry[],
@@ -327,6 +498,8 @@ export function auditToSheet(
   t?: Translate,
 ): Sheet {
   const names = new Map((ctx.accounts ?? []).map((a) => [a.id, a.name]));
+  // Sin asistente, la hoja de siempre.
+  const assisted = entries.some((e) => e.author !== undefined);
   const columns: SheetColumn[] = [
     { key: 'at', header: label(t, 'export.col.at'), type: 'text' },
     { key: 'action', header: label(t, 'export.col.action'), type: 'text' },
@@ -334,6 +507,7 @@ export function auditToSheet(
     { key: 'account', header: label(t, 'export.col.account'), type: 'text' },
     { key: 'message', header: label(t, 'export.col.message'), type: 'text' },
     { key: 'changes', header: label(t, 'export.col.changes'), type: 'text' },
+    ...(assisted ? [{ key: 'author', header: label(t, 'export.col.author'), type: 'text' as const }] : []),
   ];
   const rows: Cell[][] = entries.map((e) => {
     const params = Object.fromEntries(
@@ -346,6 +520,7 @@ export function auditToSheet(
       e.accountId === null ? null : (names.get(e.accountId) ?? e.accountId),
       label(t, e.message, params),
       e.changes.length === 0 ? null : e.changes.map(changeText).join('; '),
+      ...(!assisted ? [] : [e.author === undefined ? null : madeWith(e.author, t)]),
     ];
   });
   return { name: ctx.name ?? label(t, 'export.sheet.audit'), columns, rows };
@@ -360,13 +535,19 @@ export function localStamp(ts: string): string {
   return `${toIsoDate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Informe completo como libro de hojas: resumen + estado, por cuenta, por campo, transferencias, movimientos… */
-export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
+/**
+ * Informe completo como libro de hojas: resumen + estado, por cuenta, por campo, transferencias, movimientos…
+ * `first`: una hoja que va delante en el mismo libro; las demás no repiten su nombre.
+ */
+export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet): Sheet[] {
   const taken = new Set<string>();
   const currency = doc.meta.currency;
   const accountName = new Map(doc.accounts.map((a) => [a.id, a.name]));
-  const sheets: Sheet[] = [];
+  const sheets: Sheet[] = first === undefined ? [] : [{ ...first, name: sheetName(first.name, taken) }];
   const s = doc.statement;
+  // Lo ya fechado después de hoy no está en los saldos: lleva su renglón y, por cuenta, su columna.
+  const scheduled = doc.scheduled?.balanceMinor ?? 0;
+  const later = scheduled !== 0 || doc.byAccount.some((line) => line.scheduledMinor !== 0);
 
   const metaRows: Cell[][] = [
     [label(t, 'export.meta.workspace', { name: doc.meta.workspaceName }), null],
@@ -385,7 +566,10 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     [label(t, 'export.col.transfersIn'), s.transfersInMinor],
     [label(t, 'export.col.transfersOut'), s.transfersOutMinor],
     [label(t, 'export.col.closing'), s.closingMinor],
+    ...(scheduled === 0 ? [] : [[label(t, 'export.col.scheduled'), Money.add(s.closingMinor, scheduled)]]),
   ];
+  const top = metaRows.length;
+  const at = (i: number) => cellRef(top + i, 1);
   sheets.push({
     name: sheetName(label(t, 'export.sheet.summary'), taken),
     columns: [
@@ -394,6 +578,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     ],
     rows: [...metaRows, ...statementRows],
     currency,
+    formulas: [{ row: top + 6, column: 1, formula: `${at(0)}+${at(1)}+${at(2)}-${at(3)}+${at(4)}-${at(5)}` }],
   });
 
   const moneyCols = (keys: string[]): SheetColumn[] =>
@@ -408,17 +593,28 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     l.closingMinor,
   ];
   if (doc.byAccount.length > 0) {
+    const total = doc.byAccount.length;
+    const cells = (l: ReportDocument['statement'], next: number): Cell[] => [...lineCells(l), ...(later ? [Money.add(l.closingMinor, next)] : [])];
+    const totals = cells(s, scheduled);
+    // Lo que no es de ninguna cuenta a la vista (la de un san) también entra en el total: ahí no vale sumar la columna.
+    const complete = totals.every((v, i) => v === doc.byAccount.reduce((sum, line) => Money.add(sum, cells(line, line.scheduledMinor)[i] as number), 0));
+    const closing = (row: number) => `${cellRef(row, 1)}+${cellRef(row, 2)}+${cellRef(row, 3)}-${cellRef(row, 4)}+${cellRef(row, 5)}-${cellRef(row, 6)}`;
     sheets.push({
       name: sheetName(label(t, 'export.sheet.byAccount'), taken),
       columns: [
         { key: 'account', header: label(t, 'export.col.account'), type: 'text' },
-        ...moneyCols(['periodOpening', 'openingsInPeriod', 'in', 'out', 'transfersIn', 'transfersOut', 'closing']),
+        ...moneyCols(['periodOpening', 'openingsInPeriod', 'in', 'out', 'transfersIn', 'transfersOut', 'closing', ...(later ? ['scheduled'] : [])]),
       ],
       rows: [
-        ...doc.byAccount.map((line) => [line.account.name, ...lineCells(line)]),
-        [label(t, 'export.total'), ...lineCells(s)],
+        ...doc.byAccount.map((line) => [line.account.name, ...cells(line, line.scheduledMinor)]),
+        [label(t, 'export.total'), ...totals],
       ],
       currency,
+      formulas: [
+        ...doc.byAccount.map((_, row) => ({ row, column: 7, formula: closing(row) })),
+        ...(complete ? [1, 2, 3, 4, 5, 6, ...(later ? [8] : [])].map((column) => ({ row: total, column, formula: `SUM(${columnRef(column, total)})` })) : []),
+        { row: total, column: 7, formula: closing(total) },
+      ],
     });
   }
 
@@ -447,7 +643,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     const sheet = transactionsToSheet(
       doc.movements,
       doc.fields,
-      { accounts: doc.accounts, currency, ...(columns ? { columns } : {}) },
+      { accounts: doc.accounts, currency, today: toIsoDate(new Date(doc.meta.generatedAt)), ...(columns ? { columns } : {}) },
       t,
     );
     sheets.push({ ...sheet, name: sheetName(sheet.name, taken) });
@@ -488,20 +684,25 @@ export function sheetToRows(sheet: Sheet): Cell[][] {
   ];
 }
 
+/** Lo que hace que una hoja de cálculo ejecute un texto: también tras un salto de línea y en ancho completo (＝ ＋ － ＠). */
+const FORMULA_START = String.raw`[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]`;
+const UNSAFE = new RegExp(`^${FORMULA_START}`);
+const NEUTRALIZED = new RegExp(`^'${FORMULA_START}`);
+
 /**
  * Inyección de fórmulas en CSV (OWASP "CSV Injection"): Excel, LibreOffice y Sheets ejecutan una celda de texto
- * que empieza por = + - @ (o tabulador / retorno de carro seguido de eso). Las descripciones y notas las escribe
+ * que empieza por = + - @ (o un salto o tabulador seguido de eso). Las descripciones y notas las escribe
  * el usuario o vienen de un archivo importado, así que se antepone un apóstrofo. El dinero no pasa por aquí: sale
  * como decimal canónico ("-50.00") de las columnas 'money', que sí debe leerse como número.
  */
 export function csvSafeText(text: string): string {
-  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return UNSAFE.test(text) ? `'${text}` : text;
 }
 
 /**
  * Inversa exacta de `csvSafeText`, para importar un CSV: quita UN apóstrofo inicial solo si lo que sigue empieza
- * por = + - @ tabulador o retorno de carro. Así exportar e importar devuelve «-Devolución», no «'-Devolución».
+ * como una fórmula. Así exportar e importar devuelve «-Devolución», no «'-Devolución».
  */
 export function csvUnsafeText(text: string): string {
-  return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
+  return NEUTRALIZED.test(text) ? text.slice(1) : text;
 }

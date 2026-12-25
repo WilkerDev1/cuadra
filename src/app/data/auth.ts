@@ -13,8 +13,10 @@ export interface UseAuth {
   ready: boolean;
   enabled: boolean;
   locked: boolean;
-  /** `enabled && locked`: el shell debe tapar la app con la pantalla de bloqueo. */
+  /** El shell debe tapar la app con la pantalla de bloqueo: hay contraseña, la sesión está cerrada y no está prestada. */
   mustLock: boolean;
+  /** Prestado: solo se puede anotar en ese espacio (`shell/LentShell.tsx`). */
+  lent: AuthStatus['lent'];
   /** Último estado completo (null antes de la primera lectura). */
   status: AuthStatus | null;
   /** Lanza el DomainError del servicio si la contraseña no vale (wrong_password, too_many_attempts…). */
@@ -25,14 +27,24 @@ export interface UseAuth {
 
 /** Cada cuánto se comprueba la inactividad (el plazo lo fija el usuario en minutos). */
 export const IDLE_CHECK_MS = 15_000;
+const FIRST_READ_RETRY_MS = 1_000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 
 /** Lee el estado una vez por servicio, aunque haya varias instancias del hook. */
 const firstRead = new WeakMap<AuthService, Promise<unknown>>();
-function ensureRead(auth: AuthService): void {
+export function ensureRead(auth: AuthService): void {
   if (firstRead.has(auth)) return;
-  // Un fallo al leer no bloquea ni desbloquea por sorpresa: el siguiente evento vuelve a intentarlo.
-  firstRead.set(auth, auth.status().catch(() => undefined));
+  // Un fallo al leer no bloquea ni desbloquea por sorpresa, pero hasta tener estado solo se ve la pantalla de carga:
+  // se vuelve a intentar.
+  firstRead.set(
+    auth,
+    auth.status().catch(() => {
+      setTimeout(() => {
+        firstRead.delete(auth);
+        ensureRead(auth);
+      }, FIRST_READ_RETRY_MS);
+    }),
+  );
 }
 
 export function getAuthService(cuadra: Cuadra): AuthService {
@@ -97,7 +109,8 @@ export function useAuth(): UseAuth {
     ready: status !== null,
     enabled: status?.enabled ?? false,
     locked: status?.locked ?? false,
-    mustLock: status !== null && status.enabled && status.locked,
+    mustLock: status !== null && status.enabled && status.locked && status.lent === null,
+    lent: status?.lent ?? null,
     status,
     unlock,
     lock,

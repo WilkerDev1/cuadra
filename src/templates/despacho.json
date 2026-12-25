@@ -20,27 +20,27 @@
       "role": "category",
       "showInList": true,
       "options": [
-        { "key": "servicios", "label": "Venta de servicios", "appliesTo": "in", "color": "tint-1" },
-        { "key": "bienes", "label": "Venta de bienes", "appliesTo": "in", "color": "tint-1" },
+        { "key": "servicios", "label": "Venta de servicios", "appliesTo": "in", "color": "tint-2" },
+        { "key": "bienes", "label": "Venta de bienes", "appliesTo": "in", "color": "tint-3" },
         { "key": "anticipos_clientes", "label": "Anticipos de clientes", "appliesTo": "in", "color": "tint-2" },
         { "key": "reembolsos", "label": "Reembolsos de gastos", "appliesTo": "in", "color": "tint-2" },
         { "key": "intereses", "label": "Intereses ganados", "appliesTo": "in", "color": "tint-7" },
         { "key": "aportes_socios", "label": "Aportes de socios", "appliesTo": "in", "color": "tint-7" },
         { "key": "otros_ingresos", "label": "Otros ingresos", "appliesTo": "in", "color": "tint-8" },
-        { "key": "nomina", "label": "Nómina", "appliesTo": "out", "color": "tint-6" },
-        { "key": "tss", "label": "Seguridad social (TSS)", "appliesTo": "out", "color": "tint-6" },
-        { "key": "alquiler", "label": "Alquiler de oficina", "appliesTo": "out", "color": "tint-4" },
-        { "key": "servicios_basicos", "label": "Electricidad, agua e internet", "appliesTo": "out", "color": "tint-5" },
+        { "key": "nomina", "label": "Nómina", "appliesTo": "out", "color": "tint-5" },
+        { "key": "tss", "label": "Seguridad social (TSS)", "appliesTo": "out", "color": "tint-5" },
+        { "key": "alquiler", "label": "Alquiler de oficina", "appliesTo": "out", "color": "tint-7" },
+        { "key": "servicios_basicos", "label": "Electricidad, agua e internet", "appliesTo": "out", "color": "tint-6" },
         { "key": "software", "label": "Software y suscripciones", "appliesTo": "out", "color": "tint-3" },
-        { "key": "honorarios", "label": "Honorarios profesionales", "appliesTo": "out", "color": "tint-6" },
-        { "key": "impuestos", "label": "Impuestos (ITBIS, ISR, anticipos)", "appliesTo": "out", "color": "tint-4" },
+        { "key": "honorarios", "label": "Honorarios profesionales", "appliesTo": "out", "color": "tint-4" },
+        { "key": "impuestos", "label": "Impuestos (ITBIS, ISR, anticipos)", "appliesTo": "out", "color": "tint-3" },
         { "key": "retenciones", "label": "Retenciones pagadas", "appliesTo": "out", "color": "tint-4" },
-        { "key": "publicidad", "label": "Publicidad y mercadeo", "appliesTo": "out", "color": "tint-2" },
+        { "key": "publicidad", "label": "Publicidad y mercadeo", "appliesTo": "out", "color": "tint-6" },
         { "key": "materiales", "label": "Materiales de oficina", "appliesTo": "out", "color": "tint-3" },
-        { "key": "mantenimiento", "label": "Mantenimiento", "appliesTo": "out", "color": "tint-3" },
+        { "key": "mantenimiento", "label": "Mantenimiento", "appliesTo": "out", "color": "tint-8" },
         { "key": "viaticos", "label": "Viáticos y transporte", "appliesTo": "out", "color": "tint-2" },
         { "key": "gastos_bancarios", "label": "Gastos bancarios", "appliesTo": "out", "color": "tint-8" },
-        { "key": "seguros", "label": "Seguros", "appliesTo": "out", "color": "tint-5" },
+        { "key": "seguros", "label": "Seguros", "appliesTo": "out", "color": "tint-3" },
         { "key": "otros_gastos", "label": "Otros gastos", "appliesTo": "out", "color": "tint-8" }
       ]
     },
@@ -83,8 +83,7 @@
     },
     { "key": "ncf", "label": "NCF", "type": "text", "role": "reference", "showInList": true },
     { "key": "fecha_factura", "label": "Fecha de factura", "type": "date" },
-    { "key": "horas", "label": "Horas facturadas", "type": "number", "appliesTo": "in" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "horas", "label": "Horas facturadas", "type": "number", "appliesTo": "in" }
   ],
   "views": [
     {
@@ -97,7 +96,7 @@
         "kind": "filter",
         "filter": {
           "accountIds": ["banco_operativo", "tarjeta_empresarial"],
-          "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }]
+          "reconciled": false
         },
         "columns": ["date", "account", "description", "ncf", "amount"],
         "sort": { "by": "date", "dir": "asc" }

@@ -1,0 +1,12 @@
+---
+import { getEntry, render } from 'astro:content';
+import Text from '../layouts/Text.astro';
+
+const page = await getEntry('legal', 'terminos');
+if (page === undefined) throw new Error('Falta site/src/content/legal/terminos.md');
+const { Content } = await render(page);
+---
+
+<Text title={page.data.titulo} description={page.data.descripcion} at="terminos/" updated={page.data.actualizado}>
+  <Content />
+</Text>

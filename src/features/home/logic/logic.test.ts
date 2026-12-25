@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Transaction } from '../../../core';
 import { areaGeometry, centeredX, nearestOf, changeRatio, dayNet, flowGeometry, groupByDay, monthTicks, nearestIndex, niceDomain, niceStep, seriesKeyMonth, seriesPointEnd, slotIndex, stepIndex, tail, tipSide } from './chart';
-import { findPossibleDuplicates, similarDescriptions } from './duplicates';
 import { normalizeFilter, readLedgerSearch } from '../../../app/data/txFilterUrl';
 import { movementsHref } from './links';
-import { desktopOptions, formatPeriodParam, monthInRange, parsePeriodParam, periodFilter, periodRange, presetFor, shortPeriodLabel } from './period';
+import { desktopOptions, formatPeriodParam, monthInRange, parsePeriodParam, periodFilter, periodKinds, periodRange, presetFor, shortPeriodLabel } from './period';
 
 const TODAY = '2026-11-27';
 
@@ -33,6 +31,26 @@ describe('periodo', () => {
     expect(periodRange({ kind: 'year', offset: -1 }, TODAY)).toEqual({ from: '2025-01-01', to: '2025-12-31' });
     expect(periodRange({ kind: '12m', offset: 0 }, TODAY)).toEqual({ from: '2025-12-01', to: '2026-11-30' });
     expect(periodRange({ kind: '12m', offset: -1 }, TODAY)).toEqual({ from: '2024-12-01', to: '2025-11-30' });
+  });
+  it('la semana y la quincena del espacio, y los meses que empiezan otro día', () => {
+    // El 2026-11-27 es viernes.
+    expect(periodRange({ kind: 'week', offset: -1 }, TODAY)).toEqual({ from: '2026-11-16', to: '2026-11-22' });
+    expect(periodRange({ kind: 'half_month', offset: 0 }, TODAY)).toEqual({ from: '2026-11-16', to: '2026-11-30' });
+    expect(periodRange({ kind: 'half_month', offset: -3 }, TODAY)).toEqual({ from: '2026-10-01', to: '2026-10-15' });
+    const r = { monthStart: 25, weekStart: 7 } as const;
+    expect(periodRange({ kind: 'week', offset: 0 }, TODAY, r)).toEqual({ from: '2026-11-22', to: '2026-11-28' });
+    expect(periodRange({ kind: 'month', offset: 0 }, TODAY, r)).toEqual({ from: '2026-11-25', to: '2026-12-24' });
+    expect(periodRange({ kind: 'quarter', offset: -1 }, TODAY, r)).toEqual({ from: '2026-06-25', to: '2026-09-24' });
+    expect(periodRange({ kind: 'year', offset: 0 }, TODAY, r)).toEqual({ from: '2025-12-25', to: '2026-12-24' });
+    expect(periodRange({ kind: '12m', offset: 0 }, TODAY, r)).toEqual({ from: '2025-12-25', to: '2026-12-24' });
+  });
+  it('abre por el periodo del espacio y solo ofrece los cortos si es uno', () => {
+    expect(parsePeriodParam(null, 'half_month')).toEqual({ kind: 'half_month', offset: 0 });
+    expect(parsePeriodParam('half_month:-1', 'month')).toEqual({ kind: 'month', offset: -1 });
+    expect(periodKinds('week')).toEqual(['week', 'month', 'quarter', 'year', '12m']);
+    expect(periodKinds('month')).toEqual(['month', 'quarter', 'year', '12m']);
+    expect(periodFilter({ kind: 'week', offset: 0 }, TODAY)).toEqual({ preset: 'this_week' });
+    expect(periodFilter({ kind: 'half_month', offset: 0 }, TODAY)).toEqual({ from: '2026-11-16', to: '2026-11-30' });
   });
   it('nunca mira al futuro', () => {
     expect(periodRange({ kind: 'month', offset: 3 }, TODAY)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
@@ -77,64 +95,6 @@ describe('enlaces a Movimientos', () => {
     const href = movementsHref('ws', filter);
     expect(new URLSearchParams(href.split('?')[1]).get('periodo')).toBe('2026-10-01..2026-10-31');
     expect(read(href).filter).toEqual(normalizeFilter(filter));
-  });
-});
-
-const tx = (p: Partial<Transaction> & { id: string }): Transaction =>
-  ({
-    workspaceId: 'w',
-    accountId: 'caja',
-    seq: 1,
-    kind: 'expense',
-    direction: 'out',
-    amountMinor: 50000,
-    date: '2026-11-20',
-    description: 'Compra de hielo',
-    notes: '',
-    status: 'active',
-    voidReason: null,
-    voidedAt: null,
-    batchId: null,
-    transferGroupId: null,
-    counterpart: null,
-    recordedAt: '',
-    updatedAt: '',
-    values: {},
-    ...p,
-  }) as Transaction;
-
-describe('posibles duplicados', () => {
-  it('descripción parecida', () => {
-    expect(similarDescriptions('Compra de hielo', 'compra de  HIELO')).toBe(true);
-    expect(similarDescriptions('Compra de hielo', 'Compra de hiela')).toBe(true);
-    expect(similarDescriptions('Luz', 'Agua')).toBe(false);
-    expect(similarDescriptions('', '')).toBe(false);
-  });
-  it('mismo monto, cuenta y tipo a ± 3 días', () => {
-    const rows = [
-      tx({ id: 'a', seq: 3, date: '2026-11-22' }),
-      tx({ id: 'b', seq: 2, date: '2026-11-20' }),
-      tx({ id: 'c', seq: 1, date: '2026-11-10' }), // fuera de la ventana
-      tx({ id: 'd', seq: 4, date: '2026-11-22', accountId: 'banco' }), // otra cuenta
-      tx({ id: 'e', seq: 5, date: '2026-11-21', amountMinor: 50001 }), // otro monto
-      tx({ id: 'f', seq: 6, date: '2026-11-21', status: 'voided' }), // anulado
-    ];
-    const pairs = findPossibleDuplicates(rows);
-    expect(pairs).toHaveLength(1);
-    expect(pairs[0]?.latest.id).toBe('a');
-    expect(pairs[0]?.earlier.id).toBe('b');
-    expect(pairs[0]).toMatchObject({ from: '2026-11-20', to: '2026-11-22', amountMinor: 50000 });
-  });
-  it('cada movimiento entra en un solo par y las transferencias no cuentan', () => {
-    const rows = [
-      tx({ id: 'a', seq: 3, date: '2026-11-22' }),
-      tx({ id: 'b', seq: 2, date: '2026-11-22' }),
-      tx({ id: 'c', seq: 1, date: '2026-11-21' }),
-      tx({ id: 't1', seq: 9, kind: 'transfer', date: '2026-11-22' }),
-      tx({ id: 't2', seq: 8, kind: 'transfer', date: '2026-11-22' }),
-    ];
-    const pairs = findPossibleDuplicates(rows);
-    expect(pairs.map((p) => [p.latest.id, p.earlier.id])).toEqual([['a', 'b']]);
   });
 });
 

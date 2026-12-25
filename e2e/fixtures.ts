@@ -1,10 +1,11 @@
-// Base de las pruebas E2E (Oleada 4). Cada prueba abre un perfil de Chromium NUEVO y persistente en una carpeta
-// temporal: un contexto de incógnito (el de Playwright por defecto) guarda OPFS en memoria y la carga de los datos
-// de ejemplo pasa de ~5 s a ~55 s. El perfil se borra al terminar, así que el contexto sigue siendo limpio.
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+// Base de las pruebas E2E. Cada prueba abre un perfil de Chromium NUEVO y persistente en una carpeta temporal, como el
+// de una persona: un contexto de incógnito (el de Playwright por defecto) guarda OPFS en memoria. El perfil se borra al
+// terminar. Las que piden `colmado` parten de una copia del ejemplo ya cargado (example.ts).
+import { test as base, expect, type BrowserContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sharedExample, sweepProfiles, type Demo } from './example';
 
 /** El Chromium de la caché de Playwright (la versión que espera @playwright/test no está descargada). */
 export function findChromium(): string | undefined {
@@ -30,22 +31,60 @@ interface Fixtures {
   mobile: boolean;
 }
 
-export const test = base.extend<Fixtures>({
-  context: async ({ playwright, viewport, isMobile, hasTouch, deviceScaleFactor, userAgent, colorScheme, baseURL }, use) => {
+type LaunchOptions = NonNullable<Parameters<PlaywrightWorkerArgs['playwright']['chromium']['launchPersistentContext']>[1]>;
+
+function launch(playwright: PlaywrightWorkerArgs['playwright'], dir: string, options: LaunchOptions): Promise<BrowserContext> {
+  const executablePath = findChromium();
+  return playwright.chromium.launchPersistentContext(dir, { ...(executablePath !== undefined ? { executablePath } : {}), headless: true, locale: 'es-DO', timezoneId: 'America/Santo_Domingo', ...options });
+}
+
+/** La prueba pide `colmado`: su perfil nace de la copia del ejemplo. */
+const usesDemo = (fn: unknown): boolean => /^[^{]*\{[^}]*\bcolmado\b/.test(String(fn));
+
+export const test = base.extend<Fixtures, { demo: () => Promise<Demo> }>({
+  // Contra una compilación, el ejemplo se guarda y lo usan todas las tandas; contra el servidor de desarrollo, se carga
+  // una vez por proceso. Solo si alguna prueba lo pide.
+  demo: [
+    async ({ playwright }, use, info) => {
+      sweepProfiles('cuadra-e2e-');
+      const baseURL = info.project.use.baseURL;
+      const prepare = async (dir: string): Promise<string> => {
+        const context = await launch(playwright, dir, baseURL ? { baseURL } : {});
+        try {
+          const page = context.pages()[0] ?? (await context.newPage());
+          const ws = await loadDemo(page);
+          // Cada prueba copia este perfil: con los cuatro libros dentro, ninguna los trae mientras prueba.
+          await allBooks(page);
+          return ws;
+        } finally {
+          await context.close();
+        }
+      };
+      let own: string | undefined;
+      const ownExample = async (): Promise<Demo> => {
+        own = mkdtempSync(join(tmpdir(), 'cuadra-e2e-ejemplo-'));
+        return { dir: own, ws: await prepare(own) };
+      };
+      let ready: Promise<Demo> | undefined;
+      await use(() => (ready ??= sharedExample(baseURL, findChromium() ?? 'el de Playwright', prepare).then((d) => d ?? ownExample())));
+      if (own !== undefined) rmSync(own, { recursive: true, force: true });
+    },
+    { scope: 'worker' },
+  ],
+  context: async ({ playwright, viewport, isMobile, hasTouch, deviceScaleFactor, userAgent, colorScheme, baseURL, demo }, use, info) => {
     const dir = mkdtempSync(join(tmpdir(), 'cuadra-e2e-'));
-    const executablePath = findChromium();
-    const context = await playwright.chromium.launchPersistentContext(dir, {
-      ...(executablePath !== undefined ? { executablePath } : {}),
-      headless: true,
+    if (usesDemo(info.fn)) cpSync((await demo()).dir, dir, { recursive: true });
+    const context = await launch(playwright, dir, {
       viewport,
       isMobile,
       hasTouch,
       ...(deviceScaleFactor !== undefined ? { deviceScaleFactor } : {}),
       ...(userAgent ? { userAgent } : {}),
       colorScheme,
-      locale: 'es-DO',
-      timezoneId: 'America/Santo_Domingo',
       acceptDownloads: true,
+      // Sin un idioma UTF-8 (una sesión ssh), Chromium no lee una ruta con tildes y al elegir ese archivo no entrega
+      // nada. La carpeta de cada prueba lleva su título.
+      env: { ...(process.env as Record<string, string>), LC_ALL: 'C.UTF-8' },
       ...(baseURL ? { baseURL } : {}),
     });
     // Chromium tiene showSaveFilePicker, pero sin pantalla el diálogo nativo se cancela solo. Sin él, la app cae a
@@ -77,20 +116,30 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
-  colmado: async ({ page }, use) => {
-    await use(await loadDemo(page));
+  colmado: async ({ page, demo }, use) => {
+    const { ws } = await demo();
+    await page.goto(`/#/e/${ws}`);
+    await expect(page.getByRole('heading', { level: 1, name: /Colmado La Esquina/ })).toBeVisible();
+    await use(ws);
   },
 });
 
 export { expect };
 
-/** Bienvenida → «Ver con datos de ejemplo» → Inicio del colmado. Devuelve su id. */
+/** Bienvenida → «Ver un ejemplo» → Inicio del colmado, que es el primero en estar. Devuelve su id. Los otros tres
+ * libros siguen llegando detrás: quien los necesite, que llame a allBooks. */
 export async function loadDemo(page: Page): Promise<string> {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Ver con datos de ejemplo' }).click();
+  await page.getByRole('button', { name: 'Ver un ejemplo' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 90_000 });
   await expect(page.getByRole('heading', { level: 1, name: /Colmado La Esquina/ })).toBeVisible();
   return wsFromUrl(page);
+}
+
+/** Va al selector y espera a que estén los cuatro libros del ejemplo; el último en llegar es el de la iglesia. */
+export async function allBooks(page: Page): Promise<void> {
+  await go(page, '/');
+  await expect(page.getByRole('main').getByRole('link', { name: /^Iglesia Camino de Luz/ })).toBeVisible({ timeout: 90_000 });
 }
 
 export function wsFromUrl(page: Page): string {

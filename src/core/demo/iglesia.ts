@@ -518,7 +518,6 @@ export function planIglesia(opts: PlanOptions): DemoPlan {
       preamble: ['Banco Comercial del Caribe', 'Cuenta corriente n.º 0456-7788-1 — Iglesia Camino de Luz', `Periodo: ${monthName(im)}`],
     });
   }
-  b.reconcile(rng, ['banco', 'fondo_construccion'], 'conciliado', 10, 0.85);
 
   // ── Historia ──
   const taken = new Set<string>();
@@ -617,6 +616,7 @@ export function planIglesia(opts: PlanOptions): DemoPlan {
     },
     items: b.items,
     steps: b.steps,
+    reconciled: ['banco', 'fondo_construccion'],
     views: [
       {
         name: 'Diezmos y ofrendas por mes',

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntry, Batch, Field, Totals, TransactionRow } from '../../../core';
+import type { Batch, Field, TransactionRow, TxFilter } from '../../../core';
+import { t as translate } from '../../../i18n';
+import { paperSum, type BatchPaper, type PaperItem, type PaperRule } from '../../../core';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
-import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
-import { exportFileName, moneyFormat, sheetToCsv, sheetToXlsxData } from './exportFile';
-import { filterChips, setFieldCondition, toggle } from './filterChips';
-import { actionKey, changeLines } from './history';
+import { activeDayIndex, collapseTransfers, groupByDay, inARow, padSeq } from './days';
+import { filterChips, withSearchText, isDateLimited, setFieldCondition, toggle } from './filterChips';
 import {
   decodeBase64Url,
   encodeBase64Url,
@@ -33,10 +33,13 @@ function row(p: Partial<TransactionRow> & { id: string; date: string }): Transac
     batchId: null,
     transferGroupId: null,
     counterpart: null,
+    statement: null,
     recordedAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     values: {},
+    taxes: [],
     runningMinor: null,
+    split: null,
     ...p,
   };
 }
@@ -59,8 +62,9 @@ const FIELD: Field = {
   ],
 };
 
-const t = (key: string, p?: Record<string, string | number>) => (p === undefined ? key : `${key}${JSON.stringify(p)}`);
 const money = (m: number) => `$${m}`;
+/** Con los textos de verdad: lo que se prueba es la frase. */
+const say = (key: string, p?: Record<string, string | number>) => translate(key, p);
 
 describe('urlState', () => {
   it('base64url ida y vuelta con tildes y sin relleno', () => {
@@ -152,6 +156,21 @@ describe('days', () => {
     expect(collapseTransfers([out, inn], ['a2']).map((r) => r.id)).toEqual(['o', 'i']);
   });
 
+  it('ordenados por otra cosa van seguidos, sin días, y la compra dividida es una fila', () => {
+    const split = (part: number) => ({ groupId: 'g', part, parts: 2, totalMinor: 900 });
+    const items = inARow([
+      row({ id: 'p2', date: '2026-11-23', amountMinor: 600, split: split(2) }),
+      row({ id: '1', date: '2026-11-24', amountMinor: 500 }),
+      row({ id: 'p1', date: '2026-11-23', amountMinor: 300, split: split(1) }),
+      row({ id: '2', date: '2026-11-22', amountMinor: 100 }),
+    ]);
+    // En el sitio de la primera parte que aparece y en el orden que venían, no por fecha.
+    expect(items.map((i) => (i.type === 'row' ? [i.row.id, i.row.amountMinor] : i.type))).toEqual([['p1', 900], ['1', 500], ['2', 100]]);
+    const first = items[0];
+    expect(first?.type === 'row' && first.parts?.map((p) => p.id)).toEqual(['p1', 'p2']);
+    expect(inARow([])).toEqual([]);
+  });
+
   it('cabecera activa y n.º', () => {
     const items = groupByDay([row({ id: '1', date: '2026-11-24' }), row({ id: '2', date: '2026-11-23' })], { hasMore: false });
     expect(activeDayIndex(items, [0, 2], 0)).toBe(0);
@@ -160,74 +179,90 @@ describe('days', () => {
   });
 });
 
-describe('history', () => {
-  const ctx = { money, date: (d: string) => `D${d}`, fields: [FIELD], t };
-  const entry = (changes: AuditEntry['changes'], action: AuditEntry['action'] = 'edit'): AuditEntry => ({
-    id: 'e',
-    workspaceId: 'w',
-    at: '2026-11-26T14:32:00Z',
-    action,
-    entityType: 'transaction',
-    entityId: 'x',
-    accountId: null,
-    batchId: null,
-    message: 'audit.tx.edit',
-    params: null,
-    changes,
-  });
-
-  it('traduce montos, fechas, opciones y omite la instantánea y duplicados', () => {
-    const lines = changeLines(
-      entry([
-        { entityId: 'a', path: '*', old: null, new: {} },
-        { entityId: 'a', path: 'amount_minor', old: 150000, new: 185000 },
-        { entityId: 'b', path: 'amount_minor', old: 150000, new: 185000 },
-        { entityId: 'a', path: 'date', old: '2026-11-01', new: '2026-11-02' },
-        { entityId: 'a', path: 'field:f1', old: { type: 'list', optionId: 'o2' }, new: { type: 'list', optionId: 'o1' } },
-        { entityId: 'a', path: 'notes', old: '', new: 'ojo' },
-        { entityId: 'a', path: 'status', old: 'active', new: 'voided' },
-      ]),
-      ctx,
-    );
-    expect(lines).toEqual([
-      { labelKey: 'amount', old: '$150000', new: '$185000' },
-      { labelKey: 'date', old: 'D2026-11-01', new: 'D2026-11-02' },
-      { labelKey: 'field', fieldLabel: 'Categoría', old: 'Varios', new: 'Materiales' },
-      { labelKey: 'notes', old: null, new: 'ojo' },
-      { labelKey: 'status', old: 'ledger.status.active', new: 'ledger.status.voided' },
-    ]);
-    expect(actionKey(entry([], 'batch_void'))).toBe('ledger.action.void');
-    expect(actionKey(entry([], 'demo_seed'))).toBe('ledger.action.create');
-  });
-});
-
 describe('filterChips', () => {
-  it('un chip por criterio, cada uno con el filtro sin él', () => {
-    const filter = {
-      period: { preset: 'this_month' as const },
-      accountIds: ['a1', 'a2'],
-      kinds: ['expense' as const],
-      amount: { min: 100, max: 900 },
-      fields: [{ fieldId: 'f1', op: 'any_of' as const, optionIds: ['o1'] }],
+  const base = { accounts: [{ id: 'a1', name: 'Caja' } as never, { id: 'a2', name: 'Banco' } as never, { id: 'a3', name: 'Otra' } as never], fields: [FIELD], money, date: (d: string) => d, t: say };
+  /** Los trozos, seguidos: así se lee en pantalla. */
+  const phrase = (filter: TxFilter, over = {}) => filterChips(filter, { ...base, ...over }).map((c) => `${c.lead} ${c.value}`.trim()).join(' · ');
+
+  it('se lee como una frase', () => {
+    expect(phrase({ kinds: ['expense'], accountIds: ['a1'], fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1'] }], amount: { min: 500 }, text: ' café ' })).toBe('solo salidas · de Caja · en Materiales · desde $500 · con «café»');
+    expect(phrase({ accountIds: ['a1', 'a2'], amount: { min: 100, max: 900 } })).toBe('de Caja o Banco · desde $100 hasta $900');
+    expect(phrase({ accountIds: ['a1', 'a3'], amount: { min: 100, max: 100 } })).toBe('de Caja u Otra · de $100');
+    expect(phrase({ accountIds: ['a1', 'a2', 'a3'], amount: { max: 900 } })).toBe('de Caja y 2 más · hasta $900');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'empty' }], status: 'voided', incomplete: true, hasAttachment: false })).toBe('sin categoría · solo anulados · sin foto ni PDF · por completar');
+    expect(phrase({ status: 'all', ids: ['x'], debtId: 'd', invoiceId: 'i' }, { names: new Map([['d', 'Juana']]) })).toBe('con anulados · solo 1 elegido · de la deuda Juana · de una factura');
+  });
+  it('un campo cualquiera dice su nombre', () => {
+    const field = (over: Partial<Field>) => ({ fields: [{ ...FIELD, role: null, label: 'Kilos', ...over }] });
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'between', min: 3 }] }, field({ type: 'number' }))).toBe('Kilos desde 3');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'is', value: true }] }, field({ type: 'bool', label: 'Facturable' }))).toBe('Facturable sí');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1', 'o2'] }] }, field({ label: 'Proyecto' }))).toBe('Proyecto Materiales o Varios');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1'] }] }, field({ role: 'contact' }))).toBe('con Materiales');
+  });
+  it('cada criterio que trae un enlace se quita solo', () => {
+    const filter: TxFilter = {
+      kinds: ['income'], accountIds: ['a1'], ids: ['t1', 't2'], taxIds: ['x'], batchId: 'b', groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l',
+      reconciled: false, hasAttachment: true, incomplete: true, receiptMissing: false,
     };
-    const chips = filterChips(filter, {
-      accounts: [{ id: 'a1', name: 'Caja' } as never, { id: 'a2', name: 'Banco' } as never],
-      fields: [FIELD],
-      money,
-      date: (d) => d,
-      t,
-    });
-    expect(chips.map((c) => c.id)).toEqual(['account', 'kind', 'amount', 'field:f1']);
-    expect(chips[0]?.value).toBe('ledger.filter.many{"first":"Caja","n":1}');
-    expect(chips[3]?.value).toBe('Materiales');
-    expect(chips[3]?.without.fields).toBeUndefined();
-    expect(chips[0]?.without.accountIds).toBeUndefined();
-    expect(chips[2]?.value).toBe('ledger.filter.between{"min":"$100","max":"$900"}');
+    const chips = filterChips(filter, base);
+    expect(chips.map((c) => c.id)).toEqual(Object.keys(filter));
+    for (const c of chips) {
+      const { [c.id as keyof TxFilter]: _gone, ...rest } = filter;
+      expect(c.without, c.id).toEqual(rest);
+      expect(`${c.lead}${c.value}`, c.id).not.toContain('ledger.');
+    }
+    expect(filterChips({ ids: [], taxIds: [] }, base).map((c) => `${c.lead} ${c.value}`)).toEqual(['solo ninguno']);
   });
 
-  it('la cuenta fija de la pantalla no sale', () => {
-    const chips = filterChips({ accountIds: ['a1'] }, { accounts: [], fields: [], money, date: (d) => d, t, fixedAccountId: 'a1' });
-    expect(chips).toEqual([]);
+  it('lo escrito dice sus montos y fechas en fichas que se quitan solas', () => {
+    const read = { today: '2026-12-22', currency: { code: 'DOP', symbol: 'RD$', minorDigits: 2 as const } };
+    const chips = filterChips({ text: 'luz de 500 enero' }, { ...base, ...read });
+    expect(chips.map((c) => `${c.lead} ${c.value}`.trim())).toEqual(['con «luz»', 'de RD$500', 'en enero 2026']);
+    expect(chips.map((c) => c.without.text)).toEqual(['500 enero', 'luz de enero', 'luz de 500']);
+    expect(chips.every((c) => c.id.startsWith('text'))).toBe(true);
+    // Un día, un rango y varias palabras.
+    expect(phrase({ text: 'pago juana ayer' }, read)).toBe('con «pago juana» · el 21 dic');
+    expect(phrase({ text: 'mes pasado' }, read)).toBe('en noviembre 2026');
+    expect(phrase({ text: 'factura de luz 500' }, read)).toBe('con «factura de luz» · de RD$500');
+    expect(phrase({ text: 'pago 500 juana' }, read)).toBe('con «pago juana» · de RD$500');
+    // Sin monto ni fecha se dice como se escribió; quitar la última ficha no deja texto.
+    expect(phrase({ text: ' de la ' }, read)).toBe('con «de la»');
+    expect(filterChips({ text: '2150', incomplete: true }, { ...base, ...read })[0]!.without).toEqual({ incomplete: true });
+  });
+
+  it('las fichas cuentan como la consulta: el mes del espacio, y un nombre con número es un nombre', () => {
+    const read = { today: '2026-12-22', currency: { code: 'DOP', symbol: 'RD$', minorDigits: 2 as const } };
+    expect(phrase({ text: 'este mes' }, read)).toBe('en diciembre 2026');
+    // Con el mes empezando el 15, «este mes» es del 15 al 14: se dice como rango.
+    expect(phrase({ text: 'este mes' }, { ...read, rules: { monthStart: 15, weekStart: 1 } })).toBe('15 dic 2026 – 14 ene 2027');
+    const account = { id: 'a4', name: 'Caja 2' } as never;
+    expect(phrase({ text: 'caja 2' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2»');
+    expect(phrase({ text: 'caja 2' }, read)).toBe('con «caja» · de RD$2');
+    // Delante de un mes, el número es del nombre si lo completa; si no, es un día.
+    expect(phrase({ text: 'caja 2 marzo' }, { ...read, accounts: [...base.accounts, account] })).toBe('con «caja 2» · en marzo 2026');
+    expect(phrase({ text: 'caja 2 marzo' }, read)).toBe('con «caja» · el 2 mar');
+    // Ni abre «Todo» por lo que solo parece una fecha.
+    const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };
+    const month: TxFilter = { period: { preset: 'this_month' } };
+    expect(withSearchText(month, 'obra enero 2025', clock, null).filter.period).toEqual({ preset: 'all' });
+    expect(withSearchText(month, 'obra 2025', clock, null, ['Obra 2025']).filter.period).toEqual({ preset: 'this_month' });
+  });
+
+  it('una fecha dicha fuera del periodo abre todas las fechas, y al quitarla vuelve', () => {
+    const month: TxFilter = { period: { preset: 'this_month' } };
+    const clock = { now: () => new Date('2026-12-22T12:00:00Z'), today: () => '2026-12-22' };
+    const said = withSearchText(month, 'luz enero', clock, null);
+    expect(said).toEqual({ filter: { text: 'luz enero', period: { preset: 'all' } }, before: { preset: 'this_month' } });
+    // Sigue escribiendo: el periodo de antes no se pierde.
+    const more = withSearchText(said.filter, 'luz enero 500', clock, said.before);
+    expect(more.before).toEqual({ preset: 'this_month' });
+    expect(withSearchText(more.filter, 'luz', clock, more.before)).toEqual({ filter: { text: 'luz', period: { preset: 'this_month' } }, before: null });
+    expect(withSearchText(more.filter, '', clock, more.before)).toEqual({ filter: month, before: null });
+    // Lo que ya cae dentro no mueve nada.
+    expect(withSearchText(month, 'ayer', clock, null)).toEqual({ filter: { ...month, text: 'ayer' }, before: null });
+    // Quien cambió el periodo a mano se queda con el suyo.
+    const picked: TxFilter = { ...said.filter, period: { preset: 'last_year' } };
+    expect(withSearchText(picked, 'luz', clock, said.before).filter.period).toEqual({ preset: 'last_year' });
   });
 
   it('cambia y alterna', () => {
@@ -239,37 +274,13 @@ describe('filterChips', () => {
   });
 });
 
-describe('export', () => {
-  const sheet = {
-    name: 'Movimientos',
-    columns: [
-      { key: 'description', header: 'Descripción', type: 'text' as const },
-      { key: 'in', header: 'Entrada', type: 'money' as const },
-      { key: 'seq', header: 'Nº', type: 'integer' as const },
-    ],
-    rows: [
-      ['=SUMA(A1)', 185050, 7],
-      ['Pan', null, 8],
-    ],
-    currency: { code: 'DOP', minorDigits: 2 as const, symbol: 'RD$' },
-  };
-  it('CSV con BOM, dinero decimal y protección de fórmulas', () => {
-    const csv = sheetToCsv(sheet, (rows) => rows.map((r) => r.map((c) => (c === null ? '' : String(c))).join(',')).join('\n'));
-    expect(csv.startsWith('﻿')).toBe(true);
-    expect(csv).toContain("'=SUMA(A1),1850.50,7");
-  });
-  it('XLSX con número y formato de moneda', () => {
-    const data = sheetToXlsxData(sheet);
-    expect(data[0]?.[0]).toMatchObject({ value: 'Descripción', fontWeight: 'bold' });
-    expect(data[1]?.[1]).toEqual({ value: 1850.5, type: Number, format: '#,##0.00' });
-    expect(data[2]?.[1]).toEqual({ value: null });
-    expect(moneyFormat(0)).toBe('#,##0');
-    expect(exportFileName('Colmado La Esquina (Ejemplo)', '2026-11-27', 'csv')).toBe('colmado-la-esquina-ejemplo-2026-11-27.csv');
-  });
-});
-
 describe('batch', () => {
-  const totals: Totals = { inMinor: 0, outMinor: 1264000, netMinor: -1264000, transfersInMinor: 0, transfersOutMinor: 0, openingsMinor: 0, count: 6, voidedCount: 0 };
+  const paper = (items: PaperItem[], controlMinor: number | null, rule: PaperRule = 'net'): BatchPaper => {
+    const sum = paperSum(items, 'a1', rule);
+    return { ...sum, rule, controlMinor, differenceMinor: controlMinor === null ? null : sum.sumMinor - controlMinor, accepted: false, items };
+  };
+  const out = (amountMinor: number): PaperItem => ({ kind: 'expense', accountId: 'a1', amountMinor });
+  const inn = (amountMinor: number): PaperItem => ({ kind: 'income', accountId: 'a1', amountMinor });
   const batch: Batch = {
     id: 'b',
     workspaceId: 'w',
@@ -278,43 +289,50 @@ describe('batch', () => {
     label: 'Lote',
     controlTotalMinor: 1500000,
     controlMismatchAccepted: true,
+    paper: paper([out(1264000)], 1500000),
     createdAt: '',
     activeCount: 6,
     voidedCount: 0,
     restorableCount: 0,
   };
   it('descuadre y acciones', () => {
-    expect(batchBalance(batch, totals)).toEqual({
+    expect(batchBalance(batch)).toEqual({
       sumMinor: 1264000,
       controlMinor: 1500000,
-      differenceMinor: -236000,
+      gap: { status: 'missing', gapMinor: 236000 },
       balanced: false,
       canVoid: true,
       canRestore: false,
       restorableCount: 0,
     });
-    const voided = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 6, controlTotalMinor: null }, { ...totals, outMinor: 0 });
-    expect([voided.differenceMinor, voided.balanced, voided.canVoid, voided.canRestore]).toEqual([null, true, false, true]);
+    const voided = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 6, paper: paper([], null) });
+    expect([voided.gap, voided.balanced, voided.canVoid, voided.canRestore]).toEqual([null, true, false, true]);
   });
   it('restaurar sigue disponible si se revivió a mano parte de un lote anulado', () => {
     // Lote de 7 anulado; luego se restauró uno a mano: 1 activo y 6 anulados con el lote.
-    const partial = batchBalance({ ...batch, activeCount: 1, voidedCount: 6, restorableCount: 6 }, { ...totals, outMinor: 284000 });
+    const partial = batchBalance({ ...batch, activeCount: 1, voidedCount: 6, restorableCount: 6, paper: paper([out(284000)], 1500000) });
     expect([partial.canVoid, partial.canRestore, partial.restorableCount]).toEqual([true, true, 6]);
   });
   it('lo anulado a mano no se restaura con el lote', () => {
-    const byHand = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 0 }, { ...totals, outMinor: 0 });
+    const byHand = batchBalance({ ...batch, activeCount: 0, voidedCount: 6, restorableCount: 0, paper: paper([], 1500000) });
     expect([byHand.canVoid, byHand.canRestore]).toEqual([false, false]);
   });
   it('fila de la lista: monto con signo y estado del cuadre', () => {
-    expect(batchRowSummary(batch, totals)).toEqual({ amount: { minor: 1264000, kind: 'expense' }, status: 'missing', gapMinor: 236000 });
-    const sales = { ...totals, inMinor: 2477500, outMinor: 0, netMinor: 2477500 };
-    expect(batchRowSummary({ ...batch, controlTotalMinor: 2477500 }, sales)).toEqual({ amount: { minor: 2477500, kind: 'income' }, status: 'balanced', gapMinor: null });
-    expect(batchRowSummary({ ...batch, controlTotalMinor: 2000000 }, sales).status).toBe('extra');
-    expect(batchRowSummary({ ...batch, controlTotalMinor: null }, sales).status).toBe('noControl');
-    expect(batchRowSummary({ ...batch, activeCount: 0, voidedCount: 6 }, { ...totals, outMinor: 0 })).toEqual({ amount: null, status: 'voided', gapMinor: null });
+    expect(batchRowSummary(batch)).toEqual({ amount: { minor: 1264000, kind: 'expense' }, status: 'missing', gapMinor: 236000 });
+    const sales = (control: number | null) => batchRowSummary({ ...batch, paper: paper([inn(2477500)], control) });
+    expect(sales(2477500)).toEqual({ amount: { minor: 2477500, kind: 'income' }, status: 'balanced', gapMinor: null });
+    expect(sales(2000000).status).toBe('extra');
+    expect(sales(null).status).toBe('noControl');
+    expect(batchRowSummary({ ...batch, activeCount: 0, voidedCount: 6 })).toEqual({ amount: null, status: 'voided', gapMinor: null });
     // Solo saldos iniciales: suma neutra, sin signo de entrada o salida.
-    const openings = { ...totals, outMinor: 0, openingsMinor: 500000 };
-    expect(batchRowSummary({ ...batch, controlTotalMinor: null }, openings).amount).toEqual({ minor: 500000, kind: null });
+    const openings = paper([{ kind: 'opening', direction: 'in', accountId: 'a1', amountMinor: 500000 }], null);
+    expect(batchRowSummary({ ...batch, paper: openings }).amount).toEqual({ minor: 500000, kind: null });
+  });
+  it('con mezcla dice lo que queda, y los lotes de antes comprueban sin signo como entonces', () => {
+    const mixed = batchRowSummary({ ...batch, paper: paper([inn(1000), out(1600)], -600) });
+    expect(mixed).toEqual({ amount: { minor: 600, kind: 'expense' }, status: 'balanced', gapMinor: null });
+    const old = batchRowSummary({ ...batch, paper: paper([inn(1000), out(1600)], 2600, 'unsigned') });
+    expect(old).toEqual({ amount: { minor: 600, kind: 'expense' }, status: 'balanced', gapMinor: null });
   });
 });
 
@@ -322,5 +340,16 @@ describe('belongsTo', () => {
   it('solo lo del espacio de la ruta', () => {
     expect(belongsTo({ workspaceId: 'w1' }, 'w1')).toBe(true);
     expect(belongsTo({ workspaceId: 'w2' }, 'w1')).toBe(false);
+  });
+});
+
+describe('isDateLimited', () => {
+  it('solo un periodo que deja fechas fuera puede esconder movimientos', () => {
+    expect(isDateLimited({})).toBe(false);
+    expect(isDateLimited({ period: { preset: 'all' } })).toBe(false);
+    expect(isDateLimited({ period: {} })).toBe(false);
+    expect(isDateLimited({ period: { preset: 'this_month' } })).toBe(true);
+    expect(isDateLimited({ period: { from: '2026-12-01' } })).toBe(true);
+    expect(isDateLimited({ period: { to: '2026-12-31' } })).toBe(true);
   });
 });

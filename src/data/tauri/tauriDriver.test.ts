@@ -6,14 +6,15 @@ import { openTauriDriver, saveFileDialog, type TauriInvoke } from './tauriDriver
 
 interface Call {
   cmd: string;
-  args?: Record<string, unknown>;
+  args?: Record<string, unknown> | Uint8Array;
+  options?: unknown;
 }
 
 function fake(handler: (cmd: string, args?: Record<string, unknown>) => unknown | Promise<unknown>) {
   const calls: Call[] = [];
-  const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
-    calls.push(args === undefined ? { cmd } : { cmd, args });
-    return (await handler(cmd, args)) as T;
+  const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array, options?: unknown) => {
+    calls.push({ cmd, ...(args === undefined ? {} : { args }), ...(options === undefined ? {} : { options }) });
+    return (await handler(cmd, args instanceof Uint8Array ? undefined : args)) as T;
   };
   return { calls, invoke };
 }
@@ -45,20 +46,36 @@ describe('tauriDriver', () => {
     ]);
   });
 
+  it('runSeries manda todas las sentencias en una sola llamada', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'db_run_series' ? { changes: [1, 2] } : open(cmd)));
+    const db = await openTauriDriver({ invoke });
+    expect(await db.runSeries!([{ sql: 'A', params: [new Uint8Array([1])] }, { sql: 'B' }])).toEqual({ changes: [1, 2] });
+    expect(calls.slice(1)).toEqual([{ cmd: 'db_run_series', args: { steps: [{ sql: 'A', params: [{ $blob: 'AQ==' }] }, { sql: 'B', params: null }] } }]);
+  });
+
   it('get sin filas devuelve undefined', async () => {
     const { invoke } = fake((cmd) => (cmd === 'db_all' ? [] : open(cmd)));
     const db = await openTauriDriver({ invoke });
     expect(await db.get('SELECT 1 WHERE 0')).toBeUndefined();
   });
 
-  it('los BLOB viajan como listas de bytes y vuelven como Uint8Array', async () => {
-    const { calls, invoke } = fake((cmd) => (cmd === 'db_all' ? [{ b: [1, 2, 255] }] : cmd === 'db_run' ? { changes: 1 } : open(cmd)));
+  it('los BLOB viajan en base64 y vuelven como Uint8Array', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'db_all' ? [{ b: { $blob: 'AQL/' } }] : cmd === 'db_run' ? { changes: 1 } : open(cmd)));
     const db = await openTauriDriver({ invoke });
     await db.run('INSERT INTO t VALUES (?)', [new Uint8Array([9, 8])]);
-    expect(calls[1]).toEqual({ cmd: 'db_run', args: { sql: 'INSERT INTO t VALUES (?)', params: [[9, 8]] } });
+    expect(calls[1]).toEqual({ cmd: 'db_run', args: { sql: 'INSERT INTO t VALUES (?)', params: [{ $blob: 'CQg=' }] } });
     const row = await db.get<{ b: Uint8Array }>('SELECT b FROM t');
     expect(row!.b).toBeInstanceOf(Uint8Array);
     expect(Array.from(row!.b)).toEqual([1, 2, 255]);
+  });
+
+  it.each([0, 1, 511, 512, 513, 1024, 70_001])('un BLOB de %i bytes llega en base64 sin perder ninguno', async (size) => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'db_run' ? { changes: 1 } : open(cmd)));
+    const db = await openTauriDriver({ invoke });
+    const bytes = Uint8Array.from({ length: size }, (_, i) => (i * 31 + (i >> 8)) % 256);
+    await db.run('INSERT INTO t VALUES (?)', [bytes]);
+    const [sent] = (calls[1]!.args as { params: { $blob: string }[] }).params;
+    expect(sent!.$blob).toBe(Buffer.from(bytes).toString('base64'));
   });
 
   it('runMany manda una fila de parámetros por elemento', async () => {
@@ -74,7 +91,7 @@ describe('tauriDriver', () => {
     await db.transaction(async (tx) => {
       await tx.run('INSERT INTO t VALUES (1)');
     });
-    expect(calls.slice(1).map((c) => (c.cmd === 'db_exec' ? String(c.args?.sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'COMMIT']);
+    expect(calls.slice(1).map((c) => (c.cmd === 'db_exec' ? String((c.args as { sql: string }).sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'COMMIT']);
 
     calls.length = 0;
     await expect(
@@ -83,7 +100,7 @@ describe('tauriDriver', () => {
         throw new Error('boom');
       }),
     ).rejects.toThrow('boom');
-    expect(calls.map((c) => (c.cmd === 'db_exec' ? String(c.args?.sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'ROLLBACK']);
+    expect(calls.map((c) => (c.cmd === 'db_exec' ? String((c.args as { sql: string }).sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'ROLLBACK']);
   });
 
   it('el mutex serializa: una llamada suelta espera a que termine la transacción', async () => {
@@ -152,11 +169,23 @@ describe('tauriDriver', () => {
     await expect(db.all('SELECT 1')).rejects.toBeInstanceOf(DataError);
   });
 
-  it('saveFileDialog codifica texto en UTF-8 y devuelve la ruta (o null al cancelar)', async () => {
-    const { calls, invoke } = fake(() => '/home/u/respaldo.json');
-    expect(await saveFileDialog('respaldo.json', 'ñ', { invoke })).toBe('/home/u/respaldo.json');
-    expect(calls[0]).toEqual({ cmd: 'save_file', args: { suggestedName: 'respaldo.json', data: [195, 177] } });
+  it('saveFileDialog manda el archivo por partes y en orden, y devuelve la ruta (o null al cancelar)', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'save_begin' ? '/home/u/año.cuadra.zip' : undefined));
+    const bytes = new Uint8Array(2 * 1024 * 1024 + 5).map((_, i) => i % 251);
+    expect(await saveFileDialog('año.cuadra.zip', new Blob([bytes]), { invoke })).toBe('/home/u/año.cuadra.zip');
+    expect(calls.map((c) => c.cmd)).toEqual(['save_begin', 'save_chunk', 'save_chunk', 'save_chunk', 'save_end']);
+    expect(calls[0]).toEqual({ cmd: 'save_begin', args: { name: 'año.cuadra.zip' } });
+    const parts = calls.slice(1, 4).map((c) => c.args as Uint8Array<ArrayBuffer>);
+    expect(parts.map((p) => p.byteLength)).toEqual([1024 * 1024, 1024 * 1024, 5]);
+    expect(Buffer.compare(new Uint8Array(await new Blob(parts).arrayBuffer()), bytes)).toBe(0);
     const cancelled = fake(() => null);
-    expect(await saveFileDialog('x.csv', new Uint8Array([1]), { invoke: cancelled.invoke })).toBeNull();
+    expect(await saveFileDialog('x.csv', new Blob(['x']), { invoke: cancelled.invoke })).toBeNull();
+    expect(cancelled.calls).toHaveLength(1);
+  });
+
+  it('si se llena el disco a mitad, abandona el archivo y el fallo llega a quien guarda', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'save_begin' ? '/x' : cmd === 'save_chunk' ? Promise.reject({ message: 'disco lleno' }) : undefined));
+    await expect(saveFileDialog('x.zip', new Blob(['abc']), { invoke })).rejects.toThrow('disco lleno');
+    expect(calls.map((c) => c.cmd)).toEqual(['save_begin', 'save_chunk', 'save_cancel']);
   });
 });

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { previousRange } from '../dates';
 import { isDomainError } from '../errors';
-import type { FieldType, Id, SummaryGroup, Totals, TransactionRow, TxFilter } from '../types';
+import type { DateRange, FieldType, Id, SummaryGroup, Totals, TransactionRow, TxFilter } from '../types';
 import { ledgerFixture, type LedgerFixture } from './ledger.fixture';
-import { groupFilter, previousRange } from './queries';
+import { groupFilter } from './queries';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {
@@ -353,7 +354,7 @@ describe('queries: saldos', () => {
     await fx.opening(archived, 1500, '2026-02-01');
     const now = await q.balances(ws);
     expect(now.byAccount).toEqual({ [caja]: 350050, [banco]: 500000 - 120000 + 50000 + 10000 - 20000, [archived]: 1500 });
-    expect(now.totalMinor).toBe(350050 + 420000 + 1500);
+    expect([now.totalMinor, now.archivedMinor]).toEqual([350050 + 420000, 1500]);
     const march = await q.balances(ws, { asOf: '2026-03-31' });
     expect(march.byAccount).toEqual({ [caja]: 320050, [banco]: 500000, [archived]: 1500 });
     const before = await q.balances(ws, { asOf: '2025-12-31' });
@@ -603,29 +604,31 @@ describe('queries: vistas guardadas', () => {
 });
 
 describe('queries: inicio y panel', () => {
-  it('home junta saldo, mes, mes anterior, 12 meses, cuentas en negativo y respaldo', async () => {
+  it('home junta saldo, mes, mes anterior y 12 meses; las cuentas en negativo y el respaldo los dice el registro de lo pendiente', async () => {
     const { q, ws, fx, banco } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.opening(tarjeta, 75000, '2026-05-01', 'out');
+    await fx.opening(await fx.account(ws, 'Billetera', { type: 'wallet' }), 1000, '2026-05-01', 'out');
     const d = await q.home(ws);
     expect(d.isEmpty).toBe(false);
-    expect(d.totalBalanceMinor).toBe(770050 - 75000);
+    expect(d.totalBalanceMinor).toBe(770050 - 75000 - 1000);
     expect(d.month).toMatchObject({ inMinor: 0, outMinor: 20000, count: 1, voidedCount: 1 });
-    expect(d.previousMonth).toMatchObject({ inMinor: 90000, outMinor: 0, openingsMinor: -75000 });
+    expect(d.previousMonth).toMatchObject({ inMinor: 90000, outMinor: 0, openingsMinor: -76000 });
     expect(d.monthly.map((m) => m.key)).toEqual([
       '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
       '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
     ]);
     expect(d.monthly.at(-3)).toEqual({ key: '2026-04', inMinor: 0, outMinor: 120000 });
-    expect(d.negativeAccounts.map((a) => [a.name, a.balanceMinor, a.isNegative])).toEqual([['Tarjeta', -75000, true]]);
-    expect(d.negativeAccounts[0]?.openingTransactionId).not.toBeNull();
-    expect(d.backup).toEqual({ lastVerifiedAt: null, reminderDays: 30, overdue: true });
+    // Una tarjeta con deuda es lo normal; una billetera por debajo de cero, no.
+    const asks = async (kind: string, id = ws) => (await h!.cuadra.attention.list(id)).filter((i) => i.kind === kind);
+    expect((await asks('account_negative')).map((i) => [i.facts['name'], i.amountMinor])).toEqual([['Billetera', -1000]]);
+    expect(await asks('backup_overdue')).toEqual([]); // nunca hubo, pero con cuatro movimientos aún no se pide
 
     await fx.setting('backup.lastVerifiedAt', '2026-06-01T10:00:00.000Z');
     await fx.setting('backup.reminderDays', 30);
-    expect((await q.home(ws)).backup).toEqual({ lastVerifiedAt: '2026-06-01T10:00:00.000Z', reminderDays: 30, overdue: false });
+    expect(await asks('backup_overdue')).toEqual([]);
     await fx.setting('backup.lastVerifiedAt', '2026-04-01T10:00:00.000Z');
-    expect((await q.home(ws)).backup.overdue).toBe(true);
+    expect(await asks('backup_overdue')).toHaveLength(1);
     const may = await q.home(ws, { month: '2026-05' });
     expect(may.month.inMinor).toBe(90000);
     expect(may.previousMonth.outMinor).toBe(120000);
@@ -633,15 +636,16 @@ describe('queries: inicio y panel', () => {
 
     const empty = await fx.workspace({ name: 'Vacío' });
     const e = await q.home(empty);
-    expect(e).toMatchObject({ isEmpty: true, totalBalanceMinor: 0, negativeAccounts: [] });
-    expect(e.backup.overdue).toBe(false);
+    expect(e).toMatchObject({ isEmpty: true, totalBalanceMinor: 0 });
+    expect(await asks('backup_overdue', empty)).toEqual([]);
   });
 
-  it('dashboard devuelve flujo, series, reparto con periodo anterior, top, atención y recientes', async () => {
+  it('dashboard devuelve flujo, series, reparto con periodo anterior, top y recientes', async () => {
     const { q, ws, fx, caja, banco, cat, contacto } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.expense(tarjeta, 9000, '2026-06-03', 'Gasolina', { values: { [cat.id]: { option: cat.opt['Servicios']! } } });
-    const lote = await fx.batch(ws, { accountId: caja, control: 5000, accepted: true });
+    // Sin aceptar: uno aceptado ya no sale en Pendientes.
+    const lote = await fx.batch(ws, { accountId: caja, control: 5000 });
     await fx.income(caja, 2000, '2026-06-05', 'Venta lote 1', { batchId: lote });
     await fx.income(caja, 2500, '2026-06-05', 'Venta lote 2', { batchId: lote });
     const cuadrado = await fx.batch(ws, { accountId: caja, control: 1000 });
@@ -655,8 +659,9 @@ describe('queries: inicio y panel', () => {
     expect(d.balance.totalMinor).toBe(bal.totalMinor);
     expect(d.period).toMatchObject({ from: '2026-06-01', to: '2026-06-30', label: 'junio 2026' });
     expect(d.period.totals).toMatchObject({ inMinor: 5500, outMinor: 29000, count: 5 });
-    expect(d.previousPeriod).toMatchObject({ from: '2026-05-01', to: '2026-05-31', label: 'mayo 2026' });
-    expect(d.previousPeriod?.totals).toMatchObject({ inMinor: 90000, outMinor: 0 });
+    // Hoy es 15: se compara con mayo hasta el 15, no con mayo entero.
+    expect(d.previousPeriod).toMatchObject({ from: '2026-05-01', to: '2026-05-31', through: '2026-05-15', label: 'mayo 2026' });
+    expect(d.previousPeriod?.totals).toMatchObject({ inMinor: 0, outMinor: 0 });
     expect(d.balance.periodChangeMinor).toBe(5500 - 29000);
 
     expect(d.flow.map((f) => f.key)).toEqual(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06']);
@@ -679,8 +684,15 @@ describe('queries: inicio y panel', () => {
     expect(d.breakdown.field).toEqual({ id: cat.id, label: 'Categoría' });
     expect(d.breakdown.groups.map((g) => [g.label, g.current.outMinor, g.previous?.inMinor])).toEqual([
       ['Servicios', 29000, 0],
-      ['Ventas', 0, 80000],
-      ['Sin valor', 0, 10000],
+      ['Sin valor', 0, 0],
+    ]);
+    // Un mes terminado se compara con el anterior entero.
+    const may = await q.dashboard(ws, { period: { preset: 'last_month' }, breakdown: { by: 'field', fieldId: cat.id } });
+    expect(may.previousPeriod).toMatchObject({ from: '2026-04-01', to: '2026-04-30', through: '2026-04-30', totals: { inMinor: 0, outMinor: 120000 } });
+    expect(may.breakdown.groups.map((g) => [g.label, g.current.inMinor, g.previous?.outMinor])).toEqual([
+      ['Servicios', 0, 120000],
+      ['Ventas', 80000, 0],
+      ['Sin valor', 10000, 0],
     ]);
     const cur = d.breakdown.groups.reduce((s, g) => s + g.current.inMinor, 0);
     expect(cur).toBe(d.period.totals.inMinor);
@@ -691,15 +703,11 @@ describe('queries: inicio y panel', () => {
     const cats = d.top.find((t) => t.role === 'category');
     expect(cats?.byOut.map((x) => [x.label, x.minor, x.count])).toEqual([['Servicios', 29000, 2]]);
 
-    expect(d.attention.negativeAccounts.map((a) => a.name)).toEqual(['Tarjeta']);
-    expect(d.attention.unbalancedBatches.map((b) => [b.batch.id, b.sumMinor, b.differenceMinor])).toEqual([[lote, 4500, -500]]);
-    expect(d.attention.unbalancedBatches[0]?.batch.activeCount).toBe(2);
-    expect(d.attention.backup).toEqual({
-      lastVerifiedAt: '2026-05-01T10:00:00.000Z',
-      daysSince: 45,
-      reminderDays: 30,
-      overdue: true,
-    });
+    // La tarjeta debe 9000, y es lo normal: no queda pendiente.
+    expect((await h!.cuadra.attention.list(ws)).map((i) => [i.kind, i.ref, i.amountMinor, i.facts['daysSince']])).toEqual([
+      ['batch_unbalanced', { type: 'batch', id: lote }, -500, undefined],
+      ['backup_overdue', null, null, 45],
+    ]);
     expect(d.recent.map((r) => r.description)).toEqual([
       'Comisión',
       'Venta cuadrada',
@@ -731,8 +739,8 @@ describe('queries: inicio y panel', () => {
     expect(all.breakdown.groups.every((g) => g.previous === null)).toBe(true);
   });
 
-  it('dashboard: serie diaria del periodo (entradas, salidas y saldo al cierre) y posibles duplicados', async () => {
-    const { q, ws, fx, caja, banco } = await seedBase();
+  it('dashboard: serie diaria del periodo (entradas, salidas y saldo al cierre)', async () => {
+    const { q, ws } = await seedBase();
     const d = await q.dashboard(ws, { period: { preset: 'this_month' } });
     // Junio de 2026 hasta hoy (15): un punto por día; sin movimientos con fecha futura, la serie no pasa de hoy.
     expect(d.daily.map((x) => x.date)).toEqual(Array.from({ length: 15 }, (_, i) => `2026-06-${String(i + 1).padStart(2, '0')}`));
@@ -764,45 +772,78 @@ describe('queries: inicio y panel', () => {
     // Sin periodo anterior (todo el historial) no hay comparación.
     expect((await q.dashboard(ws, { period: { preset: 'all' } })).previousDaily).toBeNull();
 
-    expect(d.attention.possibleDuplicates).toEqual({ count: 0, days: 90, items: [] });
+  });
+
+  it('posibles duplicados: misma cuenta y cifra, parecida la descripción y sin contar lo anulado', async () => {
+    const { ws, fx, caja, banco } = await seedBase();
+    const repeated = async () => (await h!.cuadra.attention.list(ws)).filter((i) => i.kind === 'duplicate');
+    expect(await repeated()).toEqual([]);
     const a = await fx.expense(banco, 4321, '2026-06-10', 'Compra de mercancía');
     const b = await fx.expense(banco, 4321, '2026-06-12', 'Compra de mercancia');
     await fx.expense(banco, 4321, '2026-06-01', 'Otra cosa distinta'); // misma cifra, otra descripción
     await fx.expense(caja, 4321, '2026-06-11', 'Compra de mercancía'); // otra cuenta
     await fx.income(banco, 777, '2026-06-13', 'Venta');
     await fx.income(banco, 777, '2026-06-13', 'Venta', { voided: 'Repetido' }); // la copia ya anulada no cuenta
-    const dup = (await q.dashboard(ws)).attention.possibleDuplicates;
-    expect(dup.count).toBe(1);
-    expect(dup.items).toEqual([{ transactionId: b, duplicateOfId: a }]);
+    expect(await repeated()).toMatchObject([{ facts: { laterId: b, earlierId: a } }]);
   });
 
-  it('dashboard: los movimientos con fecha posterior a hoy entran en la serie diaria de su periodo', async () => {
+  it('dashboard: lo fechado después de hoy se dibuja en la serie diaria y no cuenta en el saldo ni en lo que entró y salió', async () => {
     const { q, ws, fx, caja } = await seedBase();
     // Hoy es 15 jun 2026: una entrada el 20 jun (este mes) y una salida el 5 jul (fuera del mes, dentro del año).
     await fx.income(caja, 50000, '2026-06-20', 'Cobro programado');
     await fx.expense(caja, 30000, '2026-07-05', 'Pago de julio');
-    const sum = (d: { daily: Array<{ inMinor: number; outMinor: number }> }, k: 'inMinor' | 'outMinor') => d.daily.reduce((s, x) => s + x[k], 0);
+    const sum = (d: { today: string; daily: Array<{ date: string; inMinor: number; outMinor: number }> }, k: 'inMinor' | 'outMinor') =>
+      d.daily.reduce((s, x) => (x.date <= d.today ? s + x[k] : s), 0);
+    const cash = (period: DateRange) => q.totals(ws, { period }, { untilToday: true });
 
     const month = await q.dashboard(ws, { period: { preset: 'this_month' } });
-    // La serie llega hasta el último movimiento del periodo (no se corta en hoy) y suma lo mismo que la pizarra.
+    // La serie llega hasta el último movimiento del periodo (no se corta en hoy). Lo de hasta hoy suma lo que la pizarra.
     expect(month.daily.at(-1)?.date).toBe('2026-06-30');
     expect(sum(month, 'inMinor')).toBe(month.period.totals.inMinor);
     expect(sum(month, 'outMinor')).toBe(month.period.totals.outMinor);
+    expect(month.period.totals).toEqual(await cash({ preset: 'this_month' }));
+    expect(month.period.totals.inMinor).toBe(0); // el cobro del 20 aún no ha entrado
+    expect(month.flow.at(-1)).toMatchObject({ key: '2026-06', inMinor: 0, outMinor: 20000 });
+    expect((await q.home(ws)).month).toEqual(month.period.totals);
+    expect(month.breakdown.groups.reduce((s, g) => s + g.current.inMinor, 0)).toBe(0);
     expect(month.daily.find((x) => x.date === '2026-06-20')).toMatchObject({ inMinor: 50000, count: 1 });
-    // El saldo al cierre de hoy no cuenta lo programado; el del último día, sí (salvo lo que cae después del periodo).
+    // El saldo al cierre de hoy es el total; el del último día suma lo programado (salvo lo que cae después del periodo).
     const today = month.daily.find((x) => x.date === '2026-06-15')!;
-    expect(today.balanceMinor).toBe(month.balance.totalMinor - 50000 + 30000);
-    expect(month.daily.at(-1)?.balanceMinor).toBe(month.balance.totalMinor + 30000);
+    expect(today.balanceMinor).toBe(month.balance.totalMinor);
+    expect(month.daily.at(-1)?.balanceMinor).toBe(month.balance.totalMinor + 50000);
+    expect(month.balance.scheduledMinor).toBe(50000 - 30000);
 
     const year = await q.dashboard(ws, { period: { preset: 'this_year' } });
     expect(year.daily.at(-1)?.date).toBe('2026-07-05'); // el último programado, no el fin del año
     expect(sum(year, 'inMinor')).toBe(year.period.totals.inMinor);
     expect(sum(year, 'outMinor')).toBe(year.period.totals.outMinor);
-    expect(year.daily.at(-1)?.balanceMinor).toBe(year.balance.totalMinor);
+    expect(year.period.totals).toEqual(await cash({ preset: 'this_year' }));
+    expect(year.daily.at(-1)?.balanceMinor).toBe(year.balance.totalMinor + year.balance.scheduledMinor);
 
     // Todo el historial: hasta el último movimiento, aunque sea futuro.
     const all = await q.dashboard(ws, { period: { preset: 'all' } });
     expect(all.daily.at(-1)?.date).toBe('2026-07-05');
+  });
+
+  it('Movimientos: lo que entró y salió hasta hoy, y aparte lo ya fechado', async () => {
+    const { q, ws, fx, caja } = await seedBase();
+    const cash = async (period: DateRange, status?: 'voided' | 'all') =>
+      (await q.listTransactions(ws, { filter: { period, ...(status === undefined ? {} : { status }) }, limit: 1 })).cash;
+    expect(await cash({ preset: 'this_month' })).toEqual({ inMinor: 0, outMinor: 20000, netMinor: -20000, scheduled: null });
+    await fx.income(caja, 50000, '2026-06-20', 'Cobro programado');
+    await fx.expense(caja, 30000, '2026-07-05', 'Pago de julio');
+    await fx.expense(caja, 7, '2026-07-06', 'Anulado', { voided: 'x' });
+    expect(await cash({ preset: 'this_month' })).toEqual({ inMinor: 0, outMinor: 20000, netMinor: -20000, scheduled: { inMinor: 50000, outMinor: 0, netMinor: 50000 } });
+    expect((await cash({ preset: 'all' }, 'all')).scheduled).toEqual({ inMinor: 50000, outMinor: 30000, netMinor: 20000 });
+    // Un periodo entero por delante no se corta: lo que hay en él es lo programado, y es lo que se pidió ver.
+    expect(await cash({ from: '2026-07-01', to: '2026-07-31' })).toEqual({ inMinor: 0, outMinor: 30000, netMinor: -30000, scheduled: null });
+    expect(await cash({ from: '2026-05-01', to: '2026-05-31' })).toMatchObject({ inMinor: 90000, scheduled: null });
+    expect(await cash({ preset: 'all' }, 'voided')).toEqual({ inMinor: 0, outMinor: 0, netMinor: 0, scheduled: null });
+    // `totals` sigue siendo la suma de todas las filas de la lista, y la segunda página dice lo mismo que la primera.
+    const first = await q.listTransactions(ws, { filter: {}, limit: 1 });
+    expect(first.totals.outMinor).toBe((await q.totals(ws, {})).outMinor);
+    const second = await q.listTransactions(ws, { filter: {}, limit: 1, cursor: first.nextCursor! });
+    expect(second.cash).toEqual(first.cash);
   });
 
   it('dashboard de un espacio vacío no falla', async () => {
@@ -815,10 +856,9 @@ describe('queries: inicio y panel', () => {
     expect(d.breakdown.groupBy).toEqual({ by: 'account' });
     expect(d.top).toEqual([]);
     expect(d.series.keys).toHaveLength(d.series.totalMinor.length);
-    expect(d.attention.backup.overdue).toBe(false);
     expect(d.daily).toEqual([]);
     expect(d.dailyOpeningMinor).toBe(0);
     expect(d.previousDaily).toBeNull();
-    expect(d.attention.possibleDuplicates.count).toBe(0);
+    expect(await h!.cuadra.attention.list(ws)).toEqual([]);
   });
 });

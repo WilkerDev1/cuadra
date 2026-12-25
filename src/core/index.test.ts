@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { createTestCuadra, TEST_TODAY, type TestCuadra } from '../test/harness';
 import { createCuadra, type Cuadra } from './index';
 
@@ -13,7 +14,7 @@ describe('createCuadra y createTestCuadra', () => {
     h = await createTestCuadra();
     expect(h.clock.today()).toBe(TEST_TODAY);
     expect(h.cuadra.info.driver.kind).toBe('node');
-    expect(h.cuadra.info.schemaVersion).toBe(1);
+    expect(h.cuadra.info.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
     const tables = await h.driver.all<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'transactions'",
     );
@@ -35,7 +36,7 @@ describe('createCuadra y createTestCuadra', () => {
     const services = {
       workspaces: ['list', 'get', 'create', 'update', 'reorder', 'archive', 'unarchive', 'purge'],
       accounts: ['list', 'get', 'create', 'update', 'reorder', 'archive', 'unarchive'],
-      transactions: ['get', 'check', 'create', 'createTransfer', 'setOpening', 'update', 'void', 'restore', 'duplicate', 'history', 'suggestDescriptions', 'createMany'],
+      transactions: ['get', 'check', 'create', 'createTransfer', 'setOpening', 'update', 'void', 'restore', 'duplicate', 'history', 'habits', 'fillContext', 'suggestDescriptions', 'createMany'],
       batches: ['capture', 'previewCapture', 'list', 'get', 'void', 'restore'],
       fields: ['list', 'formSchema', 'dimensions', 'create', 'update', 'deactivate', 'reactivate', 'addOption', 'updateOption', 'mergeOptions', 'similarOptions'],
       queries: ['listTransactions', 'listByDay', 'totals', 'balances', 'balanceSeries', 'summarize', 'home', 'dashboard'],
@@ -43,11 +44,20 @@ describe('createCuadra y createTestCuadra', () => {
       views: ['list', 'get', 'save', 'update'],
       audit: ['list', 'forEntity'],
       auth: ['status', 'snapshot', 'setup', 'unlock', 'unlockWithRecoveryKey', 'lock', 'changePassword', 'disable', 'setAutoLock', 'touch', 'checkIdle', 'encrypt', 'decrypt', 'subscribe'],
-      settings: ['get', 'set', 'getWs', 'setWs'],
+      settings: ['get', 'set', 'getWs', 'setWs', 'all', 'allWs', 'patchWs'],
+      usage: ['byModule'],
       templates: ['list', 'get', 'preview', 'apply', 'applyWithKeys', 'validate', 'parse', 'exportFromWorkspace', 'serialize'],
-      backup: ['export', 'markVerified', 'inspect', 'restoreAll', 'importWorkspace', 'lastAutoCopy'],
-      importCsv: ['parse', 'decode', 'fromRows', 'detectColumns', 'suggestMapping', 'preview', 'commit', 'templateCsv', 'templateTable'],
+      backup: ['export', 'markVerified', 'inspect', 'read', 'restoreAll', 'importWorkspace', 'copyBefore', 'copies', 'copyFile', 'restoreCopy', 'deleteCopy'],
+      importCsv: ['parse', 'decode', 'fromRows', 'pastedTable', 'suggestMapping', 'looksLikeStatement', 'preview', 'previewText', 'commit', 'template'],
       demo: ['profiles', 'plan', 'seed'],
+      schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'link', 'linkCandidates', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
+      debts: ['list', 'get', 'create', 'update', 'addCharge', 'addPayment', 'voidEntry', 'settle', 'reopen'],
+      forecast: ['get', 'monthly'],
+      attention: ['list', 'closing'],
+      books: [
+        'catalog', 'createAccount', 'updateAccount', 'archiveAccount', 'unarchiveAccount', 'suggestCode', 'links', 'link', 'journal', 'ledger', 'trialBalance',
+        'incomeStatement', 'balanceSheet', 'cashFlow', 'fiscalYear', 'pack', 'check', 'adjust', 'voidAdjustment', 'adjustments', 'adjustment', 'draftFrom',
+      ],
     } as const;
     for (const [name, methods] of Object.entries(services)) {
       const service = (c as unknown as Record<string, Record<string, unknown>>)[name];

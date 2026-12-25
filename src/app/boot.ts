@@ -2,8 +2,10 @@
 // entre pestañas → OPFS → respaldo :memory:+IndexedDB → migrar) y crea la fachada del núcleo.
 import { createCuadra, type Cuadra } from '../core';
 import { setLocale } from '../i18n/format';
-import { createRestoreCopySink, DataError, nativeFileSaver, openDatabase, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { createDeviceCopies, DataError, nativeFileSaver, openAgentLink, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { setAgentLink } from './data/agentLink';
 import { setNativeSaver } from './data/download';
+import { createDemoBuilder } from './demo/builder';
 
 export interface BootInfo {
   storage: StorageStatus;
@@ -14,8 +16,8 @@ export interface BootInfo {
 
 export type BootState =
   | { status: 'loading' }
-  /** Otra pestaña tiene el libro. `takeOver` le pide que lo suelte («Usar aquí»). */
-  | { status: 'blocked'; takeOver: () => void }
+  /** Otra pestaña tiene el libro. `takeOver` le pide que lo suelte («Usar aquí»). `denied`: tiene cambios sin guardar y no lo soltó. */
+  | { status: 'blocked'; takeOver: () => void; denied: boolean }
   | { status: 'ready'; cuadra: Cuadra; info: BootInfo }
   /** Otra pestaña pidió el libro y esta ya lo cerró. `reopen` lo vuelve a pedir. */
   | { status: 'released'; reopen: () => void }
@@ -31,6 +33,16 @@ export interface BootHooks {
   takeOverImmediately?: boolean;
 }
 
+/** Una copia que se guardó como imagen de SQLite, convertida en un respaldo que se puede restaurar. */
+export async function imageToArchive(image: Uint8Array, open: typeof openImage = openImage): Promise<Blob> {
+  const { driver, schemaVersion } = await open(image);
+  try {
+    return (await createCuadra({ driver, locale: 'es-DO', schemaVersion }).backup.export({ scope: 'all' })).blob;
+  } finally {
+    await driver.close();
+  }
+}
+
 export async function boot(hooks: BootHooks): Promise<void> {
   const open = hooks.open ?? openDatabase;
   let released = false;
@@ -38,13 +50,14 @@ export async function boot(hooks: BootHooks): Promise<void> {
   hooks.onState({ status: 'loading' });
   try {
     const db = await open({
-      onBlocked: (takeOver) => {
-        if (hooks.takeOverImmediately === true) {
+      onBlocked: (takeOver, denied) => {
+        if (hooks.takeOverImmediately === true && !denied) {
           takeOver();
           return;
         }
         hooks.onState({
           status: 'blocked',
+          denied,
           takeOver: () => {
             hooks.onState({ status: 'loading' });
             takeOver();
@@ -57,14 +70,17 @@ export async function boot(hooks: BootHooks): Promise<void> {
       },
       ...(hooks.onPersistError === undefined ? {} : { onPersistError: hooks.onPersistError }),
     });
-    const autoCopy = createRestoreCopySink();
+    // La app nativa no lleva el SQLite del navegador: allí no puede convertir imágenes, y no las enseña.
+    const copies = createDeviceCopies({ toArchive: db.info.kind === 'tauri' ? null : (image) => imageToArchive(image) });
     const cuadra = createCuadra({
       driver: db,
       locale: 'es-DO',
       schemaVersion: db.schema.to,
       // Versión de package.json (define de vite.config). En Vitest no existe y el núcleo usa la suya.
       ...(typeof import.meta.env.VITE_APP_VERSION === 'string' ? { appVersion: import.meta.env.VITE_APP_VERSION } : {}),
-      ...(autoCopy === undefined ? {} : { backupAutoCopy: autoCopy }),
+      ...(copies === undefined ? {} : { copies }),
+      // Los libros de ejemplo se arman en un worker aparte y vuelven como imagen de SQLite, que la web y la app nativa adjuntan.
+      demoBuilder: createDemoBuilder(),
     });
     // En Tauri, las descargas van por el diálogo nativo «Guardar como».
     if (db.info.kind === 'tauri') {
@@ -73,6 +89,7 @@ export async function boot(hooks: BootHooks): Promise<void> {
       } catch {
         // sin diálogo nativo: queda la descarga del webview
       }
+      setAgentLink(await openAgentLink().catch(() => null));
     }
     // El formato regional guardado (Ajustes de instalación) vale desde el primer pintado.
     try {
@@ -85,6 +102,11 @@ export async function boot(hooks: BootHooks): Promise<void> {
       cuadra,
       info: { storage: db.storage, schema: db.schema, sqliteVersion: db.info.sqliteVersion },
     });
+    // Libros de antes de la cadena del historial: se sellan una vez, con la app ya en pantalla. Si falla (otra
+    // pestaña se llevó la base a mitad), lo reintenta el siguiente arranque o la siguiente acción del espacio.
+    cuadra.integrity.ensureSealed().catch(() => {});
+    // Los libros de ejemplo que se quedaron por llegar al cerrar.
+    cuadra.demo.resume().catch(() => {});
   } catch (error) {
     // Si otra pestaña pidió el libro mientras abríamos, no es un fallo: es la pantalla de «cedido».
     if (released) return; // onReleaseRequested ya pintó la pantalla

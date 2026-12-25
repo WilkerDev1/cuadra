@@ -3,7 +3,9 @@
 // falló al escribirse documentó un defecto real; el arreglo está en la causa y la prueba se queda.
 import { afterEach, describe, expect, it } from 'vitest';
 import { Money, MAX_MINOR, sheetToRows, transactionsToSheet, type Cuadra } from '../core';
+import { encryptText } from '../core/crypto';
 import { computeChecksum, type BackupFile } from '../core/services/backup';
+import { backupFile, legacyBackup } from './backups';
 import { codeOf } from '../core/services/movements.testkit';
 import type { SqlExecutor } from '../core/ports';
 import type { Id } from '../core/types';
@@ -410,9 +412,8 @@ describe('adversarial: campos y opciones', () => {
     await c.fields.addOption(cat.id, { label: 'LUZ' });
     expect(await codeOf(c.fields.reactivateOption(luz))).toBe('duplicate_label');
     await c.fields.mergeOptions(elec, (await c.fields.list(ws))[0]!.options.find((o) => o.label === 'LUZ')!.id);
-    // Reactivar una opción fusionada la separa del destino; no debe chocar con el CHECK del esquema.
-    const r = await c.fields.reactivateOption(elec);
-    expect(r.value).toMatchObject({ active: true, mergedIntoId: null });
+    // Una fusionada no vuelve: sus movimientos ya son de la otra.
+    expect(await codeOf(c.fields.reactivateOption(elec))).toBe('option_inactive');
   });
 
   it('borrar un campo u opción usado solo por anulados → field_in_use / option_in_use', async () => {
@@ -570,8 +571,8 @@ describe('adversarial: captura e importación', () => {
     const raw = c.importCsv.fromRows([['Fecha', 'Concepto', 'Monto'], ['01/06/2026', 'A', big], ['02/06/2026', 'B', big]]);
     const mapping = { ...c.importCsv.suggestMapping(raw, []), fields: {}, createMissingOptions: false, amountLocale: 'en-US' } as Parameters<Cuadra['importCsv']['preview']>[3];
     const p = await c.importCsv.preview(ws, bank, raw, mapping);
-    expect(p.rows.map((r) => r.status)).toEqual(['ok', 'error']);
-    expect(p.rows[1]!.issues).toContain('too_large');
+    expect(p.rows.map((r) => r.issues.includes('too_large'))).toEqual([false, true]);
+    expect(p.rows.map((r) => r.status === 'error')).toEqual([false, true]);
   });
 });
 
@@ -584,7 +585,7 @@ async function backupWithData(): Promise<{ c: Cuadra; h: TestCuadra; ws: Id; cas
   await c.transactions.createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 2_500, date: '2026-03-01', description: 'Depósito' });
   await c.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 700, date: '2026-03-02', description: 'Luz' });
   const ex = await c.backup.export({ scope: 'all' });
-  return { c, h, ws, cash, bank, file: JSON.parse(ex.json) as BackupFile };
+  return { c, h, ws, cash, bank, file: await backupFile(ex.blob) };
 }
 
 /** Manipula el archivo y le recalcula el checksum (un checksum no es una firma). */
@@ -696,17 +697,20 @@ describe('adversarial: respaldos manipulados', () => {
     const { c, h } = await backupWithData();
     const ex = await c.backup.export({ scope: 'all', password: 'contraseña larga 🔐' });
     expect(ex.encrypted).toBe(true);
-    expect(await codeOf(c.backup.restoreAll(ex.text, { confirm: true, password: 'otra cosa larga' }))).toBe('wrong_password');
-    expect(await codeOf(c.backup.restoreAll(ex.text, { confirm: true }))).toBe('password_required');
-    expect(await codeOf(c.backup.restoreAll(ex.text, { confirm: true, password: '' }))).toBe('password_required');
-    const env = JSON.parse(ex.text) as Record<string, unknown>;
+    expect(await codeOf(c.backup.restoreAll(ex.blob, { confirm: true, password: 'otra cosa larga' }))).toBe('wrong_password');
+    expect(await codeOf(c.backup.restoreAll(ex.blob, { confirm: true }))).toBe('password_required');
+    expect(await codeOf(c.backup.restoreAll(ex.blob, { confirm: true, password: '' }))).toBe('password_required');
+    // Y el sobre de la 0.1, que se sigue abriendo.
+    const old = await encryptText('contraseña larga 🔐', await legacyBackup((await c.backup.export({ scope: 'all' })).blob), { iterations: 1000 });
+    const env = { ...old } as Record<string, unknown>;
     expect(await codeOf(c.backup.restoreAll(JSON.stringify({ ...env, iterations: 1e12 }), { confirm: true, password: 'x' }))).toBe('backup_invalid');
     const flipped = { ...env, data: (env['data'] as string).replace(/^./, (ch) => (ch === 'A' ? 'B' : 'A')) };
     expect(await codeOf(c.backup.restoreAll(JSON.stringify(flipped), { confirm: true, password: 'contraseña larga 🔐' }))).toBe('wrong_password');
     // La cabecera está autenticada: cambiar la sal o el número de iteraciones también falla.
     expect(await codeOf(c.backup.restoreAll(JSON.stringify({ ...env, iterations: (env['iterations'] as number) + 1 }), { confirm: true, password: 'contraseña larga 🔐' }))).toBe('wrong_password');
     expect(await n(h.driver, "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'backup_restore'")).toBe(0);
-    await c.backup.restoreAll(ex.text, { confirm: true, password: 'contraseña larga 🔐' });
+    await c.backup.restoreAll(JSON.stringify(old), { confirm: true, password: 'contraseña larga 🔐' });
+    await c.backup.restoreAll(ex.blob, { confirm: true, password: 'contraseña larga 🔐' });
     expect(await structuralViolations(h.driver)).toEqual([]);
   });
 
@@ -775,7 +779,7 @@ describe('adversarial: inicio de sesión local', () => {
     const ex = await c.backup.export({ scope: 'all' });
     await c.auth.setup({ profileName: 'Dueña', password: 'clave-del-equipo' });
     c.auth.lock();
-    const forged = await forge(JSON.parse(ex.json) as BackupFile, (t) => {
+    const forged = await forge(await backupFile(ex.blob), (t) => {
       t.settings.rows.push(['', 'auth.enabled', 'false', '2026-01-01T00:00:00.000Z']);
       t.settings.rows.push(['', 'sys.maintenance', 'true', '2026-01-01T00:00:00.000Z']);
     });

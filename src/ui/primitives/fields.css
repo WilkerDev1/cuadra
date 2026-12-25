@@ -1,0 +1,406 @@
+/* ==========================================================================
+   Cuadra · escribir y elegir (docs/DESIGN.md §3, «El renglón»).
+   Un campo es un trozo de papel (`--field-bg`) con su rótulo dentro y una línea donde se escribe. Donde hay renglón, se
+   escribe; donde hay flecha, se elige; donde hay candado, no se toca. `data-bare`: el control vive en un `Field` y el
+   papel lo pone él; suelto, lleva el suyo.
+   ========================================================================== */
+
+/* ---------- Campo ---------- */
+.ui-field {
+  position: relative; display: flex; flex-direction: column; min-inline-size: 0;
+  padding: var(--field-pad-y) var(--s-4) calc(var(--field-pad-y) + 0.125rem);
+  border-radius: var(--seg-outer);
+  background-color: var(--field-bg);
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast);
+}
+.ui-field__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); min-block-size: 1.125rem; }
+.ui-field__label { font: var(--type-label-md); color: var(--c-on-surface-variant); transition: color var(--motion-effects-fast); }
+/* Todo el papel es el rótulo: tocar en cualquier parte lleva al control. */
+.ui-field:has([data-control]) > .ui-field__head > .ui-field__label::after { content: ""; position: absolute; inset: 0; border-radius: inherit; cursor: text; }
+.ui-field:has(.ui-select [data-control]) > .ui-field__head > .ui-field__label::after { cursor: pointer; }
+.ui-field > :not(.ui-field__head, .ui-field__icon), .ui-field__aside { position: relative; z-index: 1; }
+.ui-field > :is(.ui-field__help, .ui-field__error) { z-index: 0; pointer-events: none; }
+.ui-field__error a, .ui-field__help :is(a, button) { pointer-events: auto; }
+.ui-field__aside { font: var(--type-label-md); white-space: nowrap; color: var(--c-on-surface-variant); display: inline-flex; align-items: center; gap: var(--s-1); text-align: end; }
+.ui-field__aside:empty { display: none; }
+.ui-field__help { margin-block-start: var(--s-1); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.ui-field__error, .ui-field__lock { display: flex; gap: 0.375rem; align-items: flex-start; }
+.ui-field__error { margin-block-start: 0.375rem; font: var(--type-body-sm-em); color: var(--c-warn); }
+:is(.ui-field__error, .ui-field__lock) svg { inline-size: 1rem; block-size: 1rem; margin-block-start: 0.0625rem; }
+.ui-field__icon { position: absolute; inset-inline-start: var(--s-4); inset-block-start: 1.25rem; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); pointer-events: none; }
+.ui-field:has(> .ui-field__icon) { padding-inline-start: calc(var(--s-4) + var(--icon-row) + var(--s-4)); }
+/* Botones o fichas en lugar de un renglón: no van pegados al rótulo. */
+.ui-field__head + :not([data-bare], :has([data-bare])) { margin-block: var(--s-2) var(--s-1); }
+
+@media (hover: hover) {
+  .ui-field:has([data-control]):hover { background-color: color-mix(in srgb, var(--c-on-surface) 3%, var(--field-bg)); }
+}
+/* Al entrar, el papel se suelta del bloque y se entinta. */
+.ui-field:has([data-control]:is(:focus-visible, [aria-expanded="true"])) { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); }
+.ui-field:has([data-control]:is(:focus-visible, [aria-expanded="true"])) :is(.ui-field__label, .ui-field__icon) { color: var(--c-primary); }
+.ui-field:has([data-control]:is(:focus-visible, [aria-expanded="true"])) :is(.ui-field__help, .ui-field__aside) { color: var(--c-on-secondary-container); }
+.ui-field:is(.ui-field--invalid, :has([data-control][aria-invalid="true"])) { --rule: var(--c-warn); --rule-w: 2px; background-color: color-mix(in srgb, var(--c-warn-container) 50%, var(--field-bg)); }
+.ui-field:is(.ui-field--invalid, :has([data-control][aria-invalid="true"])) :is(.ui-field__label, .ui-field__icon) { color: var(--c-warn); }
+/* Sin renglón no se escribe: ni cerrado ni deshabilitado. Se lee igual de bien. */
+.ui-field:is(.ui-field--locked, :has([data-control]:disabled)) { --rule: transparent; background-color: color-mix(in srgb, var(--field-bg) 45%, transparent); }
+.ui-field--locked .ui-input__control, .ui-field--locked .ui-select__value { color: var(--c-on-surface-variant); }
+.ui-field--locked .ui-field__label::after, .ui-field:has([data-control]:disabled) .ui-field__label::after { cursor: default; }
+.ui-field:is(.ui-field--locked, :has([data-control]:disabled)) :is(.ui-select__chevron, .ui-input__tool) { display: none; }
+
+/* ---------- Bloque: campos de lo mismo, juntos por dentro y redondos por fuera ---------- */
+.ui-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-inline-size: 0; }
+.ui-fields__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); padding-inline: var(--s-4); }
+.ui-fields__title { font: var(--type-title-sm); }
+.ui-fields__box {
+  container: fields / inline-size;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--seg-gap);
+  border-radius: var(--seg-outer); overflow: clip;
+}
+.ui-fields__box > * { grid-column: 1 / -1; min-inline-size: 0; border-radius: var(--seg-inner); }
+@container fields (inline-size >= 17rem) { .ui-fields__box > [data-half="always"] { grid-column: auto; } }
+@container fields (inline-size >= 30rem) { .ui-fields__box > [data-half="wide"] { grid-column: auto; } }
+/* En fila mientras quepan, y la última línea se estira: lo que vale para todo un lote. */
+.ui-fields--row > .ui-fields__box { display: flex; flex-wrap: wrap; }
+.ui-fields--row > .ui-fields__box > * { flex: 1 1 12rem; }
+.ui-fields__box > :is(.ui-switch, .ui-choice) { margin: 0; padding: var(--s-2) var(--s-4); min-block-size: calc(var(--touch) + var(--s-2)); background-color: var(--field-bg); }
+/* El estante, dentro del bloque, es una parte más: en piezas, sobre el papel del campo; en filas, cada una es el suyo. */
+.ui-fields__box > .ui-shelf--tile { padding: var(--s-2); background-color: var(--field-bg); }
+.ui-fields__box > .ui-shelf--row > .ui-shelf__grid { gap: var(--seg-gap); }
+.ui-fields__box > .ui-shelf--row .ui-shelf__item:not([aria-pressed="true"]) { border-radius: var(--seg-inner); }
+
+/* ---------- Texto ---------- */
+.ui-input, .ui-select { --in-h: var(--ctl-h); position: relative; display: flex; align-items: center; min-inline-size: 0; min-block-size: var(--in-h); font: var(--type-title-md); color: var(--c-on-surface); }
+.ui-input { gap: var(--s-2); }
+.ui-input::before, .ui-input::after { content: ""; position: absolute; inset-inline: var(--rule-x, 0); inset-block-end: var(--rule-y, 0); pointer-events: none; }
+.ui-input::before { block-size: var(--rule-w, 1px); background: var(--rule, var(--c-outline)); }
+/* El renglón se traza de izquierda a derecha, como quien lo va a escribir. */
+.ui-input::after { block-size: 2px; background: var(--c-primary); scale: 0 1; transform-origin: left; transition: scale var(--motion-spatial); }
+.ui-input:has(> [data-control]:focus-visible)::after { scale: 1 1; }
+.ui-input:has(> [aria-invalid="true"])::after { background: var(--c-warn); }
+:is(.ui-input, .ui-select)[data-bare] { --in-h: 1.875rem; }
+.ui-input__control {
+  flex: 1 1 auto; min-inline-size: 0; inline-size: 100%; block-size: 100%; min-block-size: inherit;
+  padding: 0; background: transparent; border: 0; border-radius: 0; outline: none; text-overflow: ellipsis;
+}
+.ui-input__control:focus-visible { outline: none; }
+/* El ojo es el nuestro: sin el que Edge pone por su cuenta. */
+.ui-input__control::-ms-reveal { display: none; }
+:is(.ui-input__control, .ui-textarea)::placeholder { color: var(--c-on-surface-variant); opacity: 1; font-weight: var(--w-regular); }
+.ui-input__prefix, .ui-input__suffix { flex: none; color: var(--c-on-surface-variant); font-variant-numeric: var(--num); white-space: nowrap; font-weight: var(--w-regular); }
+.ui-input__suffix { font: var(--type-body-md); }
+.ui-input__tool { position: relative; flex: none; display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%; color: var(--c-on-surface-variant); background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent); }
+.ui-input__tool::after { content: ""; position: absolute; inset: calc((1.75rem - var(--touch)) / 2); }
+.ui-input__tool svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+@media (hover: hover) { .ui-input__tool:hover { --state: var(--state-hover); } }
+
+/* Suelto: su propio papel, con el renglón metido dentro. */
+.ui-input:not([data-bare], .ui-input--line) { --rule-x: var(--s-3); --rule-y: 0.4375rem; padding-inline: var(--s-3); border-radius: var(--shape-md); background-color: var(--field-bg); transition: background-color var(--motion-effects-fast); }
+.ui-input:not([data-bare], .ui-input--line):has(> [data-control]:focus-visible) { background-color: var(--c-secondary-container); }
+.ui-input:not([data-bare]):has(> [aria-invalid="true"]) { --rule: var(--c-warn); --rule-w: 2px; }
+.ui-input:not([data-bare]):has(> :disabled) { --rule: transparent; color: var(--c-on-surface-variant); }
+.ui-input--line { --in-h: 2.25rem; }
+/* Buscar no es rellenar: píldora sin renglón. */
+.ui-input:is([data-search], :has(> [type="search"])):not([data-bare]) { border-radius: calc(var(--in-h) / 2); padding-inline: var(--s-4); background-color: light-dark(var(--c-surface-container-high), var(--c-surface-container-highest)); font: var(--type-body-lg); }
+.ui-input:is([data-search], :has(> [type="search"])):not([data-bare])::before, .ui-input:is([data-search], :has(> [type="search"])):not([data-bare])::after { content: none; }
+.ui-input__control::-webkit-search-cancel-button { appearance: none; inline-size: 0.875rem; block-size: 0.875rem; background: currentColor; cursor: pointer; clip-path: polygon(10% 0, 50% 40%, 90% 0, 100% 10%, 60% 50%, 100% 90%, 90% 100%, 50% 60%, 10% 100%, 0 90%, 40% 50%, 0 10%); }
+.ui-input:is([data-search], :has(> [type="search"])):not([data-bare]):has(> :focus-visible) { box-shadow: inset 0 0 0 2px var(--c-primary); }
+
+/* Papel rayado: un renglón por línea. */
+.ui-textarea {
+  --lh: 1.875rem;
+  display: block; inline-size: 100%; min-block-size: calc(var(--lh) * 2); padding: 0; border: 0; outline: none; resize: vertical;
+  font: var(--w-medium) 1.0625rem/var(--lh) var(--font); color: var(--c-on-surface);
+  background: repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--rule, var(--c-outline)) calc(var(--lh) - 1px) var(--lh)) local;
+}
+.ui-textarea:focus-visible { --rule: var(--c-primary); outline: none; }
+/* Las rayas, dentro del margen; el papel, hasta el borde: dos capas, que con una sola el color se recorta con las rayas. */
+.ui-textarea:not([data-bare]) {
+  padding: var(--s-1) var(--s-3) var(--s-2); border-radius: var(--shape-md);
+  background-image: repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--rule, var(--c-outline)) calc(var(--lh) - 1px) var(--lh)), linear-gradient(var(--field-bg) 0 0);
+  background-origin: content-box, border-box; background-clip: content-box, border-box; background-attachment: local, scroll;
+}
+.ui-textarea:not([data-bare]):focus-visible { --field-bg: var(--c-secondary-container); }
+@supports (field-sizing: content) {
+  .ui-textarea { field-sizing: content; resize: none; }
+  /* Un renglón mientras quepa. Sin `field-sizing` se quedan dos, o lo que no cabe en el primero no se vería. */
+  .ui-textarea--wrap { min-block-size: var(--lh); }
+}
+
+/* El protagonista: la cifra es el formulario. */
+.ui-field--lead { padding-block: var(--s-4); }
+.ui-field--lead > .ui-field__head > .ui-field__label { font: var(--type-label-lg); }
+/* Con letra muy grande, la cifra cede antes que cortarse: nunca más que lo que cabe en su bloque. */
+.ui-field--lead .ui-input[data-bare] { --in-h: 3.25rem; font: var(--w-bold) min(var(--fig-lg), 14cqi)/1.2 var(--font); letter-spacing: var(--track-headline); }
+.ui-field--lead .ui-input[data-bare] .ui-input__prefix { font: var(--type-title-lg); }
+
+/* ---------- Elegir ---------- */
+.ui-select[data-bare] { border-block-end: 1px solid transparent; }
+.ui-select__control { flex: 1 1 auto; display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; min-block-size: inherit; padding: 0; background: none; border: 0; outline: none; text-align: start; }
+.ui-select__value { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select__value[data-empty] { color: var(--c-on-surface-variant); font-weight: var(--w-regular); }
+.ui-select__chevron { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); pointer-events: none; transition: rotate var(--motion-spatial-fast); }
+[aria-expanded="true"] > .ui-select__chevron, [aria-expanded="true"] ~ .ui-select__chevron { rotate: 180deg; }
+.ui-select:not([data-bare]) > .ui-select__control {
+  padding-inline: var(--s-4) var(--s-3); border-radius: calc(var(--in-h) / 2); font: var(--type-label-lg);
+  background-color: color-mix(in srgb, var(--c-on-surface) var(--state, 0%), var(--c-surface-container-high));
+  transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
+}
+@media (hover: hover) { .ui-select__control:hover { --state: var(--state-hover); } }
+.ui-select:not([data-bare]) > .ui-select__control:is(:active, [aria-expanded="true"]) { border-radius: var(--shape-md); }
+.ui-select:not([data-bare]) > .ui-select__control:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.ui-select:not([data-bare]) > .ui-select__control:disabled { color: var(--c-on-surface-variant); background-color: color-mix(in srgb, var(--c-surface-container-high) 50%, transparent); }
+.ui-select:not([data-bare]) .ui-select__value[data-empty] { font-weight: inherit; }
+
+/* En una fila de filtros: ficha con flecha, que se entinta al elegir. */
+.ui-select--chip { --in-h: var(--ctl-h-sm); flex: none; max-inline-size: 16rem; }
+.ui-select--chip::after { content: ""; position: absolute; z-index: -1; inset-inline: 0; inset-block: calc((var(--ctl-h-sm) - var(--touch)) / 2); }
+.ui-select--chip:not([data-bare]) > .ui-select__control { padding-inline: var(--s-3) var(--s-2); gap: 0.375rem; border-radius: var(--shape-md); background-color: color-mix(in srgb, var(--c-on-surface) var(--state, 0%), var(--field-bg)); }
+.ui-select--chip:not([data-bare])[data-chosen] > .ui-select__control { border-radius: calc(var(--in-h) / 2); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-secondary-container)); color: var(--c-on-secondary-container); }
+/* zona táctil de 48 px sin cambiar el dibujo */
+@media (pointer: coarse) {
+  .ui-select--chip > .ui-select__control { position: relative; }
+  .ui-select--chip > .ui-select__control::after { content: ""; position: absolute; inset-inline: 0; inset-block: calc((var(--in-h) - var(--touch)) / 2); }
+}
+.ui-select--chip :is(.ui-select__chevron, .ui-opt__icon) { inline-size: 1.125rem; block-size: 1.125rem; }
+
+.ui-combobox { position: relative; display: block; min-inline-size: 0; }
+.ui-combobox--inline { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+
+.ui-options { display: flex; flex-direction: column; gap: var(--s-1); min-inline-size: 0; }
+.ui-options__list { min-inline-size: 0; outline: none; }
+.ui-options__pop { max-inline-size: none; }
+.ui-options__pop.ui-options__list, .ui-options__pop .ui-options__list { max-block-size: min(21rem, 46dvb); overflow: auto; overscroll-behavior: contain; }
+.ui-options__pop:empty { visibility: hidden; }
+.ui-options__empty { padding: var(--s-4); color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.ui-opt {
+  display: flex; align-items: center; gap: var(--s-3);
+  min-block-size: var(--ctl-h); padding: var(--s-1) var(--s-3);
+  border-radius: var(--shape-md); font: var(--type-body-lg); cursor: pointer;
+  background-image: linear-gradient(color-mix(in srgb, currentColor var(--state, 0%), transparent) 0 0);
+  transition: border-radius var(--motion-spatial-fast);
+}
+@media (hover: hover) { .ui-opt:hover { --state: var(--state-hover); } }
+.ui-opt[data-active] { --state: var(--state-focus); }
+.ui-opt[aria-selected="true"] { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.ui-opt[data-empty] { color: var(--c-on-surface-variant); }
+.ui-opt__text { flex: 1 1 auto; display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.ui-opt[aria-selected="true"] .ui-opt__label { font-weight: var(--w-strong); }
+.ui-opt__hint { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.ui-opt__detail { flex: none; color: var(--c-on-surface-variant); font: var(--type-body-md); font-variant-numeric: var(--num); }
+.ui-opt[aria-selected="true"] :is(.ui-opt__hint, .ui-opt__detail) { color: inherit; }
+.ui-opt__mark { flex: none; display: grid; place-items: center; }
+.ui-opt__icon, .ui-opt__check { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.ui-opt__check { color: inherit; }
+.ui-opt[aria-selected="false"] > .ui-opt__check { display: none; }
+.ui-opt--create { color: var(--c-primary); font-weight: var(--w-strong); }
+.ui-opt--create .ui-opt__icon { color: inherit; }
+/* Una línea la separa de las parecidas: crear es otra cosa que elegir. */
+.ui-opt + .ui-opt--create { position: relative; margin-block-start: calc(var(--s-1) * 2 + var(--bw)); }
+.ui-opt + .ui-opt--create::before { content: ""; position: absolute; inset-inline: var(--s-3); inset-block-start: calc((var(--s-1) + var(--bw)) * -1); border-block-start: var(--bw) solid var(--c-outline-variant); }
+/* El color de una categoría. */
+/* En el campo, la marca de lo elegido va a su medida. */
+[data-bare] .ui-opt__mark { --mark-size: 1.625rem; }
+
+/* A la vista (una hoja o dentro de la pantalla): filas de papel, y las más usadas en grande. */
+.ui-options[data-tall] { gap: var(--s-3); }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-options__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--seg-gap); }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-opt { min-block-size: 3.5rem; padding-inline: var(--s-4); border-radius: var(--seg-inner); }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-opt:not([aria-selected="true"]) { background-color: var(--field-bg); }
+:is(.ui-options[data-tall], .ui-combobox--inline) :is(.ui-options__list > .ui-opt:first-child, .ui-options__tiles + .ui-opt) { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-options__list > .ui-opt:last-child { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-opt[aria-selected="true"] { border-radius: var(--seg-outer); }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-opt + .ui-opt--create { margin-block-start: 0; }
+:is(.ui-options[data-tall], .ui-combobox--inline) .ui-opt + .ui-opt--create::before { content: none; }
+.ui-options__tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: var(--s-2); margin-block-end: var(--s-3); }
+.ui-combobox--inline .ui-options__tiles > .ui-opt--tile { position: relative; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: var(--s-3) var(--s-4) var(--s-4); border-radius: var(--seg-outer); }
+.ui-opt--tile > .ui-opt__mark { --mark-size: 2.75rem; }
+.ui-opt--tile > .ui-opt__text { flex: none; inline-size: 100%; }
+.ui-opt--tile .ui-opt__label { font: var(--type-title-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ui-opt--tile > .ui-opt__detail { margin-block-start: auto; }
+.ui-opt--tile > .ui-opt__check { position: absolute; inset: var(--s-3) var(--s-3) auto auto; }
+
+/* En rejilla (`Select columns`): casillas iguales, como las del calendario. */
+.ui-options__pop:has([data-grid]) { min-inline-size: min(20rem, calc(100vw - 2 * var(--gutter))); }
+.ui-options .ui-options__list[data-grid] { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--seg-gap); }
+.ui-options .ui-options__list[data-grid] > .ui-opt.ui-opt--cell {
+  justify-content: center; min-block-size: var(--ctl-h); min-inline-size: 0; padding: 0 2px; border-radius: var(--shape-md);
+  font: var(--type-label-lg); font-variant-numeric: var(--num); text-align: center;
+}
+.ui-options .ui-options__list[data-grid] > .ui-opt.ui-opt--cell[aria-selected="true"] { border-radius: calc(var(--ctl-h) / 2); background-color: var(--c-primary); color: var(--c-on-primary); }
+
+/* ---------- Fecha ---------- */
+.ui-date { display: block; min-inline-size: 0; container: date / inline-size; }
+.ui-field__action, .ui-date__quick { position: relative; flex: none; padding: 0 var(--s-3); block-size: 1.5rem; margin-block-end: 0.25rem; border-radius: 0.375rem; font: var(--type-label-md); background-color: color-mix(in srgb, var(--c-on-surface) 8%, transparent); }
+.ui-field__action, .ui-date__quick { cursor: pointer; }
+.ui-field__action::after, .ui-date__quick::after { content: ""; position: absolute; inset: calc((1.5rem - var(--touch)) / 2) 0; }
+.ui-field__action { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-on-surface); }
+.ui-field__action svg { inline-size: 1rem; block-size: 1rem; }
+/* En media fila de un teléfono manda la fecha: tocar el campo ya abre el calendario. */
+@container date (inline-size < 9rem) { .ui-date .ui-input__tool { display: none; } }
+@container date (inline-size < 14rem) { .ui-date__quick { display: none; } }
+.ui-date__echo[data-late] { color: var(--c-warn); }
+
+.ui-cal__pop { max-inline-size: none; inline-size: min(21rem, calc(100vw - 2 * var(--gutter))); padding: var(--s-3); }
+.ui-cal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+.ui-cal__typed { margin-block-end: var(--s-2); }
+.ui-cal__quick { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: var(--seg-gap); border-radius: var(--shape-lg); overflow: clip; }
+.ui-cal__jump {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; min-block-size: 3.25rem; padding: var(--s-1) 2px;
+  border-radius: var(--seg-inner); font: var(--type-label-md-em); text-align: center; text-wrap: balance;
+  background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-surface-container-high));
+  transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
+}
+.ui-cal__jumpday { font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.ui-cal__jump[aria-pressed="true"] { border-radius: var(--shape-lg); background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.ui-cal__bar { display: flex; align-items: center; }
+.ui-cal__title { margin-inline-end: auto; display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: var(--ctl-h); padding-inline: var(--s-3); border-radius: calc(var(--ctl-h) / 2); font: var(--type-title-md); background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent); }
+.ui-cal__title svg { inline-size: var(--icon-row); block-size: var(--icon-row); transition: rotate var(--motion-spatial-fast); }
+.ui-cal__title[aria-expanded="true"] svg { rotate: 180deg; }
+/* Alto de seis semanas siempre: al pasar de mes nada se mueve bajo el dedo. */
+.ui-cal__grid, .ui-cal__months { min-block-size: calc(1.75rem + 6 * (var(--ctl-h) + 2px)); align-content: start; }
+.ui-cal__grid { display: grid; gap: 2px; }
+.ui-cal__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.ui-cal__head { display: grid; place-items: center; block-size: 1.75rem; font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.ui-cal__day {
+  position: relative; display: grid; place-items: center; min-block-size: var(--ctl-h); border-radius: var(--shape-md); font: var(--type-label-lg);
+  background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent);
+  transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
+}
+@media (hover: hover) { :is(.ui-cal__day:not([aria-disabled]), .ui-cal__month, .ui-cal__jump, .ui-cal__title):hover { --state: var(--state-hover); } }
+/* Hoy lleva su renglón debajo; el elegido, tinta entera. */
+.ui-cal__day[aria-current]::after { content: ""; position: absolute; inset: auto 28% 0.375rem; block-size: 2px; background: currentColor; }
+.ui-cal__day[aria-selected="true"], .ui-cal__month[aria-pressed="true"] { background-color: var(--c-primary); color: var(--c-on-primary); border-radius: calc(var(--ctl-h) / 2); }
+.ui-cal__day[aria-disabled] { color: var(--c-outline); font-weight: var(--w-regular); cursor: not-allowed; }
+/* Lo cerrado, tachado con la misma raya de un libro sellado. */
+.ui-cal__day[data-closed] { border-radius: var(--seg-inner); background-image: repeating-linear-gradient(-45deg, var(--c-outline-variant) 0 1px, transparent 1px 5px); color: var(--c-on-surface-variant); }
+.ui-cal__months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-1); }
+.ui-cal__month { min-block-size: 3.25rem; border-radius: var(--shape-md); font: var(--type-label-lg); background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent); transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast); }
+.ui-cal__month[aria-current] { text-decoration: underline 2px; text-underline-offset: 0.35em; }
+
+/* ---------- Lista que se escribe ---------- */
+.ui-rowsedit__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--seg-gap); }
+.ui-rowedit {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  min-block-size: calc(var(--touch) + var(--s-2)); padding-inline: var(--s-1);
+  border-radius: var(--seg-inner); background-color: var(--field-bg);
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast);
+}
+.ui-rowedit:first-child { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
+.ui-rowedit:last-child { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
+.ui-rowedit__grip[data-off] { inline-size: var(--touch); }
+.ui-rowsedit--still .ui-rowedit__grip[data-off] { inline-size: var(--s-3); }
+.ui-rowedit__body { padding-block: var(--s-2) 0.625rem; min-inline-size: 0; }
+.ui-rowedit:not(:has(> .ui-rowedit__x)) .ui-rowedit__body { padding-inline-end: var(--s-3); }
+.ui-rowedit:has(.ui-input--line > :focus-visible) { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); }
+.ui-rowedit--gone { grid-template-columns: minmax(0, 1fr) auto; padding-inline: var(--s-4) var(--s-2); background-color: color-mix(in srgb, var(--field-bg) 45%, transparent); color: var(--c-on-surface-variant); font: var(--type-body-md); }
+
+/* Una fila con varios campos (un concepto con su precio): el papel es el de la fila; cada campo pone solo su renglón. */
+.ui-rowedit .ui-rowedit__body .ui-field { padding: 0; background: none; border-radius: 0; }
+.ui-rowedit:has(.ui-field [data-control]:is(:focus-visible, [aria-expanded="true"])) { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); }
+/* Dentro de un bloque, la lista es una parte más: el redondeo de fuera lo pone el bloque. */
+.ui-fields__box .ui-rowedit:not(:has([data-control]:focus-visible)) { border-radius: var(--seg-inner); }
+
+/* ---------- El estante: lo de siempre, por su dibujo ---------- */
+.ui-shelf { container: shelf / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0.375rem; min-inline-size: 0; }
+.ui-shelf__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); gap: var(--s-1); }
+.ui-shelf--row > .ui-shelf__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ui-shelf__item {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--tile-gap, 0.25rem);
+  min-inline-size: 0; min-block-size: var(--tile, 4.875rem); padding: calc(0.125rem + var(--tile-gap, 0.25rem)) 0.125rem calc(0.125rem + var(--tile-gap, 0.25rem) / 2);
+  border-radius: var(--shape-lg); background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent); color: var(--c-on-surface);
+  font: var(--type-label-md); font-stretch: var(--wd-table); text-align: center; touch-action: manipulation; user-select: none;
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast), color var(--motion-effects-fast), --state var(--motion-effects-fast);
+}
+.ui-shelf__mark { flex: none; display: grid; place-items: center; min-inline-size: var(--tile-mark, 2.5rem); min-block-size: var(--tile-mark, 2.5rem); }
+.ui-shelf--tile .ui-shelf__mark > :is(.ui-cat, .ui-tint) { --size: var(--tile-mark, 2.5rem); }
+.ui-shelf__mark > svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+.ui-shelf__item--more .ui-shelf__mark { border-radius: 30%; background: var(--c-surface-container-highest); color: var(--c-on-surface-variant); }
+/* El número de un día es su dibujo. */
+.ui-shelf__num { font: var(--type-title-lg); line-height: 1; }
+.ui-shelf--tile .ui-shelf__label { font: var(--tile-font, var(--type-label-md)); font-stretch: var(--wd-table); line-height: var(--tile-lh, 1rem); }
+.ui-shelf__text { display: grid; min-inline-size: 0; max-inline-size: 100%; }
+.ui-shelf__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; hyphens: auto; }
+.ui-shelf__detail { font: var(--type-body-sm); font-variant-numeric: var(--num); font-stretch: var(--wd-table); color: var(--c-on-surface-variant); }
+.ui-shelf__detail .ui-amount { font: inherit; font-stretch: inherit; }
+/* Dos líneas al lado del dibujo: cada pieza es un papel. */
+.ui-shelf--row .ui-shelf__item { flex-direction: row; gap: var(--s-2); min-block-size: calc(var(--touch) + var(--s-1)); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--field-bg)); font: var(--type-label-lg); font-stretch: var(--wd-table); text-align: start; }
+.ui-shelf--row .ui-shelf__mark { min-inline-size: 2rem; min-block-size: 2rem; }
+.ui-shelf--row .ui-shelf__mark > svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+.ui-shelf--row .ui-shelf__item--more { color: var(--c-on-surface-variant); }
+/* La elegida se ve de lejos: la pieza entera toma su color. */
+.ui-shelf__item[aria-pressed="true"] { border-radius: var(--shape-xl); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--tint-fill, var(--tint, var(--c-primary)))); color: var(--c-on-primary); }
+.ui-shelf__item[aria-pressed="true"] :is(.ui-shelf__detail, .ui-shelf__detail .ui-amount) { color: inherit; }
+.ui-shelf__item[aria-pressed="true"] :is(.ui-cat, .ui-shelf__mark) { background: none; color: inherit; }
+.ui-shelf__item[aria-disabled] { color: var(--c-on-surface-variant); background-image: repeating-linear-gradient(-45deg, var(--c-outline-variant) 0 1px, transparent 1px 5px); cursor: not-allowed; }
+.ui-shelf__item:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 1px; }
+.ui-shelf--invalid .ui-shelf__grid { border-radius: var(--shape-lg); background: color-mix(in srgb, var(--c-warn-container) 45%, transparent); }
+/* En una pantalla baja o estrecha, lo mismo en pequeño: nunca otra forma, para que cada cosa siga donde estaba. */
+@media (height < 52rem) { .ui-shelf--tile { --tile: 3.75rem; --tile-mark: 1.875rem; --tile-gap: 0rem; --tile-font: var(--type-label-sm); --tile-lh: 0.8125rem; } }
+@container shelf (inline-size < 21.5rem) { .ui-shelf--tile > .ui-shelf__grid { --tile-font: var(--type-label-sm); column-gap: 0; } .ui-shelf--tile .ui-shelf__item { padding-inline: 0; } }
+/* Sin ancho para cuatro nombres enteros (el panel de escritorio), dibujo y nombre van de lado, dos por fila. */
+@container shelf (inline-size < 20.5rem) {
+  .ui-shelf--tile > .ui-shelf__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.125rem var(--s-1); }
+  .ui-shelf--tile .ui-shelf__grid { --tile-mark: 1.875rem; --tile-font: var(--type-label-md); --tile-lh: 1rem; }
+  .ui-shelf--tile .ui-shelf__item { flex-direction: row; gap: var(--s-2); min-block-size: var(--row-h-dense); padding: 0.125rem var(--s-2) 0.125rem 0.375rem; text-align: start; align-items: center; }
+  .ui-shelf--tile .ui-shelf__item--more .ui-shelf__mark > svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+}
+/* Con letra grande, menos columnas y las palabras enteras. */
+@container shelf (inline-size < 17rem) {
+  .ui-shelf__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ui-shelf__label { -webkit-line-clamp: 3; line-clamp: 3; }
+}
+@container shelf (inline-size < 14rem) { .ui-shelf--row > .ui-shelf__grid { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .ui-shelf__item[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -3px; } }
+
+/* ---------- Ordenar ---------- */
+.ui-grip {
+  display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); padding: 0; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, currentColor var(--state, 0%), transparent); color: var(--c-on-surface-variant);
+  cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none;
+  transition: --state var(--motion-effects-fast);
+}
+.ui-grip svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+@media (hover: hover) { .ui-grip:hover { --state: var(--state-hover); } }
+.ui-grip:active { --state: var(--state-press); cursor: grabbing; }
+/* Lo que se lleva en la mano, por encima; la raya dice dónde caerá. */
+[data-lifted] { z-index: 3; cursor: grabbing; filter: drop-shadow(0 6px 14px rgb(0 0 0 / .22)); }
+[data-drop] { position: relative; }
+[data-drop]::after {
+  content: ""; position: absolute; z-index: 2; pointer-events: none; background: var(--c-primary); border-radius: 2px;
+  inset-inline: 0; block-size: 4px;
+}
+[data-drop="before"]::after { inset-block-start: calc(var(--s-1) / -2 - 2px); }
+[data-drop="after"]::after { inset-block-end: calc(var(--s-1) / -2 - 2px); }
+[data-sort-axis="x"] [data-drop]::after { inset-block: 0; block-size: auto; inline-size: 4px; }
+[data-sort-axis="x"] [data-drop="before"]::after { inset-inline: -2px auto; }
+[data-sort-axis="x"] [data-drop="after"]::after { inset-inline: auto -2px; }
+@media (forced-colors: active) { [data-drop]::after { background: Highlight; } }
+
+/* ---------- Varias de una tira fija: casillas que se encienden ---------- */
+.ui-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--touch), 1fr)); gap: var(--seg-gap); }
+/* Con columnas dichas, esas como mucho: con letra muy grande se parten en más filas antes que cortar la palabra. */
+.ui-toggles[data-cols] { grid-template-columns: repeat(auto-fit, minmax(max(2.5rem, (100% - (var(--cols) - 1) * var(--seg-gap)) / var(--cols)), 1fr)); }
+.ui-toggle {
+  display: grid; place-items: center; min-inline-size: 0; min-block-size: var(--touch); padding: 0;
+  border-radius: var(--shape-sm); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-surface-container-highest));
+  font: var(--type-label-lg); font-variant-numeric: var(--num); touch-action: manipulation; user-select: none;
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast), --state var(--motion-effects-fast);
+}
+/* Redondas las puntas, como un grupo de botones. */
+.ui-toggle:first-child { border-start-start-radius: calc(var(--touch) / 2); border-end-start-radius: calc(var(--touch) / 2); }
+.ui-toggle:last-child { border-start-end-radius: calc(var(--touch) / 2); border-end-end-radius: calc(var(--touch) / 2); }
+@media (hover: hover) { .ui-toggle:hover { --state: var(--state-hover); } }
+.ui-toggle:active { --state: var(--state-press); }
+.ui-toggle[aria-pressed="true"] { border-radius: calc(var(--touch) / 2); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-primary)); color: var(--c-on-primary); }
+.ui-toggle:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+.ui-toggle[aria-pressed="true"]:focus-visible { outline-color: var(--c-on-primary); outline-offset: -4px; }
+
+/* ---------- Alto contraste: el color no basta ---------- */
+@media (forced-colors: active) {
+  .ui-toggle { outline: 1px solid ButtonBorder; outline-offset: -1px; }
+  .ui-toggle[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -3px; }
+  .ui-field, .ui-rowedit, .ui-input:not([data-bare]), .ui-textarea:not([data-bare]) { outline: 1px solid ButtonBorder; outline-offset: -1px; }
+  .ui-fields__box { overflow: visible; }
+  .ui-field:has([data-control]:is(:focus-visible, [aria-expanded="true"])), .ui-rowedit:has(:focus-visible) { outline: 2px solid Highlight; }
+  .ui-cal__day[aria-selected="true"], .ui-opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

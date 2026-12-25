@@ -1,4 +1,4 @@
-// Lectura de montos en palabras para lectores de pantalla (DESIGN.md §5.8): «mil ochocientos
+// Lectura de montos en palabras para lectores de pantalla (DESIGN.md §8): «mil ochocientos
 // cincuenta pesos». Español; trabaja con BigInt para no perder precisión.
 import type { Currency, Minor } from '../../core/types';
 

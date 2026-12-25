@@ -21,20 +21,20 @@
       "showInList": true,
       "options": [
         { "key": "diezmos", "label": "Diezmos", "appliesTo": "in", "color": "tint-1" },
-        { "key": "ofrendas", "label": "Ofrendas", "appliesTo": "in", "color": "tint-1" },
+        { "key": "ofrendas", "label": "Ofrendas", "appliesTo": "in", "color": "tint-7" },
         { "key": "cuotas", "label": "Cuotas de socios", "appliesTo": "in", "color": "tint-2" },
-        { "key": "donaciones", "label": "Donaciones", "appliesTo": "in", "color": "tint-2" },
+        { "key": "donaciones", "label": "Donaciones", "appliesTo": "in", "color": "tint-5" },
         { "key": "actividades", "label": "Actividades y rifas", "appliesTo": "in", "color": "tint-7" },
-        { "key": "subvenciones", "label": "Subvenciones y aportes", "appliesTo": "in", "color": "tint-7" },
+        { "key": "subvenciones", "label": "Subvenciones y aportes", "appliesTo": "in", "color": "tint-3" },
         { "key": "otros_ingresos", "label": "Otros ingresos", "appliesTo": "in", "color": "tint-8" },
-        { "key": "alquiler", "label": "Alquiler del local", "appliesTo": "out", "color": "tint-4" },
-        { "key": "servicios_basicos", "label": "Electricidad, agua e internet", "appliesTo": "out", "color": "tint-5" },
-        { "key": "salarios", "label": "Salarios y honorarios", "appliesTo": "out", "color": "tint-6" },
-        { "key": "ayuda_social", "label": "Ayuda social", "appliesTo": "out", "color": "tint-3" },
-        { "key": "materiales", "label": "Materiales y suministros", "appliesTo": "out", "color": "tint-3" },
-        { "key": "eventos", "label": "Gastos de eventos", "appliesTo": "out", "color": "tint-2" },
-        { "key": "mantenimiento", "label": "Mantenimiento y reparaciones", "appliesTo": "out", "color": "tint-4" },
-        { "key": "construccion", "label": "Obras y construcción", "appliesTo": "out", "color": "tint-4" },
+        { "key": "alquiler", "label": "Alquiler del local", "appliesTo": "out", "color": "tint-7" },
+        { "key": "servicios_basicos", "label": "Electricidad, agua e internet", "appliesTo": "out", "color": "tint-6" },
+        { "key": "salarios", "label": "Salarios y honorarios", "appliesTo": "out", "color": "tint-5" },
+        { "key": "ayuda_social", "label": "Ayuda social", "appliesTo": "out", "color": "tint-6" },
+        { "key": "materiales", "label": "Materiales y suministros", "appliesTo": "out", "color": "tint-5" },
+        { "key": "eventos", "label": "Gastos de eventos", "appliesTo": "out", "color": "tint-5" },
+        { "key": "mantenimiento", "label": "Mantenimiento y reparaciones", "appliesTo": "out", "color": "tint-8" },
+        { "key": "construccion", "label": "Obras y construcción", "appliesTo": "out", "color": "tint-7" },
         { "key": "transporte", "label": "Transporte", "appliesTo": "out", "color": "tint-2" },
         { "key": "comisiones", "label": "Comisiones bancarias", "appliesTo": "out", "color": "tint-8" },
         { "key": "otros_gastos", "label": "Otros gastos", "appliesTo": "out", "color": "tint-8" }
@@ -79,8 +79,7 @@
     },
     { "key": "recibo", "label": "Recibo n.º", "type": "text", "role": "reference", "showInList": true },
     { "key": "fecha_actividad", "label": "Fecha de la actividad", "type": "date" },
-    { "key": "asistentes", "label": "Asistentes", "type": "number", "appliesTo": "in" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "asistentes", "label": "Asistentes", "type": "number", "appliesTo": "in" }
   ],
   "views": [
     {
@@ -114,7 +113,7 @@
       "recipe": {
         "v": 1,
         "kind": "filter",
-        "filter": { "accountIds": ["banco"], "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }] }
+        "filter": { "accountIds": ["banco"], "reconciled": false }
       }
     },
     {

@@ -2,13 +2,13 @@
   "format": "cuadra-template",
   "formatVersion": 1,
   "id": "personal",
-  "version": 1,
+  "version": 2,
   "name": "Finanzas personales",
   "description": "Para la casa: efectivo, cuenta bancaria, ahorros y tarjeta, con categorías del día a día, método de pago, comercio o persona, fecha de vencimiento de facturas y conciliación con el estado de cuenta.",
   "color": "tint-4",
   "currency": { "code": "DOP", "minorDigits": 2, "symbol": "RD$" },
   "accounts": [
-    { "key": "efectivo", "name": "Efectivo", "type": "wallet", "icon": "Wallet" },
+    { "key": "efectivo", "name": "Efectivo", "type": "cash", "icon": "Wallet" },
     { "key": "cuenta", "name": "Cuenta bancaria", "type": "bank", "icon": "Landmark" },
     { "key": "ahorros", "name": "Ahorros", "type": "savings", "icon": "PiggyBank" },
     { "key": "tarjeta", "name": "Tarjeta de crédito", "type": "card", "icon": "CreditCard" }
@@ -22,25 +22,30 @@
       "showInList": true,
       "options": [
         { "key": "salario", "label": "Salario", "appliesTo": "in", "color": "tint-1" },
-        { "key": "ingresos_extra", "label": "Trabajos extra", "appliesTo": "in", "color": "tint-1" },
-        { "key": "remesas", "label": "Remesas recibidas", "appliesTo": "in", "color": "tint-2" },
-        { "key": "regalos_recibidos", "label": "Regalos recibidos", "appliesTo": "in", "color": "tint-7" },
+        { "key": "ingresos_extra", "label": "Trabajos extra", "appliesTo": "in", "color": "tint-2" },
+        { "key": "remesas", "label": "Remesas recibidas", "appliesTo": "in", "color": "tint-3" },
+        { "key": "propinas", "label": "Propinas", "appliesTo": "in", "color": "tint-7" },
+        { "key": "pension", "label": "Pensión", "appliesTo": "in", "color": "tint-4" },
+        { "key": "mi_negocio", "label": "Mi negocio", "appliesTo": "in", "color": "tint-1" },
+        { "key": "regalos_recibidos", "label": "Regalos recibidos", "appliesTo": "in", "color": "tint-5" },
         { "key": "intereses", "label": "Intereses", "appliesTo": "in", "color": "tint-7" },
         { "key": "otros_ingresos", "label": "Otros ingresos", "appliesTo": "in", "color": "tint-8" },
-        { "key": "supermercado", "label": "Supermercado y colmado", "appliesTo": "out", "color": "tint-3" },
-        { "key": "vivienda", "label": "Alquiler o hipoteca", "appliesTo": "out", "color": "tint-4" },
-        { "key": "servicios", "label": "Luz, agua, gas e internet", "appliesTo": "out", "color": "tint-5" },
-        { "key": "telefono", "label": "Teléfono", "appliesTo": "out", "color": "tint-5" },
+        { "key": "supermercado", "label": "Supermercado y colmado", "appliesTo": "out", "color": "tint-1" },
+        { "key": "vivienda", "label": "Alquiler o hipoteca", "appliesTo": "out", "color": "tint-7" },
+        { "key": "servicios", "label": "Luz, agua y gas", "appliesTo": "out", "color": "tint-6" },
+        { "key": "telefono", "label": "Internet y teléfono", "appliesTo": "out", "color": "tint-4" },
         { "key": "transporte", "label": "Transporte y combustible", "appliesTo": "out", "color": "tint-2" },
-        { "key": "salud", "label": "Salud y farmacia", "appliesTo": "out", "color": "tint-6" },
-        { "key": "seguro", "label": "Seguro médico", "appliesTo": "out", "color": "tint-6" },
-        { "key": "educacion", "label": "Educación", "appliesTo": "out", "color": "tint-1" },
-        { "key": "restaurantes", "label": "Restaurantes y salidas", "appliesTo": "out", "color": "tint-2" },
-        { "key": "ropa", "label": "Ropa y calzado", "appliesTo": "out", "color": "tint-3" },
-        { "key": "hogar", "label": "Hogar", "appliesTo": "out", "color": "tint-4" },
-        { "key": "suscripciones", "label": "Suscripciones", "appliesTo": "out", "color": "tint-5" },
-        { "key": "deudas", "label": "Pago de préstamos", "appliesTo": "out", "color": "tint-7" },
-        { "key": "regalos_donaciones", "label": "Regalos y donaciones", "appliesTo": "out", "color": "tint-7" },
+        { "key": "vehiculo", "label": "Taller y mantenimiento", "appliesTo": "out", "color": "tint-8" },
+        { "key": "salud", "label": "Salud y farmacia", "appliesTo": "out", "color": "tint-5" },
+        { "key": "seguro", "label": "Seguro médico", "appliesTo": "out", "color": "tint-3" },
+        { "key": "educacion", "label": "Educación", "appliesTo": "out", "color": "tint-4" },
+        { "key": "restaurantes", "label": "Restaurantes y salidas", "appliesTo": "out", "color": "tint-7" },
+        { "key": "ropa", "label": "Ropa y calzado", "appliesTo": "out", "color": "tint-6" },
+        { "key": "hogar", "label": "Hogar", "appliesTo": "out", "color": "tint-8" },
+        { "key": "suscripciones", "label": "Suscripciones", "appliesTo": "out", "color": "tint-4" },
+        { "key": "familia", "label": "Ayuda a la familia", "appliesTo": "out", "color": "tint-6" },
+        { "key": "deudas", "label": "Pago de préstamos", "appliesTo": "out", "color": "tint-5" },
+        { "key": "regalos_donaciones", "label": "Regalos y donaciones", "appliesTo": "out", "color": "tint-5" },
         { "key": "otros_gastos", "label": "Otros gastos", "appliesTo": "out", "color": "tint-8" }
       ]
     },
@@ -59,8 +64,7 @@
     },
     { "key": "comercio", "label": "Comercio o persona", "type": "list", "role": "contact", "options": [] },
     { "key": "vencimiento", "label": "Fecha de vencimiento", "type": "date", "appliesTo": "out" },
-    { "key": "imprevisto", "label": "Imprevisto", "type": "bool", "appliesTo": "out" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "imprevisto", "label": "Imprevisto", "type": "bool", "appliesTo": "out" }
   ],
   "views": [
     {
@@ -80,7 +84,7 @@
       "recipe": {
         "v": 1,
         "kind": "filter",
-        "filter": { "accountIds": ["tarjeta"], "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }] },
+        "filter": { "accountIds": ["tarjeta"], "reconciled": false },
         "sort": { "by": "date", "dir": "asc" }
       }
     },

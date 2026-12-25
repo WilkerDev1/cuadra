@@ -1,0 +1,50 @@
+/* Lo común a las secciones de la portada: una pantalla cada una, los mismos bordes, el título arriba y una sola unidad,
+   el cuadro. Hay 31 a lo ancho, los días de un mes. */
+.home {
+  --pad-t: clamp(5.5rem, 13.34svh, 7.5rem);
+  --pad-b: clamp(2.5rem, 8svh, 4.5rem);
+  --hand: 'Cuadra Mano', var(--font);
+}
+.home main { container-type: inline-size; }
+.screen {
+  --home-edge: calc((100cqi - min(100cqi, 100rem)) / 2 + var(--edge));
+  --box: calc((100cqi - 2 * var(--home-edge)) / 31);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-block-size: 100svh;
+  overflow: clip;
+}
+.screen > .wrap { min-inline-size: 0; padding-block: var(--pad-t) var(--pad-b); }
+.screen h2, .site-footer h2 { margin: 0; font-size: clamp(2.375rem, 5vw, 5rem); font-weight: var(--w-bold); line-height: 0.98; letter-spacing: -0.035em; text-wrap: balance; }
+.screen h2 + p { max-inline-size: 32em; margin: 1rem 0 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: balance; }
+/* Una sola medida de botón en toda la portada. */
+.home .button { min-block-size: 3.5rem; padding-inline: 1.75rem; border-radius: 1.75rem; }
+.home .button:active { border-radius: 0.95rem; }
+.on-forest { background: var(--c-forest); color: var(--c-on-forest); }
+.on-forest :focus-visible { outline-color: var(--c-highlight); }
+.on-paper { background: var(--c-surface-container-lowest); }
+
+@media (max-width: 56rem) {
+  .home { --pad-t: 5.5rem; --pad-b: 3rem; }
+  .home .button { min-block-size: 3rem; padding-inline: 1.35rem; }
+  .screen { --box: calc((100cqi - 2 * var(--home-edge)) / 16); }
+  .screen h2, .site-footer h2 { font-size: clamp(2.375rem, 7vw, 4rem); }
+}
+@media (max-width: 40rem) {
+  .screen { --box: calc((100cqi - 2 * var(--home-edge)) / 10); }
+}
+
+html:has(.home) { scroll-padding: 0; }
+
+/* ---------- Cierre ---------- */
+.site-footer.site-footer--home .wrap { min-block-size: 100svh; padding-block: var(--pad-t) var(--pad-b); }
+.closing-say { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem 2rem; }
+
+.is-stamped rect { transform-box: fill-box; transform-origin: 50% 50%; animation: word-stamp 720ms 120ms cubic-bezier(0.4, 0, 0.5, 1) both; }
+@keyframes word-stamp {
+  0% { transform: none; }
+  45% { transform: translateY(-560%) rotate(-24deg) scale(1.35); animation-timing-function: cubic-bezier(0.6, 0, 1, 0.6); }
+  72% { transform: scale(1.14, 0.8); }
+  100% { transform: none; }
+}

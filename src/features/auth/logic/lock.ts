@@ -25,6 +25,7 @@ export function classifyUnlockError(error: unknown): UnlockFailure {
   const d = error.details ?? {};
   switch (error.code) {
     case 'wrong_password':
+    case 'wrong_pin':
       return { kind: 'wrong', failedAttempts: num(d['failedAttempts']), retryAt: str(d['retryAt']) };
     case 'wrong_recovery_key':
       if (d['reason'] === 'checksum') return { kind: 'checksum' };

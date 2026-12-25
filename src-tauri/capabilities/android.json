@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "Botón Atrás: escuchar el evento y salir cuando no queda a dónde volver.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:app:allow-register-listener", "core:app:allow-exit"]
+}

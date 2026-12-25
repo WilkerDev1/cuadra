@@ -30,6 +30,7 @@ const DATA_ERROR_CODES: readonly DataErrorCode[] = [
   'database_released',
   'transaction_finished',
   'worker_failed',
+  'not_saved',
   'storage_unavailable',
   'tauri_driver_pending',
 ];
@@ -69,13 +70,13 @@ export class WorkerClient {
     return () => this.#listeners.delete(listener);
   }
 
-  request<K extends Op>(body: Extract<WorkerRequestBody, { op: K }>): Promise<WorkerResultMap[K]> {
+  request<K extends Op>(body: Extract<WorkerRequestBody, { op: K }>, transfer?: Transferable[]): Promise<WorkerResultMap[K]> {
     if (this.#dead) return Promise.reject(this.#dead);
     const id = this.#nextId++;
     return new Promise<WorkerResultMap[K]>((resolve, reject) => {
       this.#pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
       try {
-        this.#port.postMessage({ ...body, id } as WorkerRequest);
+        this.#port.postMessage({ ...body, id } as WorkerRequest, transfer);
       } catch (err) {
         this.#pending.delete(id);
         reject(new DataError('worker_failed', err instanceof Error ? err.message : String(err)));
@@ -112,11 +113,14 @@ export interface WasmDriver extends SerialDriver {
   readonly mode: StorageMode;
   /** memory-idb: se recuperó una copia de IndexedDB. */
   readonly restored: boolean;
+  /** Se encontró otro libro distinto y no es el que está abierto. */
+  readonly otherBook: boolean;
   /** Vuelca ya a IndexedDB (memory-idb); en OPFS no hace nada. */
   flush(): Promise<void>;
   /**
    * Cede la base a otra pestaña: espera lo que esté en curso, vuelca, cierra y libera OPFS.
-   * Después, toda llamada falla con DataError('database_released').
+   * Después, toda llamada falla con DataError('database_released'). Si queda algo sin guardar no la cede: rechaza con
+   * DataError('not_saved') y sigue abierta.
    */
   release(): Promise<void>;
   onWorkerEvent(listener: (event: WorkerEvent) => void): () => void;
@@ -125,23 +129,31 @@ export interface WasmDriver extends SerialDriver {
 /** Abre la base en el worker y devuelve el driver. Si el modo falla, el error sale tal cual. */
 export async function openWasmDriver(
   client: WorkerClient,
-  options: { mode: StorageMode; filename?: string },
+  options: { mode: StorageMode; filename?: string; image?: Uint8Array; expectBook?: boolean },
 ): Promise<WasmDriver> {
   const opened: OpenResult = await client.request({
     op: 'open',
     mode: options.mode,
     filename: options.filename ?? '/cuadra.sqlite3',
+    ...(options.image === undefined ? {} : { image: options.image }),
+    ...(options.expectBook === true ? { expectBook: true } : {}),
   });
 
   const backend: SqlBackend = {
     info: opened.info,
     all: (sql, params) => client.request({ op: 'all', sql, ...(params ? { params } : {}) }) as Promise<Row[]>,
+    allArrays: (sql, params) => client.request({ op: 'allArrays', sql, ...(params ? { params } : {}) }),
     get: (sql, params) => client.request({ op: 'get', sql, ...(params ? { params } : {}) }),
     run: (sql, params) => client.request({ op: 'run', sql, ...(params ? { params } : {}) }),
     runMany: (sql, rows) => client.request({ op: 'runMany', sql, rows }),
     runSeries: (steps) => client.request({ op: 'runSeries', steps }),
     exec: (sql) => client.request({ op: 'exec', sql }),
     exportBytes: () => client.request({ op: 'export' }),
+    attachImage: (alias, image) => {
+      const own = image.byteOffset === 0 && image.byteLength === image.buffer.byteLength ? image : image.slice();
+      return client.request({ op: 'attachImage', alias, image: own }, [own.buffer]);
+    },
+    detachImage: (alias) => client.request({ op: 'detachImage', alias }),
     close: async () => {
       try {
         await client.request({ op: 'close' });
@@ -157,6 +169,7 @@ export async function openWasmDriver(
   const driver: WasmDriver = Object.assign(serial, {
     mode,
     restored: opened.restored,
+    otherBook: opened.otherBook,
     async flush() {
       if (!serial.isOpen) return;
       await client.request({ op: 'flush' });
@@ -165,9 +178,10 @@ export async function openWasmDriver(
       return serial.retire('database_released', async () => {
         try {
           await client.request({ op: 'pause' });
-        } finally {
-          client.terminate();
+        } catch (err) {
+          if (err instanceof DataError && err.code === 'not_saved') throw err;
         }
+        client.terminate(); // aunque cerrar falle: sin worker, OPFS queda libre
       });
     },
     onWorkerEvent: (listener: (event: WorkerEvent) => void) => client.onEvent(listener),

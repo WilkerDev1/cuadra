@@ -1,26 +1,26 @@
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
 import { useNav, useQuickActions } from '../registry/hooks';
+import { resolveTo } from '../registry/links';
+import { useGo } from '../registry/navigation';
+import { listClaims } from '../state/listKeys';
 import { useUiStore } from '../state/uiStore';
 import { INITIAL_SHORTCUT_STATE, isTypingTarget, resolveShortcut, type ShortcutState } from './shortcuts';
-import { useNavigateWithTransition } from './transitions';
-import { resolveTo } from './workspaceLink';
 
 /** Un solo oyente de teclado para todo el shell; la lógica vive en shortcuts.ts. */
 export function ShortcutsHost() {
   const { wsId } = useParams();
-  const go = useNavigateWithTransition();
+  const go = useGo();
   const openOverlay = useUiStore((s) => s.openOverlay);
   const quickActions = useQuickActions();
-  const wsNav = useNav('workspace');
-  const rootNav = useNav('root');
+  const nav = useNav();
   const singleKey = useUiStore((s) => s.singleKeyShortcuts);
   const state = useRef<ShortcutState>(INITIAL_SHORTCUT_STATE);
 
   useEffect(() => {
     const ctx = {
       quickActions: wsId === undefined ? [] : quickActions,
-      goEntries: [...(wsId === undefined ? [] : wsNav), ...rootNav].filter((n) => n.goKey !== undefined),
+      goEntries: wsId === undefined ? [] : nav.filter((n) => n.goKey !== undefined),
       singleKey,
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -42,6 +42,8 @@ export function ShortcutsHost() {
         Date.now(),
       );
       state.current = result.state;
+      // Con una fila enfocada, la letra es de la lista (`useListKeys`), no una forma de anotar.
+      if (result.action?.type === 'quick' && listClaims(event.key)) return;
       if (result.consumed) event.preventDefault();
       const action = result.action;
       if (action === null) return;
@@ -49,10 +51,10 @@ export function ShortcutsHost() {
       else if (action.type === 'help') openOverlay('help');
       else if (action.type === 'newMenu') openOverlay('fab');
       else if (action.type === 'quick') go(resolveTo('workspace', action.action.to, wsId));
-      else go(resolveTo(action.entry.scope, action.entry.to, wsId));
+      else go(resolveTo('workspace', action.entry.to, wsId));
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [wsId, go, openOverlay, quickActions, wsNav, rootNav, singleKey]);
+  }, [wsId, go, openOverlay, quickActions, nav, singleKey]);
   return null;
 }

@@ -133,6 +133,16 @@ describe('Money.format', () => {
     expect(Money.format(1234, { locale: 'es-DO', currency: KWD, display: 'none' })).toBe('1.234');
   });
 
+  it('el símbolo del espacio va pegado a la cifra aunque el idioma separe el código', () => {
+    const COP: Currency = { code: 'COP', minorDigits: 0, symbol: 'COL$' };
+    expect(Money.format(1206667, { locale: 'es-DO', currency: COP })).toBe('COL$1,206,667');
+    expect(Money.format(-4500, { locale: 'es-DO', currency: COP })).toBe('-COL$4,500');
+    // Con los montos «1.234,50», también el peso dominicano salía separado.
+    expect(Money.format(123450, { locale: 'es-CO', currency: DOP })).toBe('RD$1.234,50');
+    // Si el símbolo va detrás, el espacio se queda.
+    expect(Money.format(123450, { locale: 'es-ES', currency: { ...EUR, symbol: '€' } })).toMatch(/^1234,50\s€$/);
+  });
+
   it('formatea importes enormes sin perder precisión (sin dividir en flotante)', () => {
     expect(Money.format(MAX_MINOR, { locale: 'es-DO', currency: DOP, display: 'none' })).toBe(
       '90,071,992,547,409.91',
@@ -216,5 +226,15 @@ describe('Money decimal canónico', () => {
     for (const n of [0, 1, 99, 100, 123456789, -42, MAX_MINOR]) {
       expect(Money.fromDecimalString(Money.toDecimalString(n, 2), 2)).toEqual(okValue(n));
     }
+  });
+});
+
+describe('coma y punto confundidos', () => {
+  it('«0,500» no son quinientos: un grupo de miles nunca empieza por cero', () => {
+    expect(Money.parse('0,500', { locale: 'es-DO', currency: DOP })).toEqual({ ok: false, error: 'not_a_number' });
+    expect(Money.parse('0.500', { locale: 'es-ES', currency: EUR })).toEqual({ ok: false, error: 'not_a_number' });
+    expect(Money.parse('0,50', { locale: 'es-DO', currency: DOP })).toEqual({ ok: true, value: 50 });
+    // Con decimales a la vista no hay duda: ceros de relleno.
+    expect(Money.parse('001,234.50', { locale: 'es-DO', currency: DOP })).toEqual({ ok: true, value: 123450 });
   });
 });

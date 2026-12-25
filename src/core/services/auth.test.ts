@@ -8,6 +8,7 @@ import { createAuditWriter } from './audit';
 import {
   attemptDelayMs,
   AUTH_DEFAULT_AUTO_LOCK_MINUTES,
+  AUTH_FORGOT_PIN_HOURS,
   AUTH_FREE_ATTEMPTS,
   createAuthService,
   type AuthService,
@@ -455,5 +456,135 @@ describe('auth: cifrado con la sesión', () => {
     t.core.events.emit({ workspaceId: null, tables: ['settings'], reason: 'backup.restore' });
     const s = await t.auth.status();
     expect(s).toMatchObject({ enabled: true, locked: true, profileName: 'Otra' });
+  });
+});
+
+describe('auth: respaldo cifrado con la sesión', () => {
+  it('sale cifrado sin que la contraseña salga de aquí, y se abre con la sesión o escribiéndola', async () => {
+    const t = await createTestCuadra();
+    open.push(t);
+    const { auth, backup, workspaces } = t.cuadra;
+    await workspaces.create({ name: 'Colmado La Esquina' });
+    await auth.setup({ profileName: 'Ana', password: PASSWORD });
+    const out = await backup.export({ scope: 'all', password: auth.fileKey });
+    expect(out.encrypted).toBe(true);
+    expect(out.suggestedName).not.toMatch(/colmado/i);
+    expect(await out.blob.text()).not.toContain('Colmado');
+    expect((await backup.inspect(out.blob, { password: auth.fileKey })).workspaces.map((w) => w.name)).toEqual(['Colmado La Esquina']);
+    expect((await backup.inspect(out.blob, { password: PASSWORD })).ok).toBe(true);
+    expect((await backup.inspect(out.blob)).error).toBe('password_required');
+    await auth.changePassword(PASSWORD, 'otra-contraseña-larga');
+    expect((await backup.inspect(out.blob, { password: auth.fileKey })).error).toBe('wrong_password');
+    // Bloqueada no se puede ni escribir ni abrir con ella.
+    auth.lock();
+    expect(await codeOf(backup.export({ scope: 'all', password: auth.fileKey }))).toBe('auth_locked');
+  });
+});
+
+describe('auth: volver a pedir la contraseña', () => {
+  it('sin contraseña activada no hay nada que confirmar', async () => {
+    const { auth } = await setup();
+    await expect(auth.confirmPassword('lo que sea')).resolves.toBeUndefined();
+  });
+
+  it('comprueba sin cerrar la sesión y comparte el límite de intentos con desbloquear', async () => {
+    const t = await setup();
+    await t.auth.setup({ profileName: 'Ana', password: PASSWORD });
+    await t.auth.confirmPassword(PASSWORD);
+    expect((await t.auth.status()).locked).toBe(false);
+    for (let i = 0; i < AUTH_FREE_ATTEMPTS; i++) expect(await codeOf(t.auth.confirmPassword('otra'))).toBe('wrong_password');
+    expect((await t.auth.status()).locked).toBe(false);
+    expect(await codeOf(t.auth.confirmPassword(PASSWORD))).toBe('too_many_attempts');
+    t.clock.advance(attemptDelayMs(AUTH_FREE_ATTEMPTS) + 1);
+    await t.auth.confirmPassword(PASSWORD);
+    // El acierto pone el contador a cero.
+    expect(await codeOf(t.auth.confirmPassword('otra'))).toBe('wrong_password');
+    await t.auth.confirmPassword(PASSWORD);
+  });
+
+  it('con la sesión bloqueada → auth_locked, y no la abre', async () => {
+    const t = await setup();
+    await t.auth.setup({ profileName: 'Ana', password: PASSWORD });
+    t.auth.lock();
+    expect(await codeOf(t.auth.confirmPassword(PASSWORD))).toBe('auth_locked');
+    expect((await t.auth.status()).locked).toBe(true);
+  });
+});
+
+describe('auth: prestar el aparato', () => {
+  const PIN = '4821';
+  async function lent(password = false) {
+    const t = await setup();
+    const { value: ws } = await t.cuadra.workspaces.create({ name: 'Colmado' });
+    if (password) await t.auth.setup({ profileName: 'Ana', password: PASSWORD });
+    await t.auth.lend({ workspaceId: ws.id, pin: PIN });
+    return { ...t, ws };
+  }
+
+  it('sigue prestado al volver a abrir, y el PIN no se guarda tal cual', async () => {
+    const t = await lent();
+    const since = t.clock.now().toISOString();
+    expect((await t.restart().status()).lent).toEqual({ workspaceId: t.ws.id, since, releaseAt: null });
+    expect(await allPersisted(t)).not.toContain(PIN);
+    expect(await codeOf(t.auth.lend({ workspaceId: t.ws.id, pin: PIN }))).toBe('app_lent');
+  });
+
+  it('pide de 4 a 8 cifras y un espacio que exista', async () => {
+    const { auth, cuadra } = await setup();
+    const { value: ws } = await cuadra.workspaces.create({ name: 'Colmado' });
+    for (const pin of ['', '123', '123456789', '12a4', ' 1234']) expect(await codeOf(auth.lend({ workspaceId: ws.id, pin })), pin).toBe('invalid_pin');
+    expect(await codeOf(auth.lend({ workspaceId: 'nada', pin: PIN }))).toBe('not_found');
+    expect((await auth.status()).lent).toBeNull();
+  });
+
+  it('vuelve con el PIN y queda en el historial del espacio', async () => {
+    const t = await lent();
+    expect(await codeOf(t.auth.takeBack({ pin: '0000' }))).toBe('wrong_pin');
+    expect((await t.auth.status()).lent).not.toBeNull();
+    await t.auth.takeBack({ pin: PIN });
+    expect(await t.auth.status()).toMatchObject({ lent: null, failedAttempts: 0 });
+    const rows = (await auditRows(t)).filter((r) => r.workspace_id === t.ws.id && r.message.startsWith('auth.'));
+    expect(rows.map((r) => r.message)).toEqual(['auth.audit.lent', 'auth.audit.returned']);
+    await expect(t.auth.takeBack({ pin: PIN })).resolves.toBeUndefined();
+  });
+
+  it('adivinar el PIN gasta los mismos intentos que la contraseña', async () => {
+    const t = await lent();
+    for (let i = 0; i < AUTH_FREE_ATTEMPTS; i++) expect(await codeOf(t.auth.takeBack({ pin: '0000' }))).toBe('wrong_pin');
+    expect(await codeOf(t.auth.takeBack({ pin: PIN }))).toBe('too_many_attempts');
+    t.clock.advance(attemptDelayMs(AUTH_FREE_ATTEMPTS) + 1);
+    await t.auth.takeBack({ pin: PIN });
+  });
+
+  it('con contraseña: hay que tener la sesión abierta para prestarlo, y ella también lo devuelve', async () => {
+    const t = await lent(true);
+    const again = t.restart();
+    expect(await again.status()).toMatchObject({ locked: true, lent: { workspaceId: t.ws.id } });
+    expect(await codeOf(again.takeBack({ password: 'otra' }))).toBe('wrong_password');
+    await again.takeBack({ password: PASSWORD });
+    expect(await again.status()).toMatchObject({ locked: false, lent: null });
+    again.lock();
+    expect(await codeOf(again.lend({ workspaceId: t.ws.id, pin: PIN }))).toBe('auth_locked');
+  });
+
+  it('el PIN no abre la sesión de quien tiene contraseña', async () => {
+    const t = await lent(true);
+    const again = t.restart();
+    await again.takeBack({ pin: PIN });
+    expect(await again.status()).toMatchObject({ locked: true, lent: null });
+  });
+
+  it('PIN olvidado: se sale sin él un día después de pedirlo, no antes', async () => {
+    const t = await lent();
+    expect(await codeOf(t.auth.takeBack(null))).toBe('wrong_pin');
+    await t.auth.forgotPin();
+    const releaseAt = new Date(t.clock.now().getTime() + AUTH_FORGOT_PIN_HOURS * 3_600_000).toISOString();
+    t.clock.advance(3_600_000);
+    await t.auth.forgotPin(); // pedirlo otra vez no lo mueve
+    expect((await t.auth.status()).lent?.releaseAt).toBe(releaseAt);
+    expect(await codeOf(t.auth.takeBack(null))).toBe('too_many_attempts');
+    t.clock.advance((AUTH_FORGOT_PIN_HOURS - 1) * 3_600_000);
+    await t.auth.takeBack(null);
+    expect((await t.auth.status()).lent).toBeNull();
   });
 });

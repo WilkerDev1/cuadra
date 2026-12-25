@@ -1,4 +1,5 @@
 // Reglas puras de la Transferencia (DESIGN §10.7): par de cuentas por defecto, invertir y saldos resultantes.
+import { isOpenAccount } from '../../../core';
 import type { AccountWithBalance, Id, Minor } from '../../../core';
 
 export interface TransferPair {
@@ -8,11 +9,24 @@ export interface TransferPair {
 
 /** Desde = la preferida (o la primera activa); Hacia = la siguiente activa distinta. */
 export function defaultPair(accounts: readonly AccountWithBalance[], preferredFrom: Id | null, preferredTo: Id | null = null): TransferPair {
-  const active = accounts.filter((a) => a.archivedAt === null);
+  const active = accounts.filter((a) => isOpenAccount(a));
   const fromId = active.find((a) => a.id === preferredFrom)?.id ?? active[0]?.id ?? null;
   const toId =
     active.find((a) => a.id === preferredTo && a.id !== fromId)?.id ?? active.find((a) => a.id !== fromId)?.id ?? null;
   return { fromId, toId };
+}
+
+/**
+ * Con qué par se abre la pantalla. Si se pide a dónde va («Pagar la tarjeta»), ese lado no se mueve y se busca de dónde
+ * sale: la que se pida, la de siempre (Ajustes, «Nuevo») o la primera que no sea otra tarjeta.
+ */
+export function openingPair(accounts: readonly AccountWithBalance[], ask: { from?: Id | null; to?: Id | null; usual?: Id | null }): TransferPair {
+  const active = accounts.filter((a) => isOpenAccount(a));
+  const to = active.find((a) => a.id === ask.to);
+  if (to === undefined) return defaultPair(accounts, active.find((a) => a.id === ask.from)?.id ?? ask.usual ?? null);
+  const rest = active.filter((a) => a.id !== to.id);
+  const from = rest.find((a) => a.id === ask.from) ?? rest.find((a) => a.id === ask.usual && a.type !== 'card') ?? rest.find((a) => a.type !== 'card') ?? rest[0];
+  return { fromId: from?.id ?? null, toId: to.id };
 }
 
 /** Elegir una cuenta en un lado: si coincide con la del otro lado, se intercambian. */

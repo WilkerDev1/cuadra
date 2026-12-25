@@ -2,12 +2,12 @@
 import { Link } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { StartAccounts } from '../../../app/registry/startAccounts';
 import { t as tGlobal, useT } from '../../../i18n';
 import { Button, EmptyState, Skeleton } from '../../../ui';
 
 export function Loading() {
-  const t = useT('capture');
-  return <Skeleton label={t('state.loading')} rows={4} />;
+  return <Skeleton rows={4} />;
 }
 
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
@@ -23,13 +23,14 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
   );
 }
 
-/** Sin cuentas activas no se puede anotar: se lleva a Cuentas. */
+/** Sin cuentas activas no se puede anotar: se empieza por una, ahí mismo. Con `message` (hacen falta dos), se lleva a Cuentas. */
 export function NoAccounts({ message }: { message?: string }) {
   const t = useT('capture');
   const ws = useWorkspaceId();
+  if (message === undefined) return <StartAccounts />;
   return (
     <EmptyState
-      message={message ?? t('state.noAccounts')}
+      message={message}
       action={
         <Link className="ui-btn ui-btn--secondary" to={`/e/${ws}/cuentas`}>
           <span className="ui-btn__label">{t('state.goAccounts')}</span>

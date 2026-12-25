@@ -2,11 +2,13 @@ import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'rea
 import { Calendar, CalendarDays, Hash, List, ToggleLeft, Type, type LucideIcon } from 'lucide-react';
 import type { DateRange, Field as FieldDef, FieldType, FieldValue, PeriodPreset } from '../../core/types';
 import { useT } from '../../i18n';
-import { formatDate } from '../../i18n/format';
+import { formatDate, formatShortDate } from '../../i18n/format';
 import { cx, htmlAttrs } from '../lib';
 import { Button } from '../primitives/Button';
 import { Chip } from '../primitives/Choice';
-import { Combobox, DateField, Field, Input, Select, type SelectOption } from '../primitives/Form';
+import { Combobox, type ComboOption } from '../primitives/Combobox';
+import { DateField } from '../primitives/DateField';
+import { Field, Input } from '../primitives/Form';
 import { Switch } from '../primitives/Choice';
 
 // ── FieldInput ──────────────────────────────────────────────────────────────────────────
@@ -27,18 +29,21 @@ export interface FieldInputProps {
   onChange: (value: FieldValue | undefined) => void;
   /** Hoy en ISO (para el campo fecha). */
   today: string;
-  /** Listas: `native` select (móvil) o `combobox` con autocompletado (escritorio). */
-  listMode?: 'native' | 'combobox';
-  /** Listas: crear una opción nueva («+ Crear…» / «Crear "X"»). */
-  onCreateOption?: (label?: string) => void;
+  /** Listas: crear una opción nueva desde el propio campo. */
+  onCreateOption?: (label: string) => void | Promise<unknown>;
+  /** Listas: cuántas veces se ha usado cada opción (por id), para enseñar primero lo habitual. */
+  uses?: ReadonlyMap<string, number>;
   error?: ReactNode;
   help?: ReactNode;
+  /** A la derecha del rótulo: de dónde salió, o que falta. */
+  aside?: ReactNode;
+  /** Nombre del trozo (`data-part`), como en `Field`. */
+  part?: string | undefined;
 }
 
-/** Renderiza un campo personalizable según su tipo: texto, número, fecha, lista o sí/no. */
-export function FieldInput({ field, value, onChange, today, listMode = 'native', onCreateOption, error, help }: FieldInputProps) {
-  const t = useT();
-  const common = { ...(error === undefined ? {} : { error }), ...(help === undefined ? {} : { help }) };
+/** Renderiza un campo personalizable según su tipo: texto, número, fecha, lista (con búsqueda) o sí/no. */
+export function FieldInput({ field, value, onChange, today, onCreateOption, uses, error, help, aside, part }: FieldInputProps) {
+  const common = { ...(error === undefined ? {} : { error }), ...(help === undefined ? {} : { help }), ...(aside === undefined ? {} : { aside }), part };
   switch (field.type) {
     case 'text':
       return (
@@ -70,6 +75,8 @@ export function FieldInput({ field, value, onChange, today, listMode = 'native',
           <DateField
             today={today}
             quick={false}
+            clearable
+            future="ok"
             value={value?.type === 'date' ? value.value : ''}
             onChange={(iso) => onChange(iso === '' ? undefined : { type: 'date', value: iso })}
           />
@@ -78,6 +85,7 @@ export function FieldInput({ field, value, onChange, today, listMode = 'native',
     case 'bool':
       return (
         <Switch
+          data-part={part}
           label={field.label}
           description={help}
           checked={value?.type === 'bool' ? value.value : false}
@@ -86,27 +94,18 @@ export function FieldInput({ field, value, onChange, today, listMode = 'native',
       );
     case 'list': {
       const current = value?.type === 'list' ? value.optionId : '';
-      const options: SelectOption[] = field.options
+      const options: ComboOption[] = field.options
         .filter((o) => o.mergedIntoId === null || o.id === current)
-        .map((o) => ({ value: o.id, label: o.label, inactive: !o.active }));
+        .map((o) => ({ value: o.id, label: o.label, inactive: !o.active, uses: uses?.get(o.id) ?? 0 }));
       return (
         <Field label={field.label} {...common}>
-          {listMode === 'combobox' ? (
-            <Combobox
-              options={options}
-              value={current === '' ? null : current}
-              onChange={(id) => onChange({ type: 'list', optionId: id })}
-              {...(onCreateOption === undefined ? {} : { onCreate: (label: string) => onCreateOption(label) })}
-            />
-          ) : (
-            <Select
-              options={options}
-              value={current}
-              placeholder={t('ui.select.placeholder')}
-              onChange={(id) => onChange(id === '' ? undefined : { type: 'list', optionId: id })}
-              {...(onCreateOption === undefined ? {} : { onCreate: () => onCreateOption() })}
-            />
-          )}
+          <Combobox
+            options={options}
+            value={current === '' ? null : current}
+            onChange={(optionId) => onChange({ type: 'list', optionId })}
+            onClear={() => onChange(undefined)}
+            {...(onCreateOption === undefined ? {} : { onCreate: onCreateOption })}
+          />
         </Field>
       );
     }
@@ -133,11 +132,13 @@ export interface FilterChipsProps {
   onAdd?: () => void;
   /** Quitar todos; aparece con dos o más filtros quitables. */
   onClear?: () => void;
+  /** Lo demás que se hace con lo puesto (guardarlo): va junto a «Quitar filtros», en su mismo renglón. */
+  actions?: ReactNode;
   className?: string;
 }
 
-/** Fila de chips de filtro con scroll horizontal. */
-export function FilterChips({ filters, onAdd, onClear, className }: FilterChipsProps) {
+/** Las fichas de los filtros puestos. Pasan de renglón: ni una ficha ni una acción se quedan fuera de la pantalla. */
+export function FilterChips({ filters, onAdd, onClear, actions, className }: FilterChipsProps) {
   const t = useT();
   const removable = filters.filter((f) => f.onRemove !== undefined).length;
   return (
@@ -158,11 +159,14 @@ export function FilterChips({ filters, onAdd, onClear, className }: FilterChipsP
           {t('ui.filters.add')}
         </button>
       )}
-      {onClear !== undefined && removable >= 2 ? (
-        <button type="button" className="ui-filters__add" onClick={onClear}>
-          {t('ui.filters.clear')}
-        </button>
-      ) : null}
+      <span className="ui-filters__acts">
+        {onClear !== undefined && removable >= 2 ? (
+          <button type="button" className="ui-filters__add" onClick={onClear}>
+            {t('ui.filters.clear')}
+          </button>
+        ) : null}
+        {actions}
+      </span>
     </div>
   );
 }
@@ -195,10 +199,11 @@ export function PeriodPicker({ value, onChange, today, presets = DEFAULT_PRESETS
     label ??
     ('preset' in value
       ? t(`ui.period.${value.preset}`)
-      : t('ui.period.range', {
-          from: value.from === undefined ? '…' : formatDate(value.from),
-          to: value.to === undefined ? '…' : formatDate(value.to),
-        }));
+      : value.to === undefined && value.from !== undefined
+        ? t('ui.period.since', { from: formatShortDate(value.from, today) })
+        : value.from === undefined && value.to !== undefined
+          ? t('ui.period.upTo', { to: formatShortDate(value.to, today) })
+          : t('ui.period.range', { from: formatDate(value.from ?? today), to: formatDate(value.to ?? today) }));
   const pick = (range: DateRange) => {
     onChange(range);
     popRef.current?.hidePopover();

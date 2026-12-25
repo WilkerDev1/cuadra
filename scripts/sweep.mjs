@@ -25,11 +25,12 @@ for (const size of sizes) for (const scheme of schemes) {
   }, ws).catch((e) => ({ err: String(e) }));
   const routes = ['/', '/bienvenida', '/respaldo', '/ajustes', '/plantillas', '/seguridad'];
   for (const w of [ws, ids.despacho, ids.personal, ids.iglesia, empty].filter(Boolean)) {
-    for (const r of ['', 'movimientos', 'cuentas', 'resumen', 'informes', 'informes/resumido', 'informes/detallado', 'captura', 'historial', 'lotes', 'ajustes', 'ajustes/espacio', 'ajustes/cuentas', 'ajustes/campos', 'ajustes/vistas', 'ajustes/plantilla', 'importar', 'nuevo?tipo=salida', 'transferencia']) {
+    for (const r of ['', 'movimientos', 'cuentas', 'resumen', 'informes', 'informes/resumido', 'informes/detallado', 'captura', 'historial', 'lotes', 'ajustes', 'ajustes/espacio', 'ajustes/campos', 'ajustes/vistas', 'ajustes/plantilla', 'importar', 'nuevo?tipo=salida', 'transferencia']) {
       if (w !== ws && /informes\/|ajustes\/|importar|nuevo|transferencia|captura/.test(r)) continue;
       routes.push(`/e/${w}/${r}`);
     }
   }
+  if (ids.personal) for (const r of ['por-venir/suscripciones', 'por-venir/suscripciones/nueva', 'personas/sanes', 'personas/sanes/nuevo', 'resumen/hormiga', 'hasta-cobrar', 'partir', 'ajustes/uso']) routes.push(`/e/${ids.personal}/${r}`);
   if (extra.tx) routes.push(`/e/${ws}/movimientos/${extra.tx}`);
   if (extra.acc) routes.push(`/e/${ws}/cuentas/${extra.acc}`);
   if (extra.field) routes.push(`/e/${ws}/ajustes/campos/${extra.field}`);

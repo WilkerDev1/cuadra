@@ -43,7 +43,7 @@ describe('views: vistas guardadas', () => {
     const saved = await views.save({ workspaceId: ws, name: '  Gastos   grandes ', recipe: FILTER, pinned: true });
     expect(saved.value).toMatchObject({ workspaceId: ws, kind: 'filter', name: 'Gastos grandes', pinned: true, sortOrder: 0, source: 'user', warnings: [] });
     expect(saved.auditActionId).not.toBeNull();
-    expect(events).toEqual([{ workspaceId: ws, tables: expect.arrayContaining(['saved_views', 'audit_log']), reason: 'views.save' }]);
+    expect(events).toEqual([{ workspaceId: ws, tables: expect.arrayContaining(['saved_views', 'audit_log']), reason: 'views.save', action: expect.objectContaining({ action: 'create', entityType: 'view' }), facts: [] }]);
     expect(await views.get(saved.value.id)).toEqual(saved.value);
 
     const second = await views.save({
@@ -105,6 +105,27 @@ describe('views: vistas guardadas', () => {
     await views.reorder(ws, 'filter', [ids[3]!, ids[0]!]);
     expect((await views.list(ws, 'filter')).map((v) => v.name)).toEqual(['a (COPIA)', 'A', 'A (copia 2)', 'Otra']);
     expect(isDomainError(await failure(() => views.reorder(ws, 'filter', [copy.value.id])), 'not_found')).toBe(true);
+  });
+
+  it('una vista quitada vuelve a su sitio, con su receta, y no pisa a la que tomó su nombre', async () => {
+    const { views, ws, h: th } = await seed();
+    const [a, b, c] = [
+      await views.save({ workspaceId: ws, name: 'A', recipe: FILTER, pinned: true }),
+      await views.save({ workspaceId: ws, name: 'B', recipe: FILTER }),
+      await views.save({ workspaceId: ws, name: 'C', recipe: FILTER }),
+    ].map((m) => m.value);
+    await views.remove(b!.id);
+    expect((await views.restore(b!.id)).value).toEqual(b);
+    expect((await views.list(ws, 'filter')).map((v) => v.id)).toEqual([a!.id, b!.id, c!.id]);
+    expect((await auditRows(th)).at(-1)).toMatchObject({ action: 'unarchive', entity_type: 'view', message: 'audit.view.restore' });
+    const rows = (await auditRows(th)).length;
+    await views.restore(b!.id);
+    expect((await auditRows(th)).length).toBe(rows);
+
+    await views.remove(b!.id);
+    await views.save({ workspaceId: ws, name: 'b', recipe: FILTER });
+    expect(isDomainError(await failure(() => views.restore(b!.id)), 'duplicate_label')).toBe(true);
+    expect(isDomainError(await failure(() => views.restore('no')), 'not_found')).toBe(true);
   });
 
   it('valida nombre, receta, tipo y espacio', async () => {

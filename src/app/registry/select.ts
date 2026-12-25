@@ -1,10 +1,11 @@
 // Selección pura sobre el registro (sin React ni import.meta): se prueba con listas literales.
+import { DEFAULT_NAV_BAR, DESTINATIONS, type DestinationDef } from './destinations';
 import type {
+  DestinationId,
   FeatureModule,
   HomeCardDef,
   LockScreenDef,
   NavEntry,
-  NavGroup,
   QuickAction,
   Scope,
   SettingsSectionDef,
@@ -12,15 +13,41 @@ import type {
 
 const byOrder = <T extends { order: number; id: string }>(a: T, b: T): number => a.order - b.order || a.id.localeCompare(b.id);
 
-export function selectNav(
-  features: readonly FeatureModule[],
-  scope: Scope,
-  placement?: NavEntry['placement'],
-): NavEntry[] {
-  return features
-    .flatMap((f) => f.nav ?? [])
-    .filter((n) => n.scope === scope && (placement === undefined || n.placement === placement))
-    .sort(byOrder);
+/** Un destino con sus secciones, ya ordenadas. `landing` es la primera: adonde lleva tocarlo. */
+export interface Destination extends DestinationDef {
+  sections: NavEntry[];
+  landing: NavEntry;
+}
+
+/** Los destinos que tienen algo dentro, en el orden fijo de `DESTINATIONS`. */
+export function selectDestinations(features: readonly FeatureModule[]): Destination[] {
+  const entries = features.flatMap((f) => f.nav ?? []);
+  return DESTINATIONS.flatMap((def) => {
+    const sections = entries.filter((e) => e.destination === def.id).sort(byOrder);
+    const landing = sections[0];
+    return landing === undefined ? [] : [{ ...def, sections, landing }];
+  });
+}
+
+/**
+ * Los destinos en el orden que eligió el espacio. Inicio siempre abre y Ajustes siempre cierra: son los dos que se buscan
+ * sin mirar. Uno que el orden guardado no conoce sale detrás de su vecino de siempre.
+ */
+export function orderDestinations<T extends { id: DestinationId }>(destinations: readonly T[], order: readonly DestinationId[]): T[] {
+  if (order.length === 0) return [...destinations];
+  const out = order.flatMap((id) => destinations.find((d) => d.id === id) ?? []);
+  destinations.forEach((d, i) => {
+    if (out.includes(d)) return;
+    const before = destinations.slice(0, i).reverse().find((x) => out.includes(x));
+    out.splice(before === undefined ? 0 : out.indexOf(before) + 1, 0, d);
+  });
+  const rank = (d: T) => (d.id === 'home' ? 0 : d.id === 'settings' ? 2 : 1);
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+
+/** Todas las secciones, por destino y orden. */
+export function selectNav(features: readonly FeatureModule[]): NavEntry[] {
+  return selectDestinations(features).flatMap((d) => d.sections);
 }
 
 export function selectQuickActions(features: readonly FeatureModule[]): QuickAction[] {
@@ -29,6 +56,23 @@ export function selectQuickActions(features: readonly FeatureModule[]): QuickAct
 
 export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef[] {
   return features.flatMap((f) => f.homeCards ?? []).sort(byOrder);
+}
+
+/** Las que la persona pone, quita y ordena: ni la fija ni las que vienen de paso. */
+export const isFreeCard = (c: Pick<HomeCardDef, 'pinned' | 'passing'>): boolean => c.pinned !== true && c.passing !== true;
+
+/** ¿Tiene sentido en un espacio de esta plantilla? */
+export const cardFits = (c: Pick<HomeCardDef, 'in'>, templateId: string | null): boolean => c.in === undefined || c.in.includes(templateId ?? '');
+
+/**
+ * Primero la fija, luego las de paso y luego las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió,
+ * las visibles por defecto en el suyo. Si de las elegidas no queda ninguna (eran de un módulo apagado o de otra versión),
+ * también: Inicio nunca sale vacío.
+ */
+export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
+  const free = cards.filter(isFreeCard);
+  const picked = (chosen ?? []).flatMap((id) => free.find((c) => c.id === id) ?? []);
+  return [...cards.filter((c) => c.pinned === true), ...cards.filter((c) => c.passing === true), ...(picked.length > 0 ? picked : free.filter((c) => c.defaultVisible))];
 }
 
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {
@@ -50,23 +94,20 @@ export function selectLockScreen(features: readonly FeatureModule[]): LockScreen
   return owners[0]?.lockScreen ?? null;
 }
 
-/** Barra inferior móvil: las `max` primeras entradas primarias; el resto va a «Más». */
-export const BOTTOM_BAR_MAX = 2;
-export function splitBottomBar(
-  primary: readonly NavEntry[],
-  max: number = BOTTOM_BAR_MAX,
-): { tabs: NavEntry[]; overflow: NavEntry[] } {
-  return { tabs: primary.slice(0, max), overflow: primary.slice(max) };
-}
-
-export const NAV_GROUP_ORDER: readonly NavGroup[] = ['book', 'config', 'app'];
-
-/** Agrupa por bloque en el orden fijo Libro → Configuración → App; los bloques vacíos no salen. */
-export function groupNav(entries: readonly NavEntry[]): Array<{ group: NavGroup; entries: NavEntry[] }> {
-  return NAV_GROUP_ORDER.map((group) => ({
-    group,
-    entries: entries.filter((e) => (e.group ?? 'book') === group).sort(byOrder),
-  })).filter((g) => g.entries.length > 0);
+/**
+ * Barra inferior del teléfono: cuatro sitios (el quinto es de «Anotar»). El resto (`rest`) está detrás del nombre del
+ * espacio. Cuáles son esos cuatro lo dice el espacio (`preferred`); el hueco de uno sin pantallas lo toma el siguiente
+ * destino, y Ajustes el último. Inicio va siempre. Los que salen conservan el orden de `destinations`, para que la barra y
+ * el riel digan lo mismo.
+ */
+export const BAR_PLACES = 4;
+export function splitBottomBar<T extends { id: DestinationId }>(
+  destinations: readonly T[],
+  preferred: readonly DestinationId[] = DEFAULT_NAV_BAR,
+): { tabs: T[]; rest: T[] } {
+  const rank = (d: T): number => (d.id === 'home' ? -1 : preferred.includes(d.id) ? 0 : d.id === 'settings' ? 2 : 1);
+  const chosen = new Set([...destinations].sort((a, b) => rank(a) - rank(b)).slice(0, BAR_PLACES));
+  return { tabs: destinations.filter((d) => chosen.has(d)), rest: destinations.filter((d) => !chosen.has(d)) };
 }
 
 /** Atajo de una letra de «Anotar» (e/s/t/r…). Insensible a mayúsculas. */
@@ -90,10 +131,11 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
     for (const [v, n] of counts) if (n > 1) problems.push(`${label} repetido: ${v}`);
   };
   seen('id de feature', features.map((f) => f.id));
-  seen('id de navegación', features.flatMap((f) => f.nav ?? []).map((n) => `${n.scope}:${n.id}`));
+  seen('id de navegación', features.flatMap((f) => f.nav ?? []).map((n) => n.id));
   seen('id de acción rápida', features.flatMap((f) => f.quickActions ?? []).map((q) => q.id));
   seen('id de tarjeta de inicio', features.flatMap((f) => f.homeCards ?? []).map((c) => c.id));
   seen('id de sección de ajustes', features.flatMap((f) => f.settingsSections ?? []).map((s) => `${s.scope}:${s.id}`));
+  seen('id de ajuste', features.flatMap((f) => f.settings ?? []).map((d) => d.id));
   seen(
     'ruta',
     features.flatMap((f) => f.routes ?? []).map((r) => `${r.scope}:${r.path}`),
@@ -104,12 +146,13 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   for (const q of features.flatMap((f) => f.quickActions ?? [])) {
     if (q.shortcut !== undefined && reserved.has(q.shortcut.toLowerCase())) problems.push(`atajo reservado: ${q.shortcut}`);
   }
-  const primaries = features.flatMap((f) => f.nav ?? []).filter((n) => n.scope === 'workspace' && n.placement === 'primary');
-  if (primaries.length > 4) problems.push(`más de 4 entradas primarias (${primaries.length})`);
+  seen('orden en el destino', features.flatMap((f) => f.nav ?? []).map((n) => `${n.destination}:${n.order}`));
   if (features.filter((f) => f.lockScreen !== undefined && !f.id.startsWith('_')).length > 1) problems.push('más de una lockScreen');
+  const sections = new Set(features.flatMap((f) => f.settingsSections ?? []).map((s) => s.id));
+  for (const d of features.flatMap((f) => f.settings ?? [])) if (!sections.has(d.section)) problems.push(`ajuste sin pantalla: ${d.id}`);
   for (const f of features) {
     for (const r of f.routes ?? []) {
-      if (r.presentation === 'sheet' && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
+      if ((r.presentation === 'sheet' || r.presentation === 'task') && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
     }
   }
   return problems;

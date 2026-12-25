@@ -8,6 +8,7 @@
     "types": ["vite/client"],
     "jsx": "react-jsx",
     "strict": true,
+    "noImplicitReturns": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
@@ -21,5 +22,5 @@
     "noEmit": true
   },
   "include": ["src"],
-  "exclude": ["src/data/node/**", "src/test/**", "src/**/*.test.ts", "src/**/*.test.tsx"]
+  "exclude": ["src/data/node/**", "src/test/**", "src/**/*.test.ts", "src/**/*.testkit.ts", "src/**/*.test.tsx"]
 }

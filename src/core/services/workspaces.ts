@@ -2,10 +2,14 @@
 // propia moneda. Se archivan y se recuperan; el borrado definitivo (F-03) exige escribir el nombre exacto
 // y corre en modo mantenimiento dentro de una sola transacción.
 import { DomainError } from '../errors';
+import { TABLE_NAMES } from '../events';
+import { chainHead } from '../integrity/seal';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { balanceSql, inTotalSql } from './balances';
+import { dropGoneSpaces } from './connections';
 
 export interface WorkspacesService {
   list(opts?: { includeArchived?: boolean }): Promise<WorkspaceSummary[]>;
@@ -108,6 +112,54 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM agent_proposals WHERE workspace_id = :ws',
+  'DELETE FROM san_payments WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
+  'DELETE FROM san_members WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
+  'DELETE FROM sans WHERE workspace_id = :ws',
+  'DELETE FROM card_terms WHERE account_id IN (SELECT id FROM accounts WHERE workspace_id = :ws)',
+  'DELETE FROM subscriptions WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
+  'DELETE FROM ledger_notes WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = :ws)',
+  'DELETE FROM question_items WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = :ws)',
+  'DELETE FROM questions WHERE workspace_id = :ws',
+  'DELETE FROM filings WHERE workspace_id = :ws',
+  'DELETE FROM fiscal_sequences WHERE workspace_id = :ws',
+  'DELETE FROM voucher_links WHERE voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = :ws)',
+  'DELETE FROM vouchers WHERE workspace_id = :ws',
+  'DELETE FROM fiscal_profiles WHERE workspace_id = :ws',
+  'DELETE FROM debt_entry_taxes WHERE tax_id IN (SELECT id FROM taxes WHERE workspace_id = :ws)',
+  'DELETE FROM option_fiscal WHERE option_id IN (SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws)',
+  'DELETE FROM option_taxes WHERE tax_id IN (SELECT id FROM taxes WHERE workspace_id = :ws)',
+  'DELETE FROM transaction_groups WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
+  'DELETE FROM attachments WHERE workspace_id = :ws',
+  'DELETE FROM attachment_blobs WHERE :ws IS NOT NULL AND sha256 NOT IN (SELECT sha256 FROM attachments)',
+  'DELETE FROM goal_moves WHERE goal_id IN (SELECT id FROM goals WHERE workspace_id = :ws)',
+  'DELETE FROM goals WHERE workspace_id = :ws',
+  'DELETE FROM budget_lines WHERE workspace_id = :ws',
+  'DELETE FROM journal_lines WHERE entry_id IN (SELECT id FROM journal_entries WHERE workspace_id = :ws)',
+  'DELETE FROM journal_entries WHERE workspace_id = :ws',
+  'DELETE FROM ledger_links WHERE workspace_id = :ws',
+  'DELETE FROM ledger_accounts WHERE workspace_id = :ws',
+  'DELETE FROM statement_items WHERE statement_id IN (SELECT id FROM statements WHERE workspace_id = :ws)',
+  'DELETE FROM statement_lines WHERE statement_id IN (SELECT id FROM statements WHERE workspace_id = :ws)',
+  'DELETE FROM statements WHERE workspace_id = :ws',
+  'DELETE FROM invoice_payments WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = :ws)',
+  'DELETE FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = :ws)',
+  'DELETE FROM invoices WHERE workspace_id = :ws AND (quote_id IS NOT NULL OR related_invoice_id IS NOT NULL)',
+  'DELETE FROM invoices WHERE workspace_id = :ws',
+  'DELETE FROM transaction_taxes WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
+  'DELETE FROM taxes WHERE workspace_id = :ws',
+  'DELETE FROM contacts WHERE workspace_id = :ws',
+  'DELETE FROM verification_codes WHERE workspace_id = :ws',
+  'DELETE FROM signal_reviews WHERE workspace_id = :ws',
+  'DELETE FROM cash_counts WHERE workspace_id = :ws',
+  'DELETE FROM period_closings WHERE workspace_id = :ws',
+  'DELETE FROM audit_seals WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = :ws)',
+  'DELETE FROM audit_chain WHERE scope = :ws',
+  'DELETE FROM schedule_occurrences WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
+  'DELETE FROM schedule_field_values WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
+  'DELETE FROM schedules WHERE workspace_id = :ws',
+  'DELETE FROM debt_entries WHERE debt_id IN (SELECT id FROM debts WHERE workspace_id = :ws)',
+  'DELETE FROM debts WHERE workspace_id = :ws',
   'DELETE FROM audit_log_changes WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = :ws)',
   'DELETE FROM audit_log WHERE workspace_id = :ws',
   'DELETE FROM transaction_field_values WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
@@ -121,6 +173,11 @@ const PURGE_STATEMENTS: readonly string[] = [
   'DELETE FROM settings WHERE scope_id = :ws',
   'DELETE FROM workspaces WHERE id = :ws',
 ];
+
+/** Borra todas las filas de un espacio. Solo en modo mantenimiento; quien llama deja constancia en el historial. */
+export async function purgeRows(tx: SqlExecutor, id: Id): Promise<void> {
+  for (const sql of PURGE_STATEMENTS) await tx.run(sql, { ws: id });
+}
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
@@ -154,13 +211,14 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
         WorkspaceRecord & { balance_minor: number; account_count: number; last_date: string | null }
       >(
         `SELECT ${selectColumns('workspaces', 'w')},
-           COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-                     FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active'), 0) AS balance_minor,
-           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND a.archived_at IS NULL) AS account_count,
+           COALESCE((SELECT SUM(${balanceSql('a')}) FROM accounts a
+                     WHERE a.workspace_id = w.id AND ${inTotalSql('a')}), 0) AS balance_minor,
+           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND ${inTotalSql('a')}) AS account_count,
            (SELECT MAX(t.date) FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active') AS last_date
          FROM workspaces w
          ${opts.includeArchived ? '' : 'WHERE w.archived_at IS NULL'}
          ORDER BY w.archived_at IS NOT NULL, w.sort_order, w.created_at, w.id`,
+        { today: deps.clock.today() },
       );
       return rows.map((r) => ({
         ...toWorkspace(r),
@@ -298,6 +356,7 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
                   (SELECT COUNT(*) FROM transactions WHERE workspace_id = :ws) AS transactions`,
           { ws: id },
         );
+        const head = await chainHead(ctx.tx, id);
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, ?, ?, ?)', [
           '',
@@ -305,7 +364,9 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           JSON.stringify({ reason: 'workspace_purge', workspaceId: id }),
           now,
         ]);
-        for (const sql of PURGE_STATEMENTS) await ctx.tx.run(sql, { ws: id });
+        await purgeRows(ctx.tx, id);
+        // Ninguna IA conectada se queda con él: la pantalla no podría ni quitárselo.
+        await dropGoneSpaces(ctx.tx, now);
         await ctx.tx.run(
           "UPDATE settings SET value = 'null', updated_at = ? WHERE scope_id = '' AND key = 'workspace.lastOpened' AND value = ?",
           [now, JSON.stringify(id)],
@@ -320,20 +381,18 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           accountId: null,
           batchId: null,
           message: 'audit.workspace.purge',
-          params: { name: current.name, accounts: counts?.accounts ?? 0, transactions: counts?.transactions ?? 0 },
+          params: {
+            name: current.name,
+            accounts: counts?.accounts ?? 0,
+            transactions: counts?.transactions ?? 0,
+            // Con qué acababa el libro: un respaldo suyo se puede cotejar después de borrarlo.
+            chainPos: head?.pos ?? 0,
+            chainHash: head?.hash ?? null,
+          },
           changes: [{ entityId: id, path: '*', old: workspaceSnapshot(current) }],
         });
-        ctx.touch(
-          'workspaces',
-          'accounts',
-          'transactions',
-          'transaction_field_values',
-          'batches',
-          'fields',
-          'field_options',
-          'saved_views',
-          'settings',
-        );
+        // Borra filas de casi todo: también lo que solo se ve fuera de él, como lo que ocupan las fotos o la cartera.
+        ctx.touch(...TABLE_NAMES);
       });
     },
   };

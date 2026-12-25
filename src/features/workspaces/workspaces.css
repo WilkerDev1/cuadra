@@ -38,24 +38,7 @@
 }
 
 /* Marca pequeña sobre el título: el sello como punto final (DESIGN §1, §10.1) */
-.wsp-brand {
-  display: flex;
-  align-items: baseline;
-  margin: 0 0 calc(-1 * var(--s-2));
-  font-size: var(--t-h3);
-  font-weight: var(--w-display);
-  font-stretch: 125%;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  color: var(--ink);
-}
-.wsp-brand__seal {
-  inline-size: 0.32em;
-  block-size: 0.32em;
-  margin-inline-start: 0.08em;
-  background: var(--lime);
-  border: calc(var(--bw) * 1.5) solid var(--ink);
-}
+.wsp-brand { margin: 0 0 calc(-1 * var(--s-2)); font-size: var(--t-h3); }
 
 /* ---------- Lista de lomos ---------- */
 .wsp-list {
@@ -170,6 +153,17 @@ a.wsp-lomo:active {
   padding-inline: var(--s-2);
   font-size: var(--t-meta);
 }
+/* Un libro que viene en camino: apagado, y la espera donde irá su menú. */
+.wsp-row--pending .wsp-name {
+  color: var(--ink-3);
+}
+.wsp-coming {
+  display: grid;
+  place-items: center;
+  inline-size: var(--touch);
+  margin-inline-end: var(--s-1);
+}
+
 .wsp-row--archived .wsp-lomo .ui-btn {
   grid-column: 2;
   justify-self: start;
@@ -211,57 +205,6 @@ a.wsp-lomo:active {
 }
 
 /* ---------- Diálogos ---------- */
-.wsp-edit,
-.wsp-purge {
-  display: grid;
-  gap: var(--s-4);
-}
-.wsp-tints__legend {
-  margin-block-end: var(--s-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
-.wsp-tints__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.wsp-tint {
-  position: relative;
-  display: inline-grid;
-  cursor: pointer;
-}
-.wsp-tint__chip {
-  display: grid;
-  place-items: center;
-  inline-size: var(--target);
-  block-size: var(--target);
-  border-radius: var(--r-1);
-  background: var(--swatch);
-  color: var(--bg);
-  transition: transform var(--d-press) var(--ease-out);
-}
-.wsp-tint__chip svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-  stroke-width: 3;
-  opacity: 0;
-}
-.wsp-tint:active .wsp-tint__chip {
-  transform: scale(var(--press-scale));
-}
-.wsp-tint:has(input:checked) .wsp-tint__chip {
-  outline: var(--bw-2) solid var(--ink);
-  outline-offset: 2px;
-}
-.wsp-tint:has(input:checked) .wsp-tint__chip svg {
-  opacity: 1;
-}
-.wsp-tint:has(input:focus-visible) .wsp-tint__chip {
-  outline: var(--bw-2) solid var(--focus-ring);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 5px var(--focus-halo);
-}
 
 @container wsp (min-width: 36rem) {
   .wsp {
@@ -300,3 +243,23 @@ a.wsp-lomo:active {
     font-size: 3rem;
   }
 }
+
+/* ---------- Cartera ---------- */
+.wsp--clients { max-inline-size: 72rem; }
+.wsp-head__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-3); }
+.wsp-head__acts .ui-btn { white-space: nowrap; }
+.wsp-clients { display: grid; gap: var(--s-3); }
+.wsp-clients__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.wsp-clients__title { margin: 0; font: var(--type-title-md); }
+.wsp-client { display: inline-flex; align-items: center; gap: var(--s-3); min-block-size: var(--touch); color: inherit; font: var(--type-body-lg-em); text-decoration: none; }
+.wsp-client__lines { display: grid; white-space: normal; }
+.wsp-client__name { white-space: normal; overflow-wrap: anywhere; }
+.wsp-late { color: var(--c-warn); }
+/* Toda la fila es el enlace; el menú queda encima. */
+.wsp-clients__table tbody tr { position: relative; }
+.wsp-clients__table .wsp-client::after { content: ""; position: absolute; inset: 0; }
+.wsp-clients__table tbody tr:has(.wsp-client:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+.wsp-clients__table .wsp-client:focus-visible { outline: none; }
+.wsp-client__menu { position: relative; z-index: 1; }
+.wsp-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s-3); }
+.wsp-next a { color: inherit; font: var(--type-title-md); }

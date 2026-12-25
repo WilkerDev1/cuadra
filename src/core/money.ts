@@ -21,6 +21,7 @@ export interface MoneyFormatOptions {
   /** 'always' muestra "+" en positivos (el cero va sin signo). */
   sign?: 'auto' | 'always' | 'never';
   compact?: boolean; // "RD$12.5 mil" para tarjetas
+  whole?: boolean; // sin decimales, para estimaciones: "RD$50,000"
 }
 
 // ── Separadores del locale ───────────────────────────────────────────────────────────
@@ -106,17 +107,38 @@ interface Unsigned {
   negative: boolean;
 }
 
+/** Las formas de escribir esa moneda junto a un monto: su símbolo, los de Intl, el nombre y el código. Lo más largo primero. */
+export function currencyMarks(locale: string, currency: Currency): string[] {
+  return [currency.symbol, ...intlSymbols(locale, currency.code), currency.code]
+    .filter((t): t is string => t !== undefined && t !== '')
+    .sort((a, b) => b.length - a.length);
+}
+
+const parseRegexCache = new Map<string, { tokens: RegExp[]; allowed: RegExp }>();
+
+function parseRegexesFor(locale: string, currency: Currency, group: string, decimal: string): { tokens: RegExp[]; allowed: RegExp } {
+  const key = `${locale}|${currency.code}|${currency.symbol ?? ''}`;
+  let hit = parseRegexCache.get(key);
+  if (hit === undefined) {
+    const tokens = currencyMarks(locale, currency).map((t) => new RegExp(escapeRegExp(t), 'gi'));
+    hit = {
+      tokens,
+      allowed: new RegExp(`^[0-9${escapeRegExp(group)}${escapeRegExp(decimal)}]+$`),
+    };
+    parseRegexCache.set(key, hit);
+  }
+  return hit;
+}
+
 /** Quita moneda y espacios, detecta el signo y valida la forma. No aplica allowNegative ni MAX. */
 function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned, MoneyParseError> {
   const { group, decimal } = separatorsFor(opts.locale);
   const digits = opts.currency.minorDigits;
+  const rx = parseRegexesFor(opts.locale, opts.currency, group, decimal);
   let s = normalizeSpaces(input);
 
   // Moneda: símbolo configurado, símbolos de Intl, código ISO y cualquier signo de moneda suelto.
-  const tokens = [opts.currency.symbol, ...intlSymbols(opts.locale, opts.currency.code), opts.currency.code]
-    .filter((t): t is string => t !== undefined && t !== '')
-    .sort((a, b) => b.length - a.length);
-  for (const token of tokens) s = s.replace(new RegExp(escapeRegExp(token), 'gi'), ' ');
+  for (const tokenRe of rx.tokens) s = s.replace(tokenRe, ' ');
   s = s.replace(/\p{Sc}/gu, ' ');
 
   // Los espacios solo se toleran como separador de grupo (fr-FR) o alrededor; se quitan.
@@ -141,8 +163,7 @@ function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned,
   if (s === '') return err('empty');
 
   // Solo quedan dígitos y separadores del locale.
-  const allowed = new RegExp(`^[0-9${escapeRegExp(group)}${escapeRegExp(decimal)}]+$`);
-  if (!allowed.test(s)) return err('not_a_number');
+  if (!rx.allowed.test(s)) return err('not_a_number');
 
   const decimalCount = s.split(decimal).length - 1;
   const groupCount = s.split(group).length - 1;
@@ -168,6 +189,8 @@ function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned,
     const groups = intPart.split(group);
     const [first = '', ...rest] = groups;
     if (!/^[0-9]{1,3}$/.test(first) || rest.some((g) => !/^[0-9]{3}$/.test(g))) return err('not_a_number');
+    // «0,500» es un decimal escrito con el separador del otro formato, no quinientos: mejor preguntar que inventar.
+    if (decimalCount === 0 && /^0+$/.test(first)) return err('not_a_number');
     intPart = groups.join('');
   }
   if (intPart === '' && fracPart === '') return err('not_a_number');
@@ -259,7 +282,7 @@ function formatter(opts: MoneyFormatOptions): Intl.NumberFormat {
   const display = opts.display ?? 'symbol';
   const sign = opts.sign ?? 'auto';
   const compact = opts.compact === true;
-  const digits = opts.currency.minorDigits;
+  const digits = opts.whole === true ? 0 : opts.currency.minorDigits;
   const key = [opts.locale, opts.currency.code, digits, display, sign, compact].join('|');
   let hit = formatCache.get(key);
   if (hit === undefined) {
@@ -282,8 +305,11 @@ function format(minor: Minor, opts: MoneyFormatOptions): string {
   const nf = formatter(opts);
   const symbol = opts.currency.symbol;
   if ((opts.display ?? 'symbol') === 'symbol' && symbol !== undefined && symbol !== '') {
-    return nf
-      .formatToParts(decimal)
+    const parts = nf.formatToParts(decimal);
+    return parts
+      // Sin símbolo propio en el idioma, Intl escribe el código y un espacio («COP 1,500»). Con el del espacio van
+      // pegados, como los pinta AmountText: la misma cifra no puede leerse de dos maneras en una pantalla.
+      .filter((p, i) => !(p.type === 'literal' && p.value.trim() === '' && parts[i - 1]?.type === 'currency'))
       .map((p) => (p.type === 'currency' ? symbol : p.value))
       .join('');
   }
@@ -348,6 +374,21 @@ function allocate(total: Minor, ratios: readonly number[]): Minor[] {
   return shares.map((s) => (negative && s !== 0n ? -Number(s) : Number(s)));
 }
 
+/**
+ * a × num ÷ den, exacto y redondeado a la unidad menor más cercana; la mitad, hacia arriba (hacia afuera en
+ * negativos). Es la única cuenta de redondeo de impuestos y facturas. Con `half: 'down'`, la mitad hacia abajo: solo el
+ * ISR retenido (fiscal/do/rounding.ts dice por qué).
+ */
+function mulDiv(a: Minor, num: number, den: number, half: 'up' | 'down' = 'up'): Minor {
+  assertSafe(a, 'a');
+  if (!Number.isSafeInteger(num) || num < 0 || !Number.isSafeInteger(den) || den <= 0) throw new RangeError('mulDiv: fracción inválida');
+  const product = BigInt(a < 0 ? -a : a) * BigInt(num);
+  const d = BigInt(den);
+  const q = (product * 2n + (half === 'up' ? d : d - 1n)) / (d * 2n);
+  if (q > MAX_BIG) throw new RangeError('mulDiv: resultado fuera de rango');
+  return a < 0 && q !== 0n ? -Number(q) : Number(q);
+}
+
 function isValidAmount(n: unknown): n is Minor {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= MAX_MINOR;
 }
@@ -363,5 +404,6 @@ export const Money = {
   sum,
   signed,
   allocate,
+  mulDiv,
   isValidAmount,
 } as const;

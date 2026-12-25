@@ -2,12 +2,13 @@
 // rendimiento de la inserción masiva (riesgo señalado en la Oleada 1).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import type { ChangeEvent } from '../events';
+import { createEventBus, type ChangeEvent } from '../events';
 import type { Id } from '../types';
 import { mutate, type CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
 import { balanceOf, codeOf, countRows, nextSeqOf, seedAccount, seedField, seedWorkspace } from './movements.testkit';
 import { insertBatch, type CreateManyDraft } from './transactions';
+import { cpuNow } from '../../test/cpu';
 
 let t: TestCuadra;
 let ws: Id;
@@ -56,7 +57,8 @@ describe('createMany', () => {
     expect(batch).toMatchObject({ source: 'demo', accountId: null, activeCount: 4, voidedCount: 1 });
     const [action] = (await t.cuadra.audit.list(ws, {})).items;
     expect(action).toMatchObject({ action: 'demo_seed', entityType: 'batch', batchId: m.value.batchId, message: 'audit.demo.seed' });
-    expect(action!.params).toMatchObject({ profile: 'colmado', count: 5, sumMinor: 126_700 });
+    // Con mezcla, lo que suma el papel: entradas menos salidas; lo anulado al nacer no está en él.
+    expect(action!.params).toMatchObject({ profile: 'colmado', count: 5, sumMinor: 104_000 });
     expect(await countRows(t.driver, 'audit_log')).toBe(1);
     expect(events).toHaveLength(1);
     expect(new Set(events[0]!.tables)).toEqual(new Set(['batches', 'transactions', 'accounts', 'audit_log']));
@@ -93,7 +95,7 @@ describe('createMany', () => {
       driver: t.driver,
       clock: t.clock,
       ids: t.ids,
-      events: { subscribe: () => () => undefined, emit: () => undefined, size: 0 },
+      events: createEventBus(),
       audit: createAuditWriter({ clock: t.clock, ids: t.ids }),
       locale: 'es-DO',
     };
@@ -113,7 +115,7 @@ describe('createMany', () => {
       return r;
     });
     expect(m.value.transactions.map((x) => x.seq)).toEqual([1, 2]);
-    expect(m.value.sumMinor).toBe(4_000);
+    expect(m.value.sumMinor).toBe(-2_000);
     expect(m.warnings).toEqual([{ code: 'negative_balance', accountId: cash, balanceAfterMinor: -2_000 }]);
     expect(await countRows(t.driver, 'audit_log')).toBe(1);
   });
@@ -141,9 +143,19 @@ describe('sugerencias, check y eventos', () => {
       ['Café negro', 1],
     ]);
     expect(s[0]!.lastValues).toEqual({ [cat.id]: { type: 'list', optionId: cat.options['Bebidas'] } });
-    expect((await t.cuadra.transactions.suggestDescriptions(ws, 'car')).map((x) => x.description)).toEqual(['Caramelos']);
+    expect((await t.cuadra.transactions.suggestDescriptions(ws, 'car')).map((x) => [x.description, x.kind, x.accountId])).toEqual([['Caramelos', 'expense', cash]]);
     expect(await t.cuadra.transactions.suggestDescriptions(ws, '100%_')).toEqual([]);
     expect(await t.cuadra.transactions.suggestDescriptions(ws, '', { limit: 1 })).toHaveLength(1);
+  });
+
+  it('suggestDescriptions dice el monto de siempre cuando se repite tres veces o más', async () => {
+    const mk = (description: string, amountMinor: number, date: string) =>
+      t.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor, date, description });
+    for (const [i, amount] of [7_500, 8_000, 7_500, 7_500, 9_900].entries()) await mk('Café', amount, `2026-06-0${i + 1}`);
+    await mk('Gasolina', 50_000, '2026-06-01');
+    await mk('Gasolina', 50_000, '2026-06-02');
+    const said = await t.cuadra.transactions.suggestDescriptions(ws, '');
+    expect(said.map((x) => [x.description, x.uses, x.usualMinor])).toEqual([['Café', 5, 7_500], ['Gasolina', 2, null]]);
   });
 
   it('check() tolera borradores a medio escribir y cuentas ajenas sin lanzar', async () => {
@@ -206,14 +218,14 @@ describe('rendimiento', () => {
             values: { [cat.id]: { type: 'list', optionId: cat.options[i % 3 ? 'Ventas' : 'Compras']! } },
           },
     );
-    const started = performance.now();
+    const started = cpuNow();
     const m = await t.cuadra.transactions.createMany({
       workspaceId: ws,
       batch: { source: 'import', accountId: null, label: 'grande' },
       drafts,
       audit: { action: 'import', message: 'audit.batch.import' },
     });
-    const ms = performance.now() - started;
+    const ms = cpuNow() - started;
     console.info(`[perf] createMany 5000 borradores (5500 filas): ${ms.toFixed(0)} ms`);
     expect(m.value.ids).toHaveLength(5_000);
     expect(await countRows(t.driver, 'transactions')).toBe(5_500);
@@ -226,7 +238,7 @@ describe('rendimiento', () => {
     // fila, 5 500 veces). Comparar contra ella aguanta máquinas cargadas mejor que un tiempo absoluto.
     const other = await seedAccount(t, ws, { name: 'Referencia' });
     const at = t.clock.now().toISOString();
-    const refStart = performance.now();
+    const refStart = cpuNow();
     await t.driver.transaction(async (tx) => {
       for (let i = 0; i < 5_500; i++) {
         const r = await tx.get<{ seq: number }>(
@@ -240,7 +252,7 @@ describe('rendimiento', () => {
         );
       }
     });
-    const refMs = performance.now() - refStart;
+    const refMs = cpuNow() - refStart;
     console.info(`[perf] referencia (reservar + insertar ×5500): ${refMs.toFixed(0)} ms`);
     expect(ms).toBeLessThan(Math.max(1_500, refMs * 4));
   }, 60_000);

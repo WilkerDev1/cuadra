@@ -1,0 +1,78 @@
+/* Una libreta que cambia de hojas según la respuesta. No lleva JavaScript: son tres botones de opción y sus hojas. */
+.profile > .wrap { display: grid; grid-template: "title binder" auto "answers binder" 1fr / var(--five); gap: clamp(1.25rem, 4svh, 2.25rem) 1.5rem; }
+.profile h2 { grid-area: title; }
+@media (min-width: 56.01rem) {
+  .answers, .profile h2 { margin-inline-end: clamp(0rem, 3vw, 3rem); }
+}
+.answers { grid-area: answers; min-inline-size: 0; margin-block: 0; margin-inline-start: 0; padding: 0; border: 0; }
+.answers legend { max-inline-size: 26em; padding: 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: balance; }
+.answers label { position: relative; display: block; margin-block-start: 0.5rem; cursor: pointer; }
+.answers legend + label { margin-block-start: clamp(1.25rem, 3.5svh, 2.25rem); }
+.answers input { position: absolute; z-index: 1; inset: 0; appearance: none; margin: 0; border-radius: 1.25rem; cursor: pointer; }
+.answers input:checked { border-radius: 2.4rem; }
+.answers span { display: flex; align-items: center; min-block-size: clamp(3.5rem, 8.4svh, 4.75rem); padding-inline: 1.5rem; border-radius: 1.25rem; background: var(--c-surface-container-high); font-size: clamp(1.25rem, 1.9vw, 1.75rem); font-weight: var(--w-strong); transition: border-radius var(--motion-spatial), background-color var(--motion-effects), scale var(--motion-spatial-fast); }
+.answers span::after { content: ''; inline-size: 1rem; block-size: 1rem; margin-inline-start: auto; background: currentColor; scale: 0; rotate: -90deg; transition: scale var(--motion-spatial), rotate var(--motion-spatial); }
+.answers label:hover span { background: var(--c-surface-container-highest); }
+.answers label:active span { scale: 0.98; }
+.answers :checked + span { border-radius: 2.4rem; background: var(--c-highlight); color: var(--c-on-highlight); }
+.answers :checked + span::after { scale: 1; rotate: 0deg; }
+
+/* ---------- La libreta ---------- */
+.binder { --rim: clamp(0.6rem, 1vw, 1rem); grid-area: binder; position: relative; display: grid; padding: var(--rim) 0 var(--rim) var(--rim); perspective: 130rem; perspective-origin: 0 40%; }
+/* Las tapas. Los separadores asoman por la derecha. */
+.binder::after { content: ''; position: absolute; z-index: -1; inset: 0 1.6rem 0 0; border-radius: 0.75rem 1.75rem 1.75rem 0.75rem; background: var(--c-forest); }
+/* El lomo: agujeros y alambre. */
+.binder::before { content: ''; position: absolute; z-index: 3; inset: 2rem auto 2rem -0.6rem; inline-size: 2.4rem; background: linear-gradient(#0000 0 0.7rem, light-dark(#8b958c, #6d776e) 0.7rem 1rem, #0000 1rem) 0 0 / 100% 2.1rem repeat-y; border-radius: 0.5rem; }
+.leaf { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1fr) 2.4rem; transform-origin: 0 50%; backface-visibility: hidden; transform: rotateY(-108deg); visibility: hidden; transition: transform 640ms cubic-bezier(0.5, 0, 0.3, 1), visibility 0s 640ms; }
+.leaf-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: clamp(1rem, 3svh, 2rem) clamp(1.25rem, 2.4vw, 2.5rem); padding: clamp(1.25rem, 3.4svh, 2.25rem) clamp(1.25rem, 2.2vw, 2.25rem) clamp(1.25rem, 3.4svh, 2.25rem) clamp(2rem, 3vw, 3rem); border-radius: 0.35rem 1rem 1rem 0.35rem; background: light-dark(#fff, var(--c-surface-container)); }
+.profile:has([value="dinero"]:checked) .leaf--dinero,
+.profile:has([value="negocio"]:checked) .leaf--negocio,
+.profile:has([value="clientes"]:checked) .leaf--clientes { transform: none; visibility: visible; transition: transform 640ms cubic-bezier(0.3, 0, 0.2, 1) 120ms, visibility 0s; }
+
+/* Los separadores: lo que lleva esa libreta. */
+.tabs { order: 1; display: flex; flex-direction: column; gap: 0.4rem; margin: 2rem 0 0; padding: 0; list-style: none; }
+.tabs li { margin: 0; padding: 0.85rem 0.55rem; border-radius: 0 0.75rem 0.75rem 0; background: var(--c-highlight); color: var(--c-on-highlight); font-size: 0.9375rem; font-weight: var(--w-strong); line-height: 1.3; writing-mode: vertical-rl; }
+.tabs li:nth-child(even) { background: var(--c-primary-container); color: var(--c-on-primary-container); }
+
+.big { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 1rem; }
+.big span { font-size: 1.0625rem; }
+.big span:first-child { grid-column: 1 / -1; font-weight: var(--w-strong); }
+.big b { font-size: clamp(2rem, 3.6vw, 3.25rem); font-weight: var(--w-bold); line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: var(--num); }
+.leaf h3 { margin: 0 0 0.35rem; font-size: 1.1875rem; font-weight: var(--w-strong); }
+.leaf p { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.6rem; align-items: baseline; margin: 0; padding-block: clamp(0.3rem, 1.15svh, 0.65rem); font-size: 1.0625rem; border-block-start: 1px solid var(--c-outline-variant); }
+.leaf p > span + span { color: var(--c-on-surface-variant); font-size: 0.9375rem; }
+.leaf p b { grid-column: 3; min-inline-size: 3.2em; font-weight: var(--w-medium); font-variant-numeric: var(--num); text-align: end; }
+.leaf p.sum { border-block-start: 2px solid currentColor; font-weight: var(--w-strong); }
+.leaf p.sum b { font-weight: var(--w-bold); }
+.san, .list--book { grid-column: 1 / -1; }
+.leaf .list--book p { grid-template-columns: minmax(0, 1fr) 6em 6em; }
+.leaf .list--book b { grid-column: auto; }
+.san ol { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; margin: 0.4rem 0 0.35rem; padding: 0; list-style: none; }
+.san li { display: grid; place-items: center; margin: 0; block-size: clamp(2.25rem, 5.4svh, 3rem); background: var(--c-surface-container-high); font-weight: var(--w-medium); font-variant-numeric: var(--num); }
+.san .put { background: var(--c-forest); color: var(--c-on-forest); }
+.san .mine { background: var(--c-highlight); color: var(--c-on-highlight); font-weight: var(--w-bold); }
+.leaf--clientes .list:not(.list--book) { grid-column: 1 / -1; }
+
+@media (max-width: 64rem) and (min-width: 56.01rem) {
+  .leaf p > span + span { display: none; }
+}
+@media (max-width: 56rem) {
+  .profile > .wrap { grid-template: "title" auto "answers" auto "binder" 1fr / minmax(0, 1fr); }
+  .answers span { min-block-size: 3.25rem; }
+}
+@media (max-width: 40rem) {
+  .leaf { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .binder { padding-inline-end: var(--rim); }
+  .binder::after { inset-inline-end: 0; }
+  .tabs { order: 0; flex-flow: row wrap; gap: 0.25rem; margin: 0 0 0 1.25rem; }
+  .tabs li { padding: 0.4rem 0.65rem; border-radius: 0.6rem 0.6rem 0 0; writing-mode: horizontal-tb; }
+  .leaf-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; padding-inline: 1.75rem 1rem; }
+  .big { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leaf { transform: none; transition: none !important; }
+}
+@media (forced-colors: active) {
+  .answers span, .tabs li, .leaf-main { border: 1px solid CanvasText; }
+  .answers :checked + span { background: Highlight; color: HighlightText; }
+}

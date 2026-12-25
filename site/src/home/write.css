@@ -1,0 +1,115 @@
+/* La hoja: se escribe con letra de mano sobre papel cuadriculado, y cada dato cae en su columna con la misma tinta. */
+.write {
+  background:
+    radial-gradient(circle at 50% 56%, var(--c-forest) 27%, var(--c-surface-container-lowest) 28.5%) 50% 0 / var(--hole) calc(var(--hole) * 1.05) repeat-x,
+    linear-gradient(var(--rule) 1px, #0000 1px) 0 calc(var(--pad-t) - var(--box) * 0.14) / 100% var(--box),
+    linear-gradient(90deg, var(--rule) 1px, #0000 1px) var(--home-edge) 0 / var(--box) 100%,
+    var(--c-surface-container-lowest);
+  --rule: color-mix(in srgb, var(--c-outline-variant) 55%, transparent);
+}
+.write > .wrap { padding-block-end: calc(var(--pad-b) + 0.5rem); display: grid; align-content: space-between; gap: clamp(1.25rem, 4svh, 2.25rem); }
+
+/* ---------- El texto: las marcas van debajo y la letra es la del campo ---------- */
+.write label { display: block; margin-block-end: 0.35rem; color: var(--c-on-surface-variant); }
+.write-text { --fs: clamp(1.875rem, 3.9vw, 4rem); display: grid; font: 500 var(--fs)/1.5 var(--hand); }
+.write-text > * { grid-area: 1 / 1; margin: 0; padding: 0; border: 0; font: inherit; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 4; }
+.write-text[data-size="m"] { --fs: clamp(1.25rem, 2.2vw, 2.125rem); line-height: 1.35; }
+.write-text[data-size="s"] { --fs: 1.0625rem; line-height: 1.4; max-block-size: 11.2em; overflow: auto; }
+.write-marks { color: #0000; pointer-events: none; min-block-size: 1.5em; }
+.write-text textarea { position: relative; z-index: 1; block-size: 100%; resize: none; overflow: hidden; border-radius: 0.25rem; background: none; color: inherit; caret-color: var(--c-primary); outline-offset: 0.5rem; }
+
+.write mark { position: relative; z-index: 0; background: none; color: inherit; }
+.write mark::before { content: ''; position: absolute; z-index: -1; inset: 12% -0.1em 10%; border-radius: 0.24em 0.12em 0.3em 0.1em; background: var(--ink, #0000); transform-origin: 0 50%; }
+.write [data-r="amount"] { --ink: light-dark(var(--c-highlight), var(--c-tertiary-container)); }
+.write [data-r="out"] { --ink: var(--c-out-container); }
+.write [data-r="in"] { --ink: var(--c-in-container); }
+.write [data-r="move"] { --ink: var(--c-transfer-container); }
+.write [data-r="date"] { --ink: var(--tint-7-container); }
+.write [data-r="what"] { --ink: var(--tint-3-container); }
+.write [data-r="where"] { --ink: var(--tint-5-container); }
+.write-marks mark.new::before { animation: write-ink 320ms calc(var(--i, 0) * 90ms) cubic-bezier(0.3, 0, 0.2, 1) both; }
+@keyframes write-ink { from { transform: scaleX(0); } }
+
+/* ---------- Cómo queda anotado ---------- */
+.write-book { border-block: 3px solid currentColor; }
+.write-book ol { margin: 0; padding: 0; list-style: none; }
+.write-book li, .write-total {
+  display: grid;
+  grid-template-columns: minmax(5rem, 0.6fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr) max-content;
+  align-items: center;
+  column-gap: 1rem;
+  min-block-size: clamp(2.5rem, 5.2svh, 3rem);
+  margin: 0;
+  font-size: 1.125rem;
+}
+.write-book li + li { border-block-start: 1px solid var(--c-outline-variant); }
+/* Una sola frase se anota en grande; una lista, en renglones normales. */
+.write-book li:only-child { min-block-size: clamp(4.5rem, 12svh, 6.5rem); font-size: clamp(1.25rem, 1.95vw, 1.875rem); }
+.write-book li > * { min-inline-size: 0; overflow-wrap: anywhere; }
+.l-cat { color: var(--c-on-surface-variant); }
+.l-sum, .write-total b { font-weight: var(--w-bold); font-variant-numeric: var(--num); text-align: end; white-space: nowrap; }
+.l-sum:not(:has(mark)) { color: var(--c-warn); font-weight: var(--w-medium); }
+.write-total { border-block-start: 3px solid currentColor; }
+.write-total[hidden] { display: none; }
+.write-total span { font-weight: var(--w-strong); }
+.write-total b { grid-column: 5; }
+
+/* ---------- Lo que se puede pegar ---------- */
+.scraps { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem clamp(1rem, 3vw, 3rem); }
+.scraps p { flex: 0 1 8em; margin: 0.35rem 0 0; color: var(--c-on-surface-variant); font: 500 1.375rem/1.25 var(--hand); }
+.scrap {
+  min-block-size: 3rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1c211d;
+  font: var(--w-medium) 1rem/1.35 var(--font);
+  text-align: start;
+  white-space: pre-line;
+  cursor: pointer;
+  filter: drop-shadow(0 1px 1px rgb(0 20 10 / 0.24)) drop-shadow(0 8px 12px rgb(0 20 10 / 0.18));
+  transition: transform var(--motion-spatial);
+}
+.scrap > span { display: block; }
+.scrap--chat { transform: rotate(-2deg); }
+.scrap--chat > span { max-inline-size: 13.5rem; padding: 0.8rem 1.1rem 0.85rem; border-radius: 1.25rem 1.25rem 1.25rem 0.3rem; background: #c9f5d2; }
+.scrap--lista { transform: rotate(1.5deg); }
+.scrap--lista > span {
+  inline-size: 12.5rem;
+  padding: 0.55rem 0.75rem 0.6rem 2.1rem;
+  border-radius: 0.2rem 0.5rem 0.5rem 0.2rem;
+  background: linear-gradient(90deg, #0000 1.55rem, #f2a5a0 1.55rem calc(1.55rem + 1.5px), #0000 0), repeating-linear-gradient(#0000 0 calc(1.5rem - 1px), #b9d2ea calc(1.5rem - 1px) 1.5rem) 0 0.35rem, #fffdf4;
+  color: #1f3f8f;
+  font: 500 1.125rem/1.5rem var(--hand);
+}
+.scrap--aviso { transform: rotate(-1deg); }
+.scrap--aviso > span { max-inline-size: 23rem; padding: 0.8rem 1.1rem 0.9rem; border-radius: 1.1rem; background: #fff; font-weight: 400; }
+.scrap--aviso i { display: flex; align-items: center; gap: 0.4rem; margin-block-end: 0.15rem; font-style: normal; font-weight: var(--w-strong); }
+.scrap--aviso svg { inline-size: 1.125rem; fill: #245eab; }
+.scrap:is(:hover, :focus-visible) { transform: translateY(-0.3rem); }
+.scrap:active { transform: scale(0.96); }
+
+@media (scripting: none) {
+  .scraps { display: none; }
+}
+@media (max-width: 56rem) {
+  .write-text[data-size="l"] { --fs: clamp(1.875rem, 6.4vw, 3.5rem); }
+  .write-book li:only-child { min-block-size: 0; font-size: 1.125rem; }
+  .write-book li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.9rem; padding-block: 0.6rem; }
+  .write-book li:only-child { padding-block: 1rem; }
+  .l-what { flex: 1 1 55%; font-size: 1.25rem; font-weight: var(--w-strong); }
+  .l-sum { order: 1; margin-inline-start: auto; font-size: 1.25rem; }
+  .l-date, .l-cat, .l-where { order: 2; }
+  .write-book li::after { content: ''; order: 1; flex-basis: 100%; }
+  .write-total { grid-template-columns: minmax(0, 1fr) max-content; }
+  .write-total b { grid-column: 2; }
+  .scraps p { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .write-marks mark.new::before { animation: none; }
+}
+@media (forced-colors: active) {
+  .write-text mark { display: contents; }
+  .scrap > span { border: 1px solid ButtonBorder; }
+}

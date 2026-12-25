@@ -9,6 +9,7 @@ import type { DemoProgress, DemoSeedResult } from '../services/demo';
 import type { DateRange, Id, Mutation, StatementLine } from '../types';
 import { countPlanTransactions, DEMO_PROFILES, DEMO_SEED, hashPlan, planDemo, recordedOn, type DemoPlan } from './index';
 import { percentOf, roundToUnit } from './prng';
+import { cpuNow } from '../../test/cpu';
 
 const ANCHOR = '2026-11-27';
 const PROFILES = ['colmado', 'despacho', 'personal', 'iglesia'] as const;
@@ -152,7 +153,7 @@ describe('plan de datos de ejemplo (puro)', () => {
     }
     // Dimensiones de una iglesia: ministerio, culto o actividad, fondo y forma de pago.
     const used = new Set(p.items.flatMap((i) => (i.t === 'tx' || i.t === 'transfer' ? Object.keys(i.values ?? {}) : i.rows.flatMap((r) => Object.keys(r.values)))));
-    for (const k of ['categoria', 'fondo', 'ministerio', 'culto', 'metodo_pago', 'recibo', 'fecha_actividad', 'asistentes', 'conciliado', 'contacto']) expect(used.has(k), k).toBe(true);
+    for (const k of ['categoria', 'fondo', 'ministerio', 'culto', 'metodo_pago', 'recibo', 'fecha_actividad', 'asistentes', 'contacto']) expect(used.has(k), k).toBe(true);
     expect(p.extraAccounts.map((a) => a.key)).toContain('fondo_construccion');
   });
 
@@ -311,16 +312,16 @@ describe('plan de datos de ejemplo (puro)', () => {
 async function checkInvariants(h: TestCuadra, ws: Id): Promise<void> {
   const d = h.driver;
   // I-1: saldo de cada cuenta = Σ con signo de sus activos (y la fachada da lo mismo).
-  const sums = await d.all<{ id: string; b: number }>(
-    `SELECT a.id, COALESCE(SUM(CASE WHEN t.status = 'active' THEN CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END END), 0) AS b
+  const sums = await d.all<{ id: string; held: string | null; b: number }>(
+    `SELECT a.id, a.held_for AS held, COALESCE(SUM(CASE WHEN t.status = 'active' THEN CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END END), 0) AS b
      FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id WHERE a.workspace_id = ? GROUP BY a.id`,
     [ws],
   );
   const accounts = await h.cuadra.accounts.list(ws, { includeArchived: true });
   for (const s of sums) expect(accounts.find((a) => a.id === s.id)?.balanceMinor, s.id).toBe(Number(s.b));
-  // I-2: saldo del espacio = Σ saldos de sus cuentas, archivadas incluidas.
+  // I-2: saldo del espacio = Σ saldos de sus cuentas, archivadas incluidas, sin lo que está puesto en un san.
   const summary = (await h.cuadra.workspaces.list({ includeArchived: true })).find((w) => w.id === ws);
-  expect(summary?.balanceMinor).toBe(sums.reduce((a, s) => a + Number(s.b), 0));
+  expect(summary?.balanceMinor).toBe(sums.filter((s) => s.held === null).reduce((a, s) => a + Number(s.b), 0));
   // I-4 e I-9: transferencias en pares out/in del mismo monto, fecha y estado; Σ entrantes = Σ salientes.
   const bad = await d.all(
     `SELECT transfer_group_id FROM transactions WHERE workspace_id = ? AND kind = 'transfer' GROUP BY transfer_group_id
@@ -376,11 +377,14 @@ async function fingerprint(h: TestCuadra, ws: Id) {
   const actions = await h.driver.all(`SELECT action, COUNT(*) AS n FROM audit_log WHERE workspace_id = ? GROUP BY action ORDER BY action`, [ws]);
   const batches = await h.driver.all(`SELECT source, COUNT(*) AS n FROM batches WHERE workspace_id = ? GROUP BY source ORDER BY source`, [ws]);
   const year = await h.cuadra.queries.summarize(ws, { filter: { period: { preset: 'last_12_months' } }, groupBy: { by: 'period', unit: 'month' } });
-  return { accounts, kinds, values, actions, batches, year: year.groups.map((g) => [g.key, g.inMinor, g.outMinor]) };
+  const upcoming = (await h.cuadra.forecast.get(ws, { days: 90 })).items.map((i) => [i.date, i.description, i.amountMinor]).sort();
+  const debts = (await h.cuadra.debts.list(ws)).map((d) => [d.name, d.balanceMinor]);
+  return { accounts, kinds, values, actions, batches, upcoming, debts, year: year.groups.map((g) => [g.key, g.inMinor, g.outMinor]) };
 }
 
 describe('demo.seedAll', () => {
   let h: TestCuadra;
+  const kindsIn = async (id: Id) => (await h.cuadra.attention.list(id)).map((i) => i.kind);
   let results: Array<Mutation<DemoSeedResult>>;
   const progress: DemoProgress[] = [];
   const events: ChangeEvent[] = [];
@@ -390,9 +394,9 @@ describe('demo.seedAll', () => {
   beforeAll(async () => {
     h = await createTestCuadra({ today: ANCHOR });
     h.cuadra.subscribe((e) => events.push(e));
-    const t0 = performance.now();
+    const t0 = cpuNow();
     results = await h.cuadra.demo.seedAll({ onProgress: (p) => progress.push(p) });
-    elapsedMs = performance.now() - t0;
+    elapsedMs = cpuNow() - t0;
     PROFILES.forEach((p, i) => (ws[p] = results[i]!.value.workspace.id));
   }, 120_000);
   afterAll(async () => {
@@ -409,7 +413,7 @@ describe('demo.seedAll', () => {
     expect(Number(n?.n)).toBeGreaterThanOrEqual(6_000);
     expect(Number(n?.n)).toBeLessThanOrEqual(9_000);
     for (const [i, profile] of PROFILES.entries()) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const count = await h.driver.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE workspace_id = ?', [ws[profile]]);
       expect(Number(count?.n), profile).toBe(countPlanTransactions(plan));
       expect(results[i]!.value.transactions, profile).toBe(countPlanTransactions(plan));
@@ -488,7 +492,8 @@ describe('demo.seedAll', () => {
       }
       // Cierre de "todo" = saldos de hoy; el inicial de un mes = el cierre del mes anterior.
       const all = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { preset: 'all' }));
-      const balances = await h.cuadra.accounts.list(id, { includeArchived: true });
+      // Lo que guarda un san no es de la persona: ni Inicio ni el informe lo suman.
+      const balances = (await h.cuadra.accounts.list(id, { includeArchived: true })).filter((x) => x.heldFor === undefined);
       expect(all.statement.closingMinor, profile).toBe(balances.reduce((s, a) => s + a.balanceMinor, 0));
       const nov = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { from: '2025-11-01', to: '2025-11-30' }));
       const dec = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { from: '2025-12-01', to: '2025-12-31' }));
@@ -496,17 +501,17 @@ describe('demo.seedAll', () => {
     }
   });
 
-  it('cuentas: la tarjeta del colmado en negativo con su aviso y una cuenta archivada', async () => {
+  it('cuentas: la tarjeta del colmado con deuda, que no es un aviso, y una cuenta archivada', async () => {
     const accounts = await h.cuadra.accounts.list(ws.colmado, { includeArchived: true });
     const card = accounts.find((a) => a.name === 'Tarjeta de crédito');
-    expect(card?.isNegative).toBe(true);
-    expect(results[0]!.warnings).toContainEqual({ code: 'negative_balance', accountId: card!.id, balanceAfterMinor: card!.balanceMinor });
+    expect(card?.balanceMinor).toBeLessThan(0);
+    expect(card?.isNegative).toBe(false);
+    expect(results[0]!.warnings.filter((w) => w.code === 'negative_balance')).toEqual([]);
     const archived = accounts.filter((a) => a.archivedAt !== null);
     expect(archived.map((a) => a.name)).toEqual(['Cuenta de ahorro anterior']);
     expect(archived[0]?.balanceMinor).toBe(0);
     for (const a of accounts.filter((x) => x.type !== 'card')) expect(a.balanceMinor, a.name).toBeGreaterThanOrEqual(0);
-    const dash = await h.cuadra.queries.dashboard(ws.colmado);
-    expect(dash.attention.negativeAccounts.map((a) => a.id)).toContain(card!.id);
+    expect(await kindsIn(ws.colmado)).not.toContain('account_negative');
   });
 
   it('entradas, salidas, transferencias y saldos iniciales en cada espacio', async () => {
@@ -544,47 +549,49 @@ describe('demo.seedAll', () => {
       const imports = await h.cuadra.batches.list(ws[profile], { source: 'import' });
       expect(imports, profile).toHaveLength(1);
       expect(imports[0]!.label).toMatch(/\.xlsx$/);
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const item = plan.items.find((i) => i.t === 'import')!;
       expect(imports[0]!.activeCount + imports[0]!.voidedCount).toBe(item.t === 'import' ? item.rows.length : -1);
       const action = await h.cuadra.audit.list(ws[profile], { actions: ['import'], limit: 5 });
       expect(action.items).toHaveLength(1);
       expect(action.items[0]?.batchId).toBe(imports[0]!.id);
     }
-    // Lo importado lleva valores de los cinco tipos de campo (la hoja traía una columna por campo).
+    // Lo importado lleva valores de los cuatro tipos de campo del despacho (la hoja traía una columna por campo).
     const types = await h.driver.all<{ type: string }>(
       `SELECT DISTINCT f.type FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id JOIN batches b ON b.id = t.batch_id
        JOIN fields f ON f.id = v.field_id WHERE b.workspace_id = ? AND b.source = 'import' ORDER BY f.type`,
       [ws.despacho],
     );
-    expect(types.map((t) => t.type)).toEqual(['bool', 'date', 'list', 'number', 'text']);
+    expect(types.map((t) => t.type)).toEqual(['date', 'list', 'number', 'text']);
   });
 
-  it('campos de los cinco tipos con valores; ITBIS como dimensión del despacho; conciliado sí y no', async () => {
-    for (const profile of ['colmado', 'despacho', 'iglesia'] as const) {
+  it('campos de los cinco tipos con valores; ITBIS como dimensión del despacho; el banco conciliado hasta el mes pasado', async () => {
+    for (const profile of ['colmado', 'despacho', 'iglesia', 'personal'] as const) {
       const types = await h.driver.all<{ type: string }>(
         `SELECT DISTINCT f.type FROM transaction_field_values v JOIN fields f ON f.id = v.field_id WHERE f.workspace_id = ? ORDER BY f.type`,
         [ws[profile]],
       );
-      expect(types.map((t) => t.type), profile).toEqual(['bool', 'date', 'list', 'number', 'text']);
+      expect(types.map((t) => t.type), profile).toEqual(profile === 'personal' ? ['bool', 'date', 'list'] : ['date', 'list', 'number', 'text']);
     }
     const itbis = (await h.cuadra.fields.list(ws.despacho)).find((f) => f.label === 'ITBIS')!;
     expect(itbis.type).toBe('list');
     const byItbis = await h.cuadra.queries.summarize(ws.despacho, { filter: { kinds: ['income'] }, groupBy: { by: 'field', fieldId: itbis.id } });
     expect(byItbis.groups.filter((g) => g.inMinor > 0).length).toBeGreaterThanOrEqual(2);
-    const conciliado = await h.driver.all<{ b: number; n: number }>(
-      `SELECT v.value_bool AS b, COUNT(*) AS n FROM transaction_field_values v JOIN fields f ON f.id = v.field_id
-       WHERE f.workspace_id = ? AND f.key = 'conciliado' GROUP BY v.value_bool ORDER BY b`,
-      [ws.despacho],
-    );
-    expect(conciliado.map((c) => Number(c.b))).toEqual([0, 1]);
-    // Nada del mes en curso está conciliado (el filtro "No conciliados" muestra algo).
-    const thisMonth = await h.driver.get<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM transactions t JOIN transaction_field_values v ON v.transaction_id = t.id JOIN fields f ON f.id = v.field_id
-       WHERE t.workspace_id = ? AND f.key = 'conciliado' AND v.value_bool = 1 AND t.date >= ?`,
-      [ws.despacho, `${ANCHOR.slice(0, 7)}-01`],
-    );
-    expect(Number(thisMonth?.n)).toBe(0);
+    // Cada cuenta que se concilia va al día hasta el mes pasado, y «sin conciliar» solo enseña el mes en curso.
+    const firstDay = `${ANCHOR.slice(0, 7)}-01`;
+    for (const profile of PROFILES) {
+      const plan = await h.cuadra.demo.plan(profile);
+      const done = (await h.cuadra.reconciliation.status(ws[profile])).filter((a) => a.statementId !== null);
+      expect(done.map((a) => a.throughDate), profile).toEqual(plan.reconciled.map(() => addDays(firstDay, -1)));
+      // Solo quedan a medias las que el plan deja a propósito.
+      expect(done.filter((a) => a.openStatementId !== null), profile).toHaveLength(plan.statements.length);
+      for (const a of done) {
+        const left = await h.cuadra.queries.listTransactions(ws[profile], { filter: { accountIds: [a.accountId], reconciled: false }, limit: 500 });
+        expect(left.items.length, profile).toBeGreaterThan(0);
+        expect(left.items.every((t) => t.date >= firstDay), profile).toBe(true);
+      }
+      expect((await h.cuadra.integrity.verify(ws[profile])).problems, profile).toEqual([]);
+    }
   });
 
   it('iglesia: conteos con total de control (tres descuadrados y uno anulado entero), saldo por fondo y gastos por ministerio', async () => {
@@ -614,9 +621,8 @@ describe('demo.seedAll', () => {
     const dup = ministerio.options.find((o) => o.label === 'Ministerio juvenil')!;
     expect(dup.active).toBe(false);
     expect(dup.mergedIntoId).toBe(ministerio.options.find((o) => o.label === 'Jóvenes')!.id);
-    // El aviso de respaldo vencido es lo único que pide atención (ninguna cuenta en negativo).
-    const dash = await h.cuadra.queries.dashboard(id);
-    expect(dash.attention.negativeAccounts).toEqual([]);
+    // El aviso de respaldo vencido es lo único pendiente (ninguna cuenta en negativo).
+    expect(await kindsIn(id)).not.toContain('account_negative');
   });
 
   it('una opción renombrada, dos opciones fusionadas y un campo desactivado que conserva lo histórico', async () => {
@@ -703,7 +709,7 @@ describe('demo.seedAll', () => {
 
   it('vistas guardadas útiles además de las de la plantilla, y todas se abren con datos', async () => {
     for (const profile of PROFILES) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const template = h.cuadra.templates.get(plan.templateId);
       const all = [
         ...(await h.cuadra.views.list(ws[profile], 'filter')),
@@ -732,13 +738,154 @@ describe('demo.seedAll', () => {
   it('respaldo: queda uno verificado hace 41 días, así el recordatorio sale vencido', async () => {
     const at = await h.cuadra.settings.get('backup.lastVerifiedAt');
     expect(at?.slice(0, 10)).toBe(addDays(ANCHOR, -41));
-    for (const profile of PROFILES) expect((await h.cuadra.queries.dashboard(ws[profile])).attention.backup.overdue, profile).toBe(true);
+    for (const profile of PROFILES) expect(await kindsIn(ws[profile]), profile).toContain('backup_overdue');
+  });
+
+  it('por venir: fijos y deudas en cada espacio, nada que se registre solo al abrir, y algo que confirmar', async () => {
+    const today = ANCHOR;
+    for (const profile of PROFILES) {
+      const plan = await h.cuadra.demo.plan(profile);
+      const schedules = await h.cuadra.schedules.list(ws[profile]);
+      const debts = await h.cuadra.debts.list(ws[profile]);
+      const sanNames = plan.sans.flatMap((s) => [s.name, ...s.mine.map((n) => `${s.name}, número ${n}`)]);
+      expect(schedules.map((s) => s.description).sort(), profile).toEqual([...plan.schedules.map((s) => s.description), ...sanNames].sort());
+      // Cada cliente al que se le emitió una factura tiene además su libreta.
+      const fields = await h.cuadra.fields.list(ws[profile]);
+      const nameOf = (field: string, key: string) => {
+        const label = plan.extraOptions[field]?.find((o) => o.key === key)?.label;
+        return fields.find((f) => f.key === field)?.options.find((o) => o.label === label)?.label ?? label ?? key;
+      };
+      const invoiced = new Set(plan.invoices.filter((i) => i.kind === 'invoice' && i.issue).map((i) => nameOf(i.client.field, i.client.key)));
+      const shared = plan.shares.flatMap((s) => [...(s.paidBy === undefined ? [] : [s.paidBy]), ...(s.others ?? []).map((o) => o.person)]);
+      const books = [...plan.debts.map((d) => d.name), ...invoiced, ...shared];
+      expect(debts.map((d) => d.name).filter((n) => !books.includes(n)), profile).toEqual([]);
+      expect(books.filter((n) => !debts.some((d) => d.name === n)).filter((n) => !shared.includes(n) && !invoiced.has(n)), profile).toEqual([]);
+      expect(schedules.length, profile).toBeGreaterThanOrEqual(6);
+      expect(schedules.every((s) => s.status === 'active' && s.issue === null), profile).toBe(true);
+      // Lo que ya pasó está en el libro: solo queda atrasado el que hay que confirmar.
+      expect(schedules.filter((s) => s.overdueCount > 0).map((s) => [s.overdueCount, s.amountIsEstimate]), profile).toEqual([[1, true]]);
+      expect(schedules.filter((s) => s.mode === 'auto').every((s) => s.next !== null && s.next.date > today), profile).toBe(true);
+      expect(new Set(debts.map((d) => d.side)), profile).toEqual(new Set(['owe', 'owed']));
+      // Las libretas de quien ya pagó todo quedan en cero; las demás deben algo.
+      for (const d of debts) expect(d.balanceMinor, `${profile}: ${d.name}`).toBeGreaterThanOrEqual(0);
+      for (const d of debts.filter((x) => plan.debts.some((y) => y.name === x.name))) expect(d.balanceMinor, `${profile}: ${d.name}`).toBeGreaterThan(0);
+      // Una proyección que se entiende: con entradas o salidas y sin caer en rojo por descuido del ejemplo.
+      const f = await h.cuadra.forecast.get(ws[profile], { days: 30 });
+      expect(f.items.length, profile).toBeGreaterThanOrEqual(8);
+      expect(f.firstNegative, profile).toBeNull();
+    }
+  });
+
+  it('personal: suscripciones, un san por la mitad y la tarjeta con su corte', async () => {
+    const subs = await h.cuadra.subscriptions.overview(ws.personal);
+    expect(subs.active.map((s) => s.description).sort()).toEqual(['Música sin anuncios', 'Plataforma de series']);
+    expect(subs.active.find((s) => s.description === 'Música sin anuncios')?.trial?.endsOn).toBe(addDays(ANCHOR, 9));
+    expect((await h.cuadra.subscriptions.suggest(ws.personal)).length).toBeGreaterThan(0);
+    const [san] = await h.cuadra.sans.list(ws.personal);
+    expect(san).toMatchObject({ name: 'San de la oficina', organizer: true });
+    const [card] = await h.cuadra.cards.list(ws.personal);
+    expect(card?.bill).toMatchObject({ leftMinor: 0 });
+    expect((await h.cuadra.smallSpend.get(ws.personal, { from: '2026-11-01', to: ANCHOR })).groups.length).toBeGreaterThan(0);
+  });
+
+  it('despacho: facturas en todos sus estados, una que salió de su cotización, con descuento, NCF y retenciones', async () => {
+    const { items } = await h.cuadra.invoices.list(ws.despacho);
+    const bills = items.filter((i) => i.kind === 'invoice');
+    expect([...new Set(bills.map((i) => i.state))].sort()).toEqual(['draft', 'open', 'overdue', 'paid', 'partial', 'voided']);
+    expect(items.filter((i) => i.kind === 'quote').map((i) => i.state).sort()).toEqual(['accepted', 'open']);
+    for (const i of bills.filter((x) => x.state !== 'draft')) expect(i.fiscalNumber, `factura ${i.number}`).toMatch(/^B01\d{8}$/);
+    const details = await Promise.all(bills.map((i) => h.cuadra.invoices.get(i.id)));
+    expect(details.filter((d) => d.quote !== null)).toHaveLength(1);
+    expect(details.some((d) => d.lines.some((l) => l.discountMinor > 0))).toBe(true);
+    // El mes pasado hubo retenciones en los dos sentidos: las que hizo el estudio y las que le hicieron.
+    const month = await h.cuadra.fiscal.month(ws.despacho, '2026-10');
+    expect(month.withheld.made.vatMinor + month.withheld.made.isrMinor).toBeGreaterThan(0);
+    const before = await h.cuadra.fiscal.month(ws.despacho, '2026-09');
+    expect(before.withheld.suffered.vatMinor + month.withheld.suffered.vatMinor).toBeGreaterThan(0);
+  });
+
+  it('despacho: perfil fiscal lleno, un mes por presentar y dos datos por arreglar', async () => {
+    expect(await h.cuadra.fiscal.profile(ws.despacho)).toMatchObject({ legalName: 'Estudio Creativo Brisa, SRL', regime: 'ordinary' });
+    const before = await h.cuadra.fiscal.month(ws.despacho, '2026-09');
+    expect(before.obligations.filter((o) => o.state !== 'filed').map((o) => o.key)).toEqual([]);
+    const month = await h.cuadra.fiscal.month(ws.despacho, '2026-10');
+    expect(month.obligations.filter((o) => o.state !== 'filed').map((o) => o.key)).toEqual(['606', '607', '608', 'it1']);
+    expect(month.issues.map((i) => i.code).sort()).toEqual(['missing', 'no_tax_id']);
+    expect((await h.cuadra.fiscal.month(ws.despacho, '2026-11')).issues).toEqual([]);
+  });
+
+  it('nada sin clasificar en los libros, todo verifica y el balance cuadra', async () => {
+    for (const profile of PROFILES) {
+      expect((await h.cuadra.books.check(ws[profile])).issues.map((i) => i.code), profile).not.toContain('unclassified_charges');
+      expect(await h.cuadra.integrity.verify(ws[profile]), profile).toMatchObject({ ok: true, problemCount: 0 });
+      expect((await h.cuadra.books.balanceSheet(ws[profile])).balanced, profile).toBe(true);
+    }
+  });
+
+  it('colmado: un conteo que cuadra y otro que no, una conciliación terminada y otra a medias, y fiado a varios', async () => {
+    expect((await h.cuadra.cash.list(ws.colmado)).map((c) => c.differenceMinor)).toEqual([0, -350 * RD]);
+    const status = await h.cuadra.reconciliation.status(ws.colmado);
+    expect(status.some((a) => a.throughDate !== null)).toBe(true);
+    const open = status.find((a) => a.openStatementId !== null);
+    const detail = await h.cuadra.reconciliation.get(open!.openStatementId!);
+    expect(detail.lines.filter((l) => l.state === 'pending').length).toBeGreaterThan(0);
+    expect(detail.lines.filter((l) => l.state === 'matched').length).toBeGreaterThan(0);
+    const fiado = (await h.cuadra.debts.list(ws.colmado)).filter((d) => d.side === 'owed' && d.balanceMinor > 0);
+    expect(fiado.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('apartados con aportes, asientos a mano y un mes cerrado, para que haya fichas que abrir', async () => {
+    for (const profile of ['personal', 'iglesia'] as const) {
+      const goals = await h.cuadra.goals.list(ws[profile]);
+      expect(goals.length, profile).toBe(2);
+      for (const g of goals) expect(g.savedMinor, g.name).toBeGreaterThan(0);
+    }
+    expect((await h.cuadra.books.adjustments(ws.despacho)).length).toBe(2);
+    expect((await h.cuadra.closings.list(ws.despacho)).map((c) => c.throughDate)).toEqual(['2026-09-30']);
+  });
+
+  it('personal: cuentas compartidas entre amigos y el café de todos los días', async () => {
+    const debts = await h.cuadra.debts.list(ws.personal);
+    const of = (name: string) => debts.find((d) => d.name === name);
+    expect(of('Freddy')).toMatchObject({ side: 'owe' });
+    expect(of('Yohanna')).toMatchObject({ side: 'owed', balanceMinor: 0 });
+    for (const name of ['Wilfredo', 'Rafelina']) expect(of(name)!.balanceMinor, name).toBeGreaterThan(0);
+    const small = await h.cuadra.smallSpend.get(ws.personal, { from: '2026-11-01', to: ANCHOR });
+    expect(JSON.stringify(small.groups)).toContain('Café de la mañana');
+  });
+
+  it('por venir: el préstamo cuadra con las cuotas ya anotadas y quedan pocas sugerencias', async () => {
+    const [loan] = (await h.cuadra.debts.list(ws.personal)).filter((d) => d.name.startsWith('Préstamo del carro'));
+    expect(loan).toMatchObject({ balanceMinor: 154_000 * RD, paidMinor: 42_000 * RD, chargedMinor: 196_000 * RD });
+    const lines = (await h.cuadra.debts.get(loan!.id)).entries.filter((e) => e.kind === 'payment');
+    expect(lines).toHaveLength(6);
+    for (const l of lines) expect(l).toMatchObject({ interestMinor: 2_200 * RD, movement: { amountMinor: 9_200 * RD, status: 'active', description: 'Cuota del préstamo del carro' } });
+    const found = await h.cuadra.schedules.suggest(ws.personal);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBeLessThanOrEqual(5);
+    const fixed = (await h.cuadra.schedules.list(ws.personal)).map((s) => s.description);
+    expect(found.filter((s) => fixed.includes(s.draft.description))).toEqual([]);
+  });
+
+  it('por venir en cualquier día del mes, y con pocos meses de historia', () => {
+    for (const anchor of ['2026-01-31', '2026-02-28', '2028-02-29', '2026-03-01', '2026-06-15', '2026-12-30', '2026-12-31']) {
+      for (const profile of PROFILES) {
+        const p = planDemo(profile, { anchor, months: 3 });
+        expect(p.schedules.filter((s) => s.rule.startDate <= anchor).map((s) => s.rule.startDate), `${profile} ${anchor}`).toEqual([addDays(anchor, -2)]);
+        const refs = new Set(p.items.map((i) => i.ref));
+        for (const d of p.debts) {
+          expect(d.charges.every((c) => c.date <= anchor && c.amountMinor > 0), d.name).toBe(true);
+          expect(d.payments.every((x) => ('ref' in x ? refs.has(x.ref) : x.date <= anchor)), d.name).toBe(true);
+        }
+      }
+    }
   });
 
   it('nombres y descripciones creíbles de República Dominicana, sin marcas ni personas reales', async () => {
     const texts = await h.driver.all<{ t: string }>(
       `SELECT DISTINCT description AS t FROM transactions UNION SELECT label FROM field_options UNION SELECT name FROM accounts
-       UNION SELECT label FROM batches UNION SELECT name FROM saved_views UNION SELECT value_text FROM transaction_field_values WHERE value_text IS NOT NULL`,
+       UNION SELECT label FROM batches UNION SELECT name FROM saved_views UNION SELECT value_text FROM transaction_field_values WHERE value_text IS NOT NULL
+       UNION SELECT description FROM schedules UNION SELECT name FROM debts UNION SELECT note FROM debt_entries WHERE note <> '' UNION SELECT notes FROM debts WHERE notes <> ''`,
     );
     const joined = texts.map((x) => x.t).join('\n');
     expect(joined).toMatch(/RD\$|ITBIS|NCF|TSS|IR-17|colmado|quincena/i);
@@ -791,6 +938,21 @@ describe('demo.seed (un perfil) y rendimiento', () => {
     }
   });
 
+  it('se carga cualquier día, también a fin de mes, sin apartar más de lo que hay', async () => {
+    for (const today of ['2026-12-31', '2028-02-29']) {
+      const h = await createTestCuadra({ today });
+      try {
+        for (const profile of ['personal', 'iglesia'] as const) {
+          const { value } = await h.cuadra.demo.seed(profile);
+          expect((await h.cuadra.goals.list(value.workspace.id)).map((g) => g.savedMinor > 0), `${profile} ${today}`).toEqual([true, true]);
+          expect((await h.cuadra.integrity.verify(value.workspace.id)).ok, `${profile} ${today}`).toBe(true);
+        }
+      } finally {
+        await h.driver.close();
+      }
+    }
+  }, 120_000);
+
   it('idas al driver por movimiento (lo que cruza postMessage en el navegador)', async () => {
     const h = await createTestCuadra({ today: ANCHOR });
     try {
@@ -821,9 +983,9 @@ describe('demo.seed (un perfil) y rendimiento', () => {
           return f(...args);
         };
       }
-      const t0 = performance.now();
+      const t0 = cpuNow();
       const r = await h.cuadra.demo.seed('colmado');
-      const ms = performance.now() - t0;
+      const ms = cpuNow() - t0;
       const perTx = calls / r.value.transactions;
       console.info(`[demo] colmado: ${r.value.transactions} movimientos, ${calls} idas al driver (${perTx.toFixed(2)} por movimiento), ${Math.round(ms)} ms`);
       expect(perTx).toBeLessThan(5);

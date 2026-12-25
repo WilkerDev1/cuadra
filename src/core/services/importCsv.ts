@@ -1,603 +1,176 @@
-// Importación tabular: CSV y Excel (ARCHITECTURE.md 3.5; PLAN.md "Importar desde Excel").
+// Traer movimientos: CSV, Excel y texto pegado (ARCHITECTURE.md 3.5).
 //
-// El servicio trabaja con datos YA tabulares (cabeceras + filas de celdas string/number/Date): la UI parsea
-// el CSV con parseCsvText (papaparse) o el .xlsx con read-excel-file y pasa las filas por tableFromRows.
-// Flujo: detectar columnas → mapeo editable → vista previa (nada se escribe) → confirmación, que guarda
-// todo como UN lote 'import' anulable con UNA acción de historial (transactions.createMany) y nunca toca
-// movimientos existentes.
-//
-// Dinero: siempre Money (enteros en unidad menor). Los números de Excel llegan como double: se pasan a
-// texto decimal con 15 cifras significativas (la precisión de Excel) y de ahí a unidad menor sin aritmética
-// flotante.
-import Papa from 'papaparse';
-import { addDays, diffDays, isIsoDate } from '../dates';
-import { DomainError, type ErrorCode } from '../errors';
-import { MAX_MINOR, Money, type MoneyParseError } from '../money';
-import type { SqlExecutor } from '../ports';
-import { err, ok, type Result } from '../result';
-import {
-  toCurrency,
-  toField,
-  type AccountRecord,
-  type FieldOptionRecord,
-  type FieldRecord,
-  type WorkspaceRecord,
-} from '../sql/rows';
+// El servicio trabaja con datos YA tabulares (cabeceras + filas de celdas string/number/Date) o con el texto tal cual: la
+// UI abre el .xlsx con read-excel-file y pasa las filas por tableFromRows. Leer celdas, fechas, montos y columnas es
+// común con los estados de cuenta (core/tabular); de una fila a un movimiento, en core/importing.
+// Flujo: casar columnas → vista previa (nada se escribe) → confirmación, que guarda todo (opciones nuevas y movimientos)
+// en UNA transacción, como UN lote 'import' anulable con UNA acción de historial, y nunca toca movimientos existentes. Si
+// algo falla, o se cancela, no queda nada, tampoco las opciones.
+// La vista previa propone además lo que falta en cada fila (core/autofill.ts) y con qué de lo pendiente encaja; nada
+// de eso entra si quien importa no lo acepta.
+import { autofill, matchExpected, type PartialDraft } from '../autofill';
+import { addDays } from '../dates';
+import { differentReference } from '../duplicates';
+import { DomainError } from '../errors';
+import { canBring, withTaxes } from '../importing/review';
+import { looksLikeStatement, OPENING_RE, openingOf, readTable, suggestMapping, type ReadingContext, type ReadRows } from '../importing/table';
+import { pastedTable, readPasted } from '../importing/text';
+import type { ColumnMapping, EarlierImport, ImportCheck, ImportPreview, ImportPreviewRow, ImportResult, ImportTotals } from '../importing/types';
+import { assertOpenDates, closedThrough } from '../integrity/period';
+import { MAX_MINOR, Money } from '../money';
+import { createPace, type Pace, type PaceOptions } from '../pace';
+import type { SqlExecutor, SqlValue } from '../ports';
+import { LINK_DAYS } from '../schedule-match';
+import { sha256Hex } from '../sha256';
+import { batchRowsSql } from '../sql/filter';
+import { insertSql, recordValues, selectColumns, toAccount, toCurrency, toField, toJson, type AccountRecord, type FieldOptionRecord, type FieldRecord, type WorkspaceRecord } from '../sql/rows';
+import { NO_TAX_DEFAULTS } from '../tax-defaults';
+import { cellToText, decodeCsvBytes, tableFromRows, type Cell, type RawTable, type TextEncoding } from '../tabular/cells';
+import { parseCsvText } from '../tabular/csv';
 import { editDistance, normalizeSearch } from '../text';
-import { csvSafeText, csvUnsafeText } from '../export/tabular';
-import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
-import { mutate, readTx, type CoreDeps } from '../uow';
-import type { OpeningInput } from './accounts';
-import { createTransactionsService, type CreateManyDraft, type TxDraft } from './transactions';
-import { charLength, MAX_DESCRIPTION_LENGTH, MAX_NOTES_LENGTH } from './validation';
+import type { Account, Currency, Direction, Field, FieldOption, Id, IsoDate, Minor, Mutation } from '../types';
+import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { diffTransaction, type AuditRecordInput } from './audit';
+import { removedByUndo } from './batches';
+import { matchExisting, parseReferences, referencesSql } from './duplicates';
+import { loadFillContext } from './habits';
+import { receiptHeadSql, receiptMinorSql } from './receipts';
+import { loadUpcoming, scheduleItems, type UpcomingState } from './schedules';
+import { readWsSetting } from './settings';
+import { insertBatch, loadOne, recordBatch, writeEdits, type CreateManyDraft, type CreateManyInput, type InsertBatchResult, type TxDraft } from './transactions';
+import { assertWorkspaceCapacity, normalizeValues, presentValues, referencesOf } from './validation';
 
-// ── Tipos ────────────────────────────────────────────────────────────────────────────
+export * from '../tabular/cells';
+export * from '../importing/types';
+export { parseCsvText } from '../tabular/csv';
 
-/** Una celda tal como la dan papaparse (string) o read-excel-file (string | number | boolean | Date | null). */
-export type Cell = string | number | boolean | Date | null | undefined;
+// ── Contrato ─────────────────────────────────────────────────────────────────────────
 
-export interface RawTable {
-  headers: string[];
-  rows: Cell[][];
-  /** Solo CSV: delimitador detectado o pedido. */
-  delimiter?: string;
-  /** Solo CSV leído desde bytes (decodeCsvBytes). */
-  encoding?: 'utf-8' | 'latin1';
-  source?: 'csv' | 'xlsx';
-  /** Fila del archivo donde estaban las cabeceras (0 = primera), tras saltar el preámbulo. */
-  headerRowIndex?: number;
-}
+/** Cómo leer un archivo: lo que se dedujo y, si se quiso cambiar, lo que dijo la persona. */
+export type PreviewSource = { kind: 'table'; raw: RawTable; mapping: ColumnMapping } | { kind: 'text'; text: string };
 
-export type DateFormat = 'auto' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' | 'dd-MM-yyyy' | 'd/M/yy' | 'excel_serial';
-export type ResolvedDateFormat = Exclude<DateFormat, 'auto'>;
-
-export interface ColumnMapping {
-  date: { column: number; format: DateFormat };
-  amount:
-    | { mode: 'signed'; column: number } // negativo = salida
-    | { mode: 'split'; inColumn: number; outColumn: number } // columnas Debe/Haber, Entrada/Salida
-    | { mode: 'with_type'; column: number; typeColumn: number; inValues: string[] };
-  /** Cómo vienen los números: 'es-DO' (1,234.56), 'es-ES' (1.234,56) o 'auto'. */
-  amountLocale: string;
-  description: { column: number } | { fixed: string };
-  notes?: { column: number };
-  /** Columna con el nombre de la cuenta; vacía → la cuenta elegida al importar. */
-  account?: { column: number };
-  fields: Record<Id, { column: number }>; // listas: el texto se casa con opciones
-  /** Alias del usuario para listas: texto (se normaliza) → id de opción existente. */
-  optionMap?: Record<Id, Record<string, Id>>;
-  createMissingOptions: boolean;
-}
-
-export type ImportRowStatus = 'ok' | 'warning' | 'error' | 'duplicate' | 'opening_suspect' | 'empty';
-
-export type ImportIssue =
-  | ErrorCode
-  | MoneyParseError
-  | Warning['code']
-  | 'unparseable_date'
-  | 'amount_empty'
-  | 'both_amounts'
-  | 'unknown_account'
-  | 'unknown_option'
-  | 'invalid_value'
-  | 'duplicate_in_file'
-  | 'opening_suspect';
-
-/** Fila que se importaría como saldo inicial de su cuenta. */
-export type ImportOpening = OpeningInput & { accountId: Id; description: string };
-
-export interface ImportPreviewRow {
-  index: number;
-  status: ImportRowStatus;
-  skipByDefault: boolean;
-  /** Movimiento a crear (null si la fila no se puede leer). */
-  draft: TxDraft | null;
-  /** Si la fila parece un saldo inicial y su cuenta aún no tiene: se importa como saldo inicial. */
-  opening: ImportOpening | null;
-  issues: ImportIssue[];
-  /** Opciones de lista que se crearán al confirmar y se pondrán en esta fila. */
-  pendingOptions: Array<{ fieldId: Id; label: string }>;
-  duplicateOf: { transactionId: Id; seq: number; date: IsoDate } | null;
-  raw: string[];
-}
-
-export interface ImportTotals {
-  inMinor: Minor;
-  outMinor: Minor;
-  /** Saldos iniciales (con signo), en su propia línea: nunca suman a entradas/salidas. */
-  openingMinor: Minor;
-  count: number;
-}
-
-export interface ImportPreview {
-  rows: ImportPreviewRow[];
-  totals: ImportTotals; // solo filas que se importarían por defecto
-  /** Todo lo legible del archivo, se importe o no (duplicados incluidos). */
-  fileTotals: ImportTotals;
-  newOptions: Array<{ fieldId: Id; label: string; rowCount: number; similar: Array<{ id: Id; label: string }> }>;
-  accountHasOpening: boolean;
-  resolved: { dateFormat: ResolvedDateFormat; amountLocale: string };
-}
-
-export interface ImportPreviewResult extends ImportPreview {
-  /** Total neto declarado del archivo − neto a importar (null si no se declaró). */
-  fileTotalDifferenceMinor: Minor | null;
-  fileTotalDifference: { netMinor: Minor | null; inMinor: Minor | null; outMinor: Minor | null };
-}
-
-export type ColumnKind =
-  | 'date'
-  | 'amount'
-  | 'amount_in'
-  | 'amount_out'
-  | 'type'
-  | 'description'
-  | 'notes'
-  | 'account'
-  | 'field'
-  | 'balance'
-  | 'unknown';
-
-export interface ColumnGuess {
-  column: number;
-  header: string;
-  kind: ColumnKind;
-  fieldId?: Id;
-  /** 'header': por el nombre de la columna; 'content': por lo que contiene. */
-  confidence: 'header' | 'content' | 'none';
+export interface CommitOptions extends PaceOptions {
+  /** Índices de las filas que entran. */
+  include: readonly number[];
+  fileName: string;
+  /** Con qué columnas se leyó. Sin ella, vino de un texto. */
+  mapping?: ColumnMapping;
+  /** Filas cuya propuesta (`filled`) se acepta, salvo lo que solo se le parece. */
+  fill?: readonly number[];
+  /** Filas en las que también vale lo que solo se le parece. */
+  alike?: readonly number[];
+  taxes?: boolean;
 }
 
 export interface ImportCsvService {
   parse(text: string, opts?: { delimiter?: string }): RawTable; // papaparse, detecta delimitador
-  /** Bytes de un .csv → texto (UTF-8 o, si no lo es, windows-1252). */
-  decode(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'latin1' };
+  /** Bytes de un .csv → texto (UTF-8, UTF-16 con su marca o windows-1252). */
+  decode(bytes: Uint8Array): { text: string; encoding: TextEncoding };
   /** Filas de read-excel-file (u otra hoja) → RawTable, saltando el preámbulo. */
-  fromRows(rows: readonly (readonly Cell[])[], opts?: { headerRow?: number }): RawTable;
-  detectColumns(raw: RawTable, fields?: Field[]): ColumnGuess[];
+  fromRows(rows: readonly (readonly Cell[])[], opts?: { headerRow?: number | null }): RawTable;
+  /** La tabla que hay en un texto pegado. null: son renglones sueltos. */
+  pastedTable(text: string): RawTable | null;
   suggestMapping(raw: RawTable, fields: Field[]): Partial<ColumnMapping>; // "Fecha", "Monto", "Débito", "Concepto"...
-  preview(
-    workspaceId: Id,
-    accountId: Id,
-    raw: RawTable,
-    mapping: ColumnMapping,
-    opts?: { fileTotalMinor?: Minor; fileTotalInMinor?: Minor; fileTotalOutMinor?: Minor },
-  ): Promise<ImportPreviewResult>;
-  /** Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. */
-  commit(
-    workspaceId: Id,
-    accountId: Id,
-    preview: ImportPreview,
-    opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping },
-  ): Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number }>>;
-  /** CSV modelo con las columnas de los campos del espacio (Frappe Books). */
-  templateCsv(workspaceId: Id): Promise<string>;
-  /** Lo mismo como tabla, para escribir un .xlsx con write-excel-file. */
-  templateTable(workspaceId: Id): Promise<{ headers: string[]; rows: string[][] }>;
+  /** ¿Es un estado de cuenta? Eso se concilia. Solo para ofrecerlo. */
+  looksLikeStatement(raw: RawTable, mapping: Partial<ColumnMapping>, fields: Field[], currency: Currency): boolean;
+  /** Qué entraría de una tabla. No escribe nada. `propose: false`: omite propuestas de relleno (para la demo). */
+  preview(workspaceId: Id, accountId: Id, raw: RawTable, mapping: ColumnMapping, opts?: PaceOptions & { propose?: boolean }): Promise<ImportPreview>;
+  /** Lo mismo con renglones escritos: una lista copiada de una conversación. */
+  previewText(workspaceId: Id, accountId: Id, text: string, opts?: PaceOptions): Promise<ImportPreview>;
+  /**
+   * Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. `taxes`:
+   * a cada fila, los impuestos de siempre para su categoría y su contacto (los de `filled.taxIds`), dentro de su monto.
+   */
+  commit(workspaceId: Id, accountId: Id, preview: ImportPreview, opts: CommitOptions): Promise<Mutation<ImportResult>>;
+  /** Cabeceras del archivo modelo, con las columnas de los campos del espacio. */
+  template(workspaceId: Id): Promise<string[]>;
 }
 
-// ── Lectura de archivos ──────────────────────────────────────────────────────────────
+const NO_TOTALS: ImportTotals = { inMinor: 0, outMinor: 0, openingMinor: 0, transferMinor: 0, count: 0 };
 
-const isBlank = (c: Cell): boolean => c === null || c === undefined || (typeof c === 'string' && c.trim() === '');
-
-/** Fila de cabeceras: la primera con suficientes celdas de texto (salta títulos y datos del banco). */
-export function findHeaderRow(rows: readonly (readonly Cell[])[]): number {
-  const scan = rows.slice(0, 30);
-  const filled = scan.map((r) => r.filter((c) => !isBlank(c)).length);
-  const max = Math.max(0, ...filled);
-  if (max === 0) return 0;
-  const need = Math.max(Math.min(2, max), Math.ceil(max * 0.6));
-  for (let i = 0; i < scan.length; i++) {
-    const row = scan[i] as readonly Cell[];
-    if ((filled[i] ?? 0) < need) continue;
-    const texts = row.filter((c) => typeof c === 'string' && c.trim() !== '' && !looksNumeric(c) && parseDateCell(c, 'auto') === null);
-    if (texts.length >= Math.ceil((filled[i] ?? 0) / 2)) return i;
+/** Lo que suma un lote, leído del libro. */
+async function batchTotals(tx: SqlExecutor, batchId: Id): Promise<ImportTotals> {
+  const groups = await tx.all<{ kind: string; direction: Direction; total: number; n: number }>(
+    `SELECT kind, direction, SUM(amount_minor) AS total, COUNT(*) AS n FROM transactions
+     WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active' GROUP BY kind, direction`,
+    { batch: batchId },
+  );
+  const totals = { ...NO_TOTALS };
+  for (const g of groups) {
+    const total = Number(g.total);
+    if (g.kind === 'transfer') {
+      if (g.direction === 'in') continue; // el mismo dinero, del otro lado
+      totals.transferMinor = Money.add(totals.transferMinor, total);
+    } else if (g.kind === 'opening') totals.openingMinor = Money.add(totals.openingMinor, Money.signed(total, g.direction));
+    else if (g.direction === 'in') totals.inMinor = Money.add(totals.inMinor, total);
+    else totals.outMinor = Money.add(totals.outMinor, total);
+    totals.count += Number(g.n);
   }
-  return 0;
+  return totals;
 }
 
-function looksNumeric(s: string): boolean {
-  return /^[\s(+\-−]*[\d.,\s]+\)?\s*-?$/.test(s) && /\d/.test(s);
+const sameTotals = (a: ImportTotals, b: ImportTotals): boolean =>
+  (Object.keys(NO_TOTALS) as Array<keyof ImportTotals>).every((k) => a[k] === b[k]);
+
+/** Lo que suman unas filas de la vista previa. */
+export function rowTotals(rows: readonly ImportPreviewRow[], pick: (r: ImportPreviewRow) => boolean): ImportTotals {
+  const t = { ...NO_TOTALS };
+  for (const r of rows) {
+    if (r.draft === null || !pick(r) || (r.status === 'opening_suspect' && r.opening === null)) continue;
+    if (r.opening !== null) t.openingMinor = Money.add(t.openingMinor, Money.signed(r.opening.amountMinor, r.opening.direction));
+    else if (r.transfer !== null) t.transferMinor = Money.add(t.transferMinor, r.draft.amountMinor);
+    else if (r.draft.kind === 'income') t.inMinor = Money.add(t.inMinor, r.draft.amountMinor);
+    else t.outMinor = Money.add(t.outMinor, r.draft.amountMinor);
+    t.count += 1;
+  }
+  return t;
 }
 
-/** Construye la tabla a partir de filas: cabeceras, filas de datos del mismo ancho y sin filas vacías. */
-export function tableFromRows(
-  rows: readonly (readonly Cell[])[],
-  opts: { headerRow?: number; source?: 'csv' | 'xlsx' } = {},
-): RawTable {
-  const headerRowIndex = opts.headerRow ?? findHeaderRow(rows);
-  const headerCells = rows[headerRowIndex] ?? [];
-  const body = rows.slice(headerRowIndex + 1);
-  // Bucle y no Math.max(...body): esparcir 120 000+ filas en argumentos desborda la pila.
-  let width = headerCells.length;
-  for (const r of body) if (r.length > width) width = r.length;
-  const headers = Array.from({ length: width }, (_, i) => cellToText(headerCells[i]).trim());
-  const source = opts.source ?? 'xlsx';
-  const pad: Cell = source === 'csv' ? '' : null;
-  const data = body
-    .filter((r) => r.some((c) => !isBlank(c)))
-    .map((r) => Array.from({ length: width }, (_, i) => (i < r.length ? r[i] : pad)));
-  return { headers, rows: data, source, headerRowIndex };
-}
+// ── Lo que ya hay en el libro ────────────────────────────────────────────────────────
 
-/** CSV → tabla con papaparse: detecta delimitador (, ; tab |), quita el BOM y salta el preámbulo. */
-export function parseCsvText(text: string, opts: { delimiter?: string } = {}): RawTable {
-  const clean = text.replace(/^﻿/, '');
-  const parsed = Papa.parse<string[]>(clean, {
-    delimiter: opts.delimiter ?? '',
-    delimitersToGuess: [',', ';', '\t', '|'],
-    skipEmptyLines: false,
+/** Cada fecha pendiente se propone para una sola fila, la que mejor encaja; una deuda, mientras le quede saldo. */
+function matchRows(rows: readonly ImportPreviewRow[], st: UpcomingState): void {
+  const open = rows.filter((r) => r.draft !== null && r.status !== 'duplicate' && r.status !== 'opening_suspect');
+  const last = open.reduce((max, r) => (r.draft!.date > max ? r.draft!.date : max), '');
+  if (last === '') return;
+  const agenda = scheduleItems(st, addDays(last, LINK_DAYS));
+  const debts = [...st.debts.values()].filter((d) => d.settledAt === null).map((d) => ({ ...d, contactName: d.contactId === null ? null : st.ws.options.get(d.contactId)?.label }));
+  if (agenda.length === 0 && debts.length === 0) return;
+  const found = open.flatMap((row) => {
+    const match = matchExpected(movementOf(row as ReadRow), agenda, debts).find((m) => m.clear);
+    return match === undefined ? [] : [{ row, match }];
   });
-  // Quita el apóstrofo que pone csvSafeText al exportar (cabeceras incluidas: el CSV modelo y los exportados
-  // llevan los nombres de campo protegidos y deben volver a reconocerse).
-  const rows = (parsed.data.filter((r) => Array.isArray(r)) as string[][]).map((r) => r.map(csvUnsafeText));
-  // papaparse deja una fila [''] por el salto de línea final.
-  const table = tableFromRows(rows, { source: 'csv' });
-  return { ...table, delimiter: parsed.meta.delimiter };
-}
-
-/** Bytes de un .csv → texto. UTF-8 (con o sin BOM) si es válido; si no, windows-1252 (latin1 de Excel). */
-export function decodeCsvBytes(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'latin1' } {
-  try {
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^﻿/, ''), encoding: 'utf-8' };
-  } catch {
-    return { text: new TextDecoder('windows-1252').decode(bytes), encoding: 'latin1' };
-  }
-}
-
-function cellToText(c: Cell): string {
-  if (c === null || c === undefined) return '';
-  if (c instanceof Date) return isoFromJsDate(c) ?? '';
-  if (typeof c === 'boolean') return c ? 'true' : 'false';
-  return String(c);
-}
-
-// ── Fechas ───────────────────────────────────────────────────────────────────────────
-
-const MONTHS: Record<string, number> = {
-  ene: 1, enero: 1, jan: 1, january: 1,
-  feb: 2, febrero: 2, february: 2,
-  mar: 3, marzo: 3, march: 3,
-  abr: 4, abril: 4, apr: 4, april: 4,
-  may: 5, mayo: 5,
-  jun: 6, junio: 6, june: 6,
-  jul: 7, julio: 7, july: 7,
-  ago: 8, agosto: 8, aug: 8, august: 8,
-  sep: 9, sept: 9, set: 9, septiembre: 9, setiembre: 9, september: 9,
-  oct: 10, octubre: 10, october: 10,
-  nov: 11, noviembre: 11, november: 11,
-  dic: 12, diciembre: 12, dec: 12, december: 12,
-};
-
-function isoFromParts(y: number, m: number, d: number): IsoDate | null {
-  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
-  if (y < 1900 || y > 2999) return null;
-  const iso = `${String(y)}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  return isIsoDate(iso) ? iso : null;
-}
-
-/** read-excel-file entrega las fechas a medianoche UTC; un Date local se lee en hora local. */
-function isoFromJsDate(d: Date): IsoDate | null {
-  if (Number.isNaN(d.getTime())) return null;
-  const utcMidnight = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
-  return utcMidnight
-    ? isoFromParts(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
-    : isoFromParts(d.getFullYear(), d.getMonth() + 1, d.getDate());
-}
-
-/** Serial de Excel (días desde 1899-12-30; la parte decimal es la hora y se ignora). */
-function isoFromSerial(n: number): IsoDate | null {
-  if (!Number.isFinite(n) || n < 1 || n >= 2958466) return null;
-  const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86_400_000);
-  return isoFromParts(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-}
-
-function expandYear(y: string, todayYear: number): number {
-  if (y.length === 4) return Number(y);
-  if (y.length !== 2) return Number.NaN;
-  const n = Number(y);
-  return n <= (todayYear % 100) + 20 ? 2000 + n : 1900 + n;
-}
-
-const TIME_SUFFIX = /[t ]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\s*(z|[+-]\d{2}:?\d{2})?(\s*[ap]\.?\s*m\.?)?$/;
-
-function parseDateText(input: string, format: DateFormat, todayYear: number): IsoDate | null {
-  let s = normalizeSearch(input);
-  if (s === '') return null;
-  s = s.replace(TIME_SUFFIX, '').trim();
-  if (/^\d+$/.test(s)) {
-    if (s.length === 8) return isoFromParts(Number(s.slice(0, 4)), Number(s.slice(4, 6)), Number(s.slice(6, 8)));
-    if ((format === 'excel_serial' || format === 'auto') && s.length <= 6) return isoFromSerial(Number(s));
-    return null;
-  }
-  const tokens = s
-    .replace(/\bdel?\b/g, ' ')
-    .split(/[\s/\-.,]+/)
-    .filter((t) => t !== '');
-  if (tokens.length !== 3) return null;
-  const monthAt = tokens.findIndex((t) => /^[a-z]+$/.test(t));
-  if (monthAt >= 0) {
-    const name = tokens[monthAt] as string;
-    const month = MONTHS[name] ?? MONTHS[name.slice(0, 3)];
-    if (month === undefined) return null;
-    const rest = tokens.filter((_, i) => i !== monthAt);
-    if (!rest.every((t) => /^\d+$/.test(t))) return null;
-    const [a = '', b = ''] = rest;
-    // "15 mar 2026", "mar 15 2026" o "2026 mar 15".
-    if (a.length === 4) return isoFromParts(Number(a), month, Number(b));
-    return isoFromParts(expandYear(b, todayYear), month, Number(a));
-  }
-  if (!tokens.every((t) => /^\d+$/.test(t))) return null;
-  const [a = '', b = '', c = ''] = tokens;
-  if (a.length === 4) return isoFromParts(Number(a), Number(b), Number(c));
-  if (a.length > 2 || b.length > 2) return null;
-  if (format === 'MM/dd/yyyy') return isoFromParts(expandYear(c, todayYear), Number(a), Number(b));
-  return isoFromParts(expandYear(c, todayYear), Number(b), Number(a));
-}
-
-/**
- * Celda → fecha 'YYYY-MM-DD' real (valida el calendario: "31/02" no existe) o null si es ilegible.
- * Acepta Date, serial de Excel (número o texto), aaaammdd, a-m-d (siempre), d/m/a o m/d/a según
- * `format`, años de dos cifras, meses en texto ("15-MAR-26", "15 de marzo de 2026") y hora al final.
- */
-export function parseDateCell(cell: Cell, format: DateFormat, opts: { today?: IsoDate } = {}): IsoDate | null {
-  const todayYear = opts.today !== undefined ? Number(opts.today.slice(0, 4)) : new Date().getFullYear();
-  if (cell === null || cell === undefined || typeof cell === 'boolean') return null;
-  if (cell instanceof Date) return isoFromJsDate(cell);
-  if (typeof cell === 'number') {
-    if (Number.isInteger(cell) && cell >= 19000101 && cell <= 29991231) {
-      const s = String(cell);
-      return isoFromParts(Number(s.slice(0, 4)), Number(s.slice(4, 6)), Number(s.slice(6, 8)));
+  found.sort((a, b) => Number(b.match.sameName) - Number(a.match.sameName) || Number(b.match.sameAmount) - Number(a.match.sameAmount) || a.match.days - b.match.days || a.row.index - b.row.index);
+  const used = new Set<string>();
+  const left = new Map(debts.map((d) => [d.id, d.balanceMinor]));
+  for (const { row, match } of found) {
+    if (match.as === 'schedule') {
+      const key = `${match.scheduleId}|${match.dueDate}`;
+      if (used.has(key)) continue;
+      used.add(key);
+    } else {
+      const rest = left.get(match.debtId)! - row.draft!.amountMinor;
+      if (rest < 0) continue;
+      left.set(match.debtId, rest);
     }
-    return isoFromSerial(cell);
+    row.match = match;
   }
-  return parseDateText(cell, format, todayYear);
 }
 
-/** Formato de fecha más probable de una columna. Ambiguo (todo ≤ 12) → día primero, como en es-DO. */
-export function detectDateFormat(cells: readonly Cell[]): ResolvedDateFormat {
-  let iso = 0;
-  let slash = 0;
-  let dayFirst = 0;
-  let monthFirst = 0;
-  let twoDigit = 0;
-  let serial = 0;
-  for (const c of cells) {
-    if (typeof c === 'number') {
-      serial++;
-      continue;
-    }
-    if (typeof c !== 'string') continue;
-    const s = normalizeSearch(c).replace(TIME_SUFFIX, '').trim();
-    if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(s)) {
-      iso++;
-      continue;
-    }
-    if (/^\d{5}$/.test(s)) {
-      serial++;
-      continue;
-    }
-    const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/.exec(s);
-    if (!m) continue;
-    slash++;
-    if (Number(m[1]) > 12) dayFirst++;
-    if (Number(m[2]) > 12) monthFirst++;
-    if ((m[3] ?? '').length === 2) twoDigit++;
-  }
-  if (monthFirst > 0 && dayFirst === 0) return 'MM/dd/yyyy';
-  if (slash === 0 && iso > 0) return 'yyyy-MM-dd';
-  if (slash === 0 && iso === 0 && serial > 0) return 'excel_serial';
-  if (slash > 0 && twoDigit === slash) return 'd/M/yy';
-  return 'dd/MM/yyyy';
-}
+const partialOf = (d: TxDraft): PartialDraft => ({
+  kind: d.kind, accountId: d.accountId, amountMinor: d.amountMinor, date: d.date, description: d.description, values: presentValues(normalizeValues(d.values)),
+});
 
-// ── Montos ───────────────────────────────────────────────────────────────────────────
+type ReadRow = ImportPreviewRow & { draft: TxDraft };
+/** Lo que será al guardarse: el borrador ve una transferencia desde su cuenta, como si solo entrara o saliera. */
+const movementOf = ({ draft, transfer }: ReadRow): PartialDraft =>
+  transfer === null ? partialOf(draft) : { ...partialOf(draft), kind: 'transfer', accountId: transfer.fromAccountId, toAccountId: transfer.toAccountId };
 
-/** ¿Los números de la columna usan coma decimal (1.234,56 → 'es-ES') o punto (1,234.56 → 'es-DO')? */
-export function detectNumberLocale(cells: readonly Cell[]): string {
-  let comma = 0;
-  let dot = 0;
-  for (const c of cells) {
-    if (typeof c !== 'string') continue;
-    const s = c.replace(/[^\d.,]/g, '');
-    if (!/\d/.test(s)) continue;
-    const lastComma = s.lastIndexOf(',');
-    const lastDot = s.lastIndexOf('.');
-    if (lastComma >= 0 && lastDot >= 0) {
-      if (lastComma > lastDot) comma += 2;
-      else dot += 2;
-    } else if (lastComma >= 0) {
-      if (/,\d{1,2}$/.test(s)) comma += 2;
-      else if (/,\d{3}$/.test(s)) dot += 1;
-    } else if (lastDot >= 0) {
-      if (/\.\d{1,2}$/.test(s)) dot += 2;
-      else if (/\.\d{3}$/.test(s)) comma += 1;
-    }
-  }
-  return comma > dot ? 'es-ES' : 'es-DO';
-}
+/** `undone`: las opciones que se fueron al deshacer una importación; al traerlo otra vez, vuelven. */
+type Reading = ReadingContext & { records: Account[]; undone: FieldOption[] };
 
-/** double de Excel → texto decimal con la precisión de Excel (15 cifras): 0.30000000000000004 → "0.3". */
-function numberToDecimal(n: number): string | null {
-  if (!Number.isFinite(n)) return null;
-  const text = String(Number(n.toPrecision(15)));
-  return /e/i.test(text) ? null : text;
-}
-
-/**
- * Celda → monto con signo en unidad menor. Texto con Money.parse del locale (símbolo, grupos, paréntesis y
- * "-" final = negativo); sufijos de banco "CR" (positivo) y "DB"/"DR" (negativo). Números de Excel vía
- * texto decimal, sin aritmética flotante.
- */
-export function parseAmountCell(cell: Cell, locale: string, currency: Currency): Result<Minor, MoneyParseError> {
-  if (cell === null || cell === undefined || typeof cell === 'boolean' || cell instanceof Date) {
-    return cell instanceof Date || typeof cell === 'boolean' ? err('not_a_number') : err('empty');
-  }
-  if (typeof cell === 'number') {
-    const text = numberToDecimal(cell);
-    if (text === null) return err(Math.abs(cell) >= 1 ? 'too_large' : 'too_many_decimals');
-    return Money.fromDecimalString(text, currency.minorDigits);
-  }
-  let s = cell.trim();
-  if (s === '') return err('empty');
-  let forceNegative = false;
-  const suffix = /\s*\b(cr|db|dr|deb)\.?$/i.exec(s);
-  if (suffix) {
-    forceNegative = (suffix[1] ?? '').toLowerCase() !== 'cr';
-    s = s.slice(0, suffix.index).trim();
-  }
-  const r = Money.parse(s, { locale, currency, allowNegative: true });
-  if (!r.ok) return r;
-  return ok(forceNegative && r.value > 0 ? -r.value : r.value);
-}
-
-function separatorsOf(locale: string): { group: string; decimal: string } {
-  const parts = new Intl.NumberFormat(locale, { useGrouping: true }).formatToParts(1234567.5);
-  return {
-    group: parts.find((p) => p.type === 'group')?.value ?? ',',
-    decimal: parts.find((p) => p.type === 'decimal')?.value ?? '.',
-  };
-}
-
-/** Campo de tipo número (cantidades, no dinero): admite el separador decimal del locale. */
-function parseNumberValue(cell: Cell, locale: string): number | null {
-  if (typeof cell === 'number') return Number.isFinite(cell) ? cell : null;
-  if (typeof cell !== 'string') return null;
-  const { group, decimal } = separatorsOf(locale);
-  const s = cell.replace(/\s/g, '').split(group === '.' || group === ',' ? group : '\u0000').join('').replace(decimal, '.');
-  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
-}
-
-const TRUE_WORDS = new Set(['si', 's', 'yes', 'y', 'true', 'verdadero', '1', 'x', '✓', '✔', 'ok']);
-const FALSE_WORDS = new Set(['no', 'n', 'false', 'falso', '0']);
-
-// ── Detección de columnas ────────────────────────────────────────────────────────────
-
-const normHeader = (h: string): string => normalizeSearch(h).replace(/[^a-z0-9]+/g, ' ').trim();
-
-const DATE_WORDS = ['fecha', 'date', 'dia', 'f operacion', 'f valor'];
-const AMOUNT_WORDS = ['monto', 'importe', 'valor', 'amount', 'total'];
-const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'debe'];
-const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'haber'];
-const TYPE_WORDS = ['tipo', 'naturaleza', 'movimiento', 'd c', 'dc', 'db cr', 'type'];
-const DESC_WORDS = ['descripcion', 'concepto', 'detalle', 'glosa', 'description', 'motivo', 'transaccion', 'beneficiario', 'nombre'];
-const NOTES_WORDS = ['notas', 'nota', 'observaciones', 'observacion', 'comentario', 'comentarios', 'memo', 'notes'];
-const ACCOUNT_WORDS = ['cuenta', 'account'];
-const CATEGORY_WORDS = ['categoria', 'categorias', 'rubro', 'clasificacion', 'partida', 'category'];
-const BALANCE_WORDS = ['saldo', 'balance'];
-const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'in', 'income', '+']);
-
-const headerIs = (h: string, words: readonly string[]) => words.some((w) => h === w || h.startsWith(`${w} `));
-
-const PROBE_CURRENCY: Currency = { code: 'XXX', minorDigits: 3 };
-
-function columnCells(raw: RawTable, column: number): Cell[] {
-  return raw.rows.map((r) => r[column]).filter((c) => !isBlank(c));
-}
-
-/** Columnas probables por cabecera y, si no, por contenido. */
-export function detectColumns(raw: RawTable, fields: readonly Field[] = []): ColumnGuess[] {
-  const guesses: ColumnGuess[] = raw.headers.map((header, column) => {
-    const h = normHeader(header);
-    const field = fields.find((f) => h !== '' && (normHeader(f.label) === h || normHeader(f.key) === h));
-    if (field) return { column, header, kind: 'field', fieldId: field.id, confidence: 'header' };
-    const kind: ColumnKind = headerIs(h, BALANCE_WORDS)
-      ? 'balance'
-      : headerIs(h, DATE_WORDS)
-        ? 'date'
-        : headerIs(h, IN_WORDS)
-          ? 'amount_in'
-          : headerIs(h, OUT_WORDS)
-            ? 'amount_out'
-            : headerIs(h, AMOUNT_WORDS)
-              ? 'amount'
-              : headerIs(h, TYPE_WORDS)
-                ? 'type'
-                : headerIs(h, DESC_WORDS)
-                  ? 'description'
-                  : headerIs(h, NOTES_WORDS)
-                    ? 'notes'
-                    : headerIs(h, ACCOUNT_WORDS)
-                      ? 'account'
-                      : 'unknown';
-    if (kind === 'unknown' && headerIs(h, CATEGORY_WORDS)) {
-      const category = fields.find((f) => f.role === 'category' && f.type === 'list');
-      if (category) return { column, header, kind: 'field', fieldId: category.id, confidence: 'header' };
-    }
-    return { column, header, kind, confidence: kind === 'unknown' ? 'none' : 'header' };
-  });
-  const has = (k: ColumnKind) => guesses.some((g) => g.kind === k);
-  for (const g of guesses) {
-    if (g.kind !== 'unknown') continue;
-    const cells = columnCells(raw, g.column);
-    if (cells.length === 0) continue;
-    const ratio = (pred: (c: Cell) => boolean) => cells.filter(pred).length / cells.length;
-    const locale = detectNumberLocale(cells);
-    if (!has('date') && ratio((c) => parseDateCell(c, 'auto') !== null && !(typeof c === 'number' && c < 20000)) >= 0.8) {
-      Object.assign(g, { kind: 'date', confidence: 'content' });
-    } else if (!has('amount') && !has('amount_in') && ratio((c) => parseAmountCell(c, locale, PROBE_CURRENCY).ok) >= 0.8) {
-      Object.assign(g, { kind: 'amount', confidence: 'content' });
-    } else if (!has('description') && ratio((c) => typeof c === 'string' && /\p{L}/u.test(c)) >= 0.8) {
-      Object.assign(g, { kind: 'description', confidence: 'content' });
-    }
-  }
-  return guesses;
-}
-
-function suggest(raw: RawTable, fields: readonly Field[]): Partial<ColumnMapping> {
-  const guesses = detectColumns(raw, fields);
-  const first = (k: ColumnKind) => guesses.find((g) => g.kind === k)?.column;
-  const out: Partial<ColumnMapping> = { fields: {}, createMissingOptions: true };
-  const date = first('date');
-  if (date !== undefined) out.date = { column: date, format: detectDateFormat(columnCells(raw, date)) };
-  const inCol = first('amount_in');
-  const outCol = first('amount_out');
-  const amount = first('amount');
-  const type = first('type');
-  let amountCells: Cell[] = [];
-  if (inCol !== undefined && outCol !== undefined) {
-    out.amount = { mode: 'split', inColumn: inCol, outColumn: outCol };
-    amountCells = [...columnCells(raw, inCol), ...columnCells(raw, outCol)];
-  } else if (amount !== undefined && type !== undefined) {
-    const seen = new Map<string, string>();
-    for (const c of columnCells(raw, type)) {
-      const n = normalizeSearch(cellToText(c));
-      if (IN_TYPE_VALUES.has(n) && !seen.has(n)) seen.set(n, cellToText(c).trim());
-    }
-    out.amount = { mode: 'with_type', column: amount, typeColumn: type, inValues: [...seen.values()] };
-    amountCells = columnCells(raw, amount);
-  } else {
-    const single = amount ?? inCol ?? outCol;
-    if (single !== undefined) {
-      out.amount = { mode: 'signed', column: single };
-      amountCells = columnCells(raw, single);
-    }
-  }
-  out.amountLocale = detectNumberLocale(amountCells);
-  const desc = first('description');
-  if (desc !== undefined) out.description = { column: desc };
-  const notes = first('notes');
-  if (notes !== undefined) out.notes = { column: notes };
-  const account = first('account');
-  if (account !== undefined) out.account = { column: account };
-  const mapped: Record<Id, { column: number }> = {};
-  for (const g of guesses) {
-    if (g.kind === 'field' && g.fieldId !== undefined && mapped[g.fieldId] === undefined) mapped[g.fieldId] = { column: g.column };
-  }
-  out.fields = mapped;
-  return out;
-}
-
-// ── Contexto de la BD ────────────────────────────────────────────────────────────────
-
-interface Ctx {
-  currency: Currency;
-  accounts: AccountRecord[];
-  fields: Field[];
-  openings: Map<Id, IsoDate>;
-}
-
-async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<Ctx> {
+async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, today: IsoDate, opts: { withFill?: boolean; withTaxes?: boolean } = {}): Promise<Reading> {
+  const withFill = opts.withFill ?? true;
   const ws = await tx.get<WorkspaceRecord>('SELECT * FROM workspaces WHERE id = ?', [workspaceId]);
   if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
   if (ws.archived_at !== null) throw new DomainError('workspace_archived', { id: workspaceId });
@@ -605,479 +178,426 @@ async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise
   if (account === undefined) throw new DomainError('not_found', { entity: 'account', id: accountId });
   if (account.workspace_id !== workspaceId) throw new DomainError('workspace_mismatch', { accountId });
   if (account.archived_at !== null) throw new DomainError('account_archived', { accountId });
-  const accounts = await tx.all<AccountRecord>('SELECT * FROM accounts WHERE workspace_id = ? ORDER BY sort_order, id', [workspaceId]);
-  const fieldRows = await tx.all<FieldRecord>('SELECT * FROM fields WHERE workspace_id = ? ORDER BY sort_order, id', [workspaceId]);
-  const options = await tx.all<FieldOptionRecord>(
-    'SELECT o.* FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id',
-    [workspaceId],
-  );
-  const openingRows = await tx.all<{ account_id: string; date: string }>(
-    "SELECT account_id, date FROM transactions WHERE workspace_id = ? AND kind = 'opening'",
-    [workspaceId],
-  );
+  const records = (await tx.all<AccountRecord>(`SELECT ${selectColumns('accounts')} FROM accounts WHERE workspace_id = ? AND held_for IS NULL ORDER BY sort_order, id`, [workspaceId])).map(toAccount);
+  // Un saldo inicial anulado no cuenta como existente.
+  const openings = await tx.all<{ account_id: string; date: string }>("SELECT account_id, date FROM transactions WHERE workspace_id = ? AND kind = 'opening' AND status = 'active'", [workspaceId]);
+  let fill: Reading['fill'];
+  if (withFill) {
+    fill = await loadFillContext(tx, workspaceId);
+    // Con el módulo apagado no se pone ningún impuesto.
+    if ((await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false) fill.taxes = NO_TAX_DEFAULTS;
+  } else {
+    const fieldRows = await tx.all<FieldRecord>(`SELECT ${selectColumns('fields')} FROM fields WHERE workspace_id = ? ORDER BY sort_order, id`, [workspaceId]);
+    const optionRows = await tx.all<FieldOptionRecord>(
+      `SELECT ${selectColumns('field_options', 'o')} FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id`,
+      [workspaceId],
+    );
+    const fields = fieldRows.map((f) => toField(f, optionRows));
+    const taxes =
+      opts.withTaxes === true && (await readWsSetting(tx, workspaceId, 'modules'))['taxes'] !== false
+        ? (await loadFillContext(tx, workspaceId)).taxes
+        : NO_TAX_DEFAULTS;
+    fill = { fields, accounts: records, habits: [], taxes: taxes ?? NO_TAX_DEFAULTS };
+  }
+  const gone = new Set(await removedByUndo(tx, fill.fields.flatMap((f) => f.options.filter((o) => !o.active).map((o) => o.id))));
   return {
-    currency: toCurrency(ws),
-    accounts,
-    fields: fieldRows.map((f) => toField(f, options)),
-    openings: new Map(openingRows.map((r) => [r.account_id, r.date])),
+    accountId, currency: toCurrency(ws), today, accounts: records, records, fill,
+    fields: fill.fields.map((f) => ({ ...f, options: f.options.filter((o) => !gone.has(o.id)) })),
+    undone: fill.fields.flatMap((f) => f.options.filter((o) => gone.has(o.id))),
+    openings: new Map(openings.map((r) => [r.account_id, r.date])),
+    closedThrough: await closedThrough(tx, workspaceId),
   };
 }
 
-const OPENING_RE =
-  /^(saldo|balance)( (inicial|anterior|de apertura|apertura|al inicio|previo|arrastrado|traspasado|initial|opening|forward))|^(opening balance|apertura de cuenta|saldo$)/;
-
-const ERROR_ISSUES = new Set<ImportIssue>([
-  'unparseable_date',
-  'amount_empty',
-  'both_amounts',
-  'unknown_account',
-  'account_archived',
-  'description_required',
-  'text_too_long',
-  'empty',
-  'not_a_number',
-  'too_many_decimals',
-  'too_large',
-  'negative_not_allowed',
-]);
-
-function similarDescription(a: string, b: string): boolean {
-  if (a === b) return true;
-  if (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) return true;
-  return editDistance(a, b) <= Math.max(2, Math.floor(Math.min(a.length, b.length) / 5));
+/** El mismo contenido da el mismo resumen, se llame como se llame el archivo. */
+function fingerprintOf(source: PreviewSource): string {
+  if (source.kind === 'text') return sha256Hex(source.text.replace(/\s+/g, ' ').trim());
+  return sha256Hex([source.raw.headers, ...source.raw.rows.map((r) => r.map(cellToText))].map((r) => r.join('\u001f')).join('\u001e'));
 }
+
+/** Un movimiento que ya dio la fila de un archivo. De una transferencia, `otherId` es adónde fue. */
+interface Brought {
+  id: Id;
+  seq: number;
+  date: IsoDate;
+  accountId: Id;
+  otherId: Id | null;
+}
+
+/** La vez anterior que se trajo este mismo archivo, con lo que dio cada fila (si sigue activo). */
+async function earlierImport(tx: SqlExecutor, workspaceId: Id, fingerprint: string): Promise<{ batch: EarlierImport; rows: Map<number, Brought[]> } | null> {
+  const found = await tx.all<{ id: string; label: string; created_at: string; indexes: string }>(
+    `SELECT id, label, created_at, json_extract(meta, '$.rowIndexes') AS indexes FROM batches
+     WHERE workspace_id = ? AND source = 'import' AND json_extract(meta, '$.fingerprint') = ? ORDER BY created_at DESC, id DESC`,
+    [workspaceId, fingerprint],
+  );
+  const rows = new Map<number, Brought[]>();
+  let batch: EarlierImport | null = null;
+  for (const b of found) {
+    // Cada fila dio un movimiento, en su orden; de una transferencia, el lado que sale es el primero.
+    const written = await tx.all<{ id: string; seq: number; date: string; status: string; account_id: string; other_id: string | null }>(
+      `SELECT t.id, t.seq, t.date, t.status, t.account_id, ${otherAccountSql('t')} AS other_id FROM transactions t
+       WHERE t.id IN (${batchRowsSql(':batch', false)}) AND NOT (t.kind = 'transfer' AND t.direction = 'in') ORDER BY t.id`,
+      { batch: b.id },
+    );
+    const indexes = JSON.parse(b.indexes) as number[];
+    if (indexes.length !== written.length) continue;
+    written.forEach((t, i) => {
+      if (t.status !== 'active') return;
+      const brought = { id: t.id, seq: Number(t.seq), date: t.date, accountId: t.account_id, otherId: t.other_id };
+      rows.set(indexes[i]!, [...(rows.get(indexes[i]!) ?? []), brought]);
+    });
+    if (batch === null && written.some((t) => t.status === 'active')) batch = { batchId: b.id, at: b.created_at, label: b.label };
+  }
+  return batch === null ? null : { batch, rows };
+}
+
+/** De una transferencia, la cuenta del otro lado. */
+const otherAccountSql = (t: string): string =>
+  `(SELECT o.account_id FROM transactions o WHERE ${t}.transfer_group_id IS NOT NULL AND o.transfer_group_id = ${t}.transfer_group_id AND o.id <> ${t}.id)`;
+
+/** Lo que esa fila ya dio en sus cuentas, del lado que se dijera al revisar: traer lo mismo a otra no es repetirlo. */
+const broughtBefore = ({ draft, transfer }: ReadRow, before: readonly Brought[] | undefined): Brought | undefined => {
+  const accounts = transfer === null ? [draft.accountId] : [transfer.fromAccountId, transfer.toAccountId];
+  return before?.find((b) => accounts.every((id) => id === b.accountId || id === b.otherId));
+};
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createImportCsvService(deps: CoreDeps): ImportCsvService {
-  const transactions = createTransactionsService(deps);
-
-  async function templateHeaders(workspaceId: Id): Promise<string[]> {
-    const ws = await deps.driver.get('SELECT id FROM workspaces WHERE id = ?', [workspaceId]);
-    if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
-    const fields = await deps.driver.all<{ label: string }>(
-      'SELECT label FROM fields WHERE workspace_id = ? AND deactivated_at IS NULL ORDER BY sort_order, id',
-      [workspaceId],
-    );
-    return ['Fecha', 'Descripción', 'Entrada', 'Salida', 'Cuenta', 'Notas', ...fields.map((f) => f.label)];
+  async function previewSource(workspaceId: Id, accountId: Id, source: PreviewSource, opts: PaceOptions & { propose?: boolean } = {}): Promise<ImportPreview> {
+    const pace = createPace(opts);
+    const doPropose = opts.propose !== false;
+    const today = deps.clock.today();
+    const fingerprint = fingerprintOf(source);
+    // Lo que hace falta para proponer se lee aquí, una vez para todas las filas.
+    const { ctx, upcoming, earlier } = await readTx(deps, async (tx) => ({
+      ctx: await loadReading(tx, workspaceId, accountId, today, { withFill: doPropose }),
+      upcoming: doPropose ? await loadUpcoming(tx, workspaceId, today) : null,
+      earlier: await earlierImport(tx, workspaceId, fingerprint),
+    }));
+    const read = source.kind === 'table' ? await readTable(source.raw, source.mapping, ctx, pace) : await readPasted(source.text, ctx.records, ctx, pace);
+    const { rows } = read;
+    capVolume(rows);
+    markOpenings(rows, read.openings, ctx.openings);
+    await markDuplicates(workspaceId, rows, earlier?.rows ?? new Map(), read.parts, pace);
+    if (doPropose && upcoming !== null) {
+      matchRows(rows, upcoming);
+      await propose(rows, ctx, pace);
+    }
+    return {
+      rows,
+      totals: rowTotals(rows, (r) => !r.skipByDefault),
+      fileTotals: rowTotals(rows, () => true),
+      newOptions: withSimilar(read.newOptions, ctx.fields),
+      unknownAccounts: read.unknownAccounts,
+      accountHasOpening: ctx.openings.has(accountId),
+      statedTotals: read.statedTotals.length,
+      wrongTotals: read.statedTotals.filter((x) => x.statedMinor !== x.sumMinor),
+      fingerprint,
+      earlier: earlier?.batch ?? null,
+      resolved: read.resolved,
+      taxDefaults: ctx.fill.taxes!,
+    };
   }
 
-  async function preview(
-    workspaceId: Id,
-    accountId: Id,
-    raw: RawTable,
-    mapping: ColumnMapping,
-    opts: { fileTotalMinor?: Minor; fileTotalInMinor?: Minor; fileTotalOutMinor?: Minor } = {},
-  ): Promise<ImportPreviewResult> {
-    const today = deps.clock.today();
-    const ctx = await readTx(deps, (tx) => loadCtx(tx, workspaceId, accountId));
-    for (const fieldId of Object.keys(mapping.fields)) {
-      if (!ctx.fields.some((f) => f.id === fieldId)) throw new DomainError('not_found', { entity: 'field', id: fieldId });
-    }
-    const at = (row: Cell[], column: number | undefined): Cell => (column === undefined ? null : row[column]);
-
-    const dateFormat: ResolvedDateFormat =
-      mapping.date.format === 'auto' ? detectDateFormat(columnCells(raw, mapping.date.column)) : mapping.date.format;
-    const amountColumns =
-      mapping.amount.mode === 'split' ? [mapping.amount.inColumn, mapping.amount.outColumn] : [mapping.amount.column];
-    const amountLocale =
-      mapping.amountLocale === 'auto' || mapping.amountLocale === ''
-        ? detectNumberLocale(amountColumns.flatMap((c) => columnCells(raw, c)))
-        : mapping.amountLocale;
-    const parseAmount = (c: Cell) => parseAmountCell(c, amountLocale, ctx.currency);
-    const inValues = new Set(mapping.amount.mode === 'with_type' ? mapping.amount.inValues.map((v) => normalizeSearch(v)) : []);
-    const accountsByName = new Map(ctx.accounts.map((a) => [normalizeSearch(a.name), a]));
-    // Varias cuentas con el mismo nombre (una archivada): gana la activa.
-    for (const a of ctx.accounts) if (a.archived_at === null) accountsByName.set(normalizeSearch(a.name), a);
-    const optionAliases = new Map<Id, Map<string, Id>>();
-    for (const [fieldId, aliases] of Object.entries(mapping.optionMap ?? {})) {
-      optionAliases.set(fieldId, new Map(Object.entries(aliases).map(([k, v]) => [normalizeSearch(k), v])));
-    }
-    const newOptions = new Map<string, { fieldId: Id; label: string; rowCount: number }>();
-
-    const rows: ImportPreviewRow[] = raw.rows.map((row, index) => {
-      const issues = new Set<ImportIssue>();
-      const pendingOptions: Array<{ fieldId: Id; label: string }> = [];
-      const rawText = row.map(cellToText);
-      const base: ImportPreviewRow = {
-        index,
-        status: 'empty',
-        skipByDefault: true,
-        draft: null,
-        opening: null,
-        issues: [],
-        pendingOptions,
-        duplicateOf: null,
-        raw: rawText,
-      };
-      if (row.every(isBlank)) return base;
-
-      const date = parseDateCell(at(row, mapping.date.column), dateFormat, { today });
-      if (date === null) issues.add('unparseable_date');
-
-      let signed: Minor | null = null;
-      if (mapping.amount.mode === 'split') {
-        const inCell = at(row, mapping.amount.inColumn);
-        const outCell = at(row, mapping.amount.outColumn);
-        const a = parseAmount(inCell);
-        const b = parseAmount(outCell);
-        const aEmpty = !a.ok && a.error === 'empty';
-        const bEmpty = !b.ok && b.error === 'empty';
-        if (aEmpty && bEmpty) issues.add('amount_empty');
-        else if (!a.ok && !aEmpty) issues.add(a.error);
-        else if (!b.ok && !bEmpty) issues.add(b.error);
-        else {
-          const inV = a.ok ? a.value : 0;
-          const outV = b.ok ? b.value : 0;
-          if (inV !== 0 && outV !== 0) issues.add('both_amounts');
-          else signed = Money.sub(inV, outV);
-        }
-      } else {
-        const r = parseAmount(at(row, mapping.amount.column));
-        if (!r.ok) issues.add(r.error === 'empty' ? 'amount_empty' : r.error);
-        else if (mapping.amount.mode === 'with_type') {
-          const isIn = inValues.has(normalizeSearch(cellToText(at(row, mapping.amount.typeColumn))));
-          const abs = r.value < 0 ? -r.value : r.value;
-          signed = isIn ? abs : -abs;
-        } else signed = r.value;
-      }
-
-      let rowAccount = accountId;
-      if (mapping.account !== undefined) {
-        const name = normalizeSearch(cellToText(at(row, mapping.account.column)));
-        if (name !== '') {
-          const found = accountsByName.get(name);
-          if (found === undefined) issues.add('unknown_account');
-          else if (found.archived_at !== null) issues.add('account_archived');
-          else rowAccount = found.id;
-        }
-      }
-
-      const description =
-        'fixed' in mapping.description
-          ? mapping.description.fixed.trim()
-          : cellToText(at(row, mapping.description.column)).replace(/\s+/g, ' ').trim();
-      if (description === '') issues.add('description_required');
-      const notes = mapping.notes ? cellToText(at(row, mapping.notes.column)).trim() : '';
-      if (charLength(description) > MAX_DESCRIPTION_LENGTH || charLength(notes) > MAX_NOTES_LENGTH) issues.add('text_too_long');
-
-      const values: FieldValues = {};
-      for (const [fieldId, { column }] of Object.entries(mapping.fields)) {
-        const field = ctx.fields.find((f) => f.id === fieldId) as Field;
-        const cell = at(row, column);
-        if (isBlank(cell)) continue;
-        if (!field.active) {
-          issues.add('field_inactive');
-          continue;
-        }
-        let value: FieldValue | null = null;
-        switch (field.type) {
-          case 'text':
-            value = { type: 'text', value: cellToText(cell).trim() };
-            break;
-          case 'number': {
-            const n = parseNumberValue(cell, amountLocale);
-            if (n === null) issues.add('invalid_value');
-            else value = { type: 'number', value: n };
-            break;
-          }
-          case 'date': {
-            const d = parseDateCell(cell, 'auto', { today });
-            if (d === null) issues.add('invalid_value');
-            else value = { type: 'date', value: d };
-            break;
-          }
-          case 'bool': {
-            const word = typeof cell === 'boolean' ? (cell ? 'true' : 'false') : normalizeSearch(cellToText(cell));
-            if (TRUE_WORDS.has(word)) value = { type: 'bool', value: true };
-            else if (FALSE_WORDS.has(word)) value = { type: 'bool', value: false };
-            else issues.add('invalid_value');
-            break;
-          }
-          case 'list': {
-            const label = cellToText(cell).replace(/\s+/g, ' ').trim();
-            const key = normalizeSearch(label);
-            const alias = optionAliases.get(fieldId)?.get(key);
-            let option = alias !== undefined ? field.options.find((o) => o.id === alias) : field.options.find((o) => normalizeSearch(o.label) === key && o.active);
-            if (option === undefined && alias === undefined) option = field.options.find((o) => normalizeSearch(o.label) === key);
-            // Opción fusionada: se sigue la cadena hasta la activa.
-            for (let hops = 0; option !== undefined && !option.active && option.mergedIntoId !== null && hops < 10; hops++) {
-              const next = option.mergedIntoId;
-              option = field.options.find((o) => o.id === next);
-            }
-            if (option !== undefined) {
-              if (option.active) value = { type: 'list', optionId: option.id };
-              else issues.add('option_inactive');
-            } else if (mapping.createMissingOptions) {
-              pendingOptions.push({ fieldId, label });
-              const k = `${fieldId}|${key}`;
-              const entry = newOptions.get(k);
-              if (entry) entry.rowCount++;
-              else newOptions.set(k, { fieldId, label, rowCount: 1 });
-            } else issues.add('unknown_option');
-            break;
-          }
-        }
-        if (value !== null && !(value.type === 'text' && value.value === '')) values[fieldId] = value;
-      }
-
-      if (signed === 0) issues.add('zero_amount');
-      if (date !== null) {
-        // Una importación suele traer meses de historia: solo se avisa de lo que parece un error de tecleo
-        // (más de 90 días en el futuro o más de 10 años atrás).
-        const ahead = diffDays(today, date);
-        if (ahead > 90 || ahead < -3650) issues.add('far_date');
-        const openingDate = ctx.openings.get(rowAccount);
-        if (openingDate !== undefined && date < openingDate) issues.add('before_opening');
-      }
-
-      const hasError = [...issues].some((i) => ERROR_ISSUES.has(i));
-      const draft: TxDraft | null =
-        !hasError && date !== null && signed !== null
-          ? {
-              accountId: rowAccount,
-              kind: signed < 0 ? 'expense' : 'income',
-              amountMinor: signed < 0 ? -signed : signed,
-              date,
-              description,
-              ...(notes !== '' ? { notes } : {}),
-              values,
-            }
-          : null;
-      return {
-        ...base,
-        status: hasError ? 'error' : issues.size > 0 ? 'warning' : 'ok',
-        skipByDefault: hasError,
-        draft,
-        issues: [...issues],
-      };
-    });
-
-    // Suma exacta del archivo: una fila que haría pasar la suma de montos de MAX_MINOR es ilegible (too_large),
-    // así los totales de la vista previa nunca salen de los enteros seguros (sin RangeError).
+  /** Suma exacta: una fila que haría pasar la suma de MAX_MINOR es ilegible, y los totales nunca salen de los enteros seguros. */
+  function capVolume(rows: ImportPreviewRow[]): void {
     let volume = 0n;
     for (const r of rows) {
       if (r.draft === null) continue;
       if (volume + BigInt(r.draft.amountMinor) > BigInt(MAX_MINOR)) {
-        r.status = 'error';
-        r.skipByDefault = true;
-        r.draft = null;
-        r.issues = [...r.issues, 'too_large'];
+        Object.assign(r, { status: 'error', skipByDefault: true, draft: null, transfer: null, issues: [...r.issues, 'too_large'] });
         continue;
       }
       volume += BigInt(r.draft.amountMinor);
     }
-
-    // Saldos iniciales: una fila "Saldo anterior/inicial" no es una entrada. Si la cuenta ya tiene saldo
-    // inicial se salta (no se cuenta dos veces); si no, la primera se importa como saldo inicial.
-    const openingTaken = new Set<Id>(ctx.openings.keys());
-    for (const r of rows) {
-      if (r.draft === null || !OPENING_RE.test(normalizeSearch(r.draft.description))) continue;
-      const d = r.draft;
-      r.status = 'opening_suspect';
-      r.issues = r.issues.filter((i) => i !== 'before_opening');
-      if (openingTaken.has(d.accountId)) {
-        r.skipByDefault = true;
-      } else {
-        openingTaken.add(d.accountId);
-        r.opening = {
-          accountId: d.accountId,
-          amountMinor: d.amountMinor,
-          direction: d.kind === 'income' ? 'in' : 'out',
-          date: d.date,
-          description: d.description,
-        };
-      }
-    }
-
-    // Duplicados contra lo que ya está en la BD (activos, entradas y salidas).
-    const candidates = rows.filter((r) => r.draft !== null && r.status !== 'opening_suspect');
-    if (candidates.length > 0) {
-      const dates = candidates.map((r) => (r.draft as TxDraft).date).sort();
-      const from = addDays(dates[0] as IsoDate, -3);
-      const to = addDays(dates[dates.length - 1] as IsoDate, 3);
-      const accountIds = [...new Set(candidates.map((r) => (r.draft as TxDraft).accountId))];
-      const existing = await deps.driver.all<{
-        id: string;
-        account_id: string;
-        seq: number;
-        direction: string;
-        amount_minor: number;
-        date: string;
-        description: string;
-      }>(
-        `SELECT id, account_id, seq, direction, amount_minor, date, description FROM transactions
-         WHERE workspace_id = ? AND status = 'active' AND kind IN ('income', 'expense')
-           AND account_id IN (${accountIds.map(() => '?').join(', ')}) AND date BETWEEN ? AND ?
-         ORDER BY date, seq`,
-        [workspaceId, ...accountIds, from, to],
-      );
-      const keyOf = (account: string, direction: string, amount: number, date: string, desc: string) =>
-        `${account}|${direction}|${String(amount)}|${date}|${normalizeSearch(desc)}`;
-      const pool = new Map<string, typeof existing>();
-      for (const e of existing) {
-        const k = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
-        pool.set(k, [...(pool.get(k) ?? []), e]);
-      }
-      const seenInFile = new Set<string>();
-      for (const r of candidates) {
-        const d = r.draft as TxDraft;
-        const direction: Direction = d.kind === 'income' ? 'in' : 'out';
-        const k = keyOf(d.accountId, direction, d.amountMinor, d.date, d.description);
-        const exact = pool.get(k);
-        const match = exact?.shift();
-        if (match !== undefined) {
-          r.status = 'duplicate';
-          r.skipByDefault = true;
-          r.duplicateOf = { transactionId: match.id, seq: Number(match.seq), date: match.date };
-        } else if (seenInFile.has(k)) {
-          r.issues.push('duplicate_in_file');
-          if (r.status === 'ok') r.status = 'warning';
-        } else {
-          const desc = normalizeSearch(d.description);
-          const near = existing.find(
-            (e) =>
-              e.account_id === d.accountId &&
-              e.direction === direction &&
-              Number(e.amount_minor) === d.amountMinor &&
-              Math.abs(diffDays(e.date, d.date)) <= 3 &&
-              (e.date === d.date || similarDescription(normalizeSearch(e.description), desc)),
-          );
-          if (near !== undefined) {
-            r.issues.push('possible_duplicate');
-            r.duplicateOf = { transactionId: near.id, seq: Number(near.seq), date: near.date };
-            if (r.status === 'ok') r.status = 'warning';
-          }
-        }
-        seenInFile.add(k);
-      }
-    }
-
-    const sumUp = (pick: (r: ImportPreviewRow) => boolean): ImportTotals => {
-      let inMinor = 0;
-      let outMinor = 0;
-      let openingMinor = 0;
-      let count = 0;
-      for (const r of rows) {
-        if (r.draft === null || !pick(r)) continue;
-        if (r.status === 'opening_suspect') {
-          if (r.opening === null) continue;
-          openingMinor = Money.add(openingMinor, Money.signed(r.opening.amountMinor, r.opening.direction));
-        } else if (r.draft.kind === 'income') inMinor = Money.add(inMinor, r.draft.amountMinor);
-        else outMinor = Money.add(outMinor, r.draft.amountMinor);
-        count++;
-      }
-      return { inMinor, outMinor, openingMinor, count };
-    };
-    const totals = sumUp((r) => !r.skipByDefault);
-    const fileTotals = sumUp(() => true);
-    const net = Money.sub(totals.inMinor, totals.outMinor);
-    const diff = {
-      netMinor: opts.fileTotalMinor === undefined ? null : Money.sub(opts.fileTotalMinor, net),
-      inMinor: opts.fileTotalInMinor === undefined ? null : Money.sub(opts.fileTotalInMinor, totals.inMinor),
-      outMinor: opts.fileTotalOutMinor === undefined ? null : Money.sub(opts.fileTotalOutMinor, totals.outMinor),
-    };
-
-    const similarFor = (fieldId: Id, label: string) => {
-      const field = ctx.fields.find((f) => f.id === fieldId) as Field;
-      const key = normalizeSearch(label);
-      return field.options
-        .filter((o) => o.active && editDistance(normalizeSearch(o.label), key) <= 2)
-        .map((o) => ({ id: o.id, label: o.label }));
-    };
-
-    return {
-      rows,
-      totals,
-      fileTotals,
-      newOptions: [...newOptions.values()].map((o) => ({ ...o, similar: similarFor(o.fieldId, o.label) })),
-      accountHasOpening: ctx.openings.has(accountId),
-      resolved: { dateFormat, amountLocale },
-      fileTotalDifferenceMinor: diff.netMinor,
-      fileTotalDifference: diff,
-    };
   }
 
-  async function commit(
-    workspaceId: Id,
-    accountId: Id,
-    previewData: ImportPreview,
-    opts: { include: number[]; fileName: string; mapping: ColumnMapping },
-  ): Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number }>> {
-    const ctx = await readTx(deps, (tx) => loadCtx(tx, workspaceId, accountId));
-    const include = new Set(opts.include);
-    const openingTaken = new Set<Id>(ctx.openings.keys());
-    const chosen: Array<{ row: ImportPreviewRow; draft: CreateManyDraft; accountId: Id }> = [];
-    for (const row of previewData.rows) {
-      if (!include.has(row.index) || row.draft === null || row.status === 'error' || row.status === 'empty') continue;
-      if (row.opening !== null && !openingTaken.has(row.opening.accountId)) {
-        openingTaken.add(row.opening.accountId);
-        const o = row.opening;
-        chosen.push({
-          row,
-          draft: { kind: 'opening', accountId: o.accountId, amountMinor: o.amountMinor, direction: o.direction, date: o.date, description: o.description },
-          accountId: o.accountId,
-        });
+  /**
+   * Una fila «Saldo anterior» no es una entrada. Si la cuenta ya tiene saldo inicial se salta (no se cuenta dos veces); si
+   * no, la primera entra como saldo inicial.
+   */
+  function markOpenings(rows: ImportPreviewRow[], stated: ReadonlySet<number>, known: ReadonlyMap<Id, IsoDate>): void {
+    const taken = new Set<Id>(known.keys());
+    for (const r of rows) {
+      if (r.draft === null || !(stated.has(r.index) || OPENING_RE.test(normalizeSearch(r.draft.description)))) continue;
+      const { accountId, description } = r.draft;
+      r.status = 'opening_suspect';
+      r.issues = r.issues.filter((i) => i !== 'before_opening');
+      if (taken.has(accountId)) {
+        r.skipByDefault = true;
+        r.issues.push('opening_exists');
       } else {
-        chosen.push({ row, draft: { ...row.draft, values: { ...row.draft.values } }, accountId: row.draft.accountId });
+        taken.add(accountId);
+        r.opening = openingOf(r.draft, description);
       }
     }
-    if (chosen.length === 0) throw new DomainError('batch_empty');
-    const nonEmpty = previewData.rows.filter((r) => r.status !== 'empty').length;
-    const skipped = nonEmpty - chosen.length;
+  }
 
-    // Opciones nuevas: una por campo y texto normalizado; si ya existe (activa), se reutiliza.
-    const wanted = new Map<string, { fieldId: Id; label: string }>();
-    for (const { row, draft } of chosen) {
-      if (draft.kind === 'opening') continue;
-      for (const p of row.pendingOptions) {
-        const k = `${p.fieldId}|${normalizeSearch(p.label)}`;
-        if (!wanted.has(k)) wanted.set(k, p);
+  /** Lo que ya está en el libro: porque es el mismo archivo, porque es idéntico o porque se parece (core/duplicates.ts). */
+  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, readonly Brought[]>, partRows: ReadonlyMap<number, string>, pace: Pace): Promise<void> {
+    const isRepeated = (r: ImportPreviewRow, t: { id: Id; seq: number; date: IsoDate }) => {
+      // La que dice un saldo que la cuenta ya tiene sigue siendo eso: nunca entra como movimiento.
+      const status = r.status === 'opening_suspect' && r.opening === null ? r.status : 'duplicate';
+      Object.assign(r, { status, skipByDefault: true, duplicateOf: { transactionId: t.id, seq: t.seq, date: t.date } });
+    };
+    for (const r of rows) {
+      const same = r.draft === null ? undefined : broughtBefore(r as ReadRow, before.get(r.index));
+      if (same !== undefined) isRepeated(r, same);
+    }
+    const candidates = rows.filter((r): r is ReadRow => r.draft !== null && r.status !== 'opening_suspect' && r.status !== 'duplicate');
+    if (candidates.length === 0) return;
+    await pace('compare', 0, candidates.length);
+    let [from, to] = [candidates[0]!.draft.date, candidates[0]!.draft.date];
+    for (const { draft: { date } } of candidates) [from, to] = [date < from ? date : from, date > to ? date : to];
+    const accountIds = [...new Set(candidates.map((r) => r.draft.accountId))];
+    type Existing = { id: string; account_id: string; seq: number; kind: string; direction: Direction; amount_minor: number; date: string; description: string; refs: string | null; group_id: string | null; other_id: string | null };
+    const load = (amount: string, only: string) => deps.driver.all<Existing>(
+      `SELECT t.id, t.account_id, t.seq, t.kind, t.direction, ${amount} AS amount_minor, t.date, t.description, ${referencesSql} AS refs,
+         (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS group_id,
+         ${otherAccountSql('t')} AS other_id
+       FROM transactions t
+       WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense', 'transfer') AND ${only}
+         AND t.account_id IN (SELECT value FROM json_each(?)) AND t.date BETWEEN ? AND ?
+       ORDER BY t.date, t.seq`,
+      [workspaceId, JSON.stringify(accountIds), addDays(from, -3), addDays(to, 3)],
+    );
+    // El banco trae la compra entera: una dividida se compara con el total de su recibo. Cuadra la exporta por partes, y
+    // solo una fila que dice ser una parte se compara con ellas.
+    const existing = await load(receiptMinorSql('t'), receiptHeadSql('t'));
+    const parts = candidates.some((r) => partRows.has(r.index)) ? await load('t.amount_minor', 't.amount_minor > 0 AND EXISTS (SELECT 1 FROM transaction_groups g WHERE g.transaction_id = t.id)') : [];
+    const keyOf = (account: string, direction: string, amount: Minor, date: string, text: string) => `${account}|${direction}|${amount}|${date}|${normalizeSearch(text)}`;
+    const rowKey = ({ draft: d }: (typeof candidates)[number]) => keyOf(d.accountId, d.kind === 'income' ? 'in' : 'out', d.amountMinor, d.date, d.description);
+    // Si la fila y el libro dicen a qué cuenta fue, tiene que ser la misma: pasar lo mismo a otra no es repetirlo.
+    const otherOf = ({ draft, transfer }: (typeof candidates)[number]): Id | null =>
+      transfer === null ? null : transfer.fromAccountId === draft.accountId ? transfer.toAccountId : transfer.fromAccountId;
+    const matches = new Map<ImportPreviewRow, Existing>();
+    /** Recibos ya gastados enteros: sus partes no valen otra vez. */
+    const spent = new Set<string>();
+    for (const list of [existing, parts]) {
+      const pool = new Map<string, Existing[]>();
+      for (const e of list) {
+        if (e.group_id !== null && spent.has(e.group_id)) continue;
+        const key = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
+        const same = pool.get(key);
+        if (same === undefined) pool.set(key, [e]);
+        else same.push(e);
+      }
+      for (const r of candidates) {
+        if (matches.has(r) || (list === parts && !partRows.has(r.index))) continue;
+        const references = referencesOf(r.draft.values ?? {});
+        const same = pool.get(rowKey(r)) ?? [];
+        const other = otherOf(r);
+        const at = same.findIndex((e) => (other === null || e.other_id === null || e.other_id === other) && !differentReference({ references }, { references: parseReferences(e.refs) }));
+        if (at < 0) continue;
+        const match = same.splice(at, 1)[0]!;
+        matches.set(r, match);
+        if (list === existing && match.group_id !== null) spent.add(match.group_id);
       }
     }
-    const optionIds = new Map<string, Id>();
-    const created: Id[] = [];
-    if (wanted.size > 0) {
-      await mutate(deps, workspaceId, 'import.options', async (u) => {
-        const now = u.clock.now().toISOString();
-        for (const [k, p] of wanted) {
-          const field = ctx.fields.find((f) => f.id === p.fieldId);
-          if (field === undefined || field.type !== 'list') throw new DomainError('not_found', { entity: 'field', id: p.fieldId });
-          if (!field.active) throw new DomainError('field_inactive', { fieldId: p.fieldId });
-          const current = await u.tx.all<{ id: string; label: string }>(
-            'SELECT id, label FROM field_options WHERE field_id = ? AND deactivated_at IS NULL',
-            [p.fieldId],
-          );
-          const same = current.find((o) => normalizeSearch(o.label) === normalizeSearch(p.label));
-          if (same !== undefined) {
-            optionIds.set(k, same.id);
-            continue;
-          }
-          const order = await u.tx.get<{ m: number | null }>('SELECT MAX(sort_order) AS m FROM field_options WHERE field_id = ?', [p.fieldId]);
-          const id = u.ids.next();
-          await u.tx.run(
-            `INSERT INTO field_options (id, field_id, key, label, color, applies_to, sort_order, deactivated_at, merged_into_id, created_at, updated_at)
-             VALUES (?, ?, NULL, ?, NULL, 'both', ?, NULL, NULL, ?, ?)`,
-            [id, p.fieldId, p.label, Number(order?.m ?? -1) + 1, now, now],
-          );
-          optionIds.set(k, id);
-          created.push(id);
+    const seen = new Set<string>();
+    const unseen: typeof candidates = [];
+    for (const r of candidates) {
+      const key = rowKey(r);
+      const match = matches.get(r);
+      // Dos partes iguales de una compra dividida son dos.
+      const own = `${key}|${partRows.get(r.index) ?? ''}|${otherOf(r) ?? ''}`;
+      if (match !== undefined) isRepeated(r, { id: match.id, seq: Number(match.seq), date: match.date });
+      else if (seen.has(own)) {
+        r.issues.push('duplicate_in_file');
+        if (r.status === 'ok') r.status = 'warning';
+      } else if (r.transfer === null) unseen.push(r);
+      seen.add(own);
+    }
+    // Lo que no es idéntico: la misma regla que al anotar.
+    const near = await matchExisting(
+      deps.driver,
+      unseen.map(({ draft: d }) => ({ accountId: d.accountId, direction: d.kind === 'income' ? 'in' : 'out', amountMinor: d.amountMinor, date: d.date, description: d.description, references: referencesOf(d.values ?? {}) })),
+      {
+        candidates: existing.filter((e) => e.kind !== 'transfer').map((e) => ({
+          id: e.id, seq: Number(e.seq), accountId: e.account_id, direction: e.direction, amountMinor: Number(e.amount_minor), date: e.date, description: e.description,
+        })),
+      },
+    );
+    unseen.forEach((r, i) => {
+      const match = near[i];
+      if (!match) return;
+      r.issues.push('possible_duplicate');
+      r.duplicateOf = { transactionId: match.id, seq: match.seq, date: match.date };
+      if (r.status === 'ok') r.status = 'warning';
+    });
+  }
+
+  async function propose(rows: readonly ImportPreviewRow[], ctx: ReadingContext, pace: Pace): Promise<void> {
+    for (const [i, r] of rows.entries()) {
+      if (r.draft !== null && r.status !== 'opening_suspect' && r.status !== 'duplicate' && r.transfer === null) {
+        const filled = autofill(partialOf(r.draft), { ...ctx.fill, expected: r.match ?? null });
+        // Una opción que se va a crear ya es lo que dice el archivo.
+        for (const p of r.pendingOptions) delete filled.values[p.fieldId];
+        r.filled = filled;
+      }
+      // Los impuestos se enseñan sobre lo que de verdad se va a guardar.
+      if (r.draft !== null) r.filled = withTaxes(r, ctx.fill.taxes!, ctx.fields).filled ?? null;
+      await pace('propose', i + 1, rows.length);
+    }
+  }
+
+  const withSimilar = (options: ReadRows['newOptions'], fields: readonly Field[]): ImportPreview['newOptions'] =>
+    options.map((o) => {
+      const key = normalizeSearch(o.label);
+      const similar = fields.find((f) => f.id === o.fieldId)!.options.filter((x) => x.active && editDistance(normalizeSearch(x.label), key) <= 2);
+      return { ...o, similar: similar.map(({ id, label }) => ({ id, label })) };
+    });
+
+  /**
+   * Las opciones nuevas del archivo, dentro de la importación: una por campo y texto. Si ya hay una activa, se reutiliza;
+   * si la había quitado deshacer una importación, vuelve.
+   */
+  async function createOptions(u: UowCtx, { fields, undone }: Reading, wanted: ReadonlyMap<string, { fieldId: Id; label: string }>): Promise<{ idOf: Map<string, Id>; changes: AuditRecordInput['changes'] }> {
+    const idOf = new Map<string, Id>();
+    const changes: AuditRecordInput['changes'] = [];
+    const rows: SqlValue[][] = [];
+    const revived: Id[] = [];
+    const nextOrder = new Map<Id, number>();
+    const now = u.clock.now().toISOString();
+    for (const [key, { fieldId, label }] of wanted) {
+      const field = fields.find((f) => f.id === fieldId);
+      if (field === undefined || field.type !== 'list') throw new DomainError('not_found', { entity: 'field', id: fieldId });
+      if (!field.active) throw new DomainError('field_inactive', { fieldId });
+      const same = field.options.find((o) => o.active && normalizeSearch(o.label) === normalizeSearch(label));
+      if (same !== undefined) {
+        idOf.set(key, same.id);
+        continue;
+      }
+      const again = undone.find((o) => o.fieldId === fieldId && normalizeSearch(o.label) === normalizeSearch(label));
+      if (again !== undefined) {
+        idOf.set(key, again.id);
+        revived.push(again.id);
+        changes.push({ entityId: again.id, path: 'active', old: false, new: true });
+        continue;
+      }
+      const sortOrder = nextOrder.get(fieldId) ?? field.options.reduce((max, o) => Math.max(max, o.sortOrder), -1) + 1;
+      nextOrder.set(fieldId, sortOrder + 1);
+      const id = u.ids.next();
+      idOf.set(key, id);
+      rows.push([id, fieldId, label, sortOrder, now, now]);
+      changes.push({ entityId: id, path: '*', new: { fieldId, label } });
+    }
+    if (rows.length > 0) {
+      await u.tx.runMany(
+        `INSERT INTO field_options (id, field_id, key, label, color, applies_to, sort_order, deactivated_at, merged_into_id, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, NULL, 'both', ?, NULL, NULL, ?, ?)`,
+        rows,
+      );
+      u.touch('field_options');
+    }
+    if (revived.length > 0) {
+      await u.tx.run('UPDATE field_options SET deactivated_at = NULL, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))', [now, JSON.stringify(revived)]);
+      u.touch('field_options');
+    }
+    return { idOf, changes };
+  }
+
+  /** El saldo inicial anulado vuelve con lo que dice ahora el archivo: una cuenta solo puede tener uno. */
+  async function reviveOpening(u: UowCtx, workspaceId: Id, closed: IsoDate | null, id: Id, draft: CreateManyDraft & { kind: 'opening' }): Promise<AuditRecordInput['changes']> {
+    const { tx: before } = await loadOne(u.tx, id);
+    assertOpenDates(closed, [before.date, draft.date]);
+    await assertWorkspaceCapacity(u.tx, workspaceId, draft.amountMinor - before.amountMinor);
+    const now = u.clock.now().toISOString();
+    const after = {
+      ...before, amountMinor: draft.amountMinor, direction: draft.direction, date: draft.date, description: draft.description ?? before.description,
+      status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now,
+    };
+    await writeEdits(u, before, after, now);
+    return diffTransaction(before, after).map((c) => ({ entityId: id, ...c }));
+  }
+
+  /** El lote de una importación sin movimientos nuevos: solo revivió el saldo inicial. */
+  async function insertEmptyBatch(u: UowCtx, input: Omit<CreateManyInput, 'drafts' | 'audit'>): Promise<InsertBatchResult> {
+    const batchId = u.ids.next();
+    await u.tx.run(insertSql('batches'), recordValues('batches', {
+      id: batchId, workspace_id: input.workspaceId, account_id: input.batch.accountId, source: input.batch.source, label: input.batch.label ?? '',
+      control_total_minor: null, control_mismatch_accepted: 0, meta: toJson(input.batch.meta), created_at: u.clock.now().toISOString(),
+    }));
+    u.touch('batches');
+    return { batchId, ids: [], transactions: [], sumMinor: 0 };
+  }
+
+  async function commit(workspaceId: Id, accountId: Id, previewData: ImportPreview, opts: CommitOptions): Promise<Mutation<ImportResult>> {
+    const include = new Set(opts.include);
+    const accepted = new Set(opts.fill ?? []);
+    const alike = new Set(opts.alike ?? []);
+    const pace = createPace(opts);
+    const m = await mutate(deps, workspaceId, 'import.commit', async (u): Promise<Omit<ImportResult, 'check'>> => {
+      const ctx = await loadReading(u.tx, workspaceId, accountId, u.clock.today(), { withFill: false, withTaxes: opts.taxes === true });
+      const openingTaken = new Set<Id>(ctx.openings.keys());
+      const chosen: Array<{ row: ImportPreviewRow; draft: CreateManyDraft; accountId: Id }> = [];
+      const wanted = new Map<string, { fieldId: Id; label: string }>();
+      const optionKey = (p: { fieldId: Id; label: string }) => `${p.fieldId}|${normalizeSearch(p.label)}`;
+      for (const row of previewData.rows) {
+        if (!include.has(row.index) || row.draft === null || !canBring(row)) continue;
+        if (row.opening !== null) {
+          // Ya tiene saldo inicial: no entra otra vez, y menos como un movimiento.
+          if (openingTaken.has(row.opening.accountId)) continue;
+          openingTaken.add(row.opening.accountId);
+          const o = row.opening;
+          chosen.push({
+            row,
+            draft: { kind: 'opening', accountId: o.accountId, amountMinor: o.amountMinor, direction: o.direction, date: o.date, description: o.description },
+            accountId: o.accountId,
+          });
+          continue;
         }
-        if (created.length > 0) u.touch('field_options');
-      });
-    }
-    for (const { row, draft } of chosen) {
-      if (draft.kind === 'opening' || !('values' in draft) || draft.values === undefined) continue;
-      for (const p of row.pendingOptions) {
-        const id = optionIds.get(`${p.fieldId}|${normalizeSearch(p.label)}`);
-        if (id !== undefined) draft.values[p.fieldId] = { type: 'list', optionId: id };
+        const { kind: _, accountId: from, ...common } = row.draft;
+        const values = { ...row.draft.values };
+        chosen.push(
+          row.transfer === null
+            ? { row, draft: { ...row.draft, values }, accountId: from }
+            : { row, draft: { ...common, ...row.transfer, values, kind: 'transfer' }, accountId: row.transfer.fromAccountId },
+        );
+        for (const p of row.pendingOptions) if (!wanted.has(optionKey(p))) wanted.set(optionKey(p), p);
       }
-    }
+      if (chosen.length === 0) throw new DomainError('batch_empty');
+      const skipped = previewData.rows.filter((r) => r.status !== 'empty' && r.status !== 'ignored').length - chosen.length;
 
-    const accountsUsed = new Set(chosen.map((c) => c.accountId));
-    const imported = chosen.length;
-    try {
-      const m = await transactions.createMany({
+      const options = await createOptions(u, ctx, wanted);
+      const category = ctx.fields.find((f) => f.role === 'category' && f.type === 'list')?.id ?? '';
+      for (const { row, draft } of chosen) {
+        if (draft.kind === 'opening' || !('values' in draft) || draft.values === undefined) continue;
+        for (const [fieldId, v] of Object.entries(row.filled?.values ?? {})) {
+          if (v.source !== 'said' && (v.confidence === 'low' ? alike : accepted).has(row.index)) draft.values[fieldId] ??= v.value;
+        }
+        for (const p of row.pendingOptions) draft.values[p.fieldId] = { type: 'list', optionId: options.idOf.get(optionKey(p))! };
+        // Se guardan los impuestos que se enseñaron, ni uno más; y si la categoría propuesta no entra, ellos tampoco.
+        const left = row.filled?.values[category] !== undefined && draft.values[category] === undefined;
+        const taxIds = !left && opts.taxes === true && ctx.fill.taxes !== NO_TAX_DEFAULTS ? (row.filled?.taxIds?.value ?? []) : [];
+        if (draft.kind !== 'transfer' && taxIds.length > 0) draft.taxes = taxIds.map((taxId) => ({ taxId }));
+      }
+
+      const voided = new Map(
+        (await u.tx.all<{ id: string; account_id: string }>("SELECT id, account_id FROM transactions WHERE workspace_id = ? AND kind = 'opening' AND status = 'voided'", [workspaceId]))
+          .map((r) => [r.account_id, r.id]),
+      );
+      const revivedId = (c: (typeof chosen)[number]) => (c.draft.kind === 'opening' ? voided.get(c.accountId) : undefined);
+      // Los revividos van primero, por id: son más viejos que los nuevos, y en ese orden los busca `earlierImport`.
+      const revived = chosen.filter((c) => revivedId(c) !== undefined).sort((a, b) => (revivedId(a)! < revivedId(b)! ? -1 : 1));
+      const fresh = chosen.filter((c) => revivedId(c) === undefined);
+      const adopted = revived.map((c) => revivedId(c)!);
+      const changes = [...options.changes];
+      for (const c of revived) changes.push(...(await reviveOpening(u, workspaceId, ctx.closedThrough, revivedId(c)!, c.draft as CreateManyDraft & { kind: 'opening' })));
+      // Lo revivido deja de ser del lote que lo trajo antes.
+      for (const id of adopted) {
+        await u.tx.run(
+          `UPDATE batches SET meta = json_set(COALESCE(meta, '{}'), '$.released', json_insert(COALESCE(json_extract(meta, '$.released'), '[]'), '$[#]', :id))
+           WHERE workspace_id = :ws AND (id = (SELECT batch_id FROM transactions WHERE id = :id) OR EXISTS (SELECT 1 FROM json_each(batches.meta, '$.adopted') j WHERE j.value = :id))`,
+          { id, ws: workspaceId },
+        );
+      }
+
+      const accountsUsed = new Set(chosen.map((c) => c.accountId));
+      const createdIds = options.changes.map((c) => c.entityId!);
+      const input: CreateManyInput = {
         workspaceId,
         batch: {
           source: 'import',
@@ -1085,60 +605,55 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
           label: opts.fileName,
           meta: {
             fileName: opts.fileName,
-            mapping: opts.mapping,
+            ...(opts.mapping === undefined ? {} : { mapping: opts.mapping }),
+            fingerprint: previewData.fingerprint,
             rows: previewData.rows.length,
-            imported,
+            imported: chosen.length,
             skipped,
-            createdOptionIds: created,
-            rowIndexes: chosen.map((c) => c.row.index),
+            createdOptionIds: createdIds,
+            rowIndexes: [...revived, ...fresh].map((c) => c.row.index),
+            ...(adopted.length === 0 ? {} : { adopted }),
           },
         },
-        drafts: chosen.map((c) => c.draft),
-        audit: {
-          action: 'import',
-          message: 'audit.import.commit',
-          params: { fileName: opts.fileName, imported, skipped, createdOptions: created.length },
-        },
-      });
-      return {
-        value: { batchId: m.value.batchId, imported, skipped, createdOptions: created.length },
-        warnings: m.warnings,
-        auditActionId: m.auditActionId,
+        drafts: fresh.map((c) => c.draft),
+        audit: { action: 'import', message: 'audit.import.commit', params: { fileName: opts.fileName, imported: chosen.length, skipped, createdOptions: createdIds.length } },
       };
-    } catch (e) {
-      // La importación no entró: las opciones recién creadas (sin uso) se retiran para no dejar rastro.
-      if (created.length > 0) {
-        await mutate(deps, workspaceId, 'import.options.rollback', async (u) => {
-          await u.tx.run(
-            `DELETE FROM field_options WHERE id IN (${created.map(() => '?').join(', ')})
-             AND id NOT IN (SELECT value_option_id FROM transaction_field_values WHERE value_option_id IS NOT NULL)`,
-            created,
-          );
-          u.touch('field_options');
-        });
-      }
-      throw e;
-    }
+      const result = fresh.length === 0 ? await insertEmptyBatch(u, input) : await insertBatch(u, input, pace);
+      // El historial cuenta también lo revivido.
+      const params = { ...(input.audit.params as Record<string, unknown>), count: chosen.length, sumMinor: Money.sum([result.sumMinor, ...revived.map((c) => (c.draft as { amountMinor: Minor }).amountMinor)]) };
+      await recordBatch(u, { ...input, audit: { ...input.audit, params } }, result, changes);
+      const idOf = new Map([...revived.map((c) => [c.row.index, revivedId(c)!] as const), ...fresh.map((c, i) => [c.row.index, result.ids[i]!] as const)]);
+      return {
+        batchId: result.batchId,
+        imported: chosen.length,
+        skipped,
+        createdOptions: createdIds.length,
+        rows: chosen.map((c) => ({ index: c.row.index, transactionId: idOf.get(c.row.index)! })),
+      };
+    });
+    const { batchId, skipped } = m.value;
+    const check = await readTx(deps, (tx) => batchTotals(tx, batchId)).then(
+      (book): ImportCheck => ({ file: previewData.fileTotals, book, matches: skipped === 0 && sameTotals(previewData.fileTotals, book) }),
+      () => null,
+    );
+    return { ...m, value: { ...m.value, check } };
   }
 
   return {
     parse: (text, opts) => parseCsvText(text, opts),
     decode: (bytes) => decodeCsvBytes(bytes),
     fromRows: (rows, opts) => tableFromRows(rows, opts?.headerRow !== undefined ? { headerRow: opts.headerRow } : {}),
-    detectColumns: (raw, fields) => detectColumns(raw, fields),
-    suggestMapping: (raw, fields) => suggest(raw, fields),
-    preview,
+    pastedTable,
+    suggestMapping: (raw, fields) => suggestMapping(raw, fields),
+    looksLikeStatement,
+    preview: (workspaceId, accountId, raw, mapping, opts) => previewSource(workspaceId, accountId, { kind: 'table', raw, mapping }, opts),
+    previewText: (workspaceId, accountId, text, opts) => previewSource(workspaceId, accountId, { kind: 'text', text }, opts),
     commit,
-    async templateCsv(workspaceId) {
-      const headers = await templateHeaders(workspaceId);
-      // Los nombres de campo van protegidos contra fórmulas (=, +, -, @); parseCsvText los devuelve tal cual.
-      return `﻿${Papa.unparse([headers.map(csvSafeText)], { delimiter: ',', newline: '\r\n' })}\r\n`;
-    },
-    async templateTable(workspaceId) {
-      return { headers: await templateHeaders(workspaceId), rows: [] };
+    async template(workspaceId) {
+      const ws = await deps.driver.get('SELECT id FROM workspaces WHERE id = ?', [workspaceId]);
+      if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
+      const fields = await deps.driver.all<{ label: string }>('SELECT label FROM fields WHERE workspace_id = ? AND deactivated_at IS NULL ORDER BY sort_order, id', [workspaceId]);
+      return ['Fecha', 'Descripción', 'Entrada', 'Salida', 'Cuenta', 'Notas', ...fields.map((f) => f.label)];
     },
   };
 }
-
-// Reexporta para la UI los tipos de valores que viajan en los borradores.
-export type { FieldValue, FieldValues } from '../types';

@@ -1,0 +1,38 @@
+---
+import Base from '../../layouts/Base.astro';
+import Mast from '../../layouts/Mast.astro';
+import { guideHtml, guidePages, guidePath, type GuidePage } from '../../lib/guide';
+import { REPO } from '../../lib/site';
+
+export async function getStaticPaths() {
+  const pages = await guidePages();
+  return pages.map((page, i) => ({ params: { id: page.id }, props: { page, pages, next: pages[i + 1] } }));
+}
+
+interface Props {
+  page: GuidePage;
+  pages: GuidePage[];
+  next: GuidePage | undefined;
+}
+const { page, pages, next } = Astro.props;
+---
+
+<Base title={page.data.titulo} description={page.data.descripcion} at={`docs/${page.id}/`} type="article">
+  <Mast title={page.data.titulo} />
+  <div class="wrap reading guide">
+    <article class="text">
+      <Fragment set:html={guideHtml(page)} />
+      <p class="guide-foot">
+        {next && <a rel="next" href={guidePath(next)}>Siguiente: {next.data.titulo}</a>}
+        <a href={`${REPO}/edit/main/docs/guia/${page.id}.md`}>Corregir esta página</a>
+      </p>
+    </article>
+    <nav class="guide-nav" aria-label="Guía de uso">
+      <ol>
+        {pages.map((other) => (
+          <li><a href={guidePath(other)} aria-current={other.id === page.id ? 'page' : undefined}>{other.data.titulo}</a></li>
+        ))}
+      </ol>
+    </nav>
+  </div>
+</Base>

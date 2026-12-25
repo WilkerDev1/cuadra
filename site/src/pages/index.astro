@@ -1,0 +1,48 @@
+---
+import '../home/home.css';
+import Hero from '../hero/Hero.astro';
+import Chain from '../home/Chain.astro';
+import Install from '../home/Install.astro';
+import Ledger from '../home/Ledger.astro';
+import Local from '../home/Local.astro';
+import Month from '../home/Month.astro';
+import Never from '../home/Never.astro';
+import Profile from '../home/Profile.astro';
+import Write from '../home/Write.astro';
+import Base from '../layouts/Base.astro';
+import Open from '../layouts/Open.astro';
+
+/** Los libros contables se enseñan cuando la app tenga su pantalla. El cálculo ya es el del núcleo. */
+const SHOW_LEDGER = true;
+---
+
+<Base
+  title="Cuadra"
+  description="La libreta de tu dinero: anota, mira cuánto hay y comprueba que cuadra. Gratis, sin registro y funciona sin internet."
+  at=""
+  home
+>
+  <Hero />
+  <Write />
+  <Month />
+  <Profile />
+  <Chain />
+  {SHOW_LEDGER && <Ledger />}
+  <Local />
+  <Never />
+  <Install />
+  <div class="closing-say" slot="closing">
+    <h2>Abre la libreta y anota lo de hoy.</h2>
+    <Open />
+  </div>
+</Base>
+
+<script>
+  import { near } from '../home/near';
+
+  near('[data-write]', () => import('../home/write'));
+  near('[data-month]', () => import('../home/month-play'));
+  near('[data-chain]', () => import('../home/chain-play'));
+  near('[data-local]', () => import('../home/local-play'));
+  near('[data-install]', () => import('../home/finish'));
+</script>

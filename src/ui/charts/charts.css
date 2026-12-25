@@ -1,70 +1,263 @@
 /* ==========================================================================
-   Gráficas SVG hechas a mano. Sin lima (DESIGN §6). Salidas con trama diagonal.
+   Gráficas SVG hechas a mano. Sin lima. Salidas con trama: se distinguen sin color.
    ========================================================================== */
 .ui-chart { margin: 0; display: grid; gap: var(--s-3); min-inline-size: 0; }
 .ui-chart__defs { position: absolute; }
-.ui-chart__out-bg { fill: var(--out-wash); }
-.ui-chart__out-hatch { fill: var(--chart-out); }
+.ui-chart__out-bg { fill: var(--c-out-container); }
+.ui-chart__out-hatch { fill: var(--c-out); }
 .ui-chart__table summary {
-  display: inline-flex; align-items: center; min-block-size: var(--target);
-  color: var(--accent-ink); font-size: var(--t-small); font-weight: var(--w-medium); cursor: pointer;
+  display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: var(--touch);
+  color: var(--c-primary); font: var(--type-label-lg); cursor: pointer;
   list-style: none;
 }
 .ui-chart__table summary::-webkit-details-marker { display: none; }
-.ui-chart__table summary::before { content: "+"; inline-size: 1em; font-weight: var(--w-strong); }
+.ui-chart__table summary::before { content: "+"; inline-size: 1em; }
 .ui-chart__table[open] summary::before { content: "\2212"; }
-.ui-chart__table .ui-table td { block-size: var(--fila-densa); }
 
 /* Barras horizontales */
 .ui-bars__list { display: grid; gap: var(--s-2); margin: 0; }
-.ui-bars__row {
-  display: grid; grid-template-columns: minmax(5rem, 9rem) 1fr auto; align-items: center; gap: var(--s-3);
-  min-block-size: 2rem;
-}
-.ui-bars__label { font-size: var(--t-small); color: var(--ink-2); }
-.ui-bars__track { inline-size: 100%; block-size: 0.875rem; overflow: visible; }
-.ui-bars__bar { transform-origin: left; animation: ui-bar-grow 320ms var(--ease-out) both; }
-.ui-bars__bar--in { fill: var(--chart-in); }
+.ui-bars__row { display: grid; grid-template-columns: minmax(5rem, 9rem) 1fr auto; align-items: center; gap: var(--s-3); min-block-size: 2rem; }
+.ui-bars__label { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.ui-bars__track { inline-size: 100%; block-size: 1rem; overflow: visible; }
+.ui-bars__bar { transform-origin: left; animation: ui-bar-grow var(--motion-spatial-slow) both; }
+.ui-bars__bar--in { fill: var(--c-in); }
 @keyframes ui-bar-grow { from { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) { .ui-bars__bar { animation: none; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-bar-grow { from { opacity: 0; } } }
 .ui-bars__value { display: inline-flex; align-items: baseline; gap: var(--s-2); justify-content: flex-end; }
-.ui-bars__share { font-size: var(--t-meta); color: var(--ink-3); min-inline-size: 2.5em; text-align: end; }
+.ui-bars__share { font: var(--type-body-sm); color: var(--c-on-surface-variant); min-inline-size: 2.5em; text-align: end; }
 @container (width < 26rem) {
   .ui-bars__row { grid-template-columns: 1fr auto; row-gap: var(--s-1); }
   .ui-bars__track { grid-column: 1 / -1; grid-row: 2; }
 }
 
-/* Escalera */
-.ui-ladder__readout {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3);
-  min-block-size: 1.75rem; font-size: var(--t-small);
-}
+/* Escalera: flujo diario y saldo */
+.ui-ladder__readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); min-block-size: 1.75rem; font: var(--type-body-md); }
 .ui-ladder__day { font-weight: var(--w-strong); }
-.ui-ladder__bal { display: inline-flex; gap: var(--s-1); align-items: baseline; color: var(--ink-2); }
+.ui-ladder__bal { display: inline-flex; gap: var(--s-1); align-items: baseline; color: var(--c-on-surface-variant); }
 .ui-ladder__plot { inline-size: 100%; overflow: hidden; }
-.ui-ladder__svg { display: block; touch-action: pan-y; cursor: crosshair; border-radius: var(--r-1); }
+.ui-ladder__svg { display: block; touch-action: pan-y; cursor: crosshair; border-radius: var(--shape-sm); }
 .ui-ladder__svg:focus-visible { outline-offset: 4px; }
-.ui-ladder__in { fill: var(--chart-in); }
-.ui-ladder__out { stroke: var(--chart-out); stroke-width: 1; }
-.ui-ladder__day-g { transform-box: fill-box; transition: opacity var(--d-micro) var(--ease-out); }
+.ui-ladder__in { fill: var(--c-in); }
+.ui-ladder__out { stroke: var(--c-out); stroke-width: 1; }
+.ui-ladder__day-g { transform-box: fill-box; transition: opacity var(--motion-effects); }
 .ui-ladder__day-g.is-dim { opacity: .55; }
-.ui-ladder__day-g.is-active rect { fill: var(--chart-select); stroke: var(--chart-select); }
-.ui-ladder__axis { stroke: var(--rule-strong); stroke-width: 1; }
-.ui-ladder__cursor { stroke: var(--rule-strong); stroke-width: 1; }
-.ui-ladder__balance { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; }
-
-/* Dona */
+.ui-ladder__day-g.is-active rect { fill: var(--c-on-surface); stroke: var(--c-on-surface); }
+.ui-ladder__axis, .ui-ladder__cursor { stroke: var(--c-outline); stroke-width: 1; }
+.ui-ladder__balance { fill: none; stroke: var(--c-primary); stroke-width: 2; stroke-linejoin: round; }
 
 /* Línea */
 .ui-line__plot { inline-size: 100%; overflow: hidden; }
-.ui-line__grid { stroke: var(--chart-grid); stroke-width: 1; }
-.ui-line__path { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.ui-line__dot { fill: var(--chart-line); }
-.ui-line__axis { display: flex; justify-content: space-between; font-size: var(--t-meta); color: var(--ink-3); margin-block-start: var(--s-1); }
+.ui-line__grid { stroke: var(--c-outline-variant); stroke-width: 1; }
+.ui-line__path { fill: none; stroke: var(--c-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.ui-line__dot { fill: var(--c-primary); }
+@container (width < 28rem) { .ui-line__axis > :nth-child(even):nth-last-child(n + 2) { display: none; } }
+.ui-line__axis { display: flex; justify-content: space-between; font: var(--type-body-sm); color: var(--c-on-surface-variant); margin-block-start: var(--s-1); }
 
-/* Sparkline */
-.ui-spark { overflow: visible; }
-.ui-spark__path { fill: none; stroke: var(--chart-line); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-.ui-spark__dot { fill: var(--chart-line); }
-.ui-spark--forest .ui-spark__path { stroke: var(--on-forest-2); }
-.ui-spark--forest .ui-spark__dot { fill: var(--on-forest); }
+/* Línea mínima junto a una cifra */
+.ui-spark { overflow: visible; flex-shrink: 1; min-inline-size: 0; max-inline-size: 100%; }
+.ui-spark__path { fill: none; stroke: var(--c-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ui-spark__dot { fill: var(--c-primary); }
+.ui-spark--forest .ui-spark__path { stroke: var(--c-on-forest-variant); }
+.ui-spark--forest .ui-spark__dot { fill: var(--c-on-forest); }
+
+/* Saldo de aquí a unas semanas */
+.ui-proj__plot { position: relative; inline-size: 100%; touch-action: pan-y; cursor: crosshair; border-radius: var(--shape-sm); }
+.ui-proj__plot:focus-visible { outline-offset: 4px; }
+.ui-proj__plot svg { display: block; overflow: visible; }
+.ui-proj__zero { stroke: var(--c-outline); stroke-width: 1; }
+.ui-proj__area { fill: var(--c-primary); opacity: 0.1; }
+.ui-proj__under { fill: var(--c-out-container); opacity: 0.55; }
+.ui-proj__line { fill: none; stroke: var(--c-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.ui-proj__before { fill: none; stroke: var(--c-outline); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.ui-proj__floor { stroke: var(--c-tertiary); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.ui-proj__cursor { stroke: var(--c-outline); stroke-width: 1; }
+.ui-proj__dot { fill: var(--c-primary); stroke: var(--card); stroke-width: 3; }
+.ui-proj__dot.is-under { fill: var(--c-out); }
+.ui-proj__low { fill: var(--card); stroke: var(--c-primary); stroke-width: 2; }
+/* La cifra va junto a su punto y no se sale: el desplazamiento se limita con lo que mide ella misma. */
+.ui-proj__tag {
+  position: absolute; inset-block-start: calc(var(--y) - 0.75rem); inset-inline-start: var(--x);
+  translate: clamp(calc(-1 * var(--x)), -50%, calc(var(--w) - var(--x) - 100%)) -100%;
+  display: grid; justify-items: center; padding: var(--s-1) var(--s-2);
+  border-radius: var(--shape-sm); background: var(--c-inverse-surface); color: var(--c-inverse-on-surface);
+  font: var(--type-label-md); white-space: nowrap; pointer-events: none;
+}
+.ui-proj__tag[data-below] { inset-block-start: calc(var(--y) + 0.75rem); translate: clamp(calc(-1 * var(--x)), -50%, calc(var(--w) - var(--x) - 100%)) 0; }
+.ui-proj__tag .ui-amount { color: inherit; }
+.ui-proj__name { position: absolute; inset-block-start: var(--y); inset-inline-end: 0; translate: 0 -100%; font: var(--type-label-sm); color: var(--c-tertiary); background: var(--card); padding-inline: var(--s-1); border-radius: var(--shape-xs); }
+.ui-proj__axis { display: flex; justify-content: space-between; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+
+.ui-proj__mark { position: absolute; inset-block-start: var(--y); inset-inline-start: var(--x); display: grid; translate: -50% calc(-100% - 0.25rem); pointer-events: none; transition: inset-block-start var(--motion-spatial-slow); }
+.ui-proj__mark > * { --size: 1.75rem; --mark-size: 1.75rem; }
+/* Dentro de la losa: el camino la cruza entera, y lo que queda debajo es el dinero que hay. */
+.ui-proj--forest { gap: 0; }
+/* Los días, escritos sobre el dinero que queda. */
+.ui-proj--forest .ui-proj__axis { position: relative; margin-block-start: -1.875rem; padding-block-end: var(--s-2); pointer-events: none; }
+/* La losa es oscura en los dos temas: las caras van siempre claras. */
+.ui-proj--forest .ui-proj__mark { color-scheme: light; }
+.ui-proj--forest .ui-proj__area { fill: var(--c-on-forest); opacity: 0.14; }
+.ui-proj--forest .ui-proj__line { stroke: var(--c-on-forest); stroke-width: 3; }
+.ui-proj--forest .ui-proj__zero { stroke: color-mix(in srgb, var(--c-on-forest) 32%, transparent); }
+.ui-proj--forest .ui-proj__before { stroke: var(--c-on-forest-variant); stroke-width: 2; }
+.ui-proj--forest .ui-proj__cursor { stroke: var(--c-on-forest-variant); }
+.ui-proj--forest .ui-proj__dot { fill: var(--c-on-forest); stroke: var(--c-forest); stroke-width: 4; r: 8px; }
+.ui-proj--forest .ui-proj__dot.is-under { color-scheme: dark; fill: var(--c-warn); }
+.ui-proj--forest .ui-proj__low { fill: var(--c-forest); stroke: var(--c-on-forest); }
+/* El ámbar que se lee sobre el bosque es el del modo oscuro, también en claro. */
+.ui-proj__short { color-scheme: dark; fill: var(--c-warn); opacity: 0.6; }
+.ui-proj--forest .ui-proj__floor { stroke: var(--c-on-forest-variant); }
+.ui-proj--forest .ui-proj__name { color: var(--c-on-forest-variant); background: none; }
+.ui-proj--forest .ui-proj__tag { background: var(--c-on-forest); color: var(--c-forest); }
+.ui-proj--forest .ui-proj__axis { color: var(--c-on-forest); }
+.ui-proj--forest .ui-proj__plot:focus-visible { outline-color: var(--c-on-forest); outline-offset: -3px; }
+
+/* Mes a mes, o vez a vez: columnas pequeñas, una de ellas en color (la marcada; sin decirlo, la de hoy). */
+.ui-monthbars { gap: 0; --bar: var(--tint, var(--c-primary)); }
+.ui-monthbars--in { --bar: var(--c-in); }
+.ui-monthbars--out { --bar: var(--c-out); }
+.ui-monthbars :is(ol, ul) { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.ui-monthbars li { display: grid; grid-template-rows: 4.5rem auto; align-items: end; gap: var(--s-1); min-inline-size: 0; }
+.ui-monthbars__bar { border-radius: var(--shape-xs); background: var(--tint-soft, var(--c-primary-container)); block-size: max(0.25rem, var(--v) * 100%); transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; }
+.ui-monthbars__bar[data-none] { background: var(--c-outline-variant); block-size: 0.125rem; }
+.ui-monthbars small { text-align: center; font: var(--type-label-sm); color: var(--c-on-surface-variant); }
+@keyframes ui-month-grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-month-grow { from { opacity: 0; } } }
+/* Capas y río: las columnas, las cintas y los renglones donde acaban. */
+.ui-strata { position: relative; min-inline-size: 0; }
+.ui-strata > svg { position: absolute; inset: 0; overflow: visible; }
+.ui-strata__band { fill: var(--tint); opacity: 0.14; transition: opacity var(--motion-effects); }
+.ui-strata__bar { fill: var(--tint); opacity: 0.45; transition: opacity var(--motion-effects); }
+.ui-strata__cap { fill: var(--tint); transition: opacity var(--motion-effects); }
+[data-on] > .ui-strata__bar { opacity: 1; }
+[data-last] > .ui-strata__band { opacity: 0.26; }
+[data-strong] .ui-strata__band { opacity: 0.3; }
+[data-strong] [data-last] > .ui-strata__band { opacity: 0.5; }
+.ui-strata[data-hot] svg > g:not([data-hot], .ui-strata__was) { opacity: 0.35; }
+.ui-strata svg > [data-hot] .ui-strata__band { opacity: 0.55; }
+.ui-strata svg > g { transition: opacity var(--motion-effects-fast); }
+.ui-strata__was line { stroke: var(--c-on-surface); stroke-width: 2; stroke-dasharray: 3 4; stroke-linecap: round; }
+.ui-strata__was text { font: var(--type-label-sm); fill: var(--c-on-surface-variant); paint-order: stroke; stroke: var(--page); stroke-width: 4px; }
+.ui-strata__axis { margin: 0; padding: 0; list-style: none; }
+.ui-strata__axis > li { position: absolute; inset-block: 0; inset-inline-start: var(--x); inline-size: var(--w); }
+.ui-strata__axis > li > * { display: grid; align-items: end; justify-items: center; inline-size: 100%; block-size: 100%; padding: 0; border-radius: var(--shape-md); background: none; color: inherit; }
+.ui-strata__axis small { font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; padding: 0.125rem 0.375rem; border-radius: var(--shape-full); }
+.ui-strata__axis > [data-on]:last-child small { background: var(--c-primary); color: var(--c-on-primary); font-weight: var(--w-strong); }
+@media (hover: hover) { .ui-strata__axis button:hover { background: color-mix(in srgb, var(--c-on-surface) var(--state-hover), transparent); } }
+.ui-strata__rows { position: absolute; inset-block: 0; inset-inline-end: 0; margin: 0; padding: 0; list-style: none; }
+.ui-strata__rows > li { position: absolute; inset-inline: 0; inset-block-start: 0; block-size: var(--row); translate: 0 var(--at); display: grid; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-strata[data-live] .ui-strata__band { transition: d var(--motion-spatial-slow), opacity var(--motion-effects); }
+  .ui-strata[data-live] .ui-strata__rows > li { transition: translate var(--motion-spatial-slow); }
+}
+.ui-river__bank { fill: var(--c-in); }
+.ui-river__bank[data-short] { fill: var(--c-warn); }
+.ui-river__from { position: absolute; inset-block: 0; inset-inline-start: 0; padding: 0; border-radius: var(--shape-lg); background: none; color: inherit; text-align: end; }
+.ui-river__from > span { position: absolute; inset-block-start: var(--at); inset-inline-start: 0; translate: 0 -50%; display: grid; justify-items: end; }
+/* En estrecho la barra mide menos que un dedo: se toca también lo de al lado. */
+.ui-river__from::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; min-inline-size: var(--touch); }
+@media (hover: hover) { button.ui-river__from:hover { background: color-mix(in srgb, var(--c-on-surface) var(--state-hover), transparent); } }
+@media (forced-colors: active) { .ui-strata__band, .ui-strata__bar, .ui-strata__cap, .ui-river__bank { fill: CanvasText; } }
+
+/* Una sola cosa, mes a mes */
+.ui-steps { --tint: var(--c-primary); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); block-size: 20rem; margin: 0; padding: 0; list-style: none; }
+.ui-steps > li { display: grid; min-inline-size: 0; }
+.ui-steps > li > * { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-inline-size: 0; padding: var(--s-5) 0 0; border-radius: var(--shape-md); background: none; color: inherit; }
+.ui-steps__plot { position: relative; display: block; }
+.ui-steps:has([data-down]) .ui-steps__plot { margin-block-end: 1.25rem; }
+.ui-steps i { position: absolute; inset-block-end: var(--zero); inset-inline: max(1px, 14%); max-inline-size: 6.5rem; margin-inline: auto; block-size: var(--h); min-block-size: 2px; border-radius: min(var(--shape-sm), 40%) min(var(--shape-sm), 40%) 2px 2px; background: color-mix(in srgb, var(--tint) 32%, var(--page)); transform-origin: bottom; animation: ui-month-grow var(--motion-spatial-slow) both; transition: block-size var(--motion-spatial-slow); font-style: normal; }
+.ui-steps i[data-down] { inset-block: calc(100% - var(--zero)) auto; border-radius: 2px 2px var(--shape-sm) var(--shape-sm); transform-origin: top; }
+.ui-steps [data-on] i { background: var(--tint); }
+/* De varias, la última es la de ahora */
+.ui-steps [data-on]:has(~ [data-on]) i { background: color-mix(in srgb, var(--tint) 66%, var(--page)); }
+.ui-steps b { position: absolute; inset-block-end: calc(100% + 0.125rem); inset-inline-start: 50%; translate: -50% 0; font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; }
+.ui-steps i[data-down] b { inset-block: calc(100% + 0.125rem) auto; }
+.ui-steps [data-on] b { color: var(--c-on-surface); font-weight: var(--w-strong); }
+.ui-steps small { justify-self: center; padding: 0.125rem 0.375rem; min-block-size: 1.25rem; border-radius: var(--shape-full); font: var(--type-label-sm); color: var(--c-on-surface-variant); white-space: nowrap; }
+.ui-steps [data-on] small { color: var(--c-on-surface); font-weight: var(--w-strong); }
+@media (hover: hover) { .ui-steps button:hover { background: color-mix(in srgb, var(--c-on-surface) var(--state-hover), transparent); } }
+
+/* Cómo se fue juntando */
+.ui-road { --tint: var(--c-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
+.ui-road__say { min-block-size: 3rem; }
+.ui-road__plot { position: relative; touch-action: pan-y; cursor: crosshair; border-radius: var(--shape-md); }
+.ui-road__plot svg { position: absolute; inset: 0; overflow: visible; }
+.ui-road__area { fill: var(--tint); opacity: 0.14; }
+.ui-road__now { fill: none; stroke: var(--tint); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.ui-road__before { fill: none; stroke: var(--c-outline); stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; }
+.ui-road__zero { stroke: var(--c-outline-variant); }
+.ui-road__at { stroke: var(--c-outline); }
+.ui-road__dot { fill: var(--tint); stroke: var(--page); stroke-width: 3; }
+.ui-road__dot[data-before] { fill: var(--c-outline); stroke-width: 2; }
+.ui-road__axis { position: relative; block-size: 1.25rem; }
+.ui-road__axis small { position: absolute; translate: -50% 0; font: var(--type-label-sm); color: var(--c-on-surface-variant); }
+.ui-road__axis small:first-child { translate: 0 0; }
+.ui-road__axis small:last-child { translate: -80% 0; }
+@media (forced-colors: active) { .ui-steps i { background: CanvasText; } }
+
+/* ---------- Dos sumas que dan lo mismo ---------- */
+.ui-sides { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+.ui-sides :is(ul, p) { margin: 0; padding: 0; list-style: none; }
+.ui-sides__side { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.ui-sides__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); font: var(--type-title-md); }
+.ui-sides__side + .ui-sides__side > .ui-sides__head { margin-block-start: var(--s-3); }
+.ui-sides__bar { display: flex; gap: 3px; block-size: 4.25rem; border-radius: var(--shape-lg); overflow: clip; }
+.ui-sides__bar > li { flex: 0 1 calc(var(--w) * 100%); min-inline-size: 4px; display: grid; background: var(--part); border-radius: var(--shape-xs); color: var(--card); overflow: clip; transform-origin: left; animation: ui-sides-grow var(--motion-spatial-slow) both; }
+.ui-sides__bar > li[data-strong], .ui-sides__rest > li[data-strong] { --part: var(--c-highlight); }
+.ui-sides__bar > li[data-strong] { color: var(--c-on-highlight); }
+.ui-sides__part { display: grid; align-content: center; min-inline-size: 0; padding-inline: var(--s-4); color: inherit; text-decoration: none; white-space: nowrap; }
+.ui-sides__part > span:first-child { overflow: hidden; text-overflow: ellipsis; font: var(--type-label-md); opacity: 0.9; }
+.ui-sides__part > .ui-amount { justify-self: start; color: inherit; font: var(--type-title-md-em); font-variant-numeric: var(--num); }
+.ui-sides__rest { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); }
+.ui-sides__name { display: inline-flex; align-items: center; gap: var(--s-2); min-block-size: 2rem; color: inherit; font: var(--type-body-md); text-decoration: none; }
+@media (pointer: coarse) { .ui-sides__name { min-block-size: var(--touch); } }
+.ui-sides__name::before { content: ""; flex: none; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 3px; background: var(--part); }
+[data-strong] > .ui-sides__name::before { box-shadow: inset 0 0 0 1px var(--c-on-surface-variant); }
+.ui-sides__name > span:first-child { color: var(--c-on-surface-variant); }
+.ui-sides__name > .ui-amount { font: var(--type-body-md-em); font-variant-numeric: var(--num); }
+@media (hover: hover) {
+  a.ui-sides__part:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); }
+  a.ui-sides__name:hover > span:first-child { color: var(--c-on-surface); text-decoration: underline; text-underline-offset: 0.2em; }
+}
+.ui-sides__part:focus-visible { outline: 3px solid currentColor; outline-offset: -5px; border-radius: var(--shape-md); }
+@media (forced-colors: active) { .ui-sides__bar > li, .ui-sides__name::before { background: CanvasText; color: Canvas; } }
+@keyframes ui-sides-grow { from { scale: 0 1; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-sides-grow { from { opacity: 0; } } }
+
+/* De un vistazo, dentro de una ficha: llena el alto que le den, sin tabla, y señalar una columna dice su monto. */
+.ui-monthbars--glance { container-type: inline-size; position: relative; display: grid; cursor: default; min-block-size: 0; font: var(--type-label-md); }
+.ui-monthbars--glance ul { display: flex; gap: 0; }
+.ui-monthbars--glance li { --w: min(100cqi / var(--n), 4.5rem); inline-size: var(--w); position: relative; grid-template-rows: 1.75rem minmax(0, 1fr) auto; align-items: stretch; gap: 0; }
+/* Centrado sobre su columna, o lo que haga falta para no salirse: en `translate`, el % es el ancho del propio monto */
+.ui-monthbars__amount { position: absolute; inset: 0 auto auto 0; translate: clamp(var(--i) * var(--w) * -1, var(--w) / 2 - 50%, 100cqi - var(--i) * var(--w) - 100%) 0; white-space: nowrap; }
+.ui-monthbars__plot { grid-row: 2; position: relative; overflow: clip; margin-inline: calc(var(--s-1) * 0.75); }
+.ui-monthbars__plot > .ui-monthbars__bar {
+  position: absolute; inset: auto 0 0; border-radius: var(--shape-sm) var(--shape-sm) var(--shape-xs) var(--shape-xs);
+  background: color-mix(in srgb, currentColor 16%, transparent); transition: background-color var(--motion-effects-fast);
+  animation-delay: calc(var(--i) * 24ms);
+}
+.ui-monthbars li[data-shown] .ui-monthbars__bar { background: color-mix(in srgb, currentColor 40%, transparent); }
+.ui-monthbars li[data-lit] .ui-monthbars__bar { background: var(--bar); }
+.ui-monthbars--glance small { grid-row: 3; padding-block-start: var(--s-1); white-space: nowrap; font: inherit; color: inherit; }
+.ui-monthbars--glance small > span { display: block; min-block-size: 1lh; }
+.ui-monthbars--glance li:is([data-lit], [data-shown]) > small { font-weight: var(--w-strong); }
+@media (forced-colors: active) {
+  .ui-monthbars__bar { background: CanvasText; }
+  .ui-monthbars__plot > .ui-monthbars__bar { border: 1px solid CanvasText; background: none; }
+  .ui-monthbars li[data-lit] .ui-monthbars__bar { background: Highlight; }
+}
+
+/* El saldo de un vistazo, sin ejes, para una ficha. Llena el alto que le den */
+.ui-trend { --line: var(--c-primary); container-type: inline-size; position: relative; display: grid; grid-template-rows: 1.75rem minmax(0, 1fr) auto; cursor: default; min-inline-size: 0; min-block-size: 0; margin: 0; font: var(--type-label-md); }
+.ui-trend__said { position: absolute; inset: 0 auto auto 0; translate: clamp(0cqi, var(--x) * 100cqi - 50%, 100cqi - 100%) 0; display: flex; gap: var(--s-2); align-items: baseline; white-space: nowrap; }
+.ui-trend__plot { grid-row: 2; position: relative; }
+.ui-trend__plot > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; animation: ui-trend-draw var(--motion-spatial-slow) both; }
+@keyframes ui-trend-draw { from { clip-path: inset(-10% 100% -10% -2%); } to { clip-path: inset(-10% -2%); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-trend-draw { from { opacity: 0; } } }
+.ui-trend__area { fill: color-mix(in srgb, var(--line) 18%, transparent); }
+.ui-trend__line { fill: none; stroke: var(--line); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ui-trend__dot { position: absolute; inset: var(--y) auto auto calc(var(--x) * 100%); inline-size: 0.75rem; block-size: 0.75rem; margin: -0.375rem 0 0 -0.375rem; border-radius: var(--shape-full); background-color: var(--line); }
+.ui-trend__ends { grid-row: 3; display: flex; justify-content: space-between; padding-block-start: var(--s-1); }
+@media (forced-colors: active) {
+  .ui-trend__line { stroke: CanvasText; }
+  .ui-trend__dot { background-color: Highlight; }
+}

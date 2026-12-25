@@ -1,0 +1,35 @@
+---
+import './install.css';
+import { latestRelease } from '../lib/releases';
+import Open from '../layouts/Open.astro';
+import { NAME, path } from '../lib/site';
+import { ways } from './ways';
+import WayScene from './WayScene.astro';
+
+const release = await latestRelease();
+---
+
+<section class="screen on-paper install" data-install id="instalar" aria-labelledby="instala" itemscope itemtype="https://schema.org/SoftwareApplication">
+  <meta itemprop="name" content={NAME} />
+  <meta itemprop="applicationCategory" content="FinanceApplication" />
+  <meta itemprop="operatingSystem" content="Android, Windows, macOS, Linux" />
+  <meta itemprop="inLanguage" content="es-DO" />
+  <link itemprop="license" href="https://opensource.org/license/mit" />
+  {release && <meta itemprop="softwareVersion" content={release.version} />}
+  <div hidden itemprop="offers" itemscope itemtype="https://schema.org/Offer"><meta itemprop="price" content="0" /><meta itemprop="priceCurrency" content="DOP" /></div>
+  <div class="wrap">
+    <h2 id="instala">Instala Cuadra desde el navegador.</h2>
+    <fieldset class="ways">
+      <legend class="hidden">Tu aparato</legend>
+      {ways.map(({ id, label }, i) => <label><input type="radio" name="aparato" value={id} checked={i === 0} /><span>{label}</span></label>)}
+    </fieldset>
+    <div class="scenes">
+      {ways.map((way) => <div class={`way way--${way.id}`} role="group" aria-label={way.label}><WayScene {way} /></div>)}
+    </div>
+    <p class="install-more">
+      {release && <>Instaladores {release.version}: {release.downloads.map(({ system, url: file, megabytes }, i) => <>{i > 0 && ', '}<a href={file}>{system}</a> ({Math.round(megabytes)} MB)</>)}. </>}
+      <Open itemprop="url" />
+      <a href={path('descargar/')}>Más sobre instalar</a>
+    </p>
+  </div>
+</section>

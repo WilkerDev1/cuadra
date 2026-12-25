@@ -1,29 +1,37 @@
+// El renglón: un campo es un trozo de papel con su rótulo dentro y una línea donde se escribe. Donde hay renglón, se
+// escribe; donde hay flecha, se elige; donde hay candado, no se toca y dice por qué. Varios juntos son un bloque.
 import {
   createContext,
   forwardRef,
   useContext,
   useId,
   useMemo,
-  useRef,
   useState,
+  type ButtonHTMLAttributes,
   type CSSProperties,
   type InputHTMLAttributes,
-  type KeyboardEvent,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
-import { CircleAlert, ChevronsUpDown } from 'lucide-react';
+import { CircleAlert, Eye, EyeOff, Lock, Search, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
-import { normalizeForSearch } from './text';
-import { cx, htmlAttrs, supports } from '../lib';
+import { getLocale } from '../../i18n/format';
+import { withThousands } from '../domain/typedAmount';
+import { cx } from '../lib';
+import { formatProblem, tidy, whileTyping, type DataFormat } from './formats';
 
 // ── Field ───────────────────────────────────────────────────────────────────────────────
 
 interface FieldCtx {
   id: string;
+  label: ReactNode;
   describedBy: string | undefined;
   invalid: boolean;
+  locked: boolean;
+  /** Ancla del segmento entero: la lista o el calendario cuelgan de él y no del texto. */
+  anchor: string;
+  /** Hueco a la derecha del rótulo, para lo que el control sabe de su valor: «en 15 días». */
+  slot: HTMLElement | null;
 }
 const FieldContext = createContext<FieldCtx | null>(null);
 
@@ -31,46 +39,81 @@ const FieldContext = createContext<FieldCtx | null>(null);
 export function useFieldControl(): FieldCtx | null {
   return useContext(FieldContext);
 }
+/** Lo que se abre desde un campo (una hoja, un calendario) no está en el campo: sus controles tienen nombre propio. */
+export function OutsideField({ children }: { children: ReactNode }) {
+  return <FieldContext.Provider value={null}>{children}</FieldContext.Provider>;
+}
+
+export const useAnchor = (): string => `--f${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
 
 export interface FieldProps {
-  /** Etiqueta siempre visible encima (nunca solo placeholder). */
+  /** Rótulo siempre visible, dentro del campo (nunca solo placeholder). */
   label: ReactNode;
-  /** Ayuda en --ink-3. */
+  /** Ayuda, bajo el valor. */
   help?: ReactNode;
-  /** Error en --warn-ink con icono; se enlaza con aria-describedby. */
+  /** Error con icono; se enlaza con aria-describedby. */
   error?: ReactNode;
-  /** Etiqueta secundaria a la derecha («opcional», un InfoTip…). */
+  /** A la derecha del rótulo («opcional», un InfoTip…). */
   aside?: ReactNode;
   /** id del control; si falta se genera. */
   id?: string;
+  /** Solo si se reconoce antes que el rótulo, y en todos los campos del bloque o en ninguno. */
+  icon?: LucideIcon;
+  /** El protagonista del formulario: el valor en cifra grande. Uno como mucho. */
+  lead?: boolean;
+  /** Media fila dentro de un `FieldGroup`. `wide`: solo si hay sitio de sobra. Siempre de dos en dos. */
+  half?: boolean | 'wide';
+  /** No se puede cambiar, y por qué: «Mes cerrado hasta el 30 nov». */
+  lock?: ReactNode;
+  /** Nombre del trozo (`data-part`), para poder llevar a él el foco sin envolverlo. */
+  part?: string | undefined;
   children: ReactNode;
   className?: string;
 }
 
-/** Envoltorio de campo: etiqueta, control, ayuda y error accesibles. */
-export function Field({ label, help, error, aside, id, children, className }: FieldProps) {
+const given = (node: ReactNode): boolean => node !== undefined && node !== null && node !== false && node !== '';
+
+/** Un campo: rótulo, control, ayuda y error en el mismo papel. Tocar cualquier parte es tocar el control. */
+export function Field({ label, help, error, aside, id, icon: Icon, lead = false, half = false, lock, part, children, className }: FieldProps) {
   const auto = useId();
+  const anchor = useAnchor();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const controlId = id ?? auto;
-  const helpId = help === undefined ? undefined : `${controlId}-help`;
-  const errorId = error === undefined || error === null || error === false ? undefined : `${controlId}-err`;
-  const describedBy = [errorId, helpId].filter(Boolean).join(' ') || undefined;
-  const ctx = useMemo(() => ({ id: controlId, describedBy, invalid: errorId !== undefined }), [controlId, describedBy, errorId]);
+  const helpId = given(help) ? `${controlId}-help` : undefined;
+  const errorId = given(error) ? `${controlId}-err` : undefined;
+  const lockId = given(lock) ? `${controlId}-lock` : undefined;
+  // Lo que va junto al rótulo («opcional», de dónde salió) también se oye al llegar al control.
+  const asideId = given(aside) ? `${controlId}-aside` : undefined;
+  const describedBy = [errorId, lockId, helpId, asideId].filter(Boolean).join(' ') || undefined;
+  const ctx = useMemo(
+    () => ({ id: controlId, label, describedBy, invalid: errorId !== undefined, locked: lockId !== undefined, anchor, slot }),
+    [controlId, label, describedBy, errorId, lockId, anchor, slot],
+  );
   return (
-    <div className={cx('ui-field', errorId !== undefined && 'ui-field--invalid', className)}>
+    <div
+      className={cx('ui-field', lead && 'ui-field--lead', errorId !== undefined && 'ui-field--invalid', lockId !== undefined && 'ui-field--locked', className)}
+      data-half={half === false ? undefined : half === true ? 'always' : half}
+      data-part={part}
+      style={{ anchorName: anchor } as CSSProperties}
+    >
+      {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-field__icon" />}
       <div className="ui-field__head">
         <label className="ui-field__label" htmlFor={controlId}>
           {label}
         </label>
-        {aside === undefined ? null : <span className="ui-field__aside">{aside}</span>}
+        <span id={asideId} className="ui-field__aside" ref={setSlot}>
+          {aside}
+        </span>
       </div>
       <FieldContext.Provider value={ctx}>{children}</FieldContext.Provider>
-      {errorId === undefined ? null : (
-        <p id={errorId} className="ui-field__error">
-          <CircleAlert aria-hidden="true" />
-          <span>{error}</span>
+      {errorId === undefined ? null : <FieldNote id={errorId}>{error}</FieldNote>}
+      {lockId === undefined ? null : (
+        <p id={lockId} className="ui-field__help ui-field__lock">
+          <Lock aria-hidden="true" />
+          <span>{lock}</span>
         </p>
       )}
-      {help === undefined ? null : (
+      {helpId === undefined ? null : (
         <p id={helpId} className="ui-field__help">
           {help}
         </p>
@@ -79,39 +122,166 @@ export function Field({ label, help, error, aside, id, children, className }: Fi
   );
 }
 
-function useControlProps(id: string | undefined, describedBy: string | undefined, invalid: boolean | undefined) {
+/** Lo que hay que mirar en un campo, con su icono. */
+export function FieldNote({ id, children }: { id?: string | undefined; children: ReactNode }) {
+  return (
+    <p id={id} className="ui-field__error" {...(id === undefined ? { role: 'status' } : {})}>
+      <CircleAlert aria-hidden="true" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+export interface FieldGroupProps {
+  /** De qué va el bloque, si el formulario tiene más de uno. */
+  title?: ReactNode;
+  aside?: ReactNode;
+  /** Los campos van en fila mientras quepan: lo que vale para todo un lote o una tabla. */
+  row?: boolean;
+  children: ReactNode;
+  className?: string;
+}
+
+/** Campos de lo mismo, en un solo bloque: juntos por dentro, redondos por fuera. Caben también interruptores y casillas. */
+export function FieldGroup({ title, aside, row = false, children, className }: FieldGroupProps) {
+  const id = useId();
+  const titled = given(title);
+  return (
+    <div className={cx('ui-fields', row && 'ui-fields--row', className)} {...(titled ? { role: 'group', 'aria-labelledby': id } : {})}>
+      {titled ? (
+        <div className="ui-fields__head">
+          <p id={id} className="ui-fields__title">
+            {title}
+          </p>
+          {given(aside) ? <span className="ui-field__aside">{aside}</span> : null}
+        </div>
+      ) : null}
+      <div className="ui-fields__box">{children}</div>
+    </div>
+  );
+}
+
+/** Una acción sobre el campo, junto a su rótulo: «Dividir». No es un botón de formulario. */
+export function FieldAction({ className, type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type={type} className={cx('ui-field__action', 'ui-state', className)} {...rest} />;
+}
+
+/** Lo que un control toma del `Field` que lo envuelve. */
+export function useControlProps(id: string | undefined, describedBy: string | undefined, invalid: boolean | undefined) {
   const ctx = useFieldControl();
   return {
-    id: id ?? ctx?.id,
+    // Manda el del `Field`: con otro, su etiqueta no nombraría a nadie.
+    id: ctx?.id ?? id,
     'aria-describedby': [ctx?.describedBy, describedBy].filter(Boolean).join(' ') || undefined,
     'aria-invalid': invalid === true || ctx?.invalid === true ? true : undefined,
+    'data-control': '',
   };
 }
 
+// ── Input ───────────────────────────────────────────────────────────────────────────────
+
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
-  /** Texto fijo a la izquierda dentro del campo (p. ej. `RD$`). */
+  /** Texto fijo a la izquierda dentro del campo: `RD$`. Con `inputMode="decimal"` es dinero, y al salir del campo se lee con sus miles. */
   prefix?: string;
   /** Texto o resultado a la derecha (el `amount` muestra aquí el resultado de la aritmética). */
   suffix?: ReactNode;
   invalid?: boolean;
+  /** Se ordena solo y avisa si le falta algo. `type="tel"` y `type="email"` ya lo traen. `taxId`: RNC o cédula. */
+  format?: DataFormat;
+  /** Con `type="password"` trae el ojo para ver lo escrito. `false`: un PIN que se teclea delante de otros. */
+  reveal?: boolean;
 }
 
-/** Campo de texto de 48/40px. Dentro de `Field` toma id y descripciones solo. */
+/** Cambia el texto como si lo hubiera escrito la persona: a quien escucha `onChange` le llega igual. */
+export function retype(el: HTMLInputElement, text: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(el, text);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Texto de una línea. Dentro de `Field` toma id y descripciones solo; suelto lleva su propio papel. */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { prefix, suffix, invalid, className, id, 'aria-describedby': describedBy, ...rest },
+  { prefix, suffix, invalid, format: asked, reveal = true, className, id, 'aria-describedby': describedBy, value, onFocus, onBlur, onChange, readOnly, ...rest },
   ref,
 ) {
-  const control = useControlProps(id, describedBy, invalid);
+  const t = useT();
+  const field = useFieldControl();
+  const noteId = useId();
+  const format = asked ?? (rest.type === 'tel' ? 'phone' : rest.type === 'email' ? 'email' : undefined);
+  // Mientras se escribe, tal cual: poner los miles movería el cursor.
+  const [writing, setWriting] = useState(false);
+  const shown = prefix !== undefined && rest.inputMode === 'decimal' && !writing && typeof value === 'string' ? withThousands(value, getLocale()) : value;
+  const problem = format === undefined || writing || field === null || field.invalid || typeof value !== 'string' ? null : formatProblem(format, value);
+  const control = useControlProps(id, [describedBy, problem === null ? undefined : noteId].filter(Boolean).join(' '), invalid);
+  const secret = rest.type === 'password';
+  const [seen, setSeen] = useState(false);
   return (
-    <span className={cx('ui-input', className)}>
-      {prefix === undefined ? null : (
-        <span className="ui-input__prefix" aria-hidden="true">
-          {prefix}
-        </span>
-      )}
-      <input ref={ref} className="ui-input__control" {...control} {...rest} />
-      {suffix === undefined ? null : <span className="ui-input__suffix">{suffix}</span>}
-    </span>
+    <>
+      <span className={cx('ui-input', className)} data-bare={field === null ? undefined : ''}>
+        {rest.type === 'search' && field === null && suffix === undefined ? <Search aria-hidden="true" className="ui-opt__icon" /> : null}
+        {prefix === undefined ? null : (
+          <span className="ui-input__prefix" aria-hidden="true">
+            {prefix}
+          </span>
+        )}
+        <input
+          ref={ref}
+          className="ui-input__control"
+          {...(format === 'taxId' ? { inputMode: 'numeric' as const, autoComplete: 'off' } : {})}
+          {...control}
+          {...(rest.autoFocus === true ? { 'data-autofocus': '' } : {})}
+          {...(secret ? { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})}
+          {...rest}
+          {...(secret && seen ? { type: 'text' } : {})}
+          readOnly={readOnly === true || field?.locked === true}
+          {...(shown === undefined ? {} : { value: shown })}
+          onChange={(e) => {
+            const el = e.currentTarget;
+            // Solo al escribir por el final: en medio, o borrando, movería el cursor.
+            if (format !== undefined && typeof value === 'string' && el.value.length > value.length && el.selectionStart === el.value.length) {
+              const next = whileTyping(format, el.value);
+              if (next !== el.value) el.value = next;
+            }
+            onChange?.(e);
+          }}
+          onFocus={(e) => {
+            setWriting(true);
+            // Ya, y no en el siguiente pintado. Cambiar el texto suelta la selección: si estaba todo marcado sigue así, o lo
+            // que se teclee se añadiría a lo que había y 500 sobre 1,200 serían 1200500. Cuando el foco no llega del ratón ni
+            // de Tab, el cursor está al principio: también se marca todo. Un clic lo recoloca después donde se tocó.
+            const el = e.currentTarget;
+            if (typeof value === 'string' && el.value !== value) {
+              const all = el.selectionStart === 0 && (el.selectionEnd === 0 || el.selectionEnd === el.value.length);
+              el.value = value;
+              if (all) el.select();
+            }
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setWriting(false);
+            const el = e.currentTarget;
+            const tidied = format === undefined ? el.value : tidy(format, el.value);
+            if (tidied !== el.value) retype(el, tidied);
+            onBlur?.(e);
+          }}
+        />
+        {suffix === undefined ? null : <span className="ui-input__suffix">{suffix}</span>}
+        {secret && reveal ? (
+          <button
+            type="button"
+            className="ui-input__tool"
+            aria-label={t(seen ? 'ui.password.hide' : 'ui.password.show')}
+            aria-controls={control.id}
+            disabled={rest.disabled}
+            // El cursor se queda donde estaba.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setSeen((now) => !now)}
+          >
+            {seen ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+          </button>
+        ) : null}
+      </span>
+      {problem === null ? null : <FieldNote id={noteId}>{t(`ui.format.${problem}`)}</FieldNote>}
+    </>
   );
 });
 
@@ -119,282 +289,24 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
   invalid?: boolean;
 }
 
-/** Área de texto que crece con el contenido (`field-sizing: content`, respaldo `rows=3`). */
+/** Texto de varias líneas, sobre papel rayado. Crece con lo escrito (`field-sizing: content`, respaldo `rows`). */
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  { invalid, className, id, rows = 3, 'aria-describedby': describedBy, ...rest },
+  { invalid, className, id, rows = 2, readOnly, 'aria-describedby': describedBy, ...rest },
   ref,
 ) {
   const control = useControlProps(id, describedBy, invalid);
-  return <textarea ref={ref} rows={rows} className={cx('ui-textarea', className)} {...control} {...rest} />;
-});
-
-// ── Select nativo ───────────────────────────────────────────────────────────────────────
-
-export interface SelectOption {
-  value: string;
-  label: string;
-  /** Opción desactivada: no se ofrece al crear, pero se muestra en gris con «(inactiva)» si es el valor actual. */
-  inactive?: boolean;
-}
-
-const CREATE = '__ui_create__';
-
-export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'value'> {
-  options: readonly SelectOption[];
-  value: string;
-  onChange: (value: string) => void;
-  /** Muestra «+ Crear…» al final; se llama al elegirlo (el valor no cambia). */
-  onCreate?: () => void;
-  /** Texto de la opción vacía; si falta no hay opción vacía. */
-  placeholder?: string;
-  invalid?: boolean;
-}
-
-/** Select nativo (móvil). Las opciones inactivas solo aparecen si son el valor actual. */
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
-  { options, value, onChange, onCreate, placeholder, invalid, className, id, 'aria-describedby': describedBy, ...rest },
-  ref,
-) {
-  const t = useT();
-  const control = useControlProps(id, describedBy, invalid);
-  const visible = options.filter((o) => o.inactive !== true || o.value === value);
+  const field = useFieldControl();
   return (
-    <span className={cx('ui-select', className)}>
-      <select
-        ref={ref}
-        className="ui-select__control"
-        value={value}
-        onChange={(e) => {
-          const v = e.currentTarget.value;
-          if (v === CREATE) {
-            e.currentTarget.value = value;
-            onCreate?.();
-          } else onChange(v);
-        }}
-        {...control}
-        {...rest}
-      >
-        {placeholder === undefined ? null : <option value="">{placeholder}</option>}
-        {visible.map((o) => (
-          <option key={o.value} value={o.value} disabled={o.inactive === true}>
-            {o.inactive === true ? t('ui.select.inactive', { label: o.label }) : o.label}
-          </option>
-        ))}
-        {onCreate === undefined ? null : <option value={CREATE}>{t('ui.select.create')}</option>}
-      </select>
-      <ChevronsUpDown aria-hidden="true" className="ui-select__chevron" />
-    </span>
+    <textarea
+      ref={ref}
+      rows={rows}
+      className={cx('ui-textarea', className)}
+      data-bare={field === null ? undefined : ''}
+      {...control}
+      {...(rest.autoFocus === true ? { 'data-autofocus': '' } : {})}
+      {...rest}
+      readOnly={readOnly === true || field?.locked === true}
+    />
   );
 });
 
-// ── Combobox (escritorio) ───────────────────────────────────────────────────────────────
-
-export interface ComboboxProps {
-  options: readonly SelectOption[];
-  value: string | null;
-  onChange: (value: string) => void;
-  /** «Crear "X"» al final cuando el texto no coincide con ninguna opción. */
-  onCreate?: (label: string) => void;
-  placeholder?: string;
-  id?: string;
-  invalid?: boolean;
-  'aria-describedby'?: string;
-}
-
-/** Combobox con autocompletado en popover anclado (anchor positioning con respaldo bajo el campo). */
-export function Combobox({ options, value, onChange, onCreate, placeholder, id, invalid, 'aria-describedby': describedBy }: ComboboxProps) {
-  const t = useT();
-  const control = useControlProps(id, describedBy, invalid);
-  const listId = useId();
-  const anchor = `--cb${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const selected = options.find((o) => o.value === value);
-  const selectedLabel = selected?.label ?? '';
-  const [text, setText] = useState(selectedLabel);
-  // Si `value` (o su etiqueta) cambia desde fuera, el texto se pone al día; lo que se está escribiendo no se toca.
-  const [synced, setSynced] = useState({ value, label: selectedLabel });
-  if (synced.value !== value || synced.label !== selectedLabel) {
-    setSynced({ value, label: selectedLabel });
-    setText(selectedLabel);
-  }
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const query = normalizeForSearch(text);
-  const filtered = options.filter(
-    (o) => o.inactive !== true && (query === '' || selected?.label === text || normalizeForSearch(o.label).includes(query)),
-  );
-  const exact = options.some((o) => normalizeForSearch(o.label) === query);
-  const canCreate = onCreate !== undefined && query !== '' && !exact;
-  const total = filtered.length + (canCreate ? 1 : 0);
-
-  const show = () => {
-    setOpen(true);
-    const el = listRef.current;
-    if (el !== null && !el.matches(':popover-open')) el.showPopover();
-  };
-  const hide = () => {
-    setOpen(false);
-    const el = listRef.current;
-    if (el !== null && el.matches(':popover-open')) el.hidePopover();
-  };
-  const choose = (index: number) => {
-    const opt = filtered[index];
-    if (opt !== undefined) {
-      onChange(opt.value);
-      setText(opt.label);
-    } else if (canCreate) onCreate?.(text.trim());
-    hide();
-  };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (!open) show();
-      setActive((a) => Math.min(total - 1, a + 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActive((a) => Math.max(0, a - 1));
-    } else if (e.key === 'Enter' && open) {
-      e.preventDefault();
-      choose(active);
-    } else if (e.key === 'Escape' && open) {
-      e.preventDefault();
-      hide();
-    }
-  };
-  const optionId = (i: number) => `${listId}-${i}`;
-  return (
-    <span className="ui-combobox" style={{ anchorName: anchor } as CSSProperties}>
-      <span className="ui-input">
-        <input
-          ref={inputRef}
-          className="ui-input__control"
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={open && total > 0 ? optionId(active) : undefined}
-          autoComplete="off"
-          value={text}
-          placeholder={placeholder}
-          onChange={(e) => {
-            setText(e.currentTarget.value);
-            setActive(0);
-            show();
-          }}
-          onFocus={show}
-          onBlur={() => {
-            setTimeout(hide, 120);
-            if (selected !== undefined && text !== selected.label && !canCreate) setText(selected.label);
-          }}
-          onKeyDown={onKey}
-          {...control}
-        />
-        <ChevronsUpDown aria-hidden="true" className="ui-select__chevron" />
-      </span>
-      <ul
-        ref={listRef}
-        id={listId}
-        role="listbox"
-        className="ui-combobox__list"
-        style={{ positionAnchor: anchor } as CSSProperties}
-        data-anchored={supports.anchor() || undefined}
-        {...htmlAttrs({ popover: 'manual' })}
-      >
-        {filtered.map((o, i) => (
-          <li
-            key={o.value}
-            id={optionId(i)}
-            role="option"
-            aria-selected={o.value === value}
-            data-active={i === active || undefined}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              choose(i);
-            }}
-          >
-            {o.label}
-          </li>
-        ))}
-        {canCreate ? (
-          <li
-            id={optionId(filtered.length)}
-            role="option"
-            aria-selected={false}
-            className="ui-combobox__create"
-            data-active={active === filtered.length || undefined}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              choose(filtered.length);
-            }}
-          >
-            {t('ui.select.createNamed', { name: text.trim() })}
-          </li>
-        ) : null}
-        {total === 0 ? <li className="ui-combobox__empty">{t('ui.select.empty')}</li> : null}
-      </ul>
-    </span>
-  );
-}
-
-// ── DateField ───────────────────────────────────────────────────────────────────────────
-
-export interface DateFieldProps {
-  /** Fecha ISO `YYYY-MM-DD`. */
-  value: string;
-  onChange: (iso: string) => void;
-  /** Hoy en ISO (lo da el reloj del núcleo; la UI no inventa la fecha). */
-  today: string;
-  /** Ofrece chips Hoy/Ayer encima del campo nativo. */
-  quick?: boolean;
-  id?: string;
-  min?: string | undefined;
-  max?: string | undefined;
-  invalid?: boolean;
-  'aria-describedby'?: string;
-}
-
-function shiftIso(iso: string, days: number): string {
-  const [y = 0, m = 1, d = 1] = iso.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d + days, 12));
-  return date.toISOString().slice(0, 10);
-}
-
-/** Fecha nativa `<input type="date">` con atajos Hoy/Ayer y aviso de fecha futura. */
-export function DateField({ value, onChange, today, quick = true, id, min, max, invalid, 'aria-describedby': describedBy }: DateFieldProps) {
-  const t = useT();
-  const control = useControlProps(id, describedBy, invalid);
-  const yesterday = shiftIso(today, -1);
-  const future = value > today;
-  return (
-    <div className="ui-datefield">
-      {quick ? (
-        <div className="ui-datefield__quick" role="group" aria-label={t('ui.date.pick')}>
-          <button type="button" className="ui-chip ui-chip--choice" aria-pressed={value === today} onClick={() => onChange(today)}>
-            <span className="ui-chip__label">{t('ui.date.today')}</span>
-          </button>
-          <button type="button" className="ui-chip ui-chip--choice" aria-pressed={value === yesterday} onClick={() => onChange(yesterday)}>
-            <span className="ui-chip__label">{t('ui.date.yesterday')}</span>
-          </button>
-        </div>
-      ) : null}
-      <span className="ui-input">
-        <input
-          type="date"
-          className="ui-input__control num"
-          value={value}
-          min={min}
-          max={max}
-          onChange={(e) => onChange(e.currentTarget.value)}
-          {...control}
-        />
-      </span>
-      {future ? (
-        <p className="ui-field__error ui-datefield__future" role="status">
-          <CircleAlert aria-hidden="true" />
-          <span>{t('ui.date.future')}</span>
-        </p>
-      ) : null}
-    </div>
-  );
-}

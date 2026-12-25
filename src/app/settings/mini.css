@@ -1,0 +1,36 @@
+/* Miniaturas vivas: la pieza de verdad, a escala. `--mini` es el ancho en pantalla y `--mini-z` la escala. */
+.ajphone { --mini-z: .72; display: grid; gap: var(--s-1); }
+
+.ajmini { position: relative; overflow: clip; border-radius: var(--shape-md); background: var(--page); }
+.ajmini__live { --gutter: 1rem; zoom: var(--mini-z, .72); inline-size: 390px; padding: var(--s-3) var(--gutter); max-block-size: 15rem; overflow: clip; mask-image: linear-gradient(#000 12rem, transparent 15rem); container: page / inline-size; }
+/* Las que en su sitio ocupan la columna ancha del panel */
+.ajmini[data-wide] .ajmini__live { zoom: calc(var(--mini-z, .72) * .54); inline-size: 722px; max-block-size: 28rem; mask-image: linear-gradient(#000 23rem, transparent 28rem); }
+.ajmini[data-pinned] .ajmini__live { max-block-size: none; mask-image: none; padding-block: 0; }
+.ajmini__name { display: none; margin: 0; padding: var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.ajmini__live:empty { display: none; }
+.ajmini__live:empty + .ajmini__name { display: block; }
+
+/* Lo que un módulo pone va en color; lo que ya estaba, en gris. */
+.ajbar { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: var(--shape-lg); background: var(--c-surface-container); container: page / inline-size; overflow: clip; }
+.ajbar li { min-inline-size: 0; padding-block: var(--s-1); }
+.ajbar .navitem__label { font-stretch: var(--wd-table); }
+@container page (width < 23.4375rem) { .ajbar .navitem .navitem__label { font-size: .75rem; font-stretch: var(--wd-tight); } }
+.ajbar__still { opacity: .62; }
+.ajbar .navitem[data-mark] { color: var(--c-on-surface); }
+.ajbar .navitem[data-mark] .navitem__label { font: var(--type-label-md-em); }
+.ajbar .navitem[data-mark] .navitem__pill { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+
+.ajtabs { display: grid; gap: var(--s-2); padding: var(--s-3); border-radius: var(--shape-md); background: var(--page); min-inline-size: 0; }
+.ajtabs__dest { margin: 0; display: flex; align-items: center; gap: var(--s-2); font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.ajtabs__dest svg { inline-size: 1.125rem; block-size: 1.125rem; }
+.ajtabs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.ajtabs li { padding: var(--s-1) var(--s-3); border-radius: 1rem; background: var(--c-surface-container-high); font: var(--type-label-md); color: var(--c-on-surface-variant); }
+:is(.ajtabs li, .ajtabs__dest)[data-mark] { color: var(--c-on-secondary-container); }
+.ajtabs li[data-mark] { background: var(--c-secondary-container); font: var(--type-label-md-em); }
+.ajtabs__dest[data-mark] { justify-self: start; padding: var(--s-1) var(--s-3); border-radius: 1rem; background: var(--c-secondary-container); }
+
+.ajpiece { display: inline-flex; justify-self: start; align-items: center; gap: var(--s-2); min-block-size: 2.5rem; padding-inline: var(--s-4); border-radius: 1.25rem; background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-label-lg-em); }
+.ajpiece svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+.ajfieldmini { display: grid; gap: var(--s-1); padding: var(--s-3); border-radius: var(--shape-md); background: var(--page); }
+.ajfieldmini::after { content: ""; block-size: 2rem; border: var(--bw) solid var(--c-outline); border-radius: var(--shape-sm); background: var(--card); }
+.ajfieldmini span { font: var(--type-label-lg); color: var(--c-on-surface); }

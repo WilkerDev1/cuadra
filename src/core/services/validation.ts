@@ -6,10 +6,12 @@
 //   esquema (UNIQUE, CHECK, GLOB de fechas) se adelantan aquí para que nunca lleguen como SqlError.
 // - Suaves: avisos que no bloquean (zero_amount, far_date, possible_duplicate, before_opening,
 //   negative_balance). Se calculan por lotes: pocas consultas aunque haya miles de filas.
-import { diffDays, isIsoDate } from '../dates';
+import { addDays, diffDays, isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
+import { assertOpenDates } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
-import type { SqlExecutor } from '../ports';
+import type { SqlExecutor, SqlValue } from '../ports';
 import {
   groupFieldValues,
   jsonObjectSql,
@@ -18,17 +20,18 @@ import {
   type FieldValueRecord,
   type FieldOptionRecord,
   type FieldRecord,
+  type TaxRecord,
+  toTax,
   type WorkspaceRecord,
 } from '../sql/rows';
-import { editDistance, normalizeSearch } from '../text';
-import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, TxKind, Warning } from '../types';
+import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Tax, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
+import { accountMoneyJsonSql, parseAccountMoneyJson, type AccountMoney } from './balances';
+import { DUPLICATE_DAYS, matchExisting, nearChargesJsonSql, type ExistingCharge } from './duplicates';
 import type { TransferDraft, TxDraft } from './transactions';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
 export const FAR_DATE_DAYS = 90;
-/** Aviso possible_duplicate: mismo monto, cuenta y descripción parecida en ± estos días (prueba 85). */
-export const DUPLICATE_WINDOW_DAYS = 3;
 
 export interface ValidationService {
   /** Validaciones duras: lanza DomainError (invalid_amount, invalid_date, description_required, account_archived…). */
@@ -45,37 +48,90 @@ export interface WorkspaceContext {
   accounts: Map<Id, AccountRecord>;
   fields: Map<Id, FieldRecord>;
   options: Map<Id, FieldOptionRecord>;
+  taxes: Map<Id, Tax>;
   /** Cuentas pedidas que existen pero son de otro espacio. */
   foreignAccounts: Set<Id>;
+  /** Última fecha cerrada, o null. */
+  closedThrough: IsoDate | null;
+  /** Suma exacta de amount_minor del espacio (si se pidió con `withVolume`), para evitar otra ida en assertWorkspaceCapacity. */
+  volume?: bigint;
 }
 
-/**
- * UNA consulta (una ida al worker), sea cual sea el tamaño del lote: espacio, cuentas, campos y opciones como
- * JSON. Toda escritura empieza por aquí, así que leerlas por separado eran cuatro viajes por guardado.
- * `not_found` si el espacio no existe. Las columnas son TEXT/INTEGER (sin BLOB ni REAL): JSON las conserva.
- */
-export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Promise<WorkspaceContext> {
-  const row = await tx.get<{ workspace: string | null; accounts: string; fields: string; options: string }>(
-    `SELECT
-       (SELECT ${jsonObjectSql('workspaces', 'w')} FROM workspaces w WHERE w.id = :ws) AS workspace,
-       (SELECT json_group_array(${jsonObjectSql('accounts', 'a')}) FROM accounts a WHERE a.workspace_id = :ws) AS accounts,
-       (SELECT json_group_array(${jsonObjectSql('fields', 'f')}) FROM fields f WHERE f.workspace_id = :ws) AS fields,
+export type WorkspaceContextRow = {
+  workspace: string | null;
+  accounts: string;
+  fields: string;
+  options: string;
+  taxes: string;
+  closed: string | null;
+  volume?: string | null;
+};
+
+/** Fragmento SELECT del contexto del espacio `wsExpr` (p. ej. `:ws` o `(SELECT id FROM ws)`). */
+export function workspaceContextColumnsSql(wsExpr: string, withVolume = false): string {
+  return `(SELECT ${jsonObjectSql('workspaces', 'w')} FROM workspaces w WHERE w.id = ${wsExpr}) AS workspace,
+       (SELECT json_group_array(${jsonObjectSql('accounts', 'a')}) FROM accounts a WHERE a.workspace_id = ${wsExpr}) AS accounts,
+       (SELECT json_group_array(${jsonObjectSql('fields', 'f')}) FROM fields f WHERE f.workspace_id = ${wsExpr}) AS fields,
        (SELECT json_group_array(${jsonObjectSql('field_options', 'o')})
-          FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws) AS options`,
-    { ws: workspaceId },
-  );
-  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
-  const workspace = JSON.parse(row.workspace) as WorkspaceRecord;
+          FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ${wsExpr}) AS options,
+       (SELECT json_group_array(${jsonObjectSql('taxes', 'x')}) FROM taxes x WHERE x.workspace_id = ${wsExpr}) AS taxes,
+       (SELECT MAX(c.through_date) FROM period_closings c WHERE c.workspace_id = ${wsExpr} AND c.reopened_at IS NULL) AS closed${
+         withVolume
+           ? `, CAST(COALESCE((SELECT SUM(amount_minor) FROM transactions WHERE workspace_id = ${wsExpr}), 0) AS TEXT) AS volume`
+           : ''
+       }`;
+}
+
+export function parseWorkspaceContext(row: WorkspaceContextRow): WorkspaceContext {
+  const workspace = JSON.parse(row.workspace!) as WorkspaceRecord;
   const accounts = JSON.parse(row.accounts) as AccountRecord[];
   const fields = JSON.parse(row.fields) as FieldRecord[];
   const options = JSON.parse(row.options) as FieldOptionRecord[];
+  const taxes = JSON.parse(row.taxes) as TaxRecord[];
   return {
     workspace,
     accounts: new Map(accounts.map((a) => [a.id, a])),
     fields: new Map(fields.map((f) => [f.id, f])),
     options: new Map(options.map((o) => [o.id, o])),
+    taxes: new Map(taxes.map((x) => [x.id, toTax(x)])),
     foreignAccounts: new Set(),
+    closedThrough: row.closed,
+    ...(row.volume !== undefined && row.volume !== null ? { volume: BigInt(row.volume) } : {}),
   };
+}
+
+/**
+ * UNA consulta (una ida al worker), sea cual sea el tamaño del lote: espacio, cuentas, campos, opciones e impuestos
+ * como JSON. Toda escritura empieza por aquí, así que leerlas por separado eran cuatro viajes por guardado.
+ * `not_found` si el espacio no existe. Las columnas son TEXT/INTEGER (sin BLOB ni REAL): JSON las conserva.
+ */
+export async function loadWorkspaceContext(
+  tx: SqlExecutor,
+  workspaceId: Id,
+  opts: { withVolume?: boolean } = {},
+): Promise<WorkspaceContext> {
+  const row = await tx.get<WorkspaceContextRow>(
+    `SELECT ${workspaceContextColumnsSql(':ws', opts.withVolume === true)}`,
+    // Sin id se busca NULL y responde «no encontrado»: con parámetros con nombre, `undefined` es un error de SQL.
+    { ws: workspaceId ?? null },
+  );
+  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
+  return parseWorkspaceContext(row);
+}
+
+/** Igual que `loadWorkspaceContext`, resolviendo el espacio a partir de una cuenta en la misma consulta. */
+export async function loadWorkspaceContextByAccount(
+  tx: SqlExecutor,
+  accountId: Id,
+  opts: { withVolume?: boolean } = {},
+): Promise<WorkspaceContext> {
+  const row = await tx.get<WorkspaceContextRow>(
+    `WITH ws AS (SELECT workspace_id AS id FROM accounts WHERE id = :acc)
+     SELECT ${workspaceContextColumnsSql('(SELECT id FROM ws)', opts.withVolume === true)}`,
+    { acc: accountId ?? null },
+  );
+  if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'account', id: accountId });
+  return parseWorkspaceContext(row);
 }
 
 /** Marca en el contexto qué cuentas desconocidas existen en otro espacio (una consulta). */
@@ -246,9 +302,16 @@ export async function assertWorkspaceCapacity(
   tx: Pick<SqlExecutor, 'get'>,
   workspaceId: Id,
   addedMinor: number,
+  knownVolume?: bigint,
 ): Promise<void> {
   if (!(addedMinor > 0)) return;
   if (!Number.isSafeInteger(addedMinor)) throw new DomainError('invalid_amount', { reason: 'workspace_total_too_large' });
+  if (knownVolume !== undefined) {
+    if (knownVolume + BigInt(addedMinor) > BigInt(MAX_MINOR)) {
+      throw new DomainError('invalid_amount', { reason: 'workspace_total_too_large', max: MAX_MINOR });
+    }
+    return;
+  }
   const row = await tx.get<{ over: number }>(
     'SELECT (COALESCE(SUM(amount_minor), 0) + ?) > ? AS over FROM transactions WHERE workspace_id = ?',
     [addedMinor, MAX_MINOR, workspaceId],
@@ -275,6 +338,8 @@ export function assertLeg(
   assertAccount(ctx, leg.accountId, { isNew: opts.isNew });
   assertAmount(leg.amountMinor);
   assertDate(leg.date);
+  // Al editar manda transactions.change, que mira la fecha de antes y la de después (y deja guardar sin cambios).
+  if (opts.isNew) assertOpenDates(ctx.closedThrough, [leg.date]);
   assertDescription(leg.description);
   assertMaxLength(leg.description, MAX_DESCRIPTION_LENGTH, 'description');
   assertMaxLength(leg.notes, MAX_NOTES_LENGTH, 'notes');
@@ -285,22 +350,10 @@ export function assertLeg(
 
 // ── Avisos suaves ────────────────────────────────────────────────────────────────────
 
-/** ¿Dos descripciones son "parecidas"? Sin mayúsculas ni tildes; igual, contenida o con ≤ 1–2 erratas. */
-export function similarDescriptions(a: string, b: string): boolean {
-  const x = normalizeSearch(a);
-  const y = normalizeSearch(b);
-  if (x === '' || y === '') return false;
-  if (x === y) return true;
-  const shorter = Math.min(x.length, y.length);
-  if (shorter >= 4 && (x.includes(y) || y.includes(x))) return true;
-  const longer = Math.max(x.length, y.length);
-  const tolerance = longer >= 8 ? 2 : longer >= 4 ? 1 : 0;
-  return tolerance > 0 && Math.abs(x.length - y.length) <= tolerance && editDistance(x, y) <= tolerance;
-}
-
-/** Contribución con signo de un lado al saldo de su cuenta. */
+/** Contribución con signo de un lado al saldo de su cuenta. La fecha dice si ya cuenta en el de hoy. */
 export interface Contribution {
   accountId: Id;
+  date: IsoDate;
   signedMinor: Minor;
 }
 
@@ -318,27 +371,28 @@ export interface WarnOptions {
   today: IsoDate;
   /** zero_amount, far_date, before_opening. Por defecto true. */
   basic?: boolean;
-  /** possible_duplicate (una consulta por lote). Por defecto true. */
+  /** possible_duplicate (una consulta por lote; alguna más solo si algo se parece). Por defecto true. */
   duplicates?: boolean;
-  /** negative_balance con saldo corrido en el orden de los items. Por defecto true. */
+  /** negative_balance: el saldo de hoy (balances.ts), corrido en el orden de los items. Por defecto true. */
   negative?: boolean;
 }
 
-type DuplicateCandidate = {
-  id: string;
-  seq: number;
-  account_id: string;
-  direction: string;
-  amount_minor: number;
-  date: string;
-  description: string;
-};
+/** Valores que podrían ser un número de factura: cuáles lo son lo dice el papel del campo. */
+export const referencesOf = (values: FieldValues): Record<Id, string> =>
+  Object.fromEntries(Object.entries(values).flatMap(([id, v]) => (v.type === 'text' || v.type === 'number' ? [[id, String(v.value)]] : [])));
 
 const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 
+/** Lo que se avisa de una cuenta que acaba de bajar: en negativo o, si no, por debajo de lo apartado. En una tarjeta, nada. */
+export function lowBalance(m: Pick<AccountMoney, 'accountId' | 'reservedMinor' | 'availableMinor'>, balanceAfterMinor: Minor): Warning[] {
+  if (m.availableMinor === null) return [];
+  if (balanceAfterMinor < 0) return [{ code: 'negative_balance', accountId: m.accountId, balanceAfterMinor }];
+  return balanceAfterMinor < m.reservedMinor ? [{ code: 'reserved_over_balance', accountId: m.accountId, availableMinor: balanceAfterMinor - m.reservedMinor }] : [];
+}
+
 /**
  * Avisos de varios guardados en orden (captura en tabla: el saldo corre fila a fila). Tolera borradores a
- * medio escribir: lo que no es válido simplemente no avisa. Como mucho tres consultas.
+ * medio escribir: lo que no es válido simplemente no avisa. Tres consultas, salvo que algo se parezca a lo ya anotado.
  */
 export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[], opts: WarnOptions): Promise<Warning[][]> {
   const basic = opts.basic ?? true;
@@ -350,57 +404,67 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
   const out: Warning[][] = items.map(() => []);
   if (accountIds.length === 0) return out;
   const excluded = new Set(items.flatMap((it) => it.excludeIds ?? []));
+  const countsToday = (date: string) => !isStorableDate(date) || date <= opts.today;
 
-  // Saldos actuales (todo lo activo, de cualquier fecha: I-1).
-  const balances = new Map<Id, Minor>();
+  const drafts = items.flatMap((it, index) =>
+    it.legs.flatMap((leg) => {
+      const oneSide = leg.kind !== 'opening' && !(leg.kind === 'transfer' && leg.direction === 'in');
+      if (!duplicates || !oneSide || !isStorableDate(leg.date) || !Money.isValidAmount(leg.amountMinor)) return [];
+      return [{ index, draft: { ...leg, references: referencesOf(leg.values), editing: it.excludeIds ?? [] } }];
+    }),
+  );
+  const wantedDups = drafts.filter((d) => d.draft.amountMinor > 0);
+
+  // Saldos, saldos iniciales y candidatos a duplicado salen en UNA sola consulta al driver.
+  const selectParts: string[] = [];
+  // Solo lo que la consulta nombra: hay motores (node:sqlite) que rechazan un parámetro de más.
+  const params: Record<string, SqlValue> = negative || basic ? { accounts: JSON.stringify(accountIds) } : {};
   if (negative) {
-    const rows = await tx.all<{ account_id: string; b: number }>(
-      `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b
-       FROM transactions WHERE status = 'active' AND account_id IN (${placeholders(accountIds.length)})
-       GROUP BY account_id`,
-      accountIds,
-    );
-    for (const r of rows) balances.set(r.account_id, Number(r.b));
+    params['today'] = opts.today;
+    selectParts.push(`${accountMoneyJsonSql(':accounts')} AS money`);
   }
+  if (basic) {
+    selectParts.push(
+      `(SELECT json_group_array(json_object('id', t.id, 'account_id', t.account_id, 'date', t.date))
+          FROM transactions t WHERE t.kind = 'opening' AND t.status = 'active'
+          AND t.account_id IN (SELECT value FROM json_each(:accounts))) AS openings`,
+    );
+  }
+  if (wantedDups.length > 0) {
+    const dates = wantedDups.map((d) => d.draft.date).sort();
+    params['dupAccounts'] = JSON.stringify([...new Set(wantedDups.map((d) => d.draft.accountId))]);
+    params['dupFrom'] = addDays(dates[0]!, -DUPLICATE_DAYS);
+    params['dupTo'] = addDays(dates.at(-1)!, DUPLICATE_DAYS);
+    selectParts.push(`${nearChargesJsonSql(':dupAccounts', ':dupFrom', ':dupTo')} AS near`);
+  }
+  const bundle =
+    selectParts.length > 0
+      ? await tx.get<{ money?: string; openings?: string; near?: string }>(`SELECT ${selectParts.join(', ')}`, params)
+      : undefined;
+
+  // Lo que hay hoy. Lo fechado para después no lo mueve: de eso avisa la proyección.
+  const money = negative && bundle?.money !== undefined ? parseAccountMoneyJson(bundle.money) : new Map<Id, AccountMoney>();
 
   // Saldos iniciales activos (los del propio lote mandan sobre los guardados).
   const openings = new Map<Id, IsoDate>();
   if (basic) {
-    const rows = await tx.all<{ id: string; account_id: string; date: string }>(
-      `SELECT id, account_id, date FROM transactions
-       WHERE kind = 'opening' AND status = 'active' AND account_id IN (${placeholders(accountIds.length)})`,
-      accountIds,
-    );
+    const rows = bundle?.openings ? (JSON.parse(bundle.openings) as Array<{ id: string; account_id: string; date: string }>) : [];
     for (const r of rows) if (!excluded.has(r.id)) openings.set(r.account_id, r.date);
     for (const it of items) {
       for (const l of it.legs) if (l.kind === 'opening' && isStorableDate(l.date)) openings.set(l.accountId, l.date);
     }
   }
 
-  // Candidatos a duplicado: misma cuenta, ventana de fechas del lote ± 3 días.
-  const candidates = new Map<string, DuplicateCandidate[]>();
-  if (duplicates) {
-    const dates = items.flatMap((it) => it.legs.filter((l) => l.kind !== 'opening').map((l) => l.date)).filter(isStorableDate);
-    if (dates.length > 0) {
-      const min = dates.reduce((a, b) => (b < a ? b : a));
-      const max = dates.reduce((a, b) => (b > a ? b : a));
-      const rows = await tx.all<DuplicateCandidate>(
-        `SELECT id, seq, account_id, direction, amount_minor, date, description FROM transactions
-         WHERE status = 'active' AND kind <> 'opening' AND account_id IN (${placeholders(accountIds.length)})
-           AND date BETWEEN date(?, '-${DUPLICATE_WINDOW_DAYS} days') AND date(?, '+${DUPLICATE_WINDOW_DAYS} days')`,
-        [...accountIds, min, max],
-      );
-      for (const r of rows) {
-        if (excluded.has(r.id)) continue;
-        const key = `${r.account_id}|${r.direction}|${Number(r.amount_minor)}`;
-        const list = candidates.get(key);
-        if (list) list.push(r);
-        else candidates.set(key, [r]);
-      }
-    }
+  // Posibles duplicados: la regla y sus excepciones están en core/duplicates.ts.
+  const repeated = new Map<number, ExistingCharge[]>();
+  if (wantedDups.length > 0) {
+    const near: ExistingCharge[] = bundle?.near ? (JSON.parse(bundle.near) as ExistingCharge[]) : [];
+    (await matchExisting(tx, drafts.map((d) => d.draft), { excludeIds: excluded, candidates: near })).forEach((match, i) => {
+      if (match !== null) repeated.set(drafts[i]!.index, [...(repeated.get(drafts[i]!.index) ?? []), match]);
+    });
   }
 
-  const running = new Map(balances);
+  const running = new Map([...money].map(([id, m]) => [id, m.balanceMinor]));
   items.forEach((it, index) => {
     const warnings = out[index]!;
     const seen = new Set<string>();
@@ -425,36 +489,83 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
       }
     }
 
-    if (duplicates) {
-      for (const leg of it.legs) {
-        if (leg.kind === 'opening' || !isStorableDate(leg.date) || !Money.isValidAmount(leg.amountMinor)) continue;
-        const list = candidates.get(`${leg.accountId}|${leg.direction}|${leg.amountMinor}`) ?? [];
-        let best: { c: DuplicateCandidate; gap: number } | null = null;
-        for (const c of list) {
-          const gap = Math.abs(diffDays(c.date, leg.date));
-          if (gap > DUPLICATE_WINDOW_DAYS || !similarDescriptions(c.description, leg.description)) continue;
-          if (!best || gap < best.gap || (gap === best.gap && Number(c.seq) > Number(best.c.seq))) best = { c, gap };
-        }
-        if (best) push({ code: 'possible_duplicate', transactionId: best.c.id, seq: Number(best.c.seq) });
-      }
-    }
+    for (const match of repeated.get(index) ?? []) push({ code: 'possible_duplicate', transactionId: match.id, seq: match.seq });
 
     if (negative) {
       const delta = new Map<Id, Minor>();
       for (const leg of it.legs) {
-        if (!Money.isValidAmount(leg.amountMinor)) continue;
+        if (!Money.isValidAmount(leg.amountMinor) || !countsToday(leg.date)) continue;
         delta.set(leg.accountId, Money.add(delta.get(leg.accountId) ?? 0, Money.signed(leg.amountMinor, leg.direction)));
       }
       for (const p of it.previous ?? []) {
+        if (!countsToday(p.date)) continue;
         delta.set(p.accountId, Money.sub(delta.get(p.accountId) ?? 0, p.signedMinor));
       }
       for (const [accountId, d] of delta) {
-        const after = Money.add(running.get(accountId) ?? 0, d);
+        const now = running.get(accountId);
+        if (now === undefined) continue;
+        const after = Money.add(now, d);
         running.set(accountId, after);
-        if (d < 0 && after < 0) push({ code: 'negative_balance', accountId, balanceAfterMinor: after });
+        const low = money.get(accountId);
+        if (d < 0 && low !== undefined) for (const w of lowBalance(low, after)) push(w);
       }
     }
   });
+  return out;
+}
+
+/**
+ * Comprobantes mal escritos o que ya están en otro movimiento. Va a la base (una consulta) solo si algún lado trae
+ * algo que parece un NCF. Un número que recibo se repite solo si es del mismo contacto: dos proveedores pueden tener el
+ * mismo; los que doy yo, no.
+ */
+export async function voucherWarnings(
+  tx: Pick<SqlExecutor, 'all'>,
+  workspaceId: Id,
+  legs: ReadonlyArray<Pick<Leg, 'values' | 'direction'>>,
+  excludeIds: readonly Id[] = [],
+): Promise<Warning[]> {
+  const found = legs.flatMap((leg) =>
+    Object.entries(leg.values).flatMap(([fieldId, v]) => (v.type === 'text' && looksLikeVoucher(v.value) ? [{ leg, fieldId, parsed: parseVoucher(v.value) }] : [])),
+  );
+  if (found.length === 0) return [];
+  const told = new Set<string>(); // las partes de un recibo traen el mismo papel: se avisa una vez
+  const numbers = [...new Set(found.flatMap((f) => (f.parsed.ok ? [f.parsed.value.value] : [])))];
+  const rows = await tx.all<{ field_id: Id; contact_field: Id | null; id: Id | null; seq: number; direction: string; value: string; contact: Id | null }>(
+    `SELECT f.id AS field_id, cf.id AS contact_field, t.id, t.seq, t.direction, v.value_text AS value,
+       (SELECT c.value_option_id FROM transaction_field_values c WHERE c.transaction_id = t.id AND c.field_id = cf.id) AS contact
+     FROM fields f
+     LEFT JOIN fields cf ON cf.workspace_id = f.workspace_id AND cf.role = 'contact'
+     LEFT JOIN transaction_field_values v ON v.field_id = f.id AND v.value_text IN (${placeholders(numbers.length)})
+     LEFT JOIN transactions t ON t.id = v.transaction_id AND t.status = 'active'
+     WHERE f.workspace_id = ? AND f.role = 'reference'`,
+    [...numbers, workspaceId],
+  );
+  const excluded = new Set(excludeIds);
+  const out: Warning[] = [];
+  for (const { leg, fieldId, parsed } of found) {
+    if (!rows.some((r) => r.field_id === fieldId)) continue; // un texto cualquiera, no el campo del comprobante
+    const text = parsed.ok ? parsed.value.value : JSON.stringify(leg.values[fieldId]);
+    if (told.has(text)) continue;
+    told.add(text);
+    if (!parsed.ok) {
+      out.push({ code: 'voucher_invalid', reason: parsed.error.reason, suggestion: parsed.error.suggestion });
+      continue;
+    }
+    const contactOf = (r: { contact_field: Id | null }) => {
+      const v = r.contact_field === null ? undefined : leg.values[r.contact_field];
+      return v?.type === 'list' ? v.optionId : null;
+    };
+    const twin = rows.find(
+      (r) =>
+        r.id !== null &&
+        !excluded.has(r.id) &&
+        r.value === parsed.value.value &&
+        r.direction === leg.direction &&
+        (leg.direction === 'in' || r.contact === null || contactOf(r) === null || r.contact === contactOf(r)),
+    );
+    if (twin) out.push({ code: 'voucher_repeated', transactionId: twin.id!, seq: Number(twin.seq) });
+  }
   return out;
 }
 
@@ -488,18 +599,23 @@ export function draftLegs(draft: TxDraft | TransferDraft): Leg[] {
 
 type EditingState = {
   ids: Id[];
+  /** Lo que suman las demás partes de su recibo: la compra que se compara es la entera. */
+  siblingsMinor: Minor;
   previous: Contribution[];
   values: FieldValues;
 };
 
 async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<EditingState | null> {
   if (editingId === undefined) return null;
-  const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string }>(
-    `SELECT id, account_id, direction, amount_minor, status FROM transactions
-     WHERE id = ? OR (transfer_group_id IS NOT NULL
-       AND transfer_group_id = (SELECT transfer_group_id FROM transactions WHERE id = ?))`,
-    [editingId, editingId],
+  const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string; date: string }>(
+    `SELECT id, account_id, direction, amount_minor, status, date FROM transactions
+     WHERE id = :id OR (transfer_group_id IS NOT NULL
+       AND transfer_group_id = (SELECT transfer_group_id FROM transactions WHERE id = :id))
+       OR id IN (SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id)`,
+    { id: editingId },
   );
+  const self = rows.find((r) => r.id === editingId);
+  const siblings = rows.filter((r) => r.id !== editingId && r.account_id === self?.account_id);
   if (rows.length === 0) return null;
   const valueRows = await tx.all<FieldValueRecord>(
     `SELECT ${selectColumns('transaction_field_values')} FROM transaction_field_values WHERE transaction_id = ?`,
@@ -508,9 +624,10 @@ async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<
   const values = groupFieldValues(valueRows).get(editingId) ?? {};
   return {
     ids: rows.map((r) => r.id),
+    siblingsMinor: siblings.reduce((sum, r) => Money.add(sum, Number(r.amount_minor)), 0),
     previous: rows
       .filter((r) => r.status === 'active')
-      .map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
+      .map((r) => ({ accountId: r.account_id, date: r.date, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
     values,
   };
 }
@@ -536,7 +653,7 @@ export function createValidationService(deps: Pick<CoreDeps, 'clock'>): Validati
     },
 
     async warnings(tx, workspaceId, draft, opts = {}) {
-      const legs = draftLegs(draft);
+      let legs = draftLegs(draft);
       // Cuentas de otro espacio: el guardado las rechazaría; aquí no se avisa de nada.
       const owned = await tx.all<{ id: string }>(
         `SELECT id FROM accounts WHERE workspace_id = ? AND id IN (${placeholders(legs.length)})`,
@@ -545,12 +662,14 @@ export function createValidationService(deps: Pick<CoreDeps, 'clock'>): Validati
       const ownedIds = new Set(owned.map((r) => r.id));
       if (!legs.every((l) => ownedIds.has(l.accountId))) return [];
       const editing = await loadEditing(tx, opts.editingId);
+      const siblingsMinor = editing?.siblingsMinor ?? 0;
+      if (siblingsMinor > 0) legs = legs.map((l) => (Money.isValidAmount(l.amountMinor) ? { ...l, amountMinor: Money.add(l.amountMinor, siblingsMinor) } : l));
       const [warnings] = await computeWarnings(
         tx,
         [{ legs, previous: editing?.previous ?? [], excludeIds: editing?.ids ?? [] }],
         { today: deps.clock.today() },
       );
-      return warnings ?? [];
+      return [...(warnings ?? []), ...(await voucherWarnings(tx, workspaceId, legs, editing?.ids))];
     },
   };
 }

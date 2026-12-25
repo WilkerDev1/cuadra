@@ -7,8 +7,8 @@ import type { Currency, Minor } from '../../../core';
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountText, amountParts, cx } from '../../../ui';
-import { dayTicks, monthStarts, type PeriodChart } from '../logic/buckets';
+import { AmountText, cx, useAmountString, useAmountsHidden } from '../../../ui';
+import type { PeriodChart } from '../logic/buckets';
 import { areaGeometry, centeredX, nearestOf, niceDomain, stepIndex } from '../logic/chart';
 import { ChartTip, TipRow } from './ChartTip';
 import { AxisLabels, axisLabel, bucketTitle, shortDay, useSettled, useWidth } from './shared';
@@ -26,6 +26,8 @@ export interface BalanceChartProps {
 export function BalanceChart({ chart, periodLabel, prevLabel, currency, height = 184 }: BalanceChartProps) {
   const t = useT();
   const fmt = useMoneyFormat();
+  const amountString = useAmountString();
+  const hidden = useAmountsHidden();
   const settled = useSettled();
   const [wrapRef, width] = useWidth<HTMLDivElement>(560);
   const [sel, setSel] = useState<number | null>(null);
@@ -59,9 +61,9 @@ export function BalanceChart({ chart, periodLabel, prevLabel, currency, height =
   const scheduled = shown > lastIndex;
   const point = { x: xOf(shown), y: geo.yOf(valueAt(shown)) };
   const opening = values[0] ?? 0;
-  const axis = (v: number) => (v < 0 ? `−${fmt(-v, { compact: true })}` : fmt(v, { compact: true }));
+  const axis = (v: number) => (v < 0 && !hidden ? `−${fmt(-v, { compact: true })}` : fmt(v, { compact: true }));
   const widest = dom.values.reduce((w, v) => (axis(v).length > w.length ? axis(v) : w), '');
-  const money = (m: Minor) => amountParts(m, { locale: getLocale(), currency }).text;
+  const money = (m: Minor) => amountString(m, { locale: getLocale(), currency });
   const startDate = shortDay(chart.from);
 
   /** Título de la posición `i`: 0 es la apertura; `i` el cierre del cubo `i − 1`. */
@@ -85,7 +87,7 @@ export function BalanceChart({ chart, periodLabel, prevLabel, currency, height =
   };
 
   // Rótulos del eje al centro de su cubo: días (el 1, los lunes y hoy), inicio de cada mes en las semanas, o meses.
-  const ticks = grain === 'day' ? dayTicks(buckets, chart.today) : grain === 'week' ? monthStarts(buckets) : buckets.map((_, i) => i);
+  const ticks = chart.ticks;
   const sparse = grain === 'month' && width / Math.max(1, n) < 34;
   const todayX = chart.today === null ? null : xOf(lastIndex);
   const announce =

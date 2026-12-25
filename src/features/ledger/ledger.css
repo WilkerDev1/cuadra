@@ -6,651 +6,203 @@
   max-inline-size: var(--content-max);
   margin-inline: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-5);
   align-content: start;
   /* Alto del encabezado pegado del shell (0 desde 600 px). */
   --lg-top: var(--topbar-h, 0px);
 }
 
-/* ── Encabezado ────────────────────────────────────────────────── */
-.lg-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3) var(--s-4);
+/* ── Qué se está viendo ────────────────────────────────────────── */
+/* El título con vistas guardadas se abre: mismo sitio y misma letra que sin ellas. */
+.lg-title { display: inline; }
+.lg-title__open { display: inline-flex; align-items: center; gap: var(--s-1); max-inline-size: 100%; min-block-size: var(--touch); margin-inline-start: calc(-1 * var(--s-2)); padding-inline: var(--s-2); border-radius: var(--shape-md); font: inherit; letter-spacing: inherit; color: inherit; text-align: start; }
+.lg-title__open svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+/* El periodo, buscar y los filtros: una fila. A lo ancho va entre el título y las acciones. */
+.lg-head > .ui-pagehead__title { hyphens: none; }
+.lg-head > .ui-pagehead__actions { display: contents; }
+.lg-find { order: 1; flex: 1 1 100%; display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.lg-find > * { flex: none; min-block-size: var(--ctl-h); }
+.lg-find .ui-chip { min-block-size: var(--ctl-h); }
+.lg-find > .lg-search { flex: 1 1 6rem; min-inline-size: 0; }
+/* En el teléfono el marco disuelve la cabecera en la rejilla de la página: allí ese orden la mandaría detrás de la lista. */
+.shell-main[data-sections] .lg-find { order: 0; }
+@container page (width < 37.5rem) { .lg-filters { inline-size: var(--touch); padding-inline: 0; justify-content: center; } .lg-filters span { display: none; } }
+@container lg (width >= 60rem) {
+  .lg-head { flex-wrap: nowrap; }
+  .lg-head > .ui-pagehead__title { flex: 0 1 auto; min-inline-size: min-content; margin-inline-end: var(--s-3); }
+  .lg-head .lg-find { order: 0; flex: 1 1 0; }
+  .lg-find > .lg-search { max-inline-size: 22rem; }
 }
-.lg-head--account {
-  display: grid;
-  justify-content: stretch;
-  gap: var(--s-2);
-}
-.lg-head__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-3);
-}
-.lg-head__balance {
-  display: grid;
-  justify-items: start;
-  gap: var(--s-1);
-}
-@container lg (width >= 720px) {
-  .lg-head--account {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-  }
-  .lg-head--account > :is(.lg-head__link, .lg-muted) {
-    grid-column: 1 / -1;
-  }
-  .lg-head__balance {
-    justify-items: end;
-  }
-}
-.lg-head__label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-head__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-block-size: var(--target);
-  color: var(--accent-ink);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-  justify-self: start;
-}
-.lg-head__link svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-}
-@media (hover: hover) {
-  .lg-head__link:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-}
-.lg-muted {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-
-/* ── Barra de filtros ──────────────────────────────────────────── */
-.lg-bar {
-  display: grid;
-  gap: var(--s-3);
-  min-inline-size: 0;
-}
-.lg-bar__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-3);
-}
-.lg-search {
-  position: relative;
-  flex: 1 1 12rem;
-  min-inline-size: 0;
-  max-inline-size: 24rem;
-}
-.lg-search__icon {
-  position: absolute;
-  z-index: 1;
-  inset-inline-start: var(--s-3);
-  inset-block-start: 50%;
-  translate: 0 -50%;
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-  color: var(--ink-3);
-  pointer-events: none;
-}
-.lg-search .ui-input__control {
-  padding-inline-start: calc(var(--s-3) + var(--icon-row) + var(--s-2));
-}
-.lg-export {
-  margin-inline-start: auto;
-}
-.lg-views {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-inline-size: 0;
-}
-.lg-views__scroll {
-  display: flex;
-  gap: var(--s-2);
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-  padding-block: var(--s-1);
-  min-inline-size: 0;
-}
-.lg-views > .ui-btn {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.lg-views__scroll > * {
-  scroll-snap-align: start;
-  flex-shrink: 0;
-}
-/* Vistas guardadas con scroll: se desvanecen por el lado donde queda más (modern-web-guidance
-   ui-atoms/scrollability-affordance-hints); sin animaciones ligadas al scroll queda el corte, que también avisa. */
-@property --lg-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --lg-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@supports (animation-timeline: scroll()) {
-  .lg-views__scroll {
-    --lg-fade: 2.5rem;
-    scroll-padding-inline: var(--lg-fade);
-    mask:
-      linear-gradient(var(--ink), var(--ink)) no-clip subtract,
-      linear-gradient(to right, var(--ink), transparent) 0 0 / var(--lg-fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, var(--ink)) 100% 0 / var(--lg-fade-end) 100% no-repeat no-clip;
-    animation: lg-fade-in linear both, lg-fade-out linear both;
-    animation-timeline: scroll(self inline);
-    animation-range: 0 var(--lg-fade), calc(100% - var(--lg-fade)) 100%;
-  }
-}
-@keyframes lg-fade-in { to { --lg-fade-start: var(--lg-fade); } }
-@keyframes lg-fade-out { from { --lg-fade-end: var(--lg-fade); } }
 
 /* ── Hoja de filtros ───────────────────────────────────────────── */
-.lg-fs {
-  display: grid;
-  gap: var(--s-5);
-}
-.lg-fs__group {
-  display: grid;
-  gap: var(--s-2);
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
-}
-.lg-fs__group > legend {
-  padding: 0;
-  margin-block-end: var(--s-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--ink-2);
-}
-.lg-fs__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.lg-fs__pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-3);
-}
-.lg-fs__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s-3);
+.lg-fs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+.lg-fs__group { display: grid; margin: 0; padding: 0; border: 0; min-inline-size: 0; scroll-margin-block-start: var(--s-4); }
+.lg-fs__group > legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-title-sm); }
+.lg-fs__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.lg-fs__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.lg-fs__actions { display: flex; gap: var(--s-2); }
+.lg-fs__actions > :last-child { flex: 1 1 auto; }
+
+/* ── La cabecera: cuánto y qué días ────────────────────────────── */
+.lg-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+.lg-sum { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); min-inline-size: 0; }
+.lg-sum__what { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+/* El sitio del dibujo mientras llega: lo que mide él. */
+.lg-sum__wait { block-size: 6.5rem; }
+.lg-sum__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-block-size: var(--touch); }
+.lg-sum__count { flex: 1 1 8rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-4); margin: 0; min-inline-size: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-sum__net { display: inline-flex; align-items: center; gap: 0 var(--s-1); }
+.lg-sum__net .ui-amount { font: var(--type-title-sm); color: var(--c-on-surface); }
+/* En el teléfono, el tramo elegido ocupa el sitio del recuento: la lista no baja al elegirlo. */
+@container page (width < 37.5rem) { .lg-sum__line[data-picked] > .lg-sum__count { display: none; } }
+.lg-picked { display: inline-flex; align-items: center; margin-inline-start: calc(-1 * var(--s-2)); }
+.lg-tools { display: flex; justify-content: flex-end; gap: var(--s-1); margin-inline: auto calc(-1 * var(--s-2)); }
+.lg-columns { display: grid; gap: var(--s-1); min-inline-size: 16rem; padding: var(--s-2) var(--s-4); }
+/* A lo ancho, «Entró» queda a la altura de lo que sube y «Salió» a la de lo que baja. */
+@container lg (width >= 40rem) {
+  .lg-sum__what { --rhythm-h: 9.5rem; grid-template-columns: 14rem minmax(0, 1fr); gap: var(--s-6); }
+  .lg-sum__wait { block-size: var(--rhythm-h); }
 }
 
-/* ── Totales del filtro ────────────────────────────────────────── */
-.lg-totals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--s-2) var(--s-6);
-  padding-block: var(--s-3);
-  border-block: var(--bw) solid var(--rule);
+/* ── En qué ────────────────────────────────────────────────────── */
+.lg-for { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+.lg-for h3 { margin: 0 0 var(--s-1); font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.lg-for ul { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.lg-for :is(ul, .ui-btn) { margin-inline: calc(-1 * var(--s-3)); }
+.lg-for__row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-3);
+  inline-size: 100%; min-block-size: var(--touch); padding: var(--s-2) var(--s-3); border-radius: var(--shape-md);
+  font: var(--type-body-md); color: inherit; text-align: start;
 }
-.lg-totals__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-3) var(--s-8);
-  margin: 0;
-}
-.lg-totals__item {
-  display: grid;
-  gap: var(--s-1);
-}
-.lg-totals__item dt {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-totals__item dd {
-  margin: 0;
-}
-.lg-totals__count {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
+.lg-for__row > :first-child { grid-row: span 2; }
+.lg-for__name { min-inline-size: 0; overflow-wrap: anywhere; }
+.lg-for__row .ui-amount { font: var(--type-label-lg); font-variant-numeric: var(--num); }
+.lg-for__bar { grid-column: 2 / -1; block-size: 0.25rem; inline-size: max(0.25rem, calc(var(--part) * 100%)); border-radius: var(--shape-full); background: var(--flow-out); transition: inline-size var(--motion-spatial); }
+.lg-for__bar[data-way="in"] { background: var(--flow-in); }
+.lg-for__row[aria-pressed="true"] { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+@container lg (width >= 40rem) { .lg-view > section > .lg-for ul { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-4); } }
 
-/* ── Lista virtual (móvil) ─────────────────────────────────────── */
-.lg-view {
-  display: grid;
-  gap: var(--s-3);
-  min-inline-size: 0;
+.lg-more { margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); text-align: center; }
+
+/* ── La hoja donde se escribe: los renglones ya escritos son `LeafRows` ── */
+.lg-leaf { display: flex; flex-direction: column; padding: var(--s-3) var(--s-4) var(--s-4); border-radius: var(--shape-xl-inc); background: var(--card); }
+.lg-leaf h3 { font: var(--type-title-md); }
+.lg-leaf__day { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding-block: var(--s-2) var(--s-3); }
+.lg-leaf__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--touch); }
+.lg-leaf__open { container: leaf / inline-size; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
+.lg-leaf__paper {
+  --rule: var(--c-outline-variant); --lh: 3rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, auto);
+  background: repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--rule) calc(var(--lh) - 1px) var(--lh));
 }
-.lg-vlist {
-  position: relative;
-  inline-size: 100%;
-  background: var(--surface);
-}
-.lg-abs {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-}
-.lg-item {
-  z-index: var(--z-base);
-}
+.lg-leaf__paper:has(:focus-visible) { --rule: var(--c-primary); }
+.lg-leaf .ui-textarea { --lh: inherit; padding: 0; border-radius: 0; background: none; font: var(--type-title-lg); line-height: var(--lh); min-block-size: calc(var(--lh) * var(--rows)); overflow-block: hidden; resize: none; }
+.lg-leaf__sums { margin: 0; padding: 0 0 0 var(--s-3); border-inline-start: 1px solid var(--c-outline-variant); list-style: none; }
+.lg-leaf__sums > li { display: grid; align-items: center; justify-items: end; block-size: var(--lh); }
+@container leaf (width >= 36rem) { .lg-leaf__paper { --lh: 3.5rem; grid-template-columns: minmax(0, 1fr) minmax(10rem, auto); } .lg-leaf .ui-textarea { font: var(--type-headline-sm); line-height: var(--lh); } }
+
+/* ── Un día, un capítulo ───────────────────────────────────────── */
+.lg-vlist { position: relative; container-type: inline-size; --aside: 0rem; }
+/* La caja de un día: su cabecera se pega dentro de ella y se va con él. */
+.lg-block { position: absolute; inset-inline: 0; }
+.lg-item { position: absolute; inset-inline: var(--aside) 0; }
 .lg-day {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  block-size: var(--fila);
-  padding-inline: var(--s-3);
-  background: var(--bg);
-  border-block-end: var(--bw) solid var(--rule-strong);
-  font-size: var(--t-small);
-  z-index: 2;
+  position: sticky; inset-block-start: var(--sticky-top); z-index: 2;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4);
+  padding: var(--s-1) var(--s-4) var(--s-2); background: var(--page);
 }
-.lg-day--stuck {
-  position: sticky;
-  inset-block-start: var(--lg-top);
-  z-index: 1;
+.lg-day__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font: var(--type-title-md); }
+.lg-day__name strong { font: var(--type-headline-sm-em); font-variant-numeric: var(--num); }
+.lg-day__name small { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-day__sums { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); margin: 0; margin-inline-start: auto; color: var(--c-on-surface-variant); }
+.lg-day__sums > span { display: inline-flex; align-items: center; gap: var(--s-1); min-inline-size: 0; }
+.lg-day__sums svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); color: var(--flow-out); }
+.lg-day__sums [data-way="in"] svg { color: var(--flow-in); }
+.lg-day__sums .ui-amount { font: var(--type-label-lg); font-variant-numeric: var(--num); }
+/* Con sitio, la fecha va en el margen y acompaña a sus movimientos. */
+.lg-vlist[data-beside] { --aside: 9.5rem; }
+.lg-vlist[data-beside] .lg-day {
+  inset-block-start: calc(var(--sticky-top) + var(--s-3)); display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; align-items: center; gap: 0 var(--s-2);
+  inline-size: calc(var(--aside) - var(--s-4)); min-block-size: 0; margin-block-start: var(--s-5); padding: var(--s-2) 0 0; background: none;
 }
-.lg-day__date {
-  font-weight: var(--w-strong);
-  color: var(--ink);
-}
-.lg-daytotal {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-2);
-}
-.lg-daytotal__label {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
-.lg-more {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-  text-align: center;
-}
+.lg-vlist[data-beside] .lg-day__name { grid-column: 1 / -1; align-items: center; font: var(--type-title-sm); }
+.lg-vlist[data-beside] .lg-day__name strong { font: var(--type-headline-lg-em); }
+.lg-vlist[data-beside] .lg-day__name span { display: grid; }
+.lg-vlist[data-beside] .lg-day__sums { grid-column: 1 / -1; flex-direction: column; margin: var(--s-1) 0 0; }
+.lg-part-row .ui-row__main { padding-inline-start: var(--s-12); }
+.lg-part-row :is(.ui-row__title, .ui-row__trail) { font: var(--type-body-md); }
+.lg-part-row[data-place] .ui-row { min-block-size: calc(var(--touch) - var(--seg-gap)); }
+.lg-parts svg { transition: rotate var(--motion-spatial-fast); }
+.lg-parts[aria-expanded="true"] svg { rotate: 180deg; }
 
-/* ── Tabla densa (escritorio) ──────────────────────────────────── */
-.lg-table {
-  min-inline-size: 0;
-  container-type: inline-size;
-  container-name: lgt;
+/* ── Tabla ─────────────────────────────────────────────────────── */
+.lg-table { min-inline-size: 0; }
+.lg-t { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.lg-t__markcol { inline-size: 2.75rem; }
+/* Sin casillas (al tacto o en estrecho), la primera columna es el concepto. */
+@media (hover: none) {
+  .lg-t:not([data-picking]) .lg-t__markcol { display: none; }
+  .lg-t:not([data-picking]) thead .ui-table__mark + th { border-start-start-radius: var(--shape-lg-inc); }
 }
-@container lgt (width < 980px) {
-  .lg-t .lg-t__extra {
-    display: none;
-  }
+@container (width < 40rem) {
+  .lg-t .lg-t__markcol { display: none; }
+  .lg-t thead .ui-table__mark + th { border-start-start-radius: var(--shape-lg-inc); }
 }
-@container lgt (width < 820px) {
-  .lg-t .lg-t__date {
-    display: none;
-  }
+.lg-t thead th { inset-block-start: var(--sticky-top); z-index: 3; block-size: var(--ctl-h); padding-block: 0; }
+.lg-t thead tr > :first-child { border-start-start-radius: var(--shape-lg-inc); }
+.lg-t thead tr > :last-child { border-start-end-radius: var(--shape-lg-inc); }
+.lg-t__by { max-inline-size: 100%; min-block-size: var(--ctl-h-sm); margin-inline: calc(-1 * var(--s-2)); padding-inline: var(--s-2); border-radius: var(--shape-sm); font: inherit; color: inherit; }
+@media (hover: hover) { .lg-t__by:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); } }
+/* La cabecera del día se queda bajo la de la tabla; la del día siguiente la empuja al llegar. */
+.lg-t .lg-t__day > * {
+  inset-block-start: calc(var(--sticky-top) + var(--ctl-h)); z-index: 2;
+  block-size: var(--ctl-h); padding-block: 0;
+  background: var(--c-surface-container-high); color: var(--c-on-surface);
+  font: var(--type-title-sm); border: 0;
 }
-.lg-t {
-  inline-size: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  table-layout: auto;
-  font-size: var(--t-small);
-  font-stretch: var(--wd-table);
-  background: var(--surface);
-}
-.lg-t thead th {
-  position: sticky;
-  inset-block-start: var(--lg-top);
-  z-index: var(--z-sticky);
-  background: var(--bg);
-  border-block-end: var(--bw) solid var(--rule-strong);
-  padding: var(--s-2) var(--s-3);
-  font-size: var(--t-micro);
-  font-weight: var(--w-strong);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-  text-align: start;
-  white-space: nowrap;
-}
-.lg-t thead th.lg-t__field {
-  white-space: normal;
-  min-inline-size: 6rem;
-}
-.lg-t td {
-  block-size: var(--fila);
-  padding: 0 var(--s-3);
-  border-block-end: var(--bw) solid var(--rule);
-  white-space: nowrap;
-  max-inline-size: 14rem;
-}
-.lg-t .is-end {
-  text-align: end;
-}
-.lg-t__date,
-.lg-t__seq {
-  inline-size: 1%;
-  color: var(--ink-2);
-}
-.lg-t__seq {
-  font-stretch: var(--wd-tight);
-}
-.lg-t__concept {
-  inline-size: 100%;
-  max-inline-size: 0;
-  overflow: hidden;
-}
-.lg-t td.lg-t__concept {
-  max-inline-size: 0;
-  min-inline-size: 12rem;
-}
-.lg-t__concept > * {
-  vertical-align: middle;
-}
-.lg-t__link {
-  display: inline-block;
-  max-inline-size: 100%;
-  color: var(--ink);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-}
-.lg-t__link:focus-visible {
-  border-radius: var(--r-1);
-}
-.lg-t__sub {
-  display: block;
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-  line-height: 1.1;
-}
-.lg-t__money {
-  inline-size: 1%;
-}
-.lg-t__row {
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .lg-t__row:hover td {
-    background: var(--surface-2);
-  }
-}
-.lg-t__row:focus-within td {
-  background: var(--surface-2);
-}
-.lg-t__row:focus-within td:first-child {
-  box-shadow: inset var(--bw-2) 0 0 var(--ink);
-}
-.lg-t__row[data-voided] td {
-  color: var(--ink-3);
-}
-.lg-t__row[data-voided] .lg-t__link {
-  color: var(--ink-3);
-  text-decoration: line-through 2px;
-}
-.lg-t__day th {
-  block-size: var(--fila);
-  padding: 0 var(--s-3);
-  background: var(--bg);
-  border-block-end: var(--bw) solid var(--rule-strong);
-  text-align: start;
-  font-weight: var(--w-strong);
-}
-.lg-t__dayin {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-}
-.lg-t__pad td {
-  padding: 0;
-  border: 0;
-}
-@container lgt (width < 1280px) {
-  /* Escritorio con tres campos de lista (organización, despacho): sin esto la última columna queda cortada a 1440. */
-  .lg-t td:not(.is-end, .lg-t__concept) {
-    max-inline-size: 8rem;
-  }
-  .lg-t thead th.lg-t__money {
-    white-space: normal;
-    min-inline-size: 5rem;
-  }
-}
-@container lgt (width < 820px) {
-  /* Clase expandida con la barra lateral (≈ 712px a 1024px): la tabla tiene que caber sin desplazar la página. */
-  .lg-t td {
-    max-inline-size: 9rem;
-  }
-  .lg-t td.lg-t__concept {
-    min-inline-size: 8rem;
-  }
-  .lg-t thead th.lg-t__money {
-    white-space: normal;
-    min-inline-size: 5rem;
-  }
-}
-.lg-void {
-  margin-inline-start: var(--s-2);
-  font-size: var(--t-micro);
-  font-weight: var(--w-strong);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--void);
-}
-
-/* ── Detalle ───────────────────────────────────────────────────── */
-.lg-detail {
-  container-type: inline-size;
-  container-name: lgd;
-  display: grid;
-  gap: var(--s-5);
-}
-.lg-detail__head {
-  position: relative;
-  display: grid;
-  gap: var(--s-1);
-}
-.lg-detail__kind {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-detail__amount {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-}
-.lg-detail__stamp {
-  rotate: -4deg;
-}
-.lg-detail__date {
-  color: var(--ink);
-}
-.lg-detail__recorded,
-.lg-detail__voided {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
-.lg-detail__voided {
-  color: var(--void);
-}
-.lg-detail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-/* Hoja e inspector (estrechos): las tres acciones en una fila de columnas iguales, icono sobre la etiqueta,
-   en vez de que «Anular» caiga sola a una segunda línea. */
-@container lgd (width < 32rem) {
-  .lg-detail__actions {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-  }
-  .lg-detail__actions .ui-btn:not(:only-child) {
-    flex-direction: column;
-    gap: var(--s-1);
-    min-block-size: var(--s-16);
-    padding-inline: var(--s-2);
-    font-size: var(--t-small);
-  }
-}
-.lg-dl {
-  display: grid;
-  margin: 0;
-}
-.lg-dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: var(--s-3);
-  align-items: baseline;
-  padding-block: var(--s-2);
-  border-block-end: var(--bw) solid var(--rule);
-}
-.lg-dl dt {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-dl dd {
-  margin: 0;
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-.lg-dl dd a {
-  color: var(--accent-ink);
-}
-.lg-dl__notes {
-  white-space: pre-wrap;
-}
-.lg-history {
-  display: grid;
-  gap: var(--s-3);
-}
-.lg-history h2 {
-  font-size: var(--t-h3);
-}
-.lg-timeline {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--s-4);
-  border-inline-start: var(--bw) solid var(--rule-strong);
-}
-.lg-timeline__item {
-  position: relative;
-  display: grid;
-  gap: var(--s-1);
-  padding-inline-start: var(--s-4);
-}
-.lg-timeline__item::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: calc(-1 * var(--s-1) - 0.5px);
-  inset-block-start: 0.45em;
-  inline-size: var(--s-2);
-  block-size: var(--s-2);
-  background: var(--ink);
-}
-.lg-timeline__when {
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
-.lg-changes {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--s-1);
-  font-size: var(--t-small);
-}
-.lg-changes li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1) var(--s-3);
-}
-.lg-changes__label {
-  color: var(--ink-2);
-  min-inline-size: 6rem;
-}
-.lg-changes__values {
-  font-variant-numeric: var(--num);
-}
-.lg-changes del {
-  color: var(--ink-3);
-  text-decoration: line-through;
-}
-.lg-changes ins {
-  color: var(--ink);
-  text-decoration: none;
-}
-.lg-changes__empty {
-  color: var(--ink-3);
-  font-style: italic;
-}
+.lg-t__day th > span { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.lg-t__cat { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.lg-t__what { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.lg-t__link { flex: 0 1 auto; min-inline-size: 0; color: inherit; font-weight: var(--w-medium); text-decoration: none; }
+.lg-t__sub { flex: 0 9 auto; min-inline-size: 0; color: var(--c-on-surface-variant); }
+.lg-t [data-voided] .lg-t__link { text-decoration: line-through 1.5px; }
+.lg-t .ui-row__void { flex-shrink: 0; margin: 0; }
+.lg-t .ui-row__control { padding: 0; margin-block: calc(-1 * var(--s-2)); }
+.lg-t__part .lg-t__link { padding-inline-start: var(--s-6); font-weight: var(--w-regular); }
+.lg-t .lg-t__pad td { block-size: auto; padding: 0; border: 0; }
 
 /* ── Lote ──────────────────────────────────────────────────────── */
-.lg-batch {
-  display: grid;
-  gap: var(--s-3);
-  padding-block: var(--s-3);
-  border-block: var(--bw) solid var(--rule);
-}
-.lg-batch__diff {
-  display: flex;
-  align-items: center;
-}
-.lg-batch__ok {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  font-weight: var(--w-strong);
-}
-.lg-batch__warn {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-2);
-  color: var(--warn-ink);
-  font-weight: var(--w-strong);
-}
-.lg-batch__warn .ui-amount {
-  color: var(--warn-ink);
-}
-.lg-batch__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
+.lg-batch { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
+.lg-batch p { margin: 0; }
+/* Si cuadra o cuánto falta es a lo que se viene: va primero y en grande. */
+.lg-batch__verdict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font: var(--type-headline-sm-em); color: var(--c-warn); }
+.lg-batch__verdict .ui-amount { font: inherit; color: inherit; font-variant-numeric: var(--num); }
+.lg-batch__verdict--ok { color: var(--c-primary); }
+.lg-batch__sums { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-8); margin: 0; }
+.lg-batch__sums dt, .lg-batch__note { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-batch__sums dd { margin: 0; }
+.lg-batch__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* ── Página Lotes ──────────────────────────────────────────────── */
-.lg-batches__ok {
-  color: var(--ink-2);
-  font-weight: var(--w-medium);
-}
-.lg-batches__warn {
-  color: var(--warn-ink);
-  font-weight: var(--w-medium);
-}
-.lg-batches__warn .ui-amount {
-  color: var(--warn-ink);
-}
+.lg-batches__ok { color: var(--c-on-surface-variant); font-weight: var(--w-medium); }
+.lg-batches__warn, .lg-batches__warn .ui-amount { color: var(--c-warn); font-weight: var(--w-medium); }
+/* La cinta de sumar: sus renglones, la doble raya y lo que se contó aparte */
+.lg-tape { align-content: stretch; grid-template-rows: 1fr auto; padding-block-end: var(--s-4); }
+.lg-tape .ui-leaf { display: grid; grid-auto-rows: minmax(2.5rem, 1fr); }
+.lg-tape .ui-leaf > li { display: grid; }
+.lg-tape .ui-leaf__row { min-block-size: 0; }
+.lg-tape .ui-leaf > li:last-child > .ui-leaf__row { border-block-end: 0; }
+.lg-tape__control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin: 0; padding-block-start: var(--s-2); }
+.lg-tape__control > :first-child { flex: 1 1 auto; font: var(--type-body-sm); }
+.lg-tape__control > .lg-batches__warn { flex: 1 1 100%; text-align: end; }
 .lg-batches__more {
   display: flex;
   justify-content: center;
   padding-block: var(--s-4);
 }
 /* Con ratón la fila mide 40px: título y meta, y monto y cuadre, van en una sola línea (DESIGN §Ledger list). */
-@container lg (width >= 600px) {
+@container lg (width >= 37.5rem) {
   .lg-batches .ui-row__text,
   .lg-batches .ui-row__trail {
     flex-direction: row;
@@ -670,64 +222,31 @@
   }
 }
 
-/* ── Compacta: búsqueda a lo ancho, chips y exportar en una fila, totales en una franja, lista a sangre ── */
-@container lg (width < 600px) {
-  .lg {
-    gap: var(--s-4);
-  }
-  .lg-bar {
-    gap: var(--s-2);
-  }
-  .lg-bar__row {
-    gap: var(--s-2);
-  }
-  .lg-search {
-    order: -1;
-    flex-basis: 100%;
-    max-inline-size: none;
-  }
-  .lg-export .ui-btn__label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .lg-export {
-    inline-size: var(--target);
-    padding-inline: 0;
-    justify-content: center;
-  }
-  /* Entradas · Salidas · Neto en una sola franja de tres columnas; con montos muy largos, salta de línea. */
-  .lg-totals {
-    gap: var(--s-1);
-    padding-block: var(--s-2);
-  }
-  .lg-totals__list {
-    inline-size: 100%;
-    justify-content: space-between;
-    gap: var(--s-2) var(--s-3);
-  }
-  .lg-totals__item {
-    gap: 0;
-  }
-  .lg-totals__item dt {
-    font-size: var(--t-meta);
-  }
-  .lg-totals__item .ui-amount--m {
-    font-size: var(--t-small);
-    font-stretch: var(--wd-table);
-  }
-  /* Lista a sangre: las filas llegan al borde de la pantalla y el concepto gana ancho */
-  .lg-view > .lg-vlist,
-  .lg-view > .ui-empty {
-    inline-size: auto;
-    margin-inline: calc(var(--gutter) * -1);
-  }
-}
+/* ---------- Cambiar en bloque, parecidos y preguntas ---------- */
+.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+.lg-bulk p { margin: 0; }
+.lg-bulk__count { font: var(--type-title-md); overflow-wrap: anywhere; }
+.lg-bulk__preview, .lg-bulk__preview section { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); }
+.lg-bulk__preview > *, .lg-bulk__preview section > * { inline-size: 100%; }
+.lg-bulk__preview h2 { margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.lg-bulk__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.lg-asked { display: grid; gap: var(--s-2); margin: 0; }
+.lg-asked a { display: flex; align-items: center; min-block-size: var(--touch); color: var(--c-primary); overflow-wrap: anywhere; }
 
-/* Cabecera de día alineada con las filas: fecha con el concepto y neto con la columna de montos */
-.lg-day {
-  padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
-}
+/* ── La ficha de un movimiento ── */
+.lg-lock { display: grid; grid-template-columns: var(--icon-row) minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-surface-container-high); font: var(--type-body-md); }
+.lg-lock svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.lg-lock :is(a, .lg-lock__do) { color: var(--c-primary); font-weight: var(--w-medium); }
+.lg-lock__do { text-decoration: underline; text-underline-offset: 0.2em; }
+.lg-same { display: inline-flex; align-items: center; gap: 0.125rem; min-block-size: 1.75rem; color: inherit; text-decoration: none; }
+.lg-same svg { flex: none; inline-size: 1rem; block-size: 1rem; }
+@media (hover: hover) { .lg-same:hover { text-decoration: underline; } }
+.lg-missing { color: var(--c-warn); }
+.ui-detail__meta > .ui-path { margin-block-start: var(--s-4); }
+.lg-fill { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.lg-year { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding: var(--s-4); border-radius: var(--seg-outer); background: var(--card); }
+.lg-year > .ui-amount { justify-self: start; }
+
+/* ── Dividir ── */
+.lg-split { display: grid; gap: var(--s-4); }
+.lg-split__total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); padding-inline: var(--s-4); font: var(--type-title-md); overflow-wrap: anywhere; }

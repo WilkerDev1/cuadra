@@ -1,4 +1,5 @@
 // Editor de filtros en hoja (inferior en móvil, lateral en escritorio). Cada cambio se aplica al momento.
+import { isOpenAccount } from '../../../core';
 import type { Account, Field } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Chip, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
@@ -18,7 +19,7 @@ export function FiltersSheet({ open, onClose, filters, onChange, accounts, field
   const t = useT();
   const lists = fields.filter((f) => f.type === 'list' && (f.active || selectedOptions(filters, f.id).length > 0));
   const bools = fields.filter((f) => f.type === 'bool' && (f.active || boolValue(filters, f.id) !== null));
-  const shownAccounts = accounts.filter((a) => a.archivedAt === null || (filters.accountIds ?? []).includes(a.id));
+  const shownAccounts = accounts.filter((a) => isOpenAccount(a) || (filters.accountIds ?? []).includes(a.id));
   return (
     <Sheet
       open={open}
@@ -42,7 +43,7 @@ export function FiltersSheet({ open, onClose, filters, onChange, accounts, field
           <div className="ins-chips">
             {(['income', 'expense'] as const).map((k) => (
               <Chip key={k} selected={(filters.kinds ?? []).includes(k)} onClick={() => onChange(toggleKind(filters, k))}>
-                {t(k === 'income' ? 'insights.measure.in' : 'insights.measure.out')}
+                {t(k === 'income' ? 'insights.filters.in' : 'insights.filters.out')}
               </Chip>
             ))}
           </div>

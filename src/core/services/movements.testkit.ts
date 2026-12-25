@@ -3,7 +3,7 @@
 // los servicios de estructura (2B), y ofrece las consultas canónicas de 2.3 para comprobar saldos.
 import type { Clock, IdGen, SqlDriver, SqlExecutor } from '../ports';
 import { insertSql, recordValues } from '../sql/rows';
-import type { AccountType, FieldType, Id, Minor } from '../types';
+import type { AccountType, FieldRole, FieldType, Id, Minor } from '../types';
 
 export interface Kit {
   driver: SqlDriver;
@@ -80,7 +80,7 @@ export interface SeededField {
 export async function seedField(
   kit: Kit,
   workspaceId: Id,
-  input: { key: string; label?: string; type: FieldType; options?: string[]; inactive?: boolean },
+  input: { key: string; label?: string; type: FieldType; role?: FieldRole; options?: string[]; inactive?: boolean },
 ): Promise<SeededField> {
   const id = kit.ids.next();
   const at = now(kit);
@@ -92,7 +92,7 @@ export async function seedField(
       key: input.key,
       label: input.label ?? input.key,
       type: input.type,
-      role: null,
+      role: input.role ?? null,
       applies_to: 'both',
       sort_order: 0,
       show_in_list: 0,

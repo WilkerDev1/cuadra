@@ -1,0 +1,126 @@
+/* ---------- A lápiz: lo que espera a que alguien lo acepte (DESIGN.md §4) ---------- */
+.ui-pencil {
+  --line: var(--bw-2) dashed var(--c-outline-variant);
+  /* La cifra es lo que se decide: un punto más que en una ficha. */
+  --fig-lg: clamp(2.25rem, 1.6rem + 3cqi, 3rem);
+  container-type: inline-size;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4);
+  padding: var(--s-5); border-radius: var(--shape-xl);
+  background: var(--card); --hl-bg: var(--card);
+}
+.ui-pencil del { color: var(--c-on-surface-variant); text-decoration-thickness: from-font; }
+.ui-pencil ins { text-decoration: none; }
+.ui-pencil :is(h3, p, ul, dl, dd) { margin: 0; padding: 0; list-style: none; }
+
+/* Lo dudoso, primero */
+.ui-pencil .ui-pencil__notices { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-warn-container); color: var(--c-on-warn-container); font: var(--type-body-md); }
+.ui-pencil__notices li { display: flex; gap: var(--s-2); overflow-wrap: anywhere; text-wrap: pretty; }
+.ui-pencil__notices svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); }
+
+/* Una sola: qué y cuánto. Estrecha, la cifra va debajo; ancha, a la derecha, donde estará en el libro */
+.ui-pencil__entry, .ui-pencil__set { position: relative; }
+.ui-pencil__entry { display: grid; grid-template: "mark name open" auto "figure figure figure" auto "line line line" auto / auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); }
+.ui-pencil__entry > * { grid-column: 1 / -1; }
+.ui-pencil__entry > .ui-pencil__mark { grid-area: mark; }
+.ui-pencil__entry > .ui-pencil__name { grid-area: name; }
+.ui-pencil__entry > .ui-pencil__open { grid-area: open; }
+.ui-pencil__entry > .ui-pencil__figure { grid-area: figure; }
+.ui-pencil__entry::after { content: ""; grid-area: line; border-block-end: var(--line); }
+.ui-pencil__row { display: flex; align-items: center; gap: var(--s-3); }
+.ui-pencil__name { flex: 1; min-inline-size: 0; }
+.ui-pencil__title { font: var(--type-title-md); overflow-wrap: anywhere; text-wrap: pretty; }
+.ui-pencil__title--struck { text-decoration: line-through; text-decoration-thickness: from-font; }
+.ui-pencil__title del { font-weight: var(--w-regular); }
+.ui-pencil__meta { font: var(--type-body-md); color: var(--c-on-surface-variant); overflow-wrap: anywhere; }
+.ui-pencil__figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
+.ui-pencil__row::after { content: ""; position: absolute; inset: auto 0 0; border-block-end: var(--line); }
+.ui-pencil__figure > .ui-pencil__text { font-size: var(--fig-lg); font-weight: var(--w-bold); line-height: 1.15; letter-spacing: -0.015em; font-variant-numeric: var(--num); overflow-wrap: anywhere; min-inline-size: 0; }
+.ui-pencil__figure > del .ui-pencil__text { font: var(--type-title-md); font-variant-numeric: var(--num); overflow-wrap: anywhere; }
+/* `text-decoration` no cruza una caja en línea: la cifra vieja la tacha AmountText. */
+.ui-pencil__figure > del:has(.ui-amount), .ui-pencil__amount > del { text-decoration: none; }
+
+/* El lápiz de la esquina: su enlace cubre la cosa entera */
+.ui-pencil__open { display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); margin: calc(var(--s-3) * -1); margin-inline-start: 0; border-radius: var(--shape-full); color: var(--c-on-surface-variant); transition: background-color var(--motion-effects), color var(--motion-effects); }
+.ui-pencil__open::after { content: ""; position: absolute; inset: 0; }
+.ui-pencil__open svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+@media (hover: hover) { .ui-pencil__open:hover { background: var(--c-surface-container-highest); color: var(--c-on-surface); } }
+.ui-pencil__open:active { background: var(--c-surface-container-highest); }
+.ui-pencil__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding-block-end: var(--s-3); }
+.ui-pencil__link { position: relative; z-index: 1; }
+
+/* Las partes suman la cifra: dos rayas, como un total */
+.ui-pencil__entry:has(> .ui-pencil__parts)::after { block-size: 3px; border-block-start: var(--bw) solid currentColor; border-block-end: var(--bw) solid currentColor; }
+
+.ui-pencil__parts { display: grid; gap: var(--s-2); font: var(--type-body-md); }
+.ui-pencil__parts li { display: flex; align-items: center; gap: var(--s-2); }
+.ui-pencil__part { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.ui-pencil__parts .ui-amount { font: var(--type-body-md-em); font-variant-numeric: var(--num); }
+
+.ui-pencil__changes { display: grid; gap: var(--s-1); font: var(--type-body-md); }
+.ui-pencil__changes > div { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); }
+.ui-pencil__changes dt { color: var(--c-on-surface-variant); }
+.ui-pencil__changes dd { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); min-inline-size: 0; font-variant-numeric: var(--num); overflow-wrap: anywhere; }
+.ui-pencil__changes ins { font-weight: var(--w-strong); }
+.ui-pencil__none { color: var(--c-on-surface-variant); }
+.ui-pencil__quote { font: var(--type-body-md); overflow-wrap: anywhere; }
+
+/* Varias */
+.ui-pencil__rows { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ui-pencil__row { position: relative; padding-block: var(--s-3); }
+.ui-pencil__row { align-items: flex-start; }
+.ui-pencil__rows > :first-child > .ui-pencil__row { padding-block-start: 0; }
+.ui-pencil__rows > :last-child:not(:only-child) .ui-pencil__row::after { border: 0; }
+.ui-pencil__amount { display: grid; justify-items: end; }
+.ui-pencil__amount del .ui-amount { font: var(--type-body-md); font-variant-numeric: var(--num); }
+/* Una cifra larga baja a su renglón antes que apretar el nombre */
+.ui-pencil__row { flex-wrap: wrap; }
+.ui-pencil__row > .ui-pencil__name { flex: 1 1 6rem; }
+.ui-pencil__row > .ui-pencil__amount { margin-inline-start: auto; }
+
+/* El distintivo, solo en su contorno */
+.ui-pencil__mark { display: grid; flex: none; }
+.ui-pencil[data-state="draft"] .ui-pencil__mark > *, .ui-pencil__draft > * { background: none; outline: var(--bw-2) dashed currentColor; outline-offset: calc(var(--bw-2) * -1); }
+.ui-pencil[data-state="draft"] .ui-pencil__mark > .ui-tint { border-radius: var(--shape-md); color: color-mix(in srgb, var(--tint) 70%, var(--c-on-surface)); }
+.ui-pencil[data-state="draft"] .ui-pencil__mark > .ui-tint::before { background: none; }
+
+/* A tinta: la raya se cierra y el distintivo se rellena desde el centro */
+.ui-pencil:not([data-state="draft"]) { gap: var(--s-1); padding-block-end: var(--s-3); }
+.ui-pencil:not([data-state="draft"]) .ui-pencil__row::after { border-block-end: var(--bw) solid var(--c-outline-variant); }
+.ui-pencil[data-play] .ui-pencil__mark > * { animation: ui-pencil-fill var(--dur-spatial-slow) var(--ease-effects-slow) both; }
+.ui-pencil[data-play] .ui-pencil__row::after { animation: ui-pencil-line var(--dur-spatial-slow) var(--ease-effects-slow) both; }
+.ui-pencil[data-play] .ui-pencil__quiet { animation: ui-fade-in var(--motion-effects) both; }
+@keyframes ui-pencil-fill { from { clip-path: circle(0); } to { clip-path: circle(75%); } }
+@keyframes ui-pencil-line { from { clip-path: inset(-1px 100% -1px 0); } to { clip-path: inset(-1px 0); } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ui-pencil-fill {}
+  @keyframes ui-pencil-line {}
+}
+
+/* Decidir: en una línea. Si la cifra no cabe junto a «Descartar», el botón sube a la suya */
+.ui-pencil__do { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: var(--s-1); }
+.ui-pencil__do > .ui-btn { flex: 999 1 auto; padding-inline: var(--s-4); }
+.ui-pencil__do > .ui-btn .ui-btn__label { white-space: normal; text-wrap: balance; }
+.ui-pencil__quiet { display: flex; align-items: center; gap: var(--s-1); }
+.ui-pencil__quiet { flex: 1 1 auto; justify-content: center; }
+.ui-pencil[data-state="draft"] .ui-pencil__quiet { margin-inline-start: calc(var(--s-3) * -1); }
+.ui-pencil__quiet > .ui-btn { color: var(--c-on-surface-variant); padding-inline: var(--s-3); }
+.ui-pencil:not([data-state="draft"]) .ui-pencil__quiet { justify-content: space-between; margin-block-end: calc(var(--s-2) * -1); }
+.ui-pencil:not([data-state="draft"]) .ui-pencil__quiet > .ui-btn { margin-inline-end: calc(var(--s-3) * -1); }
+.ui-pencil:not([data-state="draft"]) > .ui-pencil__do:first-child { margin-block-start: calc(var(--s-2) * -1); }
+.ui-pencil:not([data-state="draft"]) > .ui-pencil__do:first-child .ui-pencil__quiet { margin-block-end: 0; }
+.ui-pencil__said { display: flex; align-items: center; gap: var(--s-2); font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.ui-pencil__said svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+@container (width >= 34rem) {
+  .ui-pencil__entry { grid-template: "mark name figure open" auto "line line line line" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--s-4); }
+  .ui-pencil__entry:not(:has(> .ui-pencil__open)) { grid-template: "mark name figure" auto "line line line" auto / auto minmax(0, 1fr) auto; }
+  .ui-pencil__figure { display: grid; justify-items: end; max-inline-size: 60cqi; text-align: end; --fig-lg: 2rem; }
+  .ui-pencil__do { justify-content: flex-end; }
+  .ui-pencil__do > .ui-btn { flex: none; min-inline-size: 14rem; }
+  .ui-pencil[data-state="draft"] .ui-pencil__quiet { flex: none; }
+}
+@media (forced-colors: active) { .ui-pencil { border: 1px solid CanvasText; } }
+.ui-pencil__link { color: inherit; text-decoration: none; }
+.ui-pencil__link:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.ui-pencil__row .ui-pencil__changes { margin-block-start: var(--s-1); }
+/* Con el nombre viejo y el nuevo, la cifra baja antes de dejarlos en una columna de palabras sueltas */
+.ui-pencil__row:has(.ui-pencil__title > del) > .ui-pencil__name { flex-basis: 12rem; }

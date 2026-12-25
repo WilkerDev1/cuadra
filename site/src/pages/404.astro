@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/lost.css';
+import { APP, path } from '../lib/site';
+---
+
+<Base title="Página no encontrada" description="Esta dirección no existe en el sitio de Cuadra." at="404.html" index={false}>
+  <section class="lost" aria-labelledby="perdida">
+    <div class="wrap">
+      <h1 id="perdida">Esta página no cuadra.</h1>
+      <p>La dirección no existe. Lo que hayas anotado sigue en tu aparato.</p>
+      <p class="actions">{APP !== null && <a class="button" href={APP}>Abrir Cuadra</a>}<a class:list={['button', { 'button--quiet': APP !== null }]} href={path()}>Ir a la portada</a></p>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5h18M3 15.5h18" /><path class="lost-bar" d="M16.5 2.5 7.5 21.5" /></svg>
+    </div>
+  </section>
+</Base>

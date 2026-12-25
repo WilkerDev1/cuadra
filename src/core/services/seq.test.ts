@@ -133,8 +133,8 @@ describe('seq por cuenta', () => {
       audit: { action: 'import', message: 'audit.import' },
     });
     expect(ok.value.ids).toHaveLength(300);
-    expect(calls.filter((c) => c === 'runSeries')).toHaveLength(1);
-    expect(calls.length).toBeLessThan(12);
+    expect(calls.filter((c) => c === 'runSeries')).toHaveLength(2); // las filas y, al final, la cadena
+    expect(calls.length).toBeLessThan(20);
     const seqs = async (a: Id) =>
       (await t.driver.all<{ seq: number }>('SELECT seq FROM transactions WHERE account_id = ? ORDER BY seq', [a])).map((r) => Number(r.seq));
     expect(await seqs(bank)).toEqual(Array.from({ length: 101 }, (_, i) => i + 1));

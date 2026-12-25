@@ -1,24 +1,21 @@
-import { useT } from '../../../i18n';
+import { SettingGroup, SettingRow, SettingsPage } from '../../../app/settings';
+import { CopiesCard } from '../components/CopiesCard';
 import { ExportCard } from '../components/ExportCard';
-import { Page } from '../components/Page';
 import { RestoreCard } from '../components/RestoreCard';
-import { AutoCopyCard, StorageCard } from '../components/StorageCard';
+import { StorageCard } from '../components/StorageCard';
+import '../backup.css';
 
 /** P-14 · Respaldo y restauración (DESIGN §10.14). */
 export function Component() {
-  const t = useT();
   return (
-    <Page title={t('backup.title')}>
-      <div className="bk-grid">
-        <div className="bk-col">
-          <ExportCard />
-          <RestoreCard />
-        </div>
-        <div className="bk-col">
-          <StorageCard />
-          <AutoCopyCard />
-        </div>
-      </div>
-    </Page>
+    <SettingsPage section="backup">
+      <ExportCard />
+      <SettingGroup>
+        <SettingRow id="backup.reminder" />
+      </SettingGroup>
+      <RestoreCard />
+      <CopiesCard />
+      <StorageCard />
+    </SettingsPage>
   );
 }

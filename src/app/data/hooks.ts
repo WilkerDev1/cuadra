@@ -4,14 +4,17 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  usePrefetchQuery,
   type UseInfiniteQueryResult,
   type InfiniteData,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router';
 import {
+  isWaiting,
   Money,
+  systemClock,
   type Currency,
   type Field,
   type FieldOption,
@@ -20,15 +23,19 @@ import {
   type MoneyParseError,
   type Result,
   type SettingsMap,
+  type SpaceClock,
   type Workspace,
   type WorkspaceSettingsMap,
 } from '../../core';
-import type { DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
-import { getLocale } from '../../i18n/format';
+import type { AttentionItem, CashTotals, DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
+import { getLocale, typographicMinus } from '../../i18n/format';
 import { useCuadra } from './CuadraProvider';
-import { queryDefs, TX_TABLES } from './queryDefs';
+import { queryDefs } from './queryDefs';
+import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
 import { useCuadraQuery } from './useCuadraQuery';
+import { useToday } from '../state/day';
 import { useUiStore, type UiState } from '../state/uiStore';
+import { maskedAmount, useAmountsHidden } from '../../ui/domain/hidden';
 
 export { useBootInfo } from './bootInfo';
 export { useAuth, type UseAuth, type AuthStatus } from './auth';
@@ -43,9 +50,10 @@ type Q<T> = UseQueryResult<T, DomainError>;
 
 // ── Espacio de la ruta ─────────────────────────────────────────────────────────────────
 
-/** Id del espacio de la ruta `/e/:wsId`. Lanza si se usa fuera de esa ruta. */
-export function useWorkspaceId(): Id {
-  const { wsId } = useParams();
+/** Id del espacio de la ruta `/e/:wsId`. Lanza si se usa fuera de esa ruta, salvo que le digan cuál (`given`). */
+export function useWorkspaceId(given?: Id): Id {
+  const route = useParams().wsId;
+  const wsId = given ?? route;
   if (wsId === undefined) throw new Error('useWorkspaceId se usó fuera de /e/:wsId');
   return wsId;
 }
@@ -62,12 +70,65 @@ export function useWorkspaces(opts?: { includeArchived?: boolean }) {
   return useCuadraQuery(d);
 }
 
+export function useDemoPending() {
+  return useCuadraQuery(queryDefs.demoPending());
+}
+
 /** El espacio de la ruta, o el `id` indicado. */
 export function useWorkspace(id?: Id): Q<Workspace> {
   const routeId = useOptionalWorkspaceId();
   const wsId = id ?? routeId;
   const d = queryDefs.workspace(wsId ?? '');
   return useCuadraQuery({ ...d, enabled: wsId !== undefined });
+}
+
+/**
+ * El perfil del espacio (módulos, barra del móvil, tarjetas de Inicio). Mientras se lee vale el de la última vez que se abrió (`rememberProfile`): el
+ * marco se pinta al momento y no cambia de sitio las cosas. La primera vez, el de siempre.
+ */
+export function useSpaceProfile(id?: Id): SpaceProfile {
+  const routeId = useOptionalWorkspaceId();
+  const wsId = id ?? routeId;
+  const known = useUiStore((s) => (wsId === undefined ? undefined : s.profiles[wsId]));
+  const { data } = useCuadraQuery({ ...queryDefs.spaceProfile(wsId ?? ''), enabled: wsId !== undefined });
+  // Lo guardado puede ser de una versión con menos cosas.
+  return useMemo(() => data ?? (known === undefined ? DEFAULT_PROFILE : { ...DEFAULT_PROFILE, ...known }), [data, known]);
+}
+
+/** ¿Ya se leyó? Hasta entonces `useSpaceProfile` da lo de serie o lo de la última vez: vale para pintar el marco, no para ordenarlo. */
+export function useSpaceProfileReady(id: Id): boolean {
+  return useCuadraQuery(queryDefs.spaceProfile(id)).data !== undefined;
+}
+
+/**
+ * ¿Hay un orden suyo que enseñar, leído o el de la última vez? Solo la primera vez que se abre un espacio no lo hay, y
+ * pintar mientras lo de serie haría asomar otra barra. Si la lectura falla, vale lo de serie.
+ */
+export function useSpaceProfileKnown(id: Id): boolean {
+  const known = useUiStore((s) => s.profiles[id] !== undefined);
+  return !useCuadraQuery(queryDefs.spaceProfile(id)).isPending || known;
+}
+
+/** El reloj del espacio: hoy, y cuándo empiezan su mes y su semana. Con él, «este mes» es el mismo que suma el núcleo. */
+export function useSpaceClock(id?: Id): SpaceClock {
+  const today = useToday();
+  const { rules } = useSpaceProfile(id);
+  return useMemo(() => ({ now: () => systemClock.now(), today: () => today, rules }), [today, rules]);
+}
+
+/**
+ * Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. Se pide al pintar el marco, antes que
+ * nada de la pantalla: la primera vez que se abre un espacio no espera detrás de las cifras.
+ */
+export function useRememberProfile(wsId: Id): void {
+  const remember = useUiStore((s) => s.rememberProfile);
+  const cuadra = useCuadra();
+  const def = queryDefs.spaceProfile(wsId);
+  usePrefetchQuery({ queryKey: def.key, queryFn: () => def.fn(cuadra), meta: { tables: def.tables } });
+  const { data } = useCuadraQuery(def);
+  useEffect(() => {
+    if (data !== undefined) remember(wsId, data);
+  }, [wsId, data, remember]);
 }
 
 // ── Cuentas, saldos y campos ────────────────────────────────────────────────────────────
@@ -122,22 +183,16 @@ export function useTransactions(filter: TxFilter, page: { limit?: number; cursor
 export function useInfiniteTransactions(
   filter: TxFilter,
   opts: { limit?: number; sort?: TxSort } = {},
-): UseInfiniteQueryResult<InfiniteData<Page<TransactionRow> & { totals: Totals }, string | undefined>, DomainError> {
+): UseInfiniteQueryResult<InfiniteData<Page<TransactionRow> & { totals: Totals; cash: CashTotals }, string | undefined>, DomainError> {
   const cuadra = useCuadra();
-  const ws = useWorkspaceId();
+  const d = queryDefs.transactionsInfinite(useWorkspaceId(), filter, opts);
   return useInfiniteQuery({
-    queryKey: ['transactions.infinite', ws, filter, opts],
-    queryFn: ({ pageParam }) =>
-      cuadra.queries.listTransactions(ws, {
-        filter,
-        ...(opts.sort === undefined ? {} : { sort: opts.sort }),
-        ...(opts.limit === undefined ? {} : { limit: opts.limit }),
-        ...(pageParam === undefined ? {} : { cursor: pageParam }),
-      }),
+    queryKey: d.key,
+    queryFn: ({ pageParam }) => d.fn(cuadra, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
-    meta: { tables: TX_TABLES },
+    meta: { tables: d.tables },
   });
 }
 
@@ -171,6 +226,24 @@ export function useHome(month?: string) {
 /** Datos del panel de escritorio (`queries.dashboard`). Conserva el resultado anterior al cambiar de periodo. */
 export function useDashboard(opts?: DashboardOptions) {
   return useCuadraQuery({ ...queryDefs.dashboard(useWorkspaceId(), opts), keepPrevious: true });
+}
+
+/**
+ * Lo pendiente en este espacio, lo más urgente primero. Todos leen la misma consulta y toman su parte con `select`
+ * (una función fija, no una nueva por pintado): Inicio, las insignias de la navegación y los avisos. La navegación dice de
+ * qué espacio (`wsId`): también acompaña a Respaldo o Seguridad, que no cuelgan de ninguno. Lo pospuesto no llega aquí.
+ */
+export function useAttention(): Q<AttentionItem[]>;
+export function useAttention<R>(select: (items: AttentionItem[]) => R, wsId?: Id): Q<R>;
+export function useAttention<R>(select?: (items: AttentionItem[]) => R, wsId?: Id): Q<AttentionItem[] | R> {
+  const visible = useCallback(
+    (all: AttentionItem[]) => {
+      const items = all.filter(isWaiting);
+      return select === undefined ? items : select(items);
+    },
+    [select],
+  );
+  return useCuadraQuery<AttentionItem[], AttentionItem[] | R>({ ...queryDefs.attention(useWorkspaceId(wsId)), select: visible });
 }
 
 // ── Vistas guardadas e historial ────────────────────────────────────────────────────────
@@ -210,22 +283,26 @@ export function useWorkspaceSetting<K extends keyof WorkspaceSettingsMap>(
 
 const FALLBACK_CURRENCY: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
 
-function useCurrency(): Currency {
+export function useCurrency(): Currency {
   const { data } = useWorkspace();
   return data?.currency ?? FALLBACK_CURRENCY;
 }
 
-export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean }) => string {
+/** Montos dentro de un texto. Con «Esconder montos», tapados como los demás. */
+export function useMoneyFormat({ reveal = false }: { reveal?: boolean } = {}): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean; whole?: boolean }) => string {
   const currency = useCurrency();
+  // `reveal`: lo acaba de escribir quien mira (`AmountText.reveal`).
+  const hidden = useAmountsHidden() && !reveal;
   return useCallback(
     (minor, o) =>
-      Money.format(minor, {
+      hidden ? maskedAmount(currency) : typographicMinus(Money.format(minor, {
         locale: getLocale(),
         currency,
         ...(o?.sign === undefined ? {} : { sign: o.sign }),
         ...(o?.compact === undefined ? {} : { compact: o.compact }),
-      }),
-    [currency],
+        ...(o?.whole === undefined ? {} : { whole: o.whole }),
+      })),
+    [currency, hidden],
   );
 }
 

@@ -1,3 +1,4 @@
+import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { describe, expect, it } from 'vitest';
 import { DataError, type OpenDatabaseOptions, type OpenedDatabase } from '../data';
 import { migrate } from '../data/migrate';
@@ -14,6 +15,8 @@ async function fakeDb(): Promise<OpenedDatabase> {
       persistGranted: null,
       fallbackReason: null,
       restored: false,
+      otherBook: false,
+      lost: false,
       tabLock: true,
     },
     schema,
@@ -33,8 +36,8 @@ describe('boot', () => {
     expect(c.states.map((s) => s.status)).toEqual(['loading', 'ready']);
     const ready = c.last();
     if (ready?.status !== 'ready') throw new Error('no arrancó');
-    expect(ready.cuadra.info.schemaVersion).toBe(1);
-    expect(ready.info.schema.to).toBe(1);
+    expect(ready.cuadra.info.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+    expect(ready.info.schema.to).toBe(LATEST_SCHEMA_VERSION);
     expect(ready.info.storage.persistent).toBe(false);
     expect(ready.info.sqliteVersion).toMatch(/^3\./);
   });
@@ -44,7 +47,7 @@ describe('boot', () => {
     let release!: () => void;
     const open = (o: OpenDatabaseOptions) =>
       new Promise<OpenedDatabase>((resolve) => {
-        o.onBlocked?.(() => release());
+        o.onBlocked?.(() => release(), false);
         release = () => void fakeDb().then(resolve);
       });
     const done = boot({ onState: c.onState, open });
@@ -64,7 +67,7 @@ describe('boot', () => {
         o.onBlocked?.(() => {
           took += 1;
           void fakeDb().then(resolve);
-        });
+        }, false);
       });
     void boot({ onState: c.onState, open, takeOverImmediately: true });
     await new Promise((r) => setTimeout(r, 50));

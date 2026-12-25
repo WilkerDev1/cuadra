@@ -1,0 +1,32 @@
+---
+import Text from '../layouts/Text.astro';
+import { distributedLicenses, handLicense, ownLicense } from '../lib/licenses';
+import { REPO } from '../lib/site';
+
+const packages = distributedLicenses();
+---
+
+<Text title="Licencias" description="Licencia MIT de Cuadra y avisos de los proyectos libres que la app lleva dentro." at="licencias/">
+  <h2>Cuadra</h2>
+  <p>Puedes usar, copiar, modificar y distribuir Cuadra, también con fines comerciales, si conservas este aviso.</p>
+  <pre tabindex="0" role="region" aria-label="Licencia MIT de Cuadra"><code>{ownLicense()}</code></pre>
+
+  <h2>Proyectos que Cuadra lleva dentro</h2>
+  <p>
+    SQLite es de dominio público. La letra es Radio Canada y la letra a mano de la portada, Shantell Sans; las dos llevan la
+    SIL Open Font License 1.1. El inventario completo, con la app de escritorio y las herramientas de desarrollo, está en{' '}
+    <a href={`${REPO}/blob/main/THIRD_PARTY_LICENSES.md`}>THIRD_PARTY_LICENSES.md</a>.
+  </p>
+  {packages.map(({ name, version, license, text }) => (
+    <details>
+      <summary>{name} {version} · {license}</summary>
+      {text === ''
+        ? <p>El paquete no trae archivo de licencia; declara {license} en sus datos.</p>
+        : <pre tabindex="0" role="region" aria-label={`Licencia de ${name}`}><code>{text}</code></pre>}
+    </details>
+  ))}
+  <details>
+    <summary>Shantell Sans · OFL-1.1</summary>
+    <pre tabindex="0" role="region" aria-label="Licencia de Shantell Sans"><code>{handLicense()}</code></pre>
+  </details>
+</Text>

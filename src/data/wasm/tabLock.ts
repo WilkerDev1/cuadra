@@ -1,14 +1,14 @@
 // Candado entre pestañas (ADR-9). opfs-sahpool admite UNA conexión por origen, y el modo :memory:+IDB
 // crearía libros divergentes si dos pestañas escribieran a la vez. Por eso:
-// - navigator.locks.request('cuadra-db') protege la apertura y se mantiene mientras la pestaña use la base;
+// - navigator.locks.request('cuadra-2-db') protege la apertura y se mantiene mientras la pestaña use la base;
 // - la pestaña sin candado avisa con onBlocked(takeOver) ("Cuadra está abierta en otra pestaña · Usar aquí")
 //   y queda en cola: si la otra se cierra, obtiene el candado sola;
 // - takeOver() manda 'release-request' por BroadcastChannel; la pestaña dueña ejecuta onReleaseRequested
 //   (cerrar la base y pauseVfs) y SOLO después suelta el candado.
 
-export const TAB_LOCK_NAME = 'cuadra-db';
+export const TAB_LOCK_NAME = 'cuadra-2-db';
 
-type ChannelMessage = { type: 'release-request'; from: string };
+type ChannelMessage = { type: 'release-request' | 'release-denied'; from: string };
 
 export interface ChannelLike {
   postMessage(message: ChannelMessage): void;
@@ -21,13 +21,16 @@ export interface TabLockOptions {
   /** Inyectables para pruebas; por defecto navigator.locks y BroadcastChannel. */
   locks?: LockManager | null;
   createChannel?: ((name: string) => ChannelLike) | null;
-  /** Otra pestaña tiene la base. Llamar a takeOver() le pide que la ceda. Puede llamarse una vez. */
-  onBlocked?: (takeOver: () => void) => void;
+  /**
+   * Otra pestaña tiene la base. Llamar a takeOver() le pide que la ceda. Se llama otra vez con `denied` si la otra
+   * no pudo guardar lo suyo y no la cede.
+   */
+  onBlocked?: (takeOver: () => void, denied: boolean) => void;
   /**
    * Otra pestaña pidió la base. Se espera a que esta promesa termine (cerrar la conexión) antes de
-   * soltar el candado. Después la pestaña queda sin base hasta recargar.
+   * soltar el candado. Después la pestaña queda sin base hasta recargar. `false`: no la cede.
    */
-  onReleaseRequested?: () => Promise<void> | void;
+  onReleaseRequested?: () => Promise<boolean> | boolean;
 }
 
 export interface TabLockHandle {
@@ -71,6 +74,8 @@ export function acquireTabLock(options: TabLockOptions = {}): Promise<TabLockHan
     letGo = resolve;
   });
 
+  const ask = (denied: boolean): void => options.onBlocked?.(() => channel?.postMessage({ type: 'release-request', from: tabId }), denied);
+
   const handle: TabLockHandle = {
     supported: true,
     get held() {
@@ -87,12 +92,17 @@ export function acquireTabLock(options: TabLockOptions = {}): Promise<TabLockHan
 
   channel?.addEventListener('message', (event) => {
     const message = event.data;
+    if (message?.type === 'release-denied' && message.from !== tabId && !held && !finished) return ask(true);
     if (message?.type !== 'release-request' || message.from === tabId || !held || releasing) return;
     releasing = true;
     void Promise.resolve()
       .then(() => options.onReleaseRequested?.())
       .catch(() => undefined) // aunque cerrar falle, la otra pestaña pidió la base: se cede
-      .finally(() => handle.release());
+      .then((yielded) => {
+        if (yielded !== false) return handle.release();
+        releasing = false;
+        channel?.postMessage({ type: 'release-denied', from: tabId });
+      });
   });
 
   return new Promise<TabLockHandle>((resolve, reject) => {
@@ -108,7 +118,7 @@ export function acquireTabLock(options: TabLockOptions = {}): Promise<TabLockHan
         if (lock) return hold();
         // Ocupado: se queda en cola y avisa. Cuando la otra pestaña suelte, entra esta.
         locks.request(name, hold).catch(reject);
-        options.onBlocked?.(() => channel?.postMessage({ type: 'release-request', from: tabId }));
+        ask(false);
         return undefined;
       })
       .catch(reject);

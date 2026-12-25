@@ -22,6 +22,8 @@ export interface ToastRegionProps {
   onDismiss: (id: number) => void;
   /** Máximo visible a la vez; el resto espera en cola. */
   max?: number;
+  /** Los ya dichos. Lo guarda quien monta la región si esta cambia de sitio (dentro y fuera de un diálogo). */
+  announced?: Set<number>;
 }
 
 const DEFAULT_MS = 6000;
@@ -33,7 +35,8 @@ function isEditable(el: Element | null): boolean {
   return el.isContentEditable || el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(el.type));
 }
 
-function announce(text: string, region: HTMLElement | null) {
+/** Dice algo al lector de pantalla sin mover el foco: `ariaNotify` donde existe y, si no, la región viva que se le dé. */
+export function announce(text: string, region: HTMLElement | null) {
   const doc = document as Document & { ariaNotify?: (s: string) => void };
   if (typeof doc.ariaNotify === 'function') doc.ariaNotify(text);
   else if (region !== null) {
@@ -81,32 +84,35 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
     >
       {tone === 'warn' ? <CircleAlert aria-hidden="true" className="ui-toast__icon" /> : null}
       <span className="ui-toast__msg">{toast.message}</span>
-      {toast.action === undefined ? null : (
-        <button
-          type="button"
-          className="ui-toast__action"
-          aria-keyshortcuts={tone === 'undo' ? 'Control+Z Meta+Z' : undefined}
-          onClick={() => {
-            toast.action?.onAction();
-            dismiss();
-          }}
-        >
-          {actionLabel}
+      <span className="ui-toast__end">
+        {toast.action === undefined ? null : (
+          <button
+            type="button"
+            className="ui-toast__action"
+            aria-keyshortcuts={tone === 'undo' ? 'Control+Z Meta+Z' : undefined}
+            onClick={() => {
+              toast.action?.onAction();
+              dismiss();
+            }}
+          >
+            {actionLabel}
+          </button>
+        )}
+        <button type="button" className="ui-toast__close" aria-label={t('ui.close')} onClick={dismiss}>
+          <X aria-hidden="true" />
         </button>
-      )}
-      <button type="button" className="ui-toast__close" aria-label={t('ui.close')} onClick={dismiss}>
-        <X aria-hidden="true" />
-      </button>
+      </span>
     </li>
   );
 }
 
 /** Región de avisos: popover `manual` abajo y centrado, cola, pausa al enfocar y anuncio accesible. */
-export function ToastRegion({ toasts, onDismiss, max = 3 }: ToastRegionProps) {
+export function ToastRegion({ toasts, onDismiss, max = 3, announced }: ToastRegionProps) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLParagraphElement>(null);
-  const announced = useRef(new Set<number>());
+  const [own] = useState(() => new Set<number>());
+  const said = announced ?? own;
   const visible = toasts.slice(-max);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -138,12 +144,12 @@ export function ToastRegion({ toasts, onDismiss, max = 3 }: ToastRegionProps) {
   }, []);
   useEffect(() => {
     for (const toast of visible) {
-      if (announced.current.has(toast.id)) continue;
-      announced.current.add(toast.id);
+      if (said.has(toast.id)) continue;
+      said.add(toast.id);
       const text = toast.announce ?? (typeof toast.message === 'string' ? toast.message : '');
       if (text !== '') announce(toast.action === undefined ? text : `${text}. ${t('ui.actionsAvailable')}`, liveRef.current);
     }
-  }, [visible, t]);
+  }, [visible, said, t]);
   return (
     <div ref={ref} role="region" aria-label={t('ui.notifications')} className="ui-toasts" {...htmlAttrs({ popover: 'manual' })}>
       <p ref={liveRef} className="visually-hidden" aria-live="polite" />

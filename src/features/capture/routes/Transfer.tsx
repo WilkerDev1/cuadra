@@ -1,17 +1,27 @@
 // /e/:wsId/transferencia?cuenta=&desde=:txId — Transferencia nueva o duplicada (P-08).
+import { isOpenAccount } from '../../../core';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { bornWith, useProposed } from '../../../app/proposals/useProposed';
+import { useAskedFor } from '../../../app/registry/sheet';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
 import { LoadError, Loading, NoAccounts, OtherWorkspace } from '../components/States';
 import { TransferForm } from '../components/TransferForm';
+import { captureDefs } from '../data';
 import { useCurrency, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
-import { pickAccount } from '../logic/entry';
-import { defaultPair } from '../logic/transfer';
+import { clearInbox, peekInbox } from '../logic/inbox';
+import { defaultPair, openingPair } from '../logic/transfer';
 import '../capture.css';
 
 export function Component() {
+  return <Transfer key={useAskedFor()} />;
+}
+
+function Transfer() {
   const t = useT('capture');
   const [search] = useSearchParams();
   const ws = useWorkspaceId();
@@ -19,16 +29,15 @@ export function Component() {
   const currency = useCurrency();
   const accounts = useAccounts({ includeArchived: true });
   const fromTx = search.get('desde');
-  const dup = useCuadraQuery({
-    key: ['capture.duplicate', ws, fromTx ?? ''],
-    tables: ['transactions', 'transaction_field_values', 'fields', 'field_options'],
-    fn: (c) => c.transactions.duplicate(fromTx ?? ''),
-    enabled: fromTx !== null,
-  });
-  if (accounts.isPending || (fromTx !== null && dup.isPending)) return <Loading />;
+  const [delivered] = useState(() => peekInbox(ws, 'transfer'));
+  useEffect(() => clearInbox(delivered), [delivered]);
+  const dup = useCuadraQuery({ ...captureDefs.duplicate(ws, fromTx ?? ''), enabled: fromTx !== null });
+  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
+  const { pending, proposed, onSaved } = useProposed();
+  if (accounts.isPending || defaults.isPending || pending || (fromTx !== null && dup.isPending)) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   if (fromTx !== null && dup.isError) return <LoadError error={dup.error} onRetry={() => void dup.refetch()} />;
-  const active = accounts.data.filter((a) => a.archivedAt === null);
+  const active = accounts.data.filter((a) => isOpenAccount(a));
   if (active.length < 2) return <NoAccounts message={t('state.needTwo')} />;
 
   const d = dup.data;
@@ -41,11 +50,21 @@ export function Component() {
       />
     );
   }
+  const asked = proposed?.things[0];
+  if (proposed != null && asked?.minor != null) {
+    const pair = defaultPair(accounts.data, asked.accountId, asked.toAccountId);
+    return (
+      <TransferForm
+        initial={{ fromId: pair.fromId, toId: pair.toId, expr: exprFromMinor(asked.minor, currency.minorDigits), date: asked.date ?? today, description: asked.title, notes: bornWith(proposed, asked.entityId ?? '').notes }}
+        onSaved={onSaved}
+      />
+    );
+  }
   const monto = search.get('monto');
-  const from = pickAccount(accounts.data, [search.get('cuenta')]);
-  const pair = defaultPair(accounts.data, from);
+  const pair = openingPair(accounts.data, { from: search.get('cuenta'), to: search.get('hacia'), usual: defaults.data?.accountIds[0] ?? null });
   return (
     <TransferForm
+      reading={delivered}
       initial={{ fromId: pair.fromId, toId: pair.toId, expr: monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '', date: today, description: '', notes: '' }}
     />
   );

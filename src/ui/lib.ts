@@ -1,5 +1,6 @@
 // Utilidades internas del sistema de diseño: clases, detección de funciones y top layer.
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { haptic } from './haptics';
 
 /** Une clases ignorando falsos. */
 export function cx(...parts: Array<string | false | null | undefined>): string {
@@ -28,6 +29,39 @@ export function htmlAttrs(attrs: Record<string, string | boolean | undefined>): 
 
 const hasWindow = typeof window !== 'undefined';
 
+/**
+ * El foco al abrir una hoja o un panel: el campo por el que se empieza (`autoFocus`) o, si no hay, el título, para que
+ * se oiga dónde se está. Lo que ya tomó el foco dentro se lo queda: quien ya estaba escribiendo no lo pierde.
+ */
+export function enterFocus(body: Element | null | undefined, title: HTMLElement | null | undefined): void {
+  if (body?.contains(document.activeElement) === true) return;
+  (body?.querySelector<HTMLElement>('[data-autofocus]') ?? title)?.focus({ preventScroll: true });
+}
+
+/** En un formulario, Ctrl Enter (⌘ Enter en Mac) guarda: pulsa su botón, así vale lo mismo que tocarlo, y no dos veces. */
+export function ctrlEnterSaves(e: ReactKeyboardEvent<HTMLFormElement>): void {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+}
+
+/**
+ * Donde no hay formulario (los pasos de una tarea): dice si esta tecla vale por el botón principal. Ctrl (o ⌘) Enter
+ * desde donde sea, o Enter en un renglón. No si ya se atendió, se repite al dejarla pulsada o se está componiendo.
+ */
+export function enterSaves(e: ReactKeyboardEvent): boolean {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing || e.keyCode === 229) return false;
+  const t = e.target as Partial<HTMLInputElement>;
+  if (!(e.ctrlKey || e.metaKey) && (t.tagName !== 'INPUT' || t.getAttribute?.('role') === 'combobox')) return false;
+  e.preventDefault();
+  return true;
+}
+
+/** Tras un intento que no pasa, el foco va al primer campo que dice qué falta, ya pintado. */
+export function focusFirstInvalid(form: HTMLElement): void {
+  requestAnimationFrame(() => form.querySelector<HTMLElement>(':is(input, textarea, button)[aria-invalid="true"], .ui-field--invalid :is(input, textarea, button:not(.ui-field__action))')?.focus());
+}
+
 export const supports = {
   closedBy: () => hasWindow && 'closedBy' in HTMLDialogElement.prototype,
   anchor: () => hasWindow && typeof CSS !== 'undefined' && CSS.supports('anchor-name: --a'),
@@ -36,18 +70,14 @@ export const supports = {
   viewTransition: () => hasWindow && 'startViewTransition' in document,
 };
 
-/** Respuesta táctil si existe (DESIGN.md §13). */
-export function vibrate(pattern: number | number[]): void {
-  try {
-    const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
-    if (hasWindow && activated && 'vibrate' in navigator) navigator.vibrate(pattern);
-  } catch {
-    /* sin vibración: solo respuesta visual */
-  }
+/** Lo pide el sistema o «Menos movimiento» en Ajustes. */
+export function prefersReducedMotion(): boolean {
+  return hasWindow && (document.documentElement.dataset.motion === 'less' || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
-export function prefersReducedMotion(): boolean {
-  return hasWindow && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Ventana de teléfono: lo que en ancho cuelga de un campo, aquí es una hoja (el mismo corte que `Sheet`). */
+export function isCompact(): boolean {
+  return hasWindow && window.matchMedia('(width < 600px)').matches;
 }
 
 let displayTransition: boolean | undefined;
@@ -121,4 +151,61 @@ export function useControllable<T>(value: T | undefined, initial: T, onChange?: 
     [controlled],
   );
   return [controlled ? value : inner, set];
+}
+
+const LONG_PRESS_MS = 400;
+
+/** Mantener pulsado (o clic derecho) como atajo de otra cosa: nunca la única forma de llegar a ella. */
+export function useLongPress(onLongPress: (() => void) | undefined) {
+  const timer = useRef<number | undefined>(undefined);
+  const fired = useRef(false);
+  const callback = useRef(onLongPress);
+  callback.current = onLongPress;
+  const stop = () => window.clearTimeout(timer.current);
+  useEffect(() => stop, []);
+  return {
+    /** ¿El clic que llega ahora es el final de una pulsación larga? Si lo es, se consume. */
+    consumed: () => {
+      const was = fired.current;
+      fired.current = false;
+      return was;
+    },
+    handlers: {
+      onPointerDown: (e: ReactPointerEvent) => {
+        fired.current = false;
+        if (e.button !== 0 || callback.current === undefined) return;
+        timer.current = window.setTimeout(() => {
+          fired.current = true;
+          haptic('hold');
+          callback.current?.();
+        }, LONG_PRESS_MS);
+      },
+      onPointerUp: stop,
+      onPointerLeave: stop,
+      onPointerCancel: stop,
+      onContextMenu: (e: MouseEvent) => {
+        if (callback.current === undefined) return;
+        e.preventDefault();
+        if (!fired.current) callback.current();
+      },
+    },
+  };
+}
+
+/** `true` mientras se baja por la página; al subir o arriba del todo, `false`. */
+export function useScrollingDown(enabled: boolean): boolean {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 12) return;
+      setDown(y > last && y > 80);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [enabled]);
+  return down;
 }

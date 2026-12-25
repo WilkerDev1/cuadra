@@ -78,6 +78,22 @@ describe('cubos del periodo', () => {
   });
 });
 
+describe('cubos de un espacio con su propio mes y su propia semana', () => {
+  const rules = { monthStart: 25, weekStart: 7 } as const;
+  it('las semanas van de domingo a sábado, recortadas al periodo', () => {
+    // El 2026-10-25 es domingo; el periodo empieza ese día.
+    expect(bucketRanges('2026-10-25', '2026-11-10', 'week', rules).map((b) => [b.from, b.to])).toEqual([
+      ['2026-10-25', '2026-10-31'], ['2026-11-01', '2026-11-07'], ['2026-11-08', '2026-11-10'],
+    ]);
+  });
+  it('los meses son los suyos y llevan su nombre', () => {
+    const r = bucketRanges('2025-12-25', '2026-12-24', 'month', rules);
+    expect(r).toHaveLength(12);
+    expect(r[0]).toEqual({ key: '2026-01', from: '2025-12-25', to: '2026-01-24' });
+    expect(r.at(-1)).toEqual({ key: '2026-12', from: '2026-11-25', to: '2026-12-24' });
+  });
+});
+
 describe('agregación de los días en cubos', () => {
   it('mes en curso: días hasta hoy con datos; los futuros quedan vacíos (sin cero ni saldo)', () => {
     const b = buildBuckets(bucketRanges('2026-11-01', '2026-11-30', 'day'), days('2026-11-01', '2026-11-27', 1000), '2026-11-27', 1000);

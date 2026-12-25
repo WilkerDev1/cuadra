@@ -1,15 +1,22 @@
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { Field } from '../../core';
+import { createTestCuadra } from '../../test/harness';
+import { ReportPaper } from './ReportPaper';
+import type { Clock, Field, SavedView } from '../../core';
 import {
   MAX_GROUPS,
+  amountRem,
   applyParams,
   configToParams,
   configToRecipe,
   defaultConfig,
   filterLines,
   groupableFields,
+  isBig,
   isPresetId,
   joinNames,
+  longestAmount,
   lowerFirst,
   chunkByMonth,
   withRunningBalances,
@@ -17,6 +24,7 @@ import {
   recipeForSave,
   recipeToConfig,
   sameConfig,
+  shelfOf,
   toggleLimited,
   type ReportRecipe,
 } from './model';
@@ -181,3 +189,70 @@ describe('withRunningBalances', () => {
     expect(withRunningBalances([{ ...row('a', 'in', 500), runningMinor: 1500 }], lines)).toBeNull();
   });
 });
+
+describe('el estante', () => {
+  const clock: Clock = { now: () => new Date('2026-12-24T12:00:00Z'), today: () => '2026-12-24' };
+  const paths = (filter: ReportRecipe['filter']) => {
+    const view = { id: 'v1', name: 'Diciembre', recipe: { ...base('summary'), filter } } as SavedView<'report'>;
+    return shelfOf([view], (form, period) => ({ ...base(form), filter: { period } }), clock).map((p) => p.path);
+  };
+
+  it('lo guardado con los dos días de este mes ocupa el sitio del de «este mes»', () => {
+    expect(paths({ period: { from: '2026-12-01', to: '2026-12-31' } })).toEqual(['v1', 'resumido?periodo=last_month', 'detallado', 'resumido?periodo=this_year']);
+  });
+
+  it('con algo dejado fuera es otro papel y los de siempre se quedan', () => {
+    expect(paths({ period: { preset: 'this_month' }, accountIds: ['a1'] })).toContain('resumido');
+  });
+});
+
+describe('el ancho de las cifras', () => {
+  it('cuenta los caracteres de la más larga, con sus paréntesis', () => {
+    expect(longestAmount([100, 99_950], 2)).toBe('999.50'.length);
+    expect(longestAmount([100, -123_456_789_012], 2)).toBe('(1,234,567,890.12)'.length);
+  });
+
+  it('da sitio a la cifra y avisa de cuándo escribir más pequeño', () => {
+    expect(amountRem(5, false)).toBe(4.5);
+    expect(amountRem(18, true)).toBeGreaterThan(amountRem(13, false));
+    expect([isBig(13), isBig(14)]).toEqual([false, true]);
+  });
+});
+
+describe('la hoja del informe', () => {
+  it('cuenta y lista hasta hoy; lo ya fechado va en una línea aparte', async () => {
+    const h = await createTestCuadra();
+    const c = h.cuadra;
+    const { value: ws } = await c.workspaces.create({ name: 'Casa' });
+    const accountId = (await c.accounts.create({ workspaceId: ws.id, name: 'Caja', type: 'cash' })).value.id;
+    await c.transactions.create({ accountId, kind: 'income', amountMinor: 100_000, date: '2026-06-01', description: 'Venta' });
+    await c.transactions.create({ accountId, kind: 'expense', amountMinor: 700, date: '2026-07-20', description: 'Luz' });
+    const doc = await c.reports.build(ws.id, c.reports.preset('detailed', { preset: 'all' }));
+    const html = renderToString(createElement(ReportPaper, { doc, title: 'Informe' })).replace(/<[^>]*>/g, ' ').replace(/ +(?=[.,\d])|(?<=[.,]) +/g, '');
+    await h.driver.close();
+    expect(html).toContain('1,000.00');
+    expect(html).not.toContain('Luz');
+    expect(html).toMatch(/Con lo ya fechado\s+RD\$\s*993\.00/);
+  });
+});
+
+describe('el papel sin movimientos', () => {
+  const paint = async (opening: number) => {
+    const h = await createTestCuadra();
+    const ws = (await h.cuadra.workspaces.create({ name: 'Casa' })).value;
+    await h.cuadra.accounts.create({ workspaceId: ws.id, name: 'Caja', type: 'cash', opening: { amountMinor: opening, direction: 'in', date: '2026-05-01' } });
+    const doc = await h.cuadra.reports.build(ws.id, h.cuadra.reports.preset('summary', { preset: 'this_month' }));
+    const html = renderToString(createElement(ReportPaper, { doc, title: 'Informe' }));
+    await h.driver.close();
+    return html;
+  };
+
+  it('con cuentas en cero enseña la tabla sin renglones', async () => {
+    expect(await paint(0)).toContain('Sin movimientos');
+  });
+
+  it('un saldo que ya venía sí se cuenta', async () => {
+    expect(await paint(5_000)).not.toContain('Sin movimientos');
+  });
+});
+

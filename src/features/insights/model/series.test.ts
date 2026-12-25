@@ -4,20 +4,19 @@ import {
   buildPoints,
   change,
   cumulative,
-  axisLabel,
-  domainOf,
   groupTxFilter,
-  labelStep,
   measureOf,
   movementsHref,
+  previousTotal,
   shortPeriodLabel,
-  span,
   sumGroups,
   tableRows,
   tableWindow,
 } from './series';
 import { normalizeFilter, readLedgerSearch } from '../../../app/data/txFilterUrl';
-import { csvFileName, sheetToCsv, summarySheet } from './csv';
+import { fileStem } from '../../../app/data/download';
+import { sheetsToCsv } from '../../../app/data/sheets';
+import { summarySheet } from './sheet';
 
 const g = (key: string | null, label: string, inMinor: number, outMinor: number, count: number, split?: SummaryGroup[]): SummaryGroup => ({
   key,
@@ -42,11 +41,39 @@ describe('medidas y puntos', () => {
     expect(groups.map((x) => measureOf(x, 'count'))).toEqual([3, 2]);
   });
 
-  it('el anterior se alinea por posición desde el final en el tiempo y por clave en dimensiones', () => {
-    const prev = [g('2025-11', 'n', 0, 1, 1), g('2025-12', 'd', 0, 50, 1), g('2026-01', 'e', 0, 70, 1)];
-    expect(buildPoints(groups, 'out', prev, true).map((p) => p.prev)).toEqual([50, 70]);
-    expect(buildPoints(groups, 'out', prev, false).map((p) => p.prev)).toEqual([70, 0]);
-    expect(buildPoints(groups, 'out', null, true).map((p) => p.prev)).toEqual([null, null]);
+  it('el anterior se alinea en el tiempo por posición desde el principio y en dimensiones por clave', () => {
+    const prev = [g('2025-01', 'e', 0, 1, 1), g('2025-02', 'f', 0, 50, 1), g('2026-01', 'e', 0, 70, 1)];
+    expect(buildPoints(groups, 'out', prev, 'month').map((p) => p.prev)).toEqual([1, 50]);
+    expect(buildPoints(groups, 'out', prev, null).map((p) => p.prev)).toEqual([70, 0]);
+    expect(buildPoints(groups, 'out', null, 'month').map((p) => p.prev)).toEqual([null, null]);
+  });
+
+  it('con el periodo a medias, lo que aún no ha llegado no se compara con nada', () => {
+    // Los mismos días: el anterior llega hasta donde llega hoy.
+    expect(buildPoints(groups, 'out', [g('2025-01', 'e', 0, 20, 1)], 'month').map((p) => p.prev)).toEqual([20, null]);
+  });
+
+  it('entre años, cada día va con su fecha aunque uno tenga 29 de febrero', () => {
+    const days = (...list: [string, number][]) => list.map(([key, out]) => g(key, key, 0, out, 1));
+    const by = (now: SummaryGroup[], before: SummaryGroup[], unit: 'day' | 'week' = 'day') => buildPoints(now, 'out', before, unit).map((p) => p.prev);
+    const leap = days(['2024-02-27', 27], ['2024-02-28', 28], ['2024-02-29', 29], ['2024-03-01', 1]);
+    const plain = days(['2025-02-27', 270], ['2025-02-28', 280], ['2025-03-01', 10], ['2025-03-02', 20]);
+    expect(by(plain, leap)).toEqual([27, 28, 1, null]);
+    // El total sigue siendo el del periodo entero, con su día 29.
+    expect(previousTotal(leap, 'out')).toBe(85);
+    expect(by(leap, plain)).toEqual([270, 280, null, 10]);
+    // De un mes a otro, por su sitio: el 1 con el 1. Y las semanas, también.
+    expect(by(days(['2026-03-01', 1], ['2026-03-02', 2]), days(['2026-02-01', 7], ['2026-02-02', 8]))).toEqual([7, 8]);
+    expect(by(days(['2024-01-01', 1], ['2024-01-08', 2]), days(['2018-01-01', 7], ['2018-01-09', 8]), 'week')).toEqual([7, 8]);
+  });
+
+  it('el total anterior cuenta también los grupos que ya no aparecen', () => {
+    // El mes pasado hubo reparaciones y este no: su gasto sigue siendo gasto del mes pasado.
+    const now = [g('luz', 'Luz', 0, 100, 1)];
+    const before = [g('luz', 'Luz', 0, 80, 1), g('rep', 'Reparaciones', 0, 1000, 1)];
+    expect(buildPoints(now, 'out', before, null).map((p) => p.prev)).toEqual([80]);
+    expect(previousTotal(before, 'out')).toBe(1080);
+    expect(previousTotal(null, 'out')).toBeNull();
   });
 
   it('suma de grupos y variación entera', () => {
@@ -57,26 +84,9 @@ describe('medidas y puntos', () => {
   });
 });
 
-describe('escalas', () => {
-  it('el dominio contiene el cero y redondea bonito', () => {
-    expect(domainOf([120, 480])).toEqual({ lo: 0, hi: 500 });
-    expect(domainOf([-30, 70])).toEqual({ lo: -30, hi: 80 });
-    expect(domainOf([0, 145_000_000]).hi).toBe(150_000_000);
-    expect(axisLabel(-200, (v) => `RD$${v}`)).toBe('\u2212RD$200');
-    expect(axisLabel(200, (v) => `RD$${v}`)).toBe('RD$200');
-    expect(domainOf([0, 0])).toEqual({ lo: 0, hi: 1 });
-  });
-
-  it('span vertical y horizontal', () => {
-    const d = { lo: -50, hi: 100 };
-    expect(span(d, 0, 100, true)).toEqual({ start: 0, size: (100 / 150) * 100 });
-    expect(span(d, -50, 0, false)).toEqual({ start: 0, size: (50 / 150) * 100 });
-  });
-
-  it('acumulado y paso de etiquetas', () => {
-    expect(cumulative([5, -2, 3])).toEqual([5, 3, 6]);
-    expect(labelStep(12, 12)).toBe(1);
-    expect(labelStep(365, 12)).toBe(31);
+describe('en el tiempo', () => {
+  it('acumulado', () => {
+    expect(cumulative([10, -30, 5])).toEqual([10, -20, -15]);
   });
 
   it('etiquetas cortas de periodo', () => {
@@ -91,7 +101,7 @@ describe('escalas', () => {
 
 describe('tabla y enlaces', () => {
   it('subgrupos debajo de su grupo, sin los vacíos', () => {
-    const p = buildPoints([g('a', 'A', 10, 0, 1, [g('x', 'X', 10, 0, 1), g('y', 'Y', 0, 0, 0)])], 'in', null, false);
+    const p = buildPoints([g('a', 'A', 10, 0, 1, [g('x', 'X', 10, 0, 1), g('y', 'Y', 0, 0, 0)])], 'in', null, null);
     expect(tableRows(p).map((r) => [r.id, r.depth])).toEqual([
       ['a', 0],
       ['a/x', 1],
@@ -126,6 +136,7 @@ describe('CSV', () => {
     groups: [g('a', '=Caja', 12345, 0, 1, [g('2026-01', 'enero 2026', 12345, 0, 1)]), g('b', 'Banco', 0, 500, 2, [g('2026-01', 'enero 2026', 0, 500, 2)])],
     totals: { inMinor: 12345, outMinor: 500, netMinor: 11845, transfersInMinor: 0, transfersOutMinor: 0, openingsMinor: 0, count: 3, voidedCount: 0 },
     period: { from: '2026-01-01', to: '2026-01-31', label: 'enero 2026' },
+    scheduled: null,
     filtered: false,
     filterDescription: [],
     warnings: [],
@@ -133,7 +144,7 @@ describe('CSV', () => {
   const currency: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
 
   it('pasa por sheetToRows: decimales canónicos, fórmulas neutralizadas y total', () => {
-    const csv = sheetToCsv(summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'Resumen' }));
+    const csv = sheetsToCsv([summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'Resumen' })]).slice(1);
     const lines = csv.split('\r\n');
     expect(lines[0]).toBe('Cuenta,Mes,Entrada,Salida,Neto,Movimientos');
     expect(lines[1]).toBe("'=Caja,,123.45,0.00,123.45,1");
@@ -141,18 +152,18 @@ describe('CSV', () => {
   });
 
   it('con comparación añade la columna del anterior en grupos y total', () => {
-    const points = buildPoints(result.groups, 'out', [g('a', 'A', 0, 100, 1), g('b', 'B', 0, 300, 1)], false);
-    const sheet = summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'R', compare: { header: 'Anterior', points, money: true } });
-    const rows = sheetToCsv(sheet).split('\r\n');
+    const points = buildPoints(result.groups, 'out', [g('a', 'A', 0, 100, 1), g('b', 'B', 0, 300, 1)], null);
+    const sheet = summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'R', compare: { header: 'Anterior', points, total: 700, money: true } });
+    const rows = sheetsToCsv([sheet]).slice(1).split('\r\n');
     expect(rows[0]?.endsWith(',Anterior')).toBe(true);
     expect(rows[1]?.endsWith(',1.00')).toBe(true);
     expect(rows[2]?.endsWith(',')).toBe(true);
-    expect(rows.at(-1)?.endsWith(',4.00')).toBe(true);
+    // El total es el del periodo anterior entero, no la suma de las filas que siguen existiendo.
+    expect(rows.at(-1)?.endsWith(',7.00')).toBe(true);
   });
 
   it('nombre de archivo', () => {
-    expect(csvFileName('Gastos por categoría', '2026-11-27')).toBe('resumen-gastos-por-categoria-2026-11-27.csv');
-    expect(csvFileName('Resumen', '2026-11-27')).toBe('resumen-2026-11-27.csv');
+    expect(fileStem('Gastos por categoría 2026-11-27')).toBe('Gastos-por-categoria-2026-11-27');
   });
 });
 
@@ -162,7 +173,7 @@ describe('ventana de la tabla (grupos enteros, sin pintar miles de filas)', () =
     [g('d1', 'd1', 1, 0, 1, [sub('x'), sub('y')]), g('d2', 'd2', 1, 0, 1, [sub('x')]), g('d3', 'd3', 1, 0, 1, [sub('x'), sub('y')]), g('d4', 'd4', 1, 0, 1)],
     'in',
     null,
-    true,
+    'day',
   );
   const rows = tableRows(pts);
   const ids = (w: { rows: readonly { id: string }[] }) => w.rows.map((r) => r.id);

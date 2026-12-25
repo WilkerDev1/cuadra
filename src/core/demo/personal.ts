@@ -54,7 +54,8 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
 
   const months = monthStarts(start, anchor);
   const mergeAt = months[5] ?? addDays(anchor, 1);
-  const cardByMonth = new Map<string, Minor>();
+  // Lo que ya se debía al empezar se paga con el primer corte.
+  const cardByMonth = new Map<string, Minor>([[addDays(`${start.slice(0, 7)}-01`, -1).slice(0, 7), openings.tarjeta.amountMinor]]);
   const charge = (date: IsoDate, amountMinor: Minor, description: string, values: DemoValues): string | null => {
     const ref = b.tx({ account: 'tarjeta', kind: 'expense', amountMinor, date, description, values: { metodo_pago: 'tarjeta_credito', ...values } });
     if (ref !== null) cardByMonth.set(date.slice(0, 7), Money.add(cardByMonth.get(date.slice(0, 7)) ?? 0, amountMinor));
@@ -71,6 +72,11 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
   const trip = months[Math.max(0, months.length - 4)];
   const tripDate = trip === undefined ? null : dayIn(trip, 14);
   const carRepair = dayIn(months[4] ?? start, 18);
+
+  // El café de cada mañana desde hace dos meses: de a poco, que es como se notan los gastos hormiga. Con su propio
+  // azar para no mover la tirada del resto.
+  const coffee = createRng(opts.seed ^ 0xcafe);
+  const coffeeFrom = addDays(anchor, -60);
 
   for (const date of eachDay(start, anchor)) {
     if (tripDate !== null && date === addDays(tripDate, -1)) {
@@ -181,6 +187,7 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
       if (rng.chance(0.5)) cash(date, amount, 'Almuerzo', { categoria: 'restaurantes', comercio: 'cafeteria_oficina' });
       else b.tx({ account: 'cuenta', kind: 'expense', amountMinor: amount, date, description: 'Almuerzo', values: { categoria: 'restaurantes', metodo_pago: 'tarjeta_debito', comercio: 'cafeteria_oficina' } });
     }
+    if (workday && date >= coffeeFrom && coffee.chance(0.75)) cash(date, coffee.rangeMinor(rd(60), rd(110), rd(5)), 'Café de la mañana', { categoria: 'restaurantes', comercio: 'cafeteria_oficina' });
     if (rng.chance(0.09)) charge(date, rng.rangeMinor(rd(1_000), rd(2_500), rd(50)), 'Combustible', { categoria: 'transporte', comercio: 'estacion_combustible' });
     if ((wd === 5 || wd === 6) && rng.chance(0.2)) charge(date, rng.rangeMinor(rd(900), rd(3_500), rd(50)), 'Cena fuera', { categoria: 'restaurantes', comercio: 'restaurante_patio' });
     if (rng.chance(0.05)) charge(date, rng.rangeMinor(rd(450), rd(1_200), rd(25)), 'Pedido de comida a domicilio', { categoria: 'restaurantes' });
@@ -211,7 +218,6 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
       preamble: ['Tarjeta de crédito terminada en 4821', `Estado de cuenta de ${monthName(im)}`],
     });
   }
-  b.reconcile(rng, ['tarjeta'], 'conciliado', 10, 0.9);
 
   // ── Historia ──
   const taken = new Set<string>();
@@ -237,6 +243,25 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
     });
     if (i === 0) b.step({ t: 'edit', at: addDays(it.date, 3), ref: it.ref as string, patch: { values: { categoria: 'hogar' }, notes: 'Corregido con el recibo; era para la casa' } });
   });
+  // El último pago cubre el corte entero, contando lo que cambió la historia: la demo no abre con la tarjeta vencida.
+  const lastPay = b.items.filter((it) => it.t === 'transfer' && it.to === 'tarjeta').at(-1);
+  if (lastPay?.t === 'transfer') {
+    const cut = `${lastPay.date.slice(0, 7)}-01`;
+    let owed = openings.tarjeta.amountMinor;
+    for (const it of b.items) {
+      if (it.t === 'transfer' && it.to === 'tarjeta' && it !== lastPay) owed = Money.add(owed, -it.amountMinor);
+      else if (it.t === 'tx' && it.account === 'tarjeta' && it.date < cut) {
+        let amount = it.amountMinor;
+        for (const s of b.steps) {
+          if (s.t === 'void' && s.ref === it.ref) amount = 0;
+          else if (s.t === 'restore' && s.ref === it.ref) amount = it.amountMinor;
+          else if (s.t === 'edit' && s.ref === it.ref && s.patch.amountMinor !== undefined) amount = s.patch.amountMinor;
+        }
+        owed = Money.add(owed, amount);
+      } else if (it.t === 'import' && it.account === 'tarjeta') for (const r of it.rows) owed = Money.add(owed, r.kind === 'expense' ? r.amountMinor : -r.amountMinor);
+    }
+    if (owed > 0) lastPay.amountMinor = owed;
+  }
   b.step({ t: 'merge_options', at: mergeAt, field: 'comercio', source: 'super_economico_dup', target: 'super_economico' });
   b.step({ t: 'rename_option', at: months[7] ?? start, field: 'comercio', option: 'colmado_esquina', label: 'Colmado Don Chepe' });
 
@@ -249,9 +274,13 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
     openings,
     extraAccounts: [],
     extraFields: [],
-    extraOptions: { comercio: COMERCIOS.map((c) => ({ key: c.key, label: c.label })) },
+    extraOptions: {
+      comercio: COMERCIOS.map((c) => ({ key: c.key, label: c.label })),
+      categoria: [{ key: 'compra_vehiculo', label: 'Compra del vehículo', appliesTo: 'out' }],
+    },
     items: b.items,
     steps: b.steps,
+    reconciled: ['tarjeta'],
     views: [
       {
         name: 'Comida fuera de casa',

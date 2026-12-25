@@ -31,6 +31,7 @@ function fakeCuadra(overrides: Record<string, unknown> = {}) {
     },
     views: { list: method('views.list') },
     audit: { list: method('audit.list') },
+    attention: { list: method('attention.list') },
     settings: { get: method('settings.get'), getWs: method('settings.getWs') },
   } as unknown as Cuadra;
   return { cuadra, calls };
@@ -50,6 +51,7 @@ describe('definiciones de consultas', () => {
       queryDefs.summary('w1', { filter: {}, groupBy: { by: 'kind' } }),
       queryDefs.home('w1'),
       queryDefs.dashboard('w1'),
+      queryDefs.attention('w1'),
       queryDefs.views('w1', 'filter'),
       queryDefs.audit('w1', {}),
       queryDefs.workspaceSetting('w1', 'home.cards'),
@@ -62,15 +64,30 @@ describe('definiciones de consultas', () => {
     expect(queryDefs.setting('theme').key[1]).toBeUndefined();
   });
 
+  it('«En otros espacios» se vuelve a leer con lo que pase en cualquiera de ellos, no solo en el abierto', () => {
+    const d = queryDefs.waiting('w1');
+    const event = { tables: ['schedule_occurrences'], workspaceId: 'w2' } as ChangeEvent;
+    expect(isAffected(event, { tables: d.tables }, d.key)).toBe(true);
+    expect(queryDefs.waiting('w2').key).not.toEqual(d.key);
+  });
+
   it('el listado de movimientos depende de todas las tablas que lo alteran', () => {
     expect(queryDefs.transactions('w', {}).tables).toEqual(TX_TABLES);
-    for (const table of ['transactions', 'transaction_field_values', 'accounts', 'fields', 'field_options', 'batches']) {
+    for (const table of ['transactions', 'transaction_field_values', 'accounts', 'fields', 'field_options', 'batches', 'transaction_groups', 'statements', 'statement_items']) {
       expect(TX_TABLES).toContain(table);
     }
     expect(queryDefs.workspaces().tables).toEqual(expect.arrayContaining(['workspaces', 'accounts', 'transactions']));
-    expect(queryDefs.views('w', 'summary').tables).toEqual(['saved_views']);
+    // Cada vista guardada se presenta mirando los campos: apagar uno la deja rota, y eso hay que volver a leerlo.
+    expect(queryDefs.views('w', 'summary').tables).toEqual(expect.arrayContaining(['saved_views', 'fields', 'field_options']));
     expect(queryDefs.audit('w', {}).tables).toEqual(['audit_log']);
-    expect(queryDefs.home('w').tables).toContain('settings');
+    // Lo pendiente cambia con un ajuste (respaldo, verificación), un fijo, una deuda o una revisión.
+    expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves', 'card_terms']));
+  });
+
+  it('cerrar o reabrir un mes vuelve a leer Por venir: lo cerrado no se registra', () => {
+    for (const d of [queryDefs.agenda('w', { from: '2026-06-01', to: '2026-06-30' }), queryDefs.schedules('w'), queryDefs.payday('w'), queryDefs.accountsOverview('w')]) {
+      expect(d.tables, String(d.key[0])).toContain('period_closings');
+    }
   });
 
   it('llama al servicio correcto con los argumentos del hook', async () => {
@@ -139,7 +156,7 @@ describe('invalidación por eventos del núcleo', () => {
     const other = await observe(client, queryDefs.transactions('w2', {}), cuadra);
     expect(mine.state.isInvalidated).toBe(false);
 
-    const event: ChangeEvent = { workspaceId: 'w1', tables: ['transactions'], reason: 'tx_create' };
+    const event: ChangeEvent = { workspaceId: 'w1', tables: ['transactions'], reason: 'tx_create', action: null, facts: [] };
     bus.emit(event);
     expect(mine.state.isInvalidated).toBe(true);
     expect(other.state.isInvalidated).toBe(false);

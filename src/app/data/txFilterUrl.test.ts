@@ -14,6 +14,20 @@ describe('formato compartido de filtros en la URL', () => {
     ['campo de lista y texto con tildes', { fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1'] }], text: 'Categoría ñ' }],
     ['monto, estado y lote', { amount: { min: 100000 }, status: 'voided', batchId: 'b1' }],
     ['rango abierto', { period: { to: '2026-11-30' } }],
+    ['unos movimientos concretos', { ids: ['t2', 't1', 't2'] }],
+    ['ninguno: una selección vacía no se vuelve «todo»', { ids: [] }],
+    ['impuestos', { taxIds: ['itbis', 'isr'] }],
+    ['compra dividida', { groupId: 'g1' }],
+    ['conciliación', { statementId: 's1' }],
+    ['deuda', { debtId: 'd1' }],
+    ['factura', { invoiceId: 'i1' }],
+    ['fijo', { scheduleId: 'f1' }],
+    ['cuenta de los libros', { ledgerAccountId: 'l1' }],
+    ['sin conciliar', { reconciled: false }],
+    ['conciliado', { reconciled: true }],
+    ['sin foto', { hasAttachment: false }],
+    ['por completar', { incomplete: true }],
+    ['todo a la vez', { ids: ['t1'], taxIds: ['x'], debtId: 'd1', reconciled: true, hasAttachment: true, incomplete: false, receiptMissing: true, kinds: ['expense'], text: 'ñ' }],
   ];
   it.each(cases)('ida y vuelta: %s', (_name, filter) => {
     const href = movementsHref('ws1', filter);
@@ -21,6 +35,14 @@ describe('formato compartido de filtros en la URL', () => {
     const got = read(href);
     expect(got.invalid).toBe(false);
     expect(got.filter).toEqual(normalizeFilter({ ...filter, period: filter.period ?? DEFAULT.period }));
+  });
+  it('la ida y vuelta no pierde ningún criterio', () => {
+    // Si TxFilter crece y normalizeFilter no lo sabe, el enlace enseñaría más de lo que dice la cifra.
+    const full: Required<TxFilter> = {
+      period: { preset: 'this_year' }, accountIds: ['a'], kinds: ['income'], amount: { min: 1 }, text: 'x', status: 'all', batchId: 'b', fields: [{ fieldId: 'f', op: 'empty' }],
+      ids: ['t'], taxIds: ['x'], groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l', reconciled: false, hasAttachment: false, incomplete: false, receiptMissing: true,
+    };
+    expect(read(movementsHref('ws1', full)).filter).toEqual(full);
   });
   it('f suelto (como lo escribían Inicio y Resumen) se lee igual', () => {
     const filter: TxFilter = { period: { from: '2026-04-01', to: '2026-04-30' }, kinds: ['expense', 'income'] };

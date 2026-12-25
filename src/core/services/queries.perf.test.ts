@@ -9,9 +9,12 @@ import { insertSql, recordValues } from '../sql/rows';
 import { buildSearchText } from '../text';
 import type { Id } from '../types';
 import { ledgerFixture, prng } from './ledger.fixture';
+import { cpuNow } from '../../test/cpu';
 
 const N = 20_000;
-const BUDGET_MS = 150;
+// Diez veces lo que tarda una máquina de escritorio libre: caza una consulta que pase a crecer sin medida, no un mal
+// minuto de la máquina. Lo fino (índices y viajes) lo vigila queryPlans.test.ts; las cifras, docs/RENDIMIENTO.md.
+const BUDGET_MS = 1_000;
 
 let h: TestCuadra;
 let ws: Id;
@@ -99,9 +102,9 @@ async function time<T>(fn: () => Promise<T>): Promise<{ ms: number; value: T }> 
   const runs: number[] = [];
   let value!: T;
   for (let i = 0; i < 5; i++) {
-    const t0 = performance.now();
+    const t0 = cpuNow();
     value = await fn();
-    runs.push(performance.now() - t0);
+    runs.push(cpuNow() - t0);
   }
   runs.sort((a, b) => a - b);
   return { ms: runs[2]!, value };
@@ -138,9 +141,13 @@ describe(`queries con ${N} movimientos`, () => {
     const detailed = await time(() => h.cuadra.reports.build(ws, h.cuadra.reports.preset('detailed', { preset: 'last_month' })));
     results['reports.build detallado (mes pasado)'] = detailed.ms;
 
+    const detailedYear = h.cuadra.reports.preset('detailed', { preset: 'last_12_months' });
+    const oneAccount = await time(() => h.cuadra.reports.build(ws, { ...detailedYear, filter: { ...detailedYear.filter, accountIds: [accounts[0]!] } }));
+    results['reports.build detallado (12 meses de una cuenta)'] = oneAccount.ms;
+
     console.table(Object.fromEntries(Object.entries(results).map(([k, v]) => [k, { ms: Number(v.toFixed(1)) }])));
     for (const [name, ms] of Object.entries(results)) {
-      if (name.startsWith('reports.build detallado')) continue; // trae cientos de filas completas; solo se informa
+      if (name === 'reports.build detallado (mes pasado)') continue; // trae cientos de filas completas; solo se informa
       expect(ms, name).toBeLessThan(BUDGET_MS);
     }
     // Coherencia a escala: suma de saldos del panel = saldo total.
@@ -157,7 +164,7 @@ describe(`queries con ${N} movimientos`, () => {
       "SELECT t.id FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT 51",
       { ws },
     );
-    expect(page).toMatch(/USING INDEX tx_ws_(date|status)/);
+    expect(page).toMatch(/USING (COVERING )?INDEX tx_ws_(date|status)/);
     // Listado de una cuenta: índice de cuenta y fecha, sin ordenar aparte.
     const account = await plan(
       "SELECT t.id FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND t.account_id IN (:a) ORDER BY t.date DESC, t.seq DESC LIMIT 51",

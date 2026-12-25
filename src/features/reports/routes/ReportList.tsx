@@ -1,124 +1,109 @@
-// /e/:wsId/informes — resumido, detallado y los informes guardados. DESIGN 10.12.
-import { useState } from 'react';
+// /e/:wsId/informes — el estante: delante, el informe que toca entregar; detrás, los demás. DESIGN 10.12.
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight, FileText, FolderOpen, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { ExportButton } from '../../../app/data/ExportButton';
+import { useSpaceClock, useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { periodDates, periodText } from '../../../app/data/period';
 import { useUiStore } from '../../../app/state/uiStore';
-import type { DateRange, SavedView } from '../../../core';
+import type { ReportDocument, SavedView } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Dialog, EmptyState, Menu, Skeleton } from '../../../ui';
-import { recipeToConfig } from '../model';
+import { Banner, Button, Menu, PageHeader } from '../../../ui';
+import { Cover, Given, useWhen } from '../Cover';
+import { byTurn, coverRecipe, shelfOf, type Paper } from '../model';
+import { isEmptyReport } from '../ReportPaper';
+import { FirstSheet } from '../ReportThumb';
+import { useDelivery, useReportDoc } from '../useReport';
 import '../reports.css';
-
-function periodText(range: DateRange, t: (k: string, p?: Record<string, string>) => string): string {
-  if ('preset' in range) return t(`ui.period.${range.preset}`);
-  const from = range.from === undefined ? '…' : formatDate(range.from);
-  const to = range.to === undefined ? '…' : formatDate(range.to);
-  return t('ui.period.range', { from, to });
-}
 
 export function Component() {
   const t = useT('reports');
   const tAll = useT();
   const wsId = useWorkspaceId();
   const cuadra = useCuadra();
+  const clock = useSpaceClock();
   const pushToast = useUiStore((s) => s.pushToast);
   const views = useViews('report');
-  const [removing, setRemoving] = useState<SavedView<'report'> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const base = `/e/${wsId}/informes`;
-
-  const remove = async () => {
-    if (removing === null) return;
-    setBusy(true);
+  // Se quita sin preguntar: el aviso trae «Deshacer».
+  const remove = async ({ id, name }: SavedView<'report'>) => {
+    const failed = (e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tAll) }, tone: 'warn' });
     try {
-      await cuadra.views.remove(removing.id);
-      pushToast({ message: 'reports.list.removed', params: { name: removing.name } });
-      setRemoving(null);
+      await cuadra.views.remove(id);
+      pushToast({ message: 'reports.list.removed', params: { name }, undo: () => void cuadra.views.restore(id).catch(failed) });
     } catch (e) {
-      pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, tAll) }, tone: 'warn' });
-    } finally {
-      setBusy(false);
+      failed(e);
     }
   };
 
+  const ready = views.data !== undefined || views.isError;
+  const papers = useMemo(() => (ready ? byTurn(shelfOf(views.data ?? [], (form, period) => cuadra.reports.preset(form, period), clock), clock) : []), [ready, views.data, cuadra, clock]);
+  // Quien empezó este mes no tiene nada del anterior: delante va el primero que diga algo.
+  const first = useReportDoc(wsId, papers[0] === undefined ? null : coverRecipe(papers[0].recipe)).data;
+  const current = papers.find((p) => 'preset' in p.config.period && p.config.period.preset === 'this_month');
+  const front = first !== undefined && isEmptyReport(first) && current !== undefined ? current : papers[0];
+  const frontDoc = useReportDoc(wsId, front === undefined ? null : coverRecipe(front.recipe)).data;
+
+  const to = (p: Paper) => `/e/${wsId}/informes/${p.path}`;
+  const menu = (p: Paper) =>
+    p.view === undefined ? null : <Menu label={t('list.actions', { name: p.view.name })} items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => void remove(p.view!) }]} />;
+
   return (
     <div className="rep-wrap rep-wrap--list">
-      <h1 className="rep-title">{t('title')}</h1>
+      <PageHeader title={t('title')} />
+      {views.isError ? (
+        <Banner
+          tone="warn"
+          action={
+            <Button variant="secondary" onClick={() => void views.refetch()}>
+              {t('list.retry')}
+            </Button>
+          }
+        >
+          {t('list.error')}
+        </Banner>
+      ) : null}
 
-      <ul className="rep-list" aria-label={t('title')}>
-        {(['summary', 'detailed'] as const).map((form) => (
-          <li key={form}>
-            <Link to={`${base}/${form === 'summary' ? 'resumido' : 'detallado'}`} className="rep-row">
-              <FileText aria-hidden="true" className="rep-row__icon" />
-              <span className="rep-row__text">
-                <span className="rep-row__title">{t(`list.${form}`)}</span>
-                <span className="rep-row__meta">{t(`list.${form}.hint`)}</span>
-              </span>
-              <ChevronRight aria-hidden="true" className="rep-row__chev" />
-            </Link>
-          </li>
+      {front === undefined ? null : (
+        <Front paper={front} doc={frontDoc} to={to(front)}>
+          {menu(front)}
+        </Front>
+      )}
+      <ul className="rep-shelf" aria-label={t('list.others')}>
+        {papers.filter((p) => p !== front).map((p) => (
+          <Cover key={p.path} paper={p} to={to(p)}>
+            {menu(p)}
+          </Cover>
         ))}
       </ul>
-
-      <section className="rep-saved" aria-labelledby="rep-saved-title">
-        <h2 id="rep-saved-title" className="rep-subtitle">
-          {t('list.saved')}
-        </h2>
-        {views.isError ? (
-          <Banner
-            tone="warn"
-            action={
-              <Button variant="secondary" onClick={() => void views.refetch()}>
-                {t('list.retry')}
-              </Button>
-            }
-          >
-            {t('list.error')}
-          </Banner>
-        ) : views.data === undefined ? (
-          <Skeleton rows={3} />
-        ) : views.data.length === 0 ? (
-          <EmptyState message={t('list.savedEmpty')} rows={3} />
-        ) : (
-          <ul className="rep-list">
-            {views.data.map((v) => {
-              const cfg = recipeToConfig(v.recipe);
-              return (
-                <li key={v.id} className="rep-row-wrap">
-                  <Link to={`${base}/${v.id}`} className="rep-row">
-                    <FolderOpen aria-hidden="true" className="rep-row__icon" />
-                    <span className="rep-row__text">
-                      <span className="rep-row__title">{v.name}</span>
-                      <span className="rep-row__meta">
-                        {t('list.meta', { form: t(`form.${cfg.form}`), period: periodText(cfg.period, tAll) })}
-                      </span>
-                    </span>
-                  </Link>
-                  <Menu
-                    label={t('list.actions', { name: v.name })}
-                    items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(v) }]}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <Dialog
-        open={removing !== null}
-        onClose={() => setRemoving(null)}
-        variant="destructive"
-        title={t('list.removeTitle', { name: removing?.name ?? '' })}
-        description={t('list.removeBody')}
-        confirmLabel={t('list.removeConfirm')}
-        confirmLoading={busy}
-        onConfirm={() => void remove()}
-      />
     </div>
+  );
+}
+
+/** El que toca: de cuándo es, cómo se llama, si ya salió, y su hoja de verdad. Tocar en cualquier parte lo abre. */
+function Front({ paper, doc, to, children }: { paper: Paper; doc: ReportDocument | undefined; to: string; children: ReactNode }) {
+  const t = useT('reports');
+  const clock = useSpaceClock();
+  const when = useWhen(paper);
+  const { heading, source, delivered } = useDelivery(doc, paper.view?.name, paper.recipe);
+  const dates = periodDates(paper.config.period, clock.today(), clock.rules);
+  return (
+    <article className="rep-front" style={when.style}>
+      <div className="rep-front__text">
+        <p className="rep-front__when">{periodText(dates.from, dates.to)}</p>
+        <h2>
+          <Link to={to} viewTransition>
+            {heading === '' ? t(`docTitle.${paper.config.form}`) : heading}
+          </Link>
+        </h2>
+        {delivered === undefined ? <p className="rep-front__due">{t('due')}</p> : <Given paper={delivered} />}
+        <div className="rep-front__do">
+          <ExportButton variant="filled" size="lg" source={source} disabled={doc === undefined} />
+          {children}
+        </div>
+      </div>
+      <FirstSheet doc={doc} title={heading} />
+    </article>
   );
 }

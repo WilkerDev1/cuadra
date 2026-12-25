@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STORED_MODULES } from '../core/services/usage';
 import { buildDictionary } from './es/index';
 import { dictionary } from './es/index';
 import { interpolate, scoped, t } from './index';
@@ -8,6 +9,11 @@ describe('diccionario', () => {
     expect(dictionary['common.appName']).toBe('Cuadra');
     expect(dictionary['errors.not_found']).toBeDefined();
     expect(dictionary['ui.gallery.title']).toBeDefined();
+  });
+  it('las palabras escondidas van separadas por comas: Buscar enseña la que coincidió, no la lista', () => {
+    for (const [key, value] of Object.entries(dictionary).filter(([k]) => k.endsWith('.words'))) {
+      for (const word of value.split(',')) expect(word.trim().split(' ').length, `${key}: «${word.trim()}»`).toBeLessThanOrEqual(8);
+    }
   });
   it('acepta claves sin prefijo y objetos anidados', () => {
     const d = buildDictionary({
@@ -20,6 +26,12 @@ describe('diccionario', () => {
       'capture.in': 'Entrada',
       'errors.not_found': 'No existe',
     });
+  });
+});
+
+describe('lo que cada módulo guarda', () => {
+  it('tiene su cuenta escrita', () => {
+    for (const id of STORED_MODULES) expect(dictionary[`settings.mod.stored.${id}`], id).toBeDefined();
   });
 });
 

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../core/errors';
 import type { SqlDriver, SqlExecutor } from '../core/ports';
+import { COLUMNS } from '../core/sql/rows';
 import { compareVersions, SqlError } from './errors';
 import { migrate } from './migrate';
 import { openNodeDriver } from './node/nodeDriver';
@@ -97,7 +98,7 @@ async function setup(): Promise<void> {
 const enterMaintenance = (ex: SqlExecutor) =>
   ex.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', 'true', ?)", [T]);
 
-describe('001_init.sql sobre SQLite real', () => {
+describe('esquema sobre SQLite real', () => {
   it('node:sqlite trae SQLite >= 3.45 (Node 26 → 3.54.1)', async () => {
     const { v } = (await db.get<{ v: string }>('SELECT sqlite_version() AS v'))!;
     expect(db.info.sqliteVersion).toBe(v);
@@ -106,26 +107,82 @@ describe('001_init.sql sobre SQLite real', () => {
 
   it('todas las tablas son STRICT y el esquema pasa integrity_check', async () => {
     const tables = await db.all<{ name: string; strict: number }>(
-      "SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%'",
+      "SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%'",
     );
     expect(tables.map((t) => t.name).sort()).toEqual([
       'accounts',
+      'agent_proposals',
+      'attachment_blobs',
+      'attachments',
+      'audit_chain',
       'audit_log',
       'audit_log_changes',
+      'audit_seals',
       'batches',
+      'budget_lines',
+      'card_terms',
+      'cash_counts',
+      'contacts',
+      'debt_entries',
+      'debt_entry_taxes',
+      'debts',
       'field_options',
       'fields',
+      'filings',
+      'fiscal_profiles',
+      'fiscal_sequences',
+      'goal_moves',
+      'goals',
+      'invoice_lines',
+      'invoice_payments',
+      'invoices',
+      'journal_entries',
+      'journal_lines',
+      'ledger_accounts',
+      'ledger_links',
+      'ledger_notes',
+      'option_fiscal',
+      'option_taxes',
+      'period_closings',
+      'question_items',
+      'questions',
+      'san_members',
+      'san_payments',
+      'sans',
       'saved_views',
+      'schedule_field_values',
+      'schedule_occurrences',
+      'schedules',
       'schema_migrations',
       'settings',
+      'signal_reviews',
+      'statement_items',
+      'statement_lines',
+      'statements',
+      'subscriptions',
+      'sys_unsealed',
+      'taxes',
       'transaction_field_values',
+      'transaction_groups',
+      'transaction_taxes',
       'transactions',
+      'verification_codes',
+      'voucher_links',
+      'vouchers',
       'workspaces',
     ]);
     expect(tables.every((t) => Number(t.strict) === 1)).toBe(true);
     expect(await db.get('PRAGMA integrity_check')).toEqual({ integrity_check: 'ok' });
     const triggers = await db.all("SELECT name FROM sqlite_master WHERE type = 'trigger'");
-    expect(triggers.length).toBe(16);
+    expect(triggers.length).toBe(170);
+  });
+
+  it('COLUMNS (core/sql/rows.ts) tiene exactamente las columnas de cada tabla, en su orden', async () => {
+    const real: Record<string, string[]> = {};
+    for (const table of Object.keys(COLUMNS)) {
+      real[table] = (await db.all<{ name: string }>(`SELECT name FROM pragma_table_info('${table}') ORDER BY cid`)).map((c) => c.name);
+    }
+    expect(real).toEqual(COLUMNS);
   });
 
   describe('nada se borra', () => {

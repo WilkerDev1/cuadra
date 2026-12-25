@@ -1,0 +1,71 @@
+---
+import './hero.css';
+import { APP, REPO } from '../lib/site';
+import { CLOSING, DAY, OPENING } from './day';
+import { money } from './motion';
+---
+
+<section class="hero is-square" data-hero data-enter aria-labelledby="titular">
+  <canvas class="hero-grid" aria-hidden="true"></canvas>
+  <div class="wrap hero-in">
+    <div class="hero-say" data-say>
+      <h1 id="titular" aria-label="Que todo cuadre. La libreta de tu dinero.">
+        <span class="hero-line" data-line aria-hidden="true">Que todo</span>
+        <span class="hero-line" data-line aria-hidden="true">cuadre.</span>
+        <span class="hero-what">La libreta de tu dinero.</span>
+      </h1>
+      <p>Gratis, sin registro y funciona sin internet.</p>
+      <div class="hero-actions" data-actions>
+        {APP === null ? (
+          <><a class="button" href="#escribe">Ver cómo funciona</a><a class="button button--quiet" href={REPO}>Código en GitHub</a></>
+        ) : (
+          <><a class="button" href={APP}>Abrir Cuadra</a><a class="button button--quiet" href="#instalar">Instalar la app</a></>
+        )}
+      </div>
+    </div>
+    <div class="sheet" data-sheet data-theme="light">
+      <div class="sheet-head">
+        <b>Caja</b>
+        <button type="button" class="sheet-mess" data-mess>Desordenar</button>
+      </div>
+      <div class="sheet-rows" data-viewport>
+        <ol data-rows aria-label="Movimientos anotados">
+          <li><span>Al abrir</span><b>{money(OPENING)}</b></li>
+          {DAY.map(({ text, cents }) => <li class:list={{ in: cents > 0 }}><span>{text}</span><b>{money(cents, true)}</b></li>)}
+        </ol>
+      </div>
+      <div class="sheet-sum">
+        <div><span>Anotado</span><b class="fig" data-noted>{money(CLOSING)}</b></div>
+        <svg class="sheet-equal" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M4 15h16" /><path class="sheet-unequal" d="M16.5 3.5 7.5 20.5" /></svg>
+        <div><span>En la gaveta</span><b class="fig" data-drawer>{money(CLOSING)}</b></div>
+      </div>
+      <form class="sheet-ask" data-ask>
+        <label for="anota">Anota un movimiento</label>
+        <input id="anota" name="texto" type="text" autocomplete="off" maxlength="90" enterkeyhint="done" placeholder="pagué 300 de gas" />
+        <button type="submit" aria-label="Anotar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg></button>
+      </form>
+      <div class="sheet-seal" aria-hidden="true">
+        <svg viewBox="0 0 88 88"><rect x="4" y="4" width="80" height="80" /><path d="M4 4h80v80H4z" /></svg>
+        <span>Cuadra</span>
+      </div>
+    </div>
+  </div>
+  <div class="papers" data-papers data-theme="light" role="group" aria-label="Papelitos por anotar"></div>
+  <p class="hidden" data-status role="status"></p>
+</section>
+
+<script>
+  import { mountHero } from './hero';
+
+  const root = document.querySelector<HTMLElement>('[data-hero]');
+  if (root) {
+    const load = () => import('./understand');
+    root.querySelector('[data-ask]')?.addEventListener('pointerenter', load, { once: true });
+    root.querySelector('[data-ask]')?.addEventListener('focusin', load, { once: true });
+    // Las letras se miden una a una: hay que esperar a su fuente, pero no más de un momento.
+    const patience = new Promise((resolve) => setTimeout(resolve, 1200));
+    void Promise.race([document.fonts.ready, patience]).then(() =>
+      mountHero(root, { parse: async (text) => (await load()).understand(text) }),
+    );
+  }
+</script>

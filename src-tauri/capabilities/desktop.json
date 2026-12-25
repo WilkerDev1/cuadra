@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop",
+  "description": "Que la barra de título siga el tema elegido en la app, y el puente con otras IA.",
+  "platforms": ["linux", "macOS", "windows"],
+  "windows": ["main"],
+  "permissions": [
+    "core:app:allow-set-app-theme",
+    "allow-bridge-listen",
+    "allow-bridge-reply",
+    "allow-bridge-programs",
+    "allow-bridge-connect",
+    "allow-bridge-disconnect",
+    "allow-bridge-connect-terminal",
+    "allow-bridge-disconnect-terminal"
+  ]
+}

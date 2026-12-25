@@ -1,13 +1,16 @@
-// Cuentas (ARCHITECTURE.md 3.5): dónde está el dinero (Caja, Banco, tarjeta). Saldo propio = Σ con signo de
-// sus movimientos activos de todo tipo (I-1). Se archivan, no se borran; el orden es manual.
+// Cuentas (ARCHITECTURE.md 3.5): dónde está el dinero (Caja, Banco, tarjeta). El saldo sale de
+// balances.ts (I-1). Se archivan, no se borran; el orden es manual.
 import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toAccount, type AccountRecord } from '../sql/rows';
 import { buildSearchText } from '../text';
 import type { Account, AccountType, AccountWithBalance, Direction, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { accountsOverview, type AccountsOverview } from './account-overview';
+import { accountMoney, isOverdrawn, moneyColumns, moneyOf, type MoneyRow } from './balances';
 import { assertWorkspaceCapacity, isStorableDate } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -17,9 +20,26 @@ export interface OpeningInput {
   date: IsoDate;
 }
 
+/** Lo que conviene saber antes de archivar. */
+export interface AccountArchiveCheck {
+  accountId: Id;
+  /** Lo que queda en ella. Al archivarla sale del total. */
+  balanceMinor: Minor;
+  scheduledMinor: Minor;
+  /** Apartados abiertos: mientras los tenga no se archiva. */
+  goals: Array<{ id: Id; name: string }>;
+  /** A medias. Se queda en pausa y sigue donde estaba al recuperar la cuenta. */
+  openStatement: { id: Id; throughDate: IsoDate } | null;
+  /** Fijos en marcha que la usan: dejan de registrarse solos. */
+  schedules: number;
+}
+
 export interface AccountsService {
+  /** Con `includeArchived` vienen además las que guardan un san (`heldFor`): sirven para nombrar un movimiento, no para elegirlas. */
   list(workspaceId: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }): Promise<AccountWithBalance[]>;
   get(id: Id): Promise<AccountWithBalance>;
+  /** El total del espacio y, de cada cuenta activa, si alcanza y cuándo se comprobó (account-overview.ts). */
+  overview(workspaceId: Id): Promise<AccountsOverview>;
   create(input: {
     workspaceId: Id;
     name: string;
@@ -30,7 +50,9 @@ export interface AccountsService {
   }): Promise<Mutation<Account>>; // opening con 0 → no se crea
   update(id: Id, patch: Partial<Pick<Account, 'name' | 'type' | 'color' | 'icon'>>): Promise<Mutation<Account>>;
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
-  archive(id: Id): Promise<Mutation<Account>>; // conserva movimientos; rechaza nuevos
+  /** Conserva movimientos; rechaza nuevos. `restore`: es la vuelta atrás de `unarchive`, y no mira quién la usa. */
+  archive(id: Id, opts?: { restore?: boolean }): Promise<Mutation<Account>>;
+  archiveCheck(id: Id): Promise<AccountArchiveCheck>;
   unarchive(id: Id): Promise<Mutation<Account>>;
 }
 
@@ -80,7 +102,7 @@ export function validateOpening(opening: OpeningInput): void {
 /** Inserta una cuenta dentro de la transacción del llamador (sin historial). */
 export async function insertAccountTx(
   ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids'>,
-  input: { workspaceId: Id; name: string; type: AccountType; color: string | null; icon: string | null; sortOrder?: number },
+  input: { workspaceId: Id; name: string; type: AccountType; color: string | null; icon: string | null; sortOrder?: number; heldFor?: 'san' },
 ): Promise<Account> {
   const now = ctx.clock.now().toISOString();
   let sortOrder = input.sortOrder;
@@ -102,6 +124,7 @@ export async function insertAccountTx(
     archived_at: null,
     created_at: now,
     updated_at: now,
+    held_for: input.heldFor ?? null,
   };
   await ctx.tx.run(insertSql('accounts'), recordValues('accounts', record));
   return toAccount(record);
@@ -120,6 +143,7 @@ export async function insertOpeningTx(
     input.accountId,
   ]);
   if (existing) throw new DomainError('opening_exists', { accountId: input.accountId, transactionId: existing.id });
+  assertOpenDates(await closedThrough(ctx.tx, input.workspaceId), [input.opening.date]);
   await assertWorkspaceCapacity(ctx.tx, input.workspaceId, input.opening.amountMinor);
   const reserved = await ctx.tx.get<{ seq: number }>(
     'UPDATE accounts SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq - 1 AS seq',
@@ -155,13 +179,13 @@ export async function insertOpeningTx(
   return id;
 }
 
-/** Cuentas con saldo, última fecha y saldo inicial. `asOf` limita el saldo a esa fecha (incluida). */
+/** Cuentas con su dinero, última fecha y saldo inicial. `asOf` hace de «hoy»: el saldo es el de ese día al cierre. */
 export async function accountsWithBalance(
   tx: SqlExecutor,
-  where: { workspaceId?: Id; accountId?: Id; includeArchived: boolean; asOf: IsoDate | null },
+  where: { workspaceId?: Id; accountId?: Id; includeArchived: boolean; asOf: IsoDate | null; today: IsoDate },
 ): Promise<AccountWithBalance[]> {
   const conds: string[] = [];
-  const params: Record<string, string | null> = { asOf: where.asOf };
+  const params: Record<string, string | null> = { asOf: where.asOf, today: where.asOf ?? where.today };
   if (where.workspaceId !== undefined) {
     conds.push('a.workspace_id = :ws');
     params['ws'] = where.workspaceId;
@@ -170,12 +194,10 @@ export async function accountsWithBalance(
     conds.push('a.id = :id');
     params['id'] = where.accountId;
   }
-  if (!where.includeArchived) conds.push('a.archived_at IS NULL');
-  const rows = await tx.all<AccountRecord & { balance_minor: number; last_date: string | null; opening_id: string | null }>(
+  if (!where.includeArchived) conds.push('a.archived_at IS NULL', 'a.held_for IS NULL');
+  const rows = await tx.all<AccountRecord & MoneyRow & { last_date: string | null; opening_id: string | null }>(
     `SELECT ${selectColumns('accounts', 'a')},
-       COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-                 FROM transactions t
-                 WHERE t.account_id = a.id AND t.status = 'active' AND (:asOf IS NULL OR t.date <= :asOf)), 0) AS balance_minor,
+       ${moneyColumns('a')},
        (SELECT MAX(t.date) FROM transactions t
         WHERE t.account_id = a.id AND t.status = 'active' AND (:asOf IS NULL OR t.date <= :asOf)) AS last_date,
        (SELECT t.id FROM transactions t WHERE t.account_id = a.id AND t.kind = 'opening') AS opening_id
@@ -185,15 +207,41 @@ export async function accountsWithBalance(
     params,
   );
   return rows.map((r) => {
-    const balance = Number(r.balance_minor);
+    const account = toAccount(r);
+    const { balanceMinor, scheduledMinor, reservedMinor, availableMinor } = moneyOf(account.id, account, r);
     return {
-      ...toAccount(r),
-      balanceMinor: balance,
+      ...account,
+      balanceMinor,
+      scheduledMinor,
+      reservedMinor,
+      availableMinor,
       lastMovementDate: r.last_date,
-      isNegative: balance < 0,
+      isNegative: isOverdrawn(account, balanceMinor),
       openingTransactionId: r.opening_id,
     };
   });
+}
+
+const openGoals = (tx: SqlExecutor, accountId: Id): Promise<Array<{ id: string; name: string }>> =>
+  tx.all('SELECT id, name FROM goals WHERE account_id = ? AND closed_at IS NULL ORDER BY sort_order, id', [accountId]);
+/** Fijos en marcha que la usan. */
+async function schedulesUsing(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<number> {
+  const using = await tx.get<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM schedules WHERE workspace_id = ? AND ended_at IS NULL AND (account_id = ? OR to_account_id = ?)',
+    [workspaceId, accountId, accountId],
+  );
+  return Number(using?.n ?? 0);
+}
+
+/** Con apartados abiertos la cuenta no se archiva ni pasa a tarjeta: ese dinero dejaría de verse en el disponible. */
+async function assertNoGoals(tx: SqlExecutor, accountId: Id, reason: 'archive' | 'card'): Promise<void> {
+  const goals = await openGoals(tx, accountId);
+  if (goals.length > 0) throw new DomainError('goal_exceeds_balance', { reason, accountId, goals });
+}
+
+/** La cuenta de un san la llevan sus reglas: archivada o convertida en otra cosa, el san no puede poner ni cobrar. */
+function assertNotHeld(account: Pick<AccountRecord, 'id' | 'held_for'>): void {
+  if (account.held_for !== null) throw new DomainError('account_held', { accountId: account.id });
 }
 
 type AccountPatch = Partial<Pick<Account, 'name' | 'type' | 'color' | 'icon'>>;
@@ -222,12 +270,19 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
     });
   }
 
-  async function setArchived(id: Id, archived: boolean): Promise<Mutation<Account>> {
+  /** `restore`: deshacer el haberla recuperado. Vuelve a como estaba, con lo que ya la usaba. */
+  async function setArchived(id: Id, archived: boolean, restore = false): Promise<Mutation<Account>> {
     const before = await readTx(deps, (tx) => requireAccount(tx, id));
     return mutate(deps, before.workspace_id, archived ? 'account.archive' : 'account.unarchive', async (ctx) => {
       const current = await requireAccount(ctx.tx, id);
       if ((current.archived_at !== null) === archived) return toAccount(current);
-      if (!archived) await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
+      // Recuperarla sí se puede: las hay archivadas de cuando se dejaba.
+      if (archived) {
+        if (!restore) {
+          assertNotHeld(current);
+          await assertNoGoals(ctx.tx, id, 'archive');
+        }
+      } else await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
       const now = ctx.clock.now().toISOString();
       const archivedAt = archived ? now : null;
       await ctx.tx.run('UPDATE accounts SET archived_at = ?, updated_at = ? WHERE id = ?', [archivedAt, now, id]);
@@ -236,6 +291,11 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
         { path: 'archived_at', old: current.archived_at, new: archivedAt },
       ]);
       ctx.touch('accounts');
+      if (archived) {
+        // Sus fijos no se pierden, pero dejan de registrarse solos: quedan por confirmar hasta elegir otra cuenta.
+        const count = await schedulesUsing(ctx.tx, current.workspace_id, id);
+        if (count > 0) ctx.warn({ code: 'account_has_schedules', accountId: id, count });
+      }
       return toAccount(next);
     });
   }
@@ -249,17 +309,35 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
           workspaceId,
           includeArchived: opts.includeArchived ?? false,
           asOf: opts.asOf ?? null,
+          today: deps.clock.today(),
         });
       });
     },
 
     async get(id) {
       return readTx(deps, async (tx) => {
-        const [row] = await accountsWithBalance(tx, { accountId: id, includeArchived: true, asOf: null });
+        const [row] = await accountsWithBalance(tx, { accountId: id, includeArchived: true, asOf: null, today: deps.clock.today() });
         if (row === undefined) throw new DomainError('not_found', { entity: 'account', id });
         return row;
       });
     },
+
+    overview: (workspaceId) => readTx(deps, (tx) => accountsOverview(tx, workspaceId, deps.clock.today())),
+
+    archiveCheck: (id) =>
+      readTx(deps, async (tx) => {
+        const account = await requireAccount(tx, id);
+        const money = (await accountMoney(tx, [id], deps.clock.today())).get(id)!;
+        const open = await tx.get<{ id: string; through_date: string }>("SELECT id, through_date FROM statements WHERE account_id = ? AND status = 'open'", [id]);
+        return {
+          accountId: id,
+          balanceMinor: money.balanceMinor,
+          scheduledMinor: money.scheduledMinor,
+          goals: await openGoals(tx, id),
+          openStatement: open === undefined ? null : { id: open.id, throughDate: open.through_date },
+          schedules: await schedulesUsing(tx, account.workspace_id, id),
+        };
+      }),
 
     async create(input) {
       const name = cleanName(input.name, 'name');
@@ -317,6 +395,8 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
           if (next[key] !== current[key]) changes.push({ path: key, old: current[key], new: next[key] });
         }
         if (changes.length === 0) return toAccount(current);
+        assertNotHeld(current);
+        if (next.type === 'card' && current.type !== 'card') await assertNoGoals(ctx.tx, id, 'card');
         if (next.name.toLocaleLowerCase('es') !== current.name.toLocaleLowerCase('es') && current.archived_at === null) {
           await assertNameFree(ctx.tx, current.workspace_id, next.name, id);
         }
@@ -355,7 +435,7 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
       });
     },
 
-    archive: (id) => setArchived(id, true),
+    archive: (id, opts) => setArchived(id, true, opts?.restore === true),
     unarchive: (id) => setArchived(id, false),
   };
 }

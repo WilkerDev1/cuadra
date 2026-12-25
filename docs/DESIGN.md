@@ -1,845 +1,533 @@
-# DESIGN.md: Renglón y Resaltador
+# DESIGN.md
 
-Contrato de diseño de Cuadra. Quien implemente la interfaz trabaja con este documento y con `src/ui/tokens.css`, no con los conceptos previos. Si el código y este documento discrepan, gana el código y se corrige el documento. Toda medida, color o duración que no esté aquí se añade primero aquí como token.
+Cómo se ve, se mueve y habla Cuadra. Con este documento y la galería (`#/_ui`, solo en desarrollo) se construye cualquier pantalla. Si el código y este documento discrepan, gana el código y se corrige el documento.
 
-- **Modo de superficie:** *Operar*. Es una herramienta de trabajo diario. Lo primero es poder escanear la pantalla, la coherencia y la rapidez de captura. La marca vive en unos pocos detalles precisos, no en decoración.
-- **Público:** dueños de negocios pequeños (registran con el teléfono en la mano, de pie, a la luz del día) y contadores independientes (escritorio, dos pantallas, teclado, 20 a 40 espacios de clientes).
-- **Idioma:** la interfaz va en español, con formatos de `Intl` según la configuración del Espacio (`es-DO` y `DOP` por defecto: `RD$1,850.00`).
+La base es **Material 3 Expressive**: color por papeles, formas grandes, tipografía con énfasis, resortes. La voz es de Cuadra y no se negocia: **bosque** (la pieza que manda), **lima** (el resaltador y la única acción principal), **doble raya** (un total), **sello** (algo cuadró) y **tachado** (algo se anuló).
 
----
+## 1. Principios
 
-## 1. Nombre e idea rectora
+1. **La cifra manda.** Cada pantalla tiene una cifra o una tarea protagonista. Lo demás se subordina.
+2. **Una acción principal por pantalla.** El lima de una página ya es «Anotar», y lo pone el marco: la principal de la página va en bosque (`filled`). En una hoja o un diálogo, la principal va en lima (`primary`).
+3. **El nombre basta.** Título, etiqueta, dato. Sin subtítulos, sin párrafos de ayuda, sin explicar lo que se ve.
+4. **Tono, no cajas.** Los grupos se separan con aire y con el tono de `--card` sobre `--page`. Sin bordes, sin sombras, sin tarjetas dentro de tarjetas.
+5. **Nada desaparece.** Anular tacha; archivar apaga. Siempre queda y siempre se puede deshacer.
+6. **El color nunca va solo.** Entrada, salida y transferencia llevan signo, icono o palabra.
+7. **Dos toques como mucho** desde cualquier sitio hasta cualquier pantalla.
 
-**Cuadra** viene de *cuadrar las cuentas*. La dirección visual se llama **Renglón y Resaltador** y sale de los dos objetos que todo contador tiene sobre la mesa:
+## 2. Tokens
 
-1. **El papel columnar verde pálido**, con renglones, tinta oscura y la *doble raya* bajo los totales. De ahí sale la confianza: es un registro que solo crece, donde lo que se corrige se tacha y nunca se borra.
-2. **El resaltador fosforescente** con el que se marca la cifra que importa. Es el lima de las referencias, pero con un sentido concreto: aparece **una sola vez por pantalla**, como trazo bajo la cifra protagonista, y como relleno de la única acción principal.
+Están en `src/ui/tokens.css`. Los colores y los resortes los genera `pnpm tokens` (`scripts/gen-tokens.ts`, HCT desde las semillas de la marca): no se editan a mano. Las pruebas comprueban contraste, reproducibilidad y nombres. **Nunca escribas un color, una medida, una sombra o una duración sueltos.** Si falta un token, se añade allí.
 
-El bosque oscuro es la tinta y la pizarra: la tarjeta de saldo, la barra lateral y el tema oscuro.
+### 2.1 Color
 
-La firma de la marca es el **sello de cuadre**, un cuadrado de cuatro trazos que se dibuja cuando algo cuadra: un total de control igualado, un respaldo restaurado o un espacio creado. El logotipo es ese mismo sello. La marca *es* la acción de cuadrar.
+Cada fondo tiene su color de texto: `--c-X` lleva `--c-on-X`, y `--c-X-container` lleva `--c-on-X-container`. No los mezcles.
 
-**Frase de producto:** «Tu libro de caja, al día y sin enredos.»
+| Para | Fondo | Texto |
+|---|---|---|
+| Página | `--page` | `--c-on-surface`; secundario, `--c-on-surface-variant` |
+| Grupo, lista, tarjeta | `--card` | igual |
+| Zona secundaria, hoja, menú | `--c-surface-container-low` … `-highest` | igual |
+| Lo elegido | `--c-secondary-container` | `--c-on-secondary-container` |
+| Acción fuerte sin lima, opción activa | `--c-primary` | `--c-on-primary` |
+| «Anotar», acción principal de una hoja, resaltador | `--c-highlight` | `--c-on-highlight` |
+| Pieza protagonista | `--c-forest` | `--c-on-forest`, `--c-on-forest-variant` |
+| Entró / salió / transferencia | `--c-in-container`, `--c-out-container`, `--c-transfer-container` | su `on-` |
+| Aviso / error | `--c-warn-container`, `--c-error-container` | su `on-` |
 
----
+- `--c-in`, `--c-out`, `--c-transfer` y `--c-warn` son para texto, iconos y gráficas sobre página o tarjeta.
+- `--c-highlight` es **solo relleno**: nunca texto, nunca borde, nunca gráfica. En Buscar es el trazo bajo lo que coincide (`<mark>`), y ahí no hay otro lima.
+- Bordes: `--c-outline` en campos; `--c-outline-variant` en separadores dentro de una tabla. Nada más lleva borde.
+- `--tint-1…8` (y `-container`) distinguen espacios y opciones de lista. No significan nada más.
+- El tema sale de `light-dark()`: no escribas reglas para el oscuro.
 
-## 2. Principios
+### 2.2 Tipografía
 
-1. **Anotar en tres toques.** La acción más frecuente (anotar una salida en la cuenta y la categoría de siempre) cabe en tres toques desde cualquier pantalla del móvil, sin que aparezca el teclado del sistema.
-2. **La cifra manda.** En cada pantalla hay una cifra protagonista, grande, tabular y nunca truncada. Todo lo demás se subordina a ella. Solo lleva resaltador esa cifra.
-3. **Nada desaparece.** Anular tacha y estampa, editar deja el valor viejo tachado en el historial y desactivar pone en gris. Lo que se ve en la interfaz es la regla del dominio.
-4. **El color nunca va solo.** Entrada, salida y transferencia se distinguen siempre por signo, glifo, columna o etiqueta, y además por color.
-5. **Un solo sistema, dos densidades.** Móvil y escritorio comparten tokens, componentes y lenguaje. Cambian la densidad (`--fila`), la navegación y el lugar donde se abre el detalle, nunca la identidad.
+Una familia, **Radio Canada Variable** (cifras tabulares, ancho variable). Siempre `font: var(--type-…)`, nunca `font-size` ni `font-weight` sueltos.
 
----
+| Papel | Token | Clase |
+|---|---|---|
+| Título de pantalla | `--type-headline-md-em` | `PageHeader` |
+| Título de sección (`h2`) | `--type-title-lg` | `t-title-lg` |
+| Título de tarjeta o fila | `--type-title-md` | `t-title` |
+| Texto | `--type-body-lg` / `-md` | `t-body`, `t-body-sm` |
+| Dato secundario | `--type-body-sm` | `t-meta` |
+| Etiqueta de control | `--type-label-lg` | `t-label` |
+| Mínimo legible | `--type-label-sm` (12 px) | |
 
-## 3. Tokens
+Cada uno tiene su variante enfatizada `-em` para lo elegido o lo que manda. Las cifras de dinero **no usan esta escala**: usan `AmountText`.
 
-Se copian tal cual a `src/ui/tokens.css`. Ningún componente usa colores, medidas ni duraciones sueltas.
+### 2.3 Forma, elevación, estados
 
-Sobre el tema: los valores oscuros se declaran en bloques aparte, en lugar de con `light-dark()`. Así funcionan igual en WebKitGTK, el webview de Tauri en Linux, y el interruptor manual (`data-theme`) no depende de `color-scheme`. Todos los pares de texto de abajo se verificaron con WCAG 2.x (ver §12).
+- Forma: `--shape-xs` 4 · `sm` 8 · `md` 12 · `lg` 16 · `lg-inc` 20 · `xl` 28 · `xl-inc` 32 · `xxl` 48 · `full`. Tarjeta y hoja `xl`; grupo de lista `lg-inc` por fuera y `xs` por dentro; botón y chip, los pone el componente.
+- Elevación: `--elev-2` a `--elev-4` solo para lo que **flota** (menú, hoja, aviso, FAB). Lo apoyado en la página no lleva sombra.
+- Estados: capa del color del texto (`--state-hover`, `-focus`, `-press`). En un control propio basta la clase `ui-state`.
+
+### 2.4 Medidas
+
+- Espacio `--s-1`…`--s-16` (base 4). Margen lateral `--gutter`; entre grupos `--section-gap`.
+- Toque mínimo `--touch` (48 px). Alturas: `--ctl-h`, `--ctl-h-sm`, `--ctl-h-lg`, `--row-h`, `--row-h-dense`. Con ratón se compactan solas: usa el token, no el número.
+- Anchos: `--content-max` (página), `--form-max` (formularios y ajustes).
+- Publicadas por el marco: `--sticky-top` (para lo pegado arriba), `--toolbar-bottom` (para una barra de acciones flotante).
+
+### 2.5 Tamaños de pantalla
+
+Container queries sobre `page`, en rem: `@container page (width >= 37.5rem)`. Con la letra normal: compacta < 600 px · media 600 (37.5rem) · expandida 1024 (64rem) · amplia 1280 (80rem, panel de detalle fijo). En rem porque las columnas también lo están: con la letra al 200 %, una pantalla de 1440 px se arma como una de 720. En JavaScript, `useBreakpoint()`; para saber si algo cabe en su sitio, con un panel abierto o la letra grande, `useRoom(rem)`. Diseña primero a 360 y comprueba a 390, 820, 1440×900 y 1920.
+
+### 2.6 Nombres viejos
+
+Los de la 0.1 siguen funcionando como alias y **están obsoletos**: al tocar una pantalla se cambian.
+
+| Viejo | Nuevo |
+|---|---|
+| `--bg` · `--surface` · `--surface-2` · `--sunken` | `--page` · `--card` · `--c-surface-container-high` · `-highest` |
+| `--ink` · `--ink-2`, `--ink-3` | `--c-on-surface` · `--c-on-surface-variant` |
+| `--rule` · `--rule-strong`, `--control` | `--c-outline-variant` · `--c-outline` |
+| `--forest`, `--on-forest`, `--on-forest-2` | `--c-forest`, `--c-on-forest`, `--c-on-forest-variant` |
+| `--lime`, `--on-lime`, `--accent-ink` | `--c-highlight`, `--c-on-highlight`, `--c-primary` |
+| `--in`, `--out`, `--xfer`, `--warn-ink` y sus `-wash` | `--c-in`, `--c-out`, `--c-transfer`, `--c-warn` y sus `-container` (con su `on-`) |
+| `--t-*`, `--lh-*`, `--w-*` | `font: var(--type-…)` |
+| `--r-1` · `--r-2` · `--r-3` · `--r-pill` | `--shape-md` · `-lg-inc` · `-xl` · `-full` |
+| `--sh-*` | `--elev-*` o nada |
+| `--fila`, `--fila-densa`, `--target`, `--key` | `--row-h`, `--row-h-dense`, `--touch`, `--key-h` |
+| `--d-*`, `--ease-*` | `--motion-…` (§6) |
+
+## 3. Un componente por función
+
+Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propiedades están comentadas en el código y cada estado se ve en la galería.
+
+| Necesitas | Usa | Regla |
+|---|---|---|
+| Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
+| El título es también un menú: lo que se está viendo y lo que se puede ver en su lugar | `PageHeader titleMenu` | Las vistas guardadas de Movimientos. En el teléfono va en la fila del título, que la pinta el marco |
+| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono al final de la fila del título. Sus hermanas, en `more`. Con `at: 'title'`, en ancho va en la línea del título: donde la esquina taparía lo que se mira (Deudas, Facturas, Sanes). Si se hace a diario (fiar), no flota: `SplitButton` junto a buscar, y solo ahí |
+| La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
+| Cuántas cosas quedan por resolver en una pantalla que se vacía | `CountHead` | La cifra y lo que se hace con ellas («por revisar»), y debajo, si hace falta, las fichas para quedarse con una clase. No es dinero: eso es `HeroAmount`. La usan Señales y Preguntas |
+| Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
+| Entró y salió | `InOut` | `pressed` si filtra la lista de abajo |
+| Una cifra y de qué está hecha: lo que te deben, por cuándo y de quién | `SumBand`, y dos a la par en `SumBands` | Ver §4 «Cabecera que cuenta» |
+| Lo que viene, cada cosa con su día | `Agenda` | La fecha delante. Es lo que va en `RestPanel` |
+| Un total | `Total` | `double` cierra; `single` subtotal |
+| Movimientos | `MovementRow` dentro de `ListGroup` por día | |
+| Qué días pasa algo y cuánto pesa cada uno | `DayStrip` | Ver §4 «Los días en fila» |
+| Un año del libro: cuánto quedó cada mes y cuál está cerrado | `YearStrip` | Ver §4 «El año en frascos». Solo en Cierres |
+| Probar cuánto, viendo cómo cambia el resultado | `Slider` | Montos que se dicen (500, 1,000, 1,500), no una escala al centavo. `notch` marca dónde se está hoy. `says`, obligatorio, dice el punto y su resultado. Para una cifra exacta, un campo |
+| Cuánto entró y salió cada día de un periodo, para filtrar con él | `RhythmBars` | Ver §4 «El pulso» |
+| De qué cuenta a qué cuenta o persona fue el dinero | `MoneyPath` | En la ficha. Con un nombre largo, uno debajo del otro: no se corta |
+| Una lista de personas, cuentas o deudas, con su cifra | `WideRow` | Ver §4 «Fila ancha» |
+| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. Con cifra al lado, el nombre no se parte ni se queda en «…»: si no cabe, toma el renglón entero y la cifra baja; con un botón debajo, tampoco se corta la segunda línea. Lo hace la fila sola. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
+| Una lista que puede traer miles dentro de una página | `LongList` | Hasta 60 filas es una `List`; con más, solo pinta lo que se ve. No sirve dentro de una hoja |
+| Una lista larga por días | `useVirtualDays` (`app/state`) | Pinta solo lo que se ve y deja pegado el día que toca. La usan Movimientos e Historial |
+| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla. Con `sortBy` en la columna, tocar su cabecera ordena: la pantalla guarda el `sort` y pasa las filas por `sortRows` |
+| Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
+| Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
+| Acción normal / de poco peso | `secondary` / `ghost` | |
+| Anular, borrar | `danger`, tras un `Dialog variant="destructive"` | |
+| Acción con variantes | `SplitButton` | |
+| Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Con `bare`, un solo icono con todos los formatos, para la línea del título en estrecho. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
+| Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
+| Más de dos acciones | `Menu` | |
+| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario. Con `picture`, el dibujo dice lo que pasa y la etiqueta lo nombra: en Conexiones, tres renglones del libro y lo que esa IA les hace |
+| Primera vez de una pantalla | `Start` (`src/app/registry/start.tsx`) | La pantalla en blanco, que se toca, y piezas que abren el formulario ya empezado. Receta en §4, «Vacío» |
+| Hasta tres cosas | `Pieces`, `Piece` | Cada una en grande, con su dibujo y sus acciones; desde la cuarta, `List` o `Table` |
+| Renglones de libreta, escritos o en blanco | `LeafRows` | Con su columna para el dinero |
+| De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado. Si es una cosa del libro (un fijo, una deuda, una factura), su icono y su tinta salen de `thingMark` (`app/registry/marks`) |
+| De qué es una categoría | `CategoryMark` | Su icono sobre su color, el mismo en toda la app: en Anotar, en los selectores, a la cabeza de cada movimiento, en Presupuesto, Resumen y Ajustes. Sale de `categoryLook`: el nombre manda, después la clave de su plantilla y, si no se reconoce, su inicial. El color guardado siempre gana. Donde solo hay un id, `CategoryIcon` y `optionMark` (`app/data/categories`). Cuadrado blando; las personas van en círculo |
+| Qué cambió: antes y después | `ChangeLines` (`app/record`) | Lo de antes tachado, flecha, lo de ahora. Igual en la ficha y en Historial |
+| Probar una cantidad y ver qué pasa | `Slider` | Al lado, lo que da, escrito y en `valueText`. No guarda nada. Para anotar una cantidad exacta, `MoneyInput` |
+| Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
+| Filtros activos | `FilterChips`, `PeriodPicker` | |
+| Etiqueta pequeña | `Chip variant="info"` | |
+| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho. El formulario se arma como dice §4 «Formulario» |
+| Pregunta o confirmación | `Dialog` | El título nombra la consecuencia |
+| Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
+| Algo que la persona debe resolver | `Banner` | Uno por pantalla |
+| Explicación imprescindible | `InfoTip` | Una frase |
+| Filtro sin resultados, o todo al día | `EmptyState` | Una línea y la salida; con `kind="clear"`, la buena noticia |
+| Espera corta / con avance | `Skeleton`, `LoadingIndicator` / `Progress` | |
+| Algo que otro propone y todavía no está en el libro | `PencilCard` con `PencilEntry`, o `PencilRows` con `PencilRow` si son varias | Ver §4 «A lápiz». Si es de una IA, `ProposalCard` (`app/proposals`), que solo pide la propuesta |
+| Marcar filas | `useSelection`, y `mark={selection.mark(id)}` en la fila | Ver §4 «Marcar» |
+| Acciones sobre lo marcado | `SelectionBar` | Con la suma. Dos o tres a la vista, el resto en `more` |
+| Teclado de una lista | `useListKeys` | `data-row` en cada fila (`rowId` lo pone). Con `accept`, las flechas recorren y `Enter` pulsa el botón de cada fila |
+| Cambiar un dato sin abrir el formulario | `EditableField` (`app/data`), que es `EditableValue` con aviso y «Deshacer» | Esc deshace; Enter, Tab o salir guardan |
+| La ficha de algo | `Detail` + `DetailData` + `Related` + `DetailHistory` | Ver §4 «Detalle» |
+| Tarea larga con pasos | Ruta con `presentation: 'task'`, `useTask` y `TaskFrame` | Ver §4 «Tarea» |
+| Bloque destacado | `Card` | `forest` una por pantalla. Nunca dentro de otra |
+| Un espacio | `SpaceMark` | |
+| La marca | `Wordmark` | |
+| Dos cuentas dieron lo mismo, o algo se anuló | `Stamp` | Nunca para «listo» ni «guardado» |
+| Se está comprobando y luego coincide | `StampSlot` | El sello ocupa el sitio del indicador |
+| Algo terminó y no había qué comparar | `DoneMark` | El texto de al lado dice qué |
+| Tipo de movimiento, cuenta | `KindBadge`, `AccountChip` | |
+| Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
+| Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
+| Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
+| De qué está hecha una cifra y cómo cambió | `Strata` | Una columna por mes, una capa por cosa; la última desemboca en sus renglones. Ver §4 «Cifra que se abre» |
+| De dónde vino y a dónde fue | `River` | Lo que entró a la izquierda, en qué se fue a la derecha y lo que quedó. Los renglones son los mismos |
+| Una sola cosa mes a mes, para tocar | `Steps` | Se toca un mes y es el que se mira. Lo negativo cuelga de la línea. Con sitio, la columna ancha lleva su cifra entera; en estrecho el mismo dato son renglones, con lo que faltó en ámbar. Nunca las dos cosas a la vez |
+| Cómo se fue juntando un mes, contra el anterior | `Road` | Con flechas o el dedo, el día elegido dice las dos cifras |
+| Dos sumas que tienen que dar lo mismo | `TwoSides` | Una sobre otra y a la misma escala: si cuadra, acaban en el mismo sitio. Lo que resta va en el otro lado. La cifra que se vino a mirar, en lima; lo que falta, en ámbar |
+| Un dibujo de un vistazo, dentro de una ficha | `MonthBars` con `glance`, `Trend` | Sin ejes ni tabla: llenan el alto que les den. Una columna en color, las demás apagadas; señalar una dice su monto |
+| Un año mes a mes, en una ficha | `MonthBars` | Con el color de quien es (`tint`). El mes de hoy va lleno: no ha terminado |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya. `marks` pone una cara en los escalones que más pesan. Con `tone="forest"` es el fondo de la losa, y sus números los da la pantalla como tabla (`?vista=tabla`) |
+
+`Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
+
+Obsoletos, con el mismo comportamiento hasta que se migren: `Segmented` → `ButtonGroup`; `ListRow` → `ListItem`; `LedgerList` → `List`; `LedgerDay` → `ListGroup`; `.meta`, `.small`, `.ink-2` → `.t-meta`, `.t-body-sm`.
+
+### 3.1 Qué pieza para cada dato
+
+Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se escribe; donde hay flecha, se elige; donde hay candado, no se toca y dice por qué.** Todo va en un `Field`, y los `Field` en un `FieldGroup`.
+
+| El dato | La pieza | Lo que hay que saber |
+|---|---|---|
+| Texto corto | `Input` | El `placeholder` es un ejemplo o nada: nunca repite el rótulo |
+| Texto que se repite: un concepto | `Combobox text onText` | Lo escrito vale tal cual, y además sugiere |
+| Texto largo | `Textarea` | Papel rayado que crece |
+| Teléfono, correo, RNC o cédula | `Input type="tel"`, `type="email"`, `format="taxId"` | Se ordenan solos y dicen qué les falta. Avisan, no impiden guardar |
+| Contraseña | `Input type="password"` | Trae su ojo para verla mientras se escribe; no se pone otro |
+| Dinero | `MoneyInput` (`app/data`). Si es la única cifra y hay teclado de montos, `AmountKeypad` | Entiende «1500+250» |
+| Fecha de algo que se anota | `DateField posting` | Lo de un periodo cerrado sale con candado |
+| Fecha por venir | `DateField future="ok"`, con `min` si va después de otra | Los atajos van hacia delante |
+| Fecha que puede faltar | `clearable` | Vacía se lee «Sin fecha» |
+| Una de 2 a 4, cortas | `ButtonGroup` | Todas a la vista. No para navegar |
+| Una de pocas y fijas | `Select` | Con 8 o más trae buscador |
+| Lo que se cuenta: un día del mes | `Select columns={7}` | Rejilla como un calendario, sin buscador. `short` es lo que dice la casilla |
+| Varias de una tira fija: días de la semana, números de un san | `ToggleGrid` | Casillas iguales que se encienden. Con Tab se entra una vez; las flechas se mueven |
+| Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
+| Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
+| Las de siempre, a un toque | `Shelf` | Siete categorías con su icono, o tres cuentas con su saldo (`shape="row"`). La elegida se llena entera; la última pieza abre la lista completa |
+| Un día de esta semana | `DayShelf` | Los siete últimos, a un toque; el calendario, detrás de «Otro día» |
+| Una persona, cuando es la primera pregunta | `Combobox layout="inline" featured={4}` | Las de siempre en grande, con lo que deben. Elegida, `PersonLine` |
+| Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
+| Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
+| Varios textos | `TextList` | Enter añade, pegar varias líneas también |
+| Varias filas con lo mismo | `EditableRows` con `blank` | El renglón en blanco sustituye al botón «Añadir». `keep`, la fila que no se quita |
+| Lo que no se puede cambiar | `Field lock="Mes cerrado hasta el 30 nov"` | El porqué, siempre |
+| Lo que calcula la app | Texto o `AmountText`, fuera de un `Field` | Nunca un campo de solo lectura |
+| Cualquiera, en una fila de filtros | `Select` y `DateField` con `size="chip"` y `aria-label` | Sin `Field`. Elegido, se entinta |
+| Un campo propio del espacio | `FieldInput` | Elige la pieza por su tipo |
+
+Del `Field`: `lead`, el protagonista; `half`, media fila; `aside`, un dato breve junto al rótulo («opcional») o la acción sobre el campo (`FieldAction`: «Dividir»); `help`, si sin ella se equivocarían; `error`, con qué hacer. El `id` va en el `Field`, no en el control, o el control se queda sin nombre. `FieldGroup row` pone en fila lo que vale para todo un lote.
+
+**Iconos:** Lucide, trazo por defecto, `--icon-row` en filas y botones, `--icon-nav` en la navegación. Un icono significa una sola cosa en toda la app.
+
+## 4. Patrones de pantalla
+
+El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHeader` y apila grupos con `gap: var(--section-gap)`. No pongas `padding` lateral en la raíz de la página. Las páginas de la raíz (`scope: 'root'`) sí traen su margen: `var(--s-4) var(--gutter)`.
+
+**Antes del primer dato, una fila de controles como mucho.** Quien abre una pantalla viene a ver algo, no sus botones. Cada control tiene su sitio según para qué sirve:
+
+| Para qué | En el teléfono | En ancho | Cómo |
+|---|---|---|---|
+| Crea algo: un fijo, una cuenta, una factura | Su icono, al final de la fila del título | Flota en la esquina de abajo a la derecha, o en la línea del título si ahí taparía algo (`at: 'title'`) | `PageHeader create` |
+| Hace algo con la pantalla entera: exportar, ordenar | En la barra de arriba, solo con su icono. Dos como mucho | A la derecha del título o de las pestañas | `PageHeader actions` |
+| Lo mismo, pero se usa poco: guardar vista, configurar, duplicar | Dentro de ⋯ | Dentro de ⋯ | `Menu` en `actions` |
+| Cambia lo que se ve: mes, filtros, alcance | En la página, una sola fila que se desliza y no se parte | Igual | `PageHeader tools` o la fila de filtros |
+| Cambia solo una pieza: tipo de gráfico, orden de una lista | En esa pieza, no en la cabecera | Igual | |
+| Es la tarea principal de la pantalla y se hace a diario: cobrar | Con su nombre, al lado de lo que cambia | Igual | `Button` |
+
+Los nombres de las pestañas tienen todo el ancho: un botón al lado las tapa en cuanto se abre el panel.
+
+Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
+
+**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Un monto o una fecha escritos al buscar salen cada uno en su ficha, que se quita sola; una fecha de fuera del periodo lo pone en «Todo», a la vista, y al quitarla vuelve. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+
+**Buscar.** Llega a cualquier cosa del libro, y lo que sale se reconoce sin leerlo: cada resultado se pinta con las piezas de su pantalla.
+
+- **Nace de su botón**, con la lupa en el mismo punto. Hasta que llega lo nuevo se queda lo anterior.
+- **Mide lo que lleva:** crece en cuanto hace falta y encoge una vez, al parar de escribir. Ni en cada letra ni al ir de una fila a otra.
+- **Sin escribir:** «Lo último» y «Lo que más mueves». Libro nuevo: las maneras de anotar. Sin espacio abierto: los espacios.
+- **Al escribir:** primero lo que se llama justo así, luego tres de cada clase y «Ver los 352». Los espacios van en su grupo. «En la app», detrás de todo, es solo para pantallas y ajustes, con icono sin tinta; lo que coincide solo por otra palabra dice por cuál.
+- **Desde 1024**, al lado de la lista va la ficha de lo marcado: qué es, cuánto, qué se hace y, al pie, **sus datos dibujados**. Uno por clase: las últimas veces de un movimiento o de un fijo, los meses de una categoría, el saldo de una cuenta, de una deuda o de una persona, cuánto va de un apartado o de un san. Sin título ni leyenda; señalar una parte dice su monto. Las columnas son `MonthBars` con `glance`; las de una persona van con su color (`personTint`), como su cara y su año en Personas. Llega el último, en un sitio que ya tenía. Sin nada que dibujar, la ficha es más baja, no más vacía. Más estrecho, esa pieza la lleva solo lo que se llama justo así, y con dibujo cuando no hay nada más debajo. El saldo de una cuenta que cambió más de 40 veces se dibuja por semanas, con hoy al final. De color, las personas y lo que tiene cifra propia; lo demás, neutro.
+- **Lo que se hace** con cada cosa: cada botón se llama como en su ficha y solo sale si allí saldría (ni «Editar» en un saldo inicial o en un periodo cerrado). La primera es la que más se usa: en una tarjeta, «Pagar»; en una persona sin nada pendiente con la que casi todo es al contado, «Anotar» con ella puesta. A un proveedor (lo es por su ficha, o sin ella porque casi todo es compra) no se le fía: se le queda debiendo. «Pagado», «Llegó» o «Hecho» en un fijo sale solo si toca una sola fecha, de este mes y de monto sabido; si no, «Abrir». Dos toques son uno.
+- **Lo marcado** (donde está Enter) lleva un tono neutro, no el verde de lo elegido. Solo hay algo marcado si hay teclado.
+- **En el teléfono** ocupa la pantalla y las fichas para quedarse con una clase van al pie, junto al pulgar. Salen solo si algo se queda sin enseñar; la elegida se queda a la vista aunque no tenga nada, con «Buscar en todo». Atrás cierra.
+- **Nada encontrado** no es un callejón: lo mismo sin el trozo que sobra, anotarlo, y lo que más se mueve.
+
+**El pulso.** `RhythmBars` es la cabecera de Movimientos: por cada día, lo que entró hacia arriba y lo que salió hacia abajo. Tocar un día o estirar un tramo filtra la lista; el tramo no cambia el periodo, y con ‹ › se corrige sin arrastrar. La altura va por raíz cuadrada para que un gasto pequeño se vea al lado de un sueldo: enseña el ritmo, no mide, y por eso la cifra va siempre escrita. Pasado mes y medio, cada barra es una semana; después, un mes o un año (`cuadra.rhythm`). Tocar «Entró» o «Salió» deja ese lado y apaga el otro, sin ponerlo a cero.
+
+**El día es un capítulo.** En Movimientos, cada día lleva su número, su nombre y lo que entró y salió; con sitio, la fecha va en el margen. La fila corre (`MovementRow flow`): la cara y la cifra mandan, y el concepto pasa por debajo de la cifra en vez de cortarse. El símbolo de la moneda se dice arriba, una vez. La categoría no se repite si el concepto ya la dice. El título de la pantalla es la vista guardada que está puesta, y al tocarlo se cambia.
+
+**Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Con `face`, la de una persona o un negocio: la cara y el nombre arriba y la cifra debajo. Los campos vacíos no se enseñan; si faltan varios, una sola línea los ofrece («Añadir teléfono, cédula o correo»). En un movimiento, el título dice qué es (Entrada, Salida, Transferencia), la cara es la de su categoría, y la cuenta y la persona van en `MoneyPath`, no otra vez en los datos. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
+
+**Cabecera que cuenta.** Lo que la pantalla sabe, dibujado con sus datos: `SumBand` es una cifra, una banda repartida y, debajo, cada parte con su nombre y su suma. **El color dice cuánto urge** (`late`, `now`, `next`, y rayado `open`, lo que no tiene fecha) y **la marca dice de quién es**; no se cruzan. `note` nombra la mayor parte solo si de verdad pesa (más de un tercio) y lleva a su ficha. Tocar la cifra o una parte filtra la lista, y **las filas que quedan suman esa cifra**; tocar otra vez lo quita. En el teléfono las partes salen al tocar su cifra. Lo que no se distinguiría en la banda va junto y sin marca. Las partes llegan sumadas del núcleo. Lo que va a plazos se parte: la próxima cuota, en su día; las demás, en `plan`. Si la pantalla tiene un dibujo que cuenta más que la banda, va en `drawing`: en Facturas, los días que lleva esperando cada papel frente a lo que suelen tardar en pagar. El dibujo repite lo que dicen las cifras o la lista, así que el lector se lo salta. **Un color que no se explica solo lleva su muestra al lado del nombre que ya está escrito** (`swatch`), no una frase aparte. Una parte sin `tone` va sin muestra: su nombre basta.
+
+**La pregunta es una conversación.** Se pregunta en cualquier libro menos en el de la casa (`useAsks`): desde el ⋯ de la ficha o marcando varios movimientos; la ficha solo abre la sección «Preguntas» cuando ya hay alguna. En Preguntas, cada tarjeta junta el movimiento (un enlace a su ficha; más de tres, «Ver 2 más»), lo que se preguntó, a la izquierda, y lo que se contestó, a la derecha, y se responde ahí mismo: las categorías de siempre en un `Shelf`, el campo y la foto. Una sola está abierta a la vez; las demás enseñan su botón. Quien contesta ve primero lo que le falta; en la copia del contador, primero lo que le contestaron, para revisarlo y cerrarlo. Lo cerrado va en `RestPanel` (`fit`) con «Reabrir». Contestar, cerrar y reabrir se deshacen desde el aviso.
+
+**La rueda del san.** `Wheel` (`features/sans`): cada número en su ángulo, en el centro quién cobra ahora y, si lo lleva uno mismo, un punto por quien ya puso, con su leyenda debajo. El nombre va corto si no se confunde con otro (`shortNames`) y en dos líneas si hace falta; no se corta. Los de más de 24 van en fila. Sale en la pieza y, cuando la pieza no está a la vista, en la ficha.
+
+**Al lado no se repite.** Con la lista y la ficha a la vez, la ficha cuenta lo que la lista no dice: en Sanes, quién cobró ya y lo que has puesto; en Deudas, los pagos y los intereses. El dibujo sale en la ficha solo si va sola en la pantalla (`useOpenDetail() === null`).
+
+**El camino a cero.** `Road` (`features/people`): todas las deudas en cuotas sobre la misma línea de meses, una barra por deuda y un tramo por cuota, desde hoy hasta el día en que queda en cero. Así se compara cuál acaba antes sin leer una fecha. Si no se sabe cuándo acaba, la barra se queda abierta y en su sitio se dice qué falta. Debajo, «Si pones más en cada cuota»: un `Slider` que acorta la barra de verdad. Solo se ofrece donde el núcleo puede contestarlo sin suponer un interés.
+
+**El año en frascos.** `YearStrip` es la portada de Cierres. Doce frascos: lo lleno es lo que quedó al acabar el mes, sobre el que más. Cerrado, lleno en bosque y con su sello (solo si lo de antes y los movimientos dan ese saldo); terminado sin cerrar, rayado, porque todavía puede cambiar; el que toca, con el hueco donde va a caer el sello; el que corre, claro; sin nada, apagado. En estrecho van seis y seis. Cada mes abre su cierre o sus movimientos.
+
+**Los días en fila.** `DayStrip` enseña un día detrás de otro. **El relleno dice cuánto sale** al lado del día que más; **el color, cuánto urge** (los de `SumBand`); **las caras, de qué es**, la que más pesa delante. El día de cobro va entero en verde con su flecha y el resuelto, con su visto. Se abre en lo atrasado de hace poco o en hoy. Tocar un día cambia la cifra de arriba por la suya y deja abajo solo lo de ese día; tocarlo otra vez lo suelta. Un día sin nada no se toca. Es una sola parada del tabulador: dentro, flechas, Inicio y Fin.
+
+**Agenda y Proyección no se repiten.** La Agenda dice qué sale, qué día y si ya se pagó; la Proyección, hasta dónde baja el saldo y qué pasaría si se mueve algo. El camino del saldo solo se dibuja en Proyección, y la losa de Por venir es la suya. «Saldo» es lo que hay en total al acabar un día; «Te queda», lo que se puede gastar hasta cobrar: es de Inicio y de «Hasta que cobres», y la Agenda solo enlaza ahí. La cifra de la Agenda es la suma de las filas que se ven debajo.
+
+**Fijos y Suscripciones son una pantalla.** Una suscripción es un fijo: aparte, la misma fila se leería dos veces y habría que sumar de cabeza. `ButtonGroup` cambia cuáles se miran, y cada vista tiene su dirección. **Se leen por lo que cuestan al mes y al año, de más a menos**; cuándo tocan es de la Agenda. El mosaico (`Mosaic`, en `features/upcoming`) parte el mes que entra: cada pieza ocupa lo que pesa y lo que queda libre va del color de las filas. Si sale muy poco de lo que entra, se dibuja más grande y lo libre se pierde por el borde: así se ve que no va a escala. En el teléfono lo libre es siempre una franja, para no empujar la lista. Lo que no cabe en una pieza se quita entero, y con tantos que no se distinguen se dibuja por categoría o no se dibuja. «¿Qué cortarías?» apaga cosas y, al pie, dice cuánto es al año, sin guardar nada; no ofrece deudas, casa, luz ni escuela.
+
+**La pregunta, de una en una.** Lo que la app descubre («¿se repite?», «subió de precio», «te cobró después de cancelarla») sale en una sola tarjeta (`AskCard`) con el color de la cosa, una frase, un dato y sus respuestas. Contestada, entra la siguiente; «Quedan 4» la pasa al final. Primero lo que ya cuesta dinero. Nunca es otra lista.
+
+**El presupuesto es una carrera contra el mes.** `PaceBar`: el relleno es lo gastado; lo rayado, lo que ya tiene dueño; **la raya vertical, por dónde se iría hoy yendo justo**. Si el relleno la pasa, se va deprisa. La barra va en bosque: qué categoría es ya lo dice su icono. Solo en la que no va a alcanzar, lo que se adelantó al ritmo cambia de color. Lo que se sale del tope sigue más allá de un corte. Debajo, lo que queda y cuánto es al día. Al lado, «¿De dónde lo sacas?»: lo que falta, de una categoría que va sobrada y solo por ese mes; si no falta nada, en qué se fue lo más grande y lo que aún sale. **El mes va junto a la cifra que cambia**, no en la cabecera, donde se comía las pestañas.
+
+**Lo que se calcula a futuro no se dice al centavo:** tres cifras y lo demás en cero («te pasas por RD$6,200»). Lo que se puede gastar al día se redondea hacia abajo y lo que hace falta apartar, hacia arriba: quien se atiene a eso, llega. La tabla sí lleva la cifra exacta.
+
+**El vaso.** Un apartado se llena (`Jar`): el nivel es lo que hay; cada tono, un mes en que se metió algo; las rayas de la pared, hasta dónde llegará cada mes a este paso, con la fecha en el borde. Al probar otro monto, las rayas se mueven. La fecha que se quería lleva bandera. No es la barra de una deuda: allí se baja a cero y aquí se llena. Lleno, va del color entero.
+
+**Fila ancha.** `WideRow` es la fila de toda lista que se mira en ancho. `lead` es obligatorio: se reconoce sin leer (`PersonMark`, `TintMark`, el logotipo). `cells`, hasta tres datos, los mismos y en el mismo orden en todas las filas: en el teléfono van bajo el nombre y con sitio cada uno en su columna. Un dato que falta se pasa vacío y guarda su sitio; con `wide`, en el teléfono no sale. `minor`, su cifra, o `amount` si va con signo o con «aprox.»; `action`, un solo botón, el de casi siempre. El nombre no se corta en ancho y, con letra grande o siete cifras, se queda con la línea entera y la cifra baja. Lo que el nombre lleva entre paréntesis al final cede primero, y entero. No se ponen dos `WideRow` con formas distintas en la misma lista.
+
+**Lista y ficha a la vez.** Desde 1280 px la ficha se abre al lado. Sin nada elegido, ese sitio es de `RestPanel` (`app/registry/inspector`): lo que toca hoy en esa pantalla, nunca una explicación ni un hueco. Se aparta solo cuando se abre una ficha y no existe en pantallas menores: lo que dice tiene que estar también en la lista, o ir en la propia página (`inline`). Si es un archivo de unas pocas filas (lo revisado, lo cerrado), `fit`: mide lo que lleva en vez de ocupar la columna en gris.
+
+**La tabla, a un toque.** Quien lleva la contabilidad quiere la lista entera en columnas: un icono en `PageHeader actions` cambia de lista a tabla (`?vista=tabla`), ordenable y con `ExportButton`. Es la misma lista, no otra pantalla: busca igual y su pie suma lo mismo que la cabecera.
+
+**Marcar.** Con ratón, la casilla sale al pasar por encima, donde estaba el distintivo; con el dedo, al mantener pulsado; con teclado, `X`. Desde ahí tocar la fila marca. `SelectionBar` ocupa el sitio de «Anotar». Con todo lo cargado marcado y más en el filtro, ofrece el resto en una línea: `selection.target(filter)` da entonces el filtro y no una lista de ids. Esc o Atrás sueltan la selección antes de salir de la pantalla.
+
+```tsx
+const selection = useSelection(ids, { total });
+const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: voidAll } });
+<div ref={keys.ref} {...selection.listProps}>
+  <List>{rows.map((r) => <MovementRow key={r.id} rowId={r.id} mark={selection.mark(r.id)} … />)}</List>
+</div>
+{selection.active ? <SelectionBar count={selection.count} netMinor={net} … onClose={selection.clear} /> : null}
+```
+
+**Tarea.** Traer, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
+
+**Mesa.** Lo que se cuadra poco a poco y se deja para luego (conciliar) es una página, no una tarea: no hay pasos, se entra y se sale. Un protagonista, lo que falta, que al desplazarse se encoge arriba y no se pierde. Debajo, primero lo que pide algo, con lo propuesto y **un** botón por fila; lo resuelto, plegado en una línea con su cuenta. Lo dudoso (se parece a otro, el periodo está cerrado) se dice en la fila antes de poder tocar. «De una vez» solo entra lo que no pide mirarlo, y se deshace junto. Al resolver una fila el foco pasa a la siguiente. «Terminar» sale cuando se puede; antes no hay un botón apagado. Terminada, la misma dirección en lectura.
+
+**Formulario.** Ruta `sheet`. Se compone, no se apila:
+
+1. **Di qué se está haciendo en una frase** («fiarle 350 a Carmen hasta el viernes»). Lo que está en la frase va primero y en ese orden. Lo que no está, detrás, y si casi nunca se toca, en un `Disclosure`.
+2. **Un protagonista** (`lead`): la cifra, o el nombre de lo que se crea. Uno o ninguno.
+3. **Un `FieldGroup` por asunto.** Uno solo no lleva título. Tres como mucho; si salen más, sobra algo o es una tarea con pasos.
+4. **Parejas de dos en dos** (`half`): dos datos cortos que se leen juntos, como Fecha y Vence. `half="wide"` si necesitan sitio, como Teléfono y Correo. Nunca una mitad suelta.
+5. **Lo que se sabe viene puesto**: hoy, la cuenta de siempre, lo que falta por cobrar.
+6. **Lo de casi siempre se ve sin desplazarse** a 390 × 844, y el botón principal no sale nunca de la vista: `SheetSave` en una hoja, el pie de `TaskFrame` en una tarea. Dice lo que hace: «Emitir n.º 12».
+7. **Un botón suelto no gasta una fila.** Va dentro de lo que cambia («Poner descuento», en el renglón de conceptos) o en ⋯.
+8. **No deshabilites el botón principal**: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+9. **El título de la hoja repite lo que se hace**: «Nueva suscripción», «Revertir asiento». Al crear, el foco empieza en el primer campo.
+10. **Lo que falta se dice igual en todas partes**: en su campo, «Escribe un nombre.» o «Escribe un monto.». Lo que no es de un solo campo, en un `FieldNote` junto a lo que lo causa, nunca en un párrafo propio.
+11. **Nada se guarda dos veces ni a medias**: un segundo Enter no repite, una fecha borrada no deja el saldo sin guardar y lo pegado entra entero o no entra. Lo que solo se prueba (Proyección) no es un `<form>`: un Enter suelto no guarda.
+
+*¿Una columna o dos?* Una, siempre, en hoja y en panel; las parejas no son columnas. Dos solo en página o tarea, y la segunda no lleva más campos de lo mismo: lleva el papel que se está rellenando, o lo que no sale en él. Si lo que se rellena acaba siendo un documento, se escribe sobre el documento (la factura) o se ve cambiar a su lado (Datos del negocio). No las dos cosas a la vez.
+
+*Iconos* en los campos: solo si se reconocen antes que el rótulo, y en todos los del bloque o en ninguno.
+
+*Ajustes que se guardan solos*: `AutoText`, y `useSpaceSettingParts` si el ajuste tiene varias partes. Con `useSpaceSetting`, dos campos seguidos se pisan.
+
+```tsx
+// Antes: cinco cajas iguales. Nada manda, «Vence» no se puede quitar y guardar queda bajo el pliegue.
+<Field label="Persona"><Select options={people} … /></Field>
+<Field label="Monto"><Input … /></Field>
+<Field label="Fecha"><DateField … /></Field>
+<Field label="Vence"><DateField … /></Field>
+<Field label="Nota"><Input placeholder="Escribe una nota" … /></Field>
+<Button variant="primary">Guardar</Button>
+
+// Después: a quién, cuánto y hasta cuándo.
+<FieldGroup>
+  <Field label="Persona"><OptionPicker field={contacts} … /></Field>
+  <Field label="Monto" lead><MoneyInput … /></Field>
+  <Field label="Fecha" half><DateField posting today={today} … /></Field>
+  <Field label="Vence" half><DateField future="ok" clearable min={date} today={today} … /></Field>
+  <Field label="Nota" aside="opcional"><Input … /></Field>
+</FieldGroup>
+<SheetSave><Button variant="primary" size="lg">Anotar deuda</Button></SheetSave>
+```
+
+En un formulario no van: campos fuera de un `FieldGroup`; un `<select>` o una fecha del sistema; bordes o cajas alrededor de un campo; un rótulo encima, fuera del campo; «Datos generales» y otros títulos que no dicen nada; ayuda bajo cada campo; asteriscos de obligatorio (se marca lo opcional, si hace falta); un botón «Añadir» donde cabe un renglón en blanco; una vista previa de lo que ya se está escribiendo.
+
+En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/helpers.ts`: ni `Select` ni `DateField` son del sistema.
+
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Se propone cuando el concepto está dicho, no a cada letra; lo que se toca manda y lo que se quita no vuelve en ese movimiento. Con foto o PDF, el movimiento, el archivo y los datos de la factura entran juntos o no entra nada: en el Historial son un renglón («… con su factura») con un solo «Deshacer». Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono es un papel, un estante y las teclas: el papel dice lo que se va a guardar (concepto, cuenta, fecha, foto), y tocar una de sus partes cambia el estante, no la pantalla. El monto, las teclas y el botón de guardar no salen de la vista. El aviso («Anotado · Deshacer») sale bajo el monto, no encima, y se quita al teclear el siguiente. Los tipos van en la barra de la hoja (`SheetBar`), en el sitio del título. Lo que llena el formulario sin teclearlo, una frase o la foto de una factura, se dice en una sola pieza («Leído de tu…», `ReadFrom`), con el mismo gesto para cambiarlo y para quitarlo. La hoja que nace de un papel parte de Salida, no del tipo que más se usa; puesta en el sentido contrario al del papel, se dice de qué es y se cambia de un toque («El papel es una compra. Poner Salida»). El tipo que la persona toca manda, también mientras se está leyendo el QR. De una factura, cada campo dice junto a su rótulo si lo puso el QR o si el QR no lo trae (`PaperMark`); en el teléfono, lo que falta y no está a la vista es además un botón que lleva a su campo. En un teléfono bajo las categorías no se cortan: con el papel puesto la cifra baja un tamaño, y ese botón cede su renglón a «Más», en ámbar, cuando hay un aviso (y en los más bajos, siempre). Con dos o tres avisos a la vez ya no cabe todo y la hoja se desliza. Con sitio la foto va al lado del formulario; en estrecho es una miniatura que se amplía. La factura en PDF es la misma pieza: sus hojas se ven como la foto, lo que salió de su texto dice «Del PDF», la contraseña se pide ahí mismo (`PdfPassword`, la misma de Traer) y un emisor que no está en el libro se crea de un toque, nunca solo.
+
+**Anotar varios.** Una sola hoja (`/captura`) donde se escribe, se revisa y se guarda. Lo que vale para todas las filas (cuenta, fecha, un campo) se dice una vez en «En todas». La cifra grande compara las filas con «El papel suma»: «Van», «Faltan», «Sobran» o «Cuadra», con el sello al cuadrar; una transferencia cambia de cuenta y no cuenta como gasto. Desde 1024 px es una tabla («Entra», «Sale» y, si hay transferencias, «Se pasa») donde «hielo 350» se reparte al salir del concepto, con la cifra, el papel y el botón al lado. En estrecho es una fila por renglón: tocarla la abre ahí mismo y se escribe abajo, con las teclas de montos si se piden (mientras están abiertas no hay botón de guardar). El papel (foto, PDF o texto) se pone, se enseña y se esconde con el mismo botón «Papel». Si el PDF pide contraseña, se escribe donde iría el papel, con la misma pieza que en Anotar y en Traer. Se puede empezar pegando, con una foto por recibo (el QR de una factura electrónica llena el monto y el comprobante) o trayendo un archivo. El botón dice lo que va a pasar («Anotar los 6», «… sin cuadrar», «Completar la fila»); que un renglón no diga si entra o sale se avisa y no impide guardar. Ya guardada, se ve en tinta con «Deshacer». Si entra solo una parte, la hoja dice lo que falta por cuadrar y nada más, y el aviso sale abajo: en estrecho encima de donde se escribe, en ancho encima del botón, sin pisar la tabla ni la suma (medido, no anclado). La fila repetida que trae impuesto lo enseña con los botones de Anotar y se le quita ahí. Lo que queda a medias se guarda solo en el equipo, con su total y su papel, y aparece en Lotes.
+
+**Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
+
+**Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
+
+**Cifra que se abre** (Resumen). Una pregunta, una cifra y de qué está hecha. El dibujo y la lista son una sola pieza: cada capa llega a su renglón, y señalar uno enciende el otro. Tocar un renglón entra en él, con el mismo dibujo una capa más abajo, hasta los movimientos; arriba queda el camino de vuelta. Las otras dos cifras van al lado y se tocan para ponerse delante. Lo que cambió va bajo cada monto, contra los mismos días de antes, y no se dice si antes no había libro. Nada se elige antes de ver. La tabla es otra forma de mirar lo mismo, a un toque. Una vista guardada se ve en su propio dibujo, en pequeño.
+
+**Un libro en su hoja** (Libros). Arriba, un solo sitio para cambiar, igual en el teléfono y en ancho: para qué se abre (Mirar, Corregir, Entregar) y cuál. Debajo manda la hoja: su nombre, el sello si cuadra, una cifra grande, cuánto cambió y por qué cuenta, y las dos mitades (`TwoSides`). El color de cada mitad es el de su sección en la tabla. Al sello se le puede pedir la prueba: lleva a la balanza. Lo que se corrige y lo que se entrega son piezas sueltas sobre la mesa, no hojas. La cabecera y el cambio de libro no se desmontan al pasar de uno a otro, y «Cuenta» y «Asiento» se crean desde la cabecera.
+
+**El papel que toca** (Informes). Delante, uno solo: el del último periodo que ya terminó, o el de este mes si aquel no tiene nada. De cuándo es, en grande; si ya salió («Sin entregar» o «Entregado el…»); «Exportar a Excel», y su primera hoja de verdad, que asoma hasta el total. Detrás, el estante: una portada por informe, que se distingue sin leer por de cuándo es y su color (mes, trimestre, año), por su dibujo (dos barras si resume, renglones si lista) y por la marca de entregado; lo que dejó fuera se dice bajo el nombre. Un periodo sin nada es una hoja en blanco, no dos ceros. Lo guardado con las mismas fechas ocupa el sitio del de siempre. Abierto, son los ajustes y la hoja: nada se corta, lo que no quepa en columnas va en renglones y con cifras de nueve dígitos la hoja escribe más pequeño.
+
+**Pendientes.** Una sola lista de lo que toca, en la tarjeta de Inicio (tres líneas) y en su página (todas, por cuándo). La fila se titula con la cosa o la persona, y debajo va qué le pasa: «Venció hace 4 días». Arriba, por cobrar y por pagar, que filtran; luego «Lo primero», una sola pieza en bosque con la cifra resaltada; lo que no corre prisa, en filas quietas. El botón de cada fila lleva la palabra exacta de su siguiente paso (`step.word`: «Cobrar», «Pagado», «Respaldar»); posponer va en su ⋯. Solo lo atrasado va en tinta de aviso y solo el libro dañado en tinta de error. Nada se marca como leído: se vacía al resolverlo, a la vista de quien lo resolvió, o al posponerlo.
+
+**A lápiz.** Lo que alguien propone se pinta como la fila que quedará en el libro, sin serlo todavía: el distintivo solo en su contorno y el renglón punteado. Al aceptarlo pasa a tinta en su sitio (se rellena y la raya se vuelve continua), y «Deshacer» ocupa el lugar del botón y recibe el foco.
+
+- **El botón dice lo que hace, con su monto:** «Anotar RD$1,250.00», «Corregir a RD$3,150.00», «Anular RD$4,300.00». Nunca «Aceptar» a secas si es una sola cosa. Es `filled`; si anula, `danger`. A su izquierda, «Descartar».
+- **Quién lo pide va una vez por tanda** (`WhoHead`), también si es una sola.
+- **Tocar la tarjeta la cambia:** el lápiz de la esquina lo dice y el enlace la cubre entera. Abre el formulario de siempre relleno (`?propuesta=`); al guardar, la propuesta se descarta. Lo que se anula no se cambia: ahí no hay lápiz.
+- **Un cambio enseña lo de antes** tachado sobre lo de ahora. Lo que conviene mirar (una cuenta que queda en negativo, un presupuesto que se pasa, algo que ya no está igual) va arriba, con las palabras de Anotar.
+- **Hasta dos, cada una con su tarjeta; con más, una sola que abre su hoja.** Allí las dudas van delante y abiertas, y lo demás es un renglón. «Aceptar los 12 cambios» no sale mientras quede una duda: en su sitio, «Ver los 2 con dudas».
+- **Mientras una IA puede editar, una franja lo dice en todas las pantallas,** con lo que le queda y «Parar». Lo que hace sola se queda en Pendientes hasta que alguien abre «Lo que hizo».
+
+**Historial.** Se titula con la cosa y debajo va qué se le hizo, con la frase del núcleo; delante, el distintivo de la cosa con la acción en la esquina (icono, no solo color). Editar lo mismo varias veces en un minuto es un cambio, con el antes del primero y el después del último. Lo que salió de un solo gesto es una fila que se despliega. «Deshacer» a la vista solo en lo que tocó varias cosas; lo de una sola se deshace en su ficha. Las preguntas de siempre son atajos junto a los filtros.
+
+**Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
+
+**Vacío, y casi vacío.** Hay tres vacíos y no se parecen. Ninguno explica la pantalla.
+
+1. *Primera vez.* **La pantalla en blanco es la misma de siempre, sin escribir, y se toca.** Movimientos es la hoja donde se escribe; Fijos, el mes donde se señala el día; un san, sus diez números; Facturas, el papel del negocio; Personas, sus dos mitades; Inicio, la pizarra con un hueco por cuenta. Al lado o debajo, de tres a seis piezas para lo demás.
+   - Se monta con `Start` (`src/app/registry/start.tsx`): `ask` es una pregunta corta cuyas respuestas son las piezas («¿Qué pagas todos los meses?»); cada `item` lleva icono, `tint`, una o dos palabras y `to`, la ruta del formulario **ya empezado** (`?cual=luz`, `?lado=owed`). El dibujo va en `lead`: algo que se toca por partes, o `StartLead` si entero abre una sola cosa. `leadLast` si nombrar es más rápido que señalar.
+   - Una pieza lleva a algo que existe en ese espacio: `module` la quita con el módulo apagado, y el orden y las palabras salen de `templateId` (en un negocio se fía y se vende; en una casa se presta y entra).
+   - `said` es lo mismo sin invitar («Ningún fijo»). `Start` lo pone solo con los montos escondidos, el aparato prestado o el espacio archivado.
+   - El dibujo es del mundo de Cuadra y se hace con lo mismo que lleva la pantalla llena (`LeafRows`, `PaperView`, el calendario). Nada de ilustraciones, consejos ni frases de ánimo.
+   - **Lo que se llena solo** (Resumen, Libros, un informe) no ofrece crear: su hoja en blanco, con sus columnas o sus renglones, y como mucho dos piezas que dicen por dónde entra («Anotar algo», «Traer del banco»). Si solo está en blanco por las fechas, «Ver todas las fechas», y únicamente cuando allí hay algo.
+2. *Con este filtro no hay.* `EmptyState message action`: una línea y lo que se toca para salir, con la palabra exacta («Quitar filtros», «Ver todos»). El filtro sigue a la vista.
+3. *Todo al día.* `EmptyState kind="clear"`: en bosque, con la marca y el subrayado, en el sitio de la pieza protagonista. Debajo, lo siguiente que viene. Solo si de verdad no queda nada: lo pospuesto no cuenta como hecho.
+
+**Pocos** es hasta tres (`FEW`). Lo que hay se enseña entero y en grande, nunca con relleno:
+   - Cada cosa va en su `Piece`: distintivo, nombre, cifra, dos o tres datos cortos, **el mismo dibujo del vacío ya escrito** (`drawing`) y sus acciones a la vista. Una sola ocupa el ancho; dos o tres, a la par.
+   - Con una sola no hay total: la cifra grande de la pantalla sobra, porque sería la misma. Los filtros, la búsqueda y los segmentos esperan a que haya qué filtrar.
+   - Sin nada con qué comparar no hay gráfica ni «más que el mes pasado».
+   - Debajo, `Start more` con «¿Qué más?» y hasta cuatro piezas de lo que aún falta. Lo ya puesto no se ofrece.
+
+**Para todos:** el botón de crear de la cabecera no sale mientras se lee ni con la pantalla en blanco (las piezas ya lo hacen), y hasta que llegan los datos no se pinta ni el vacío ni la lista: un vacío que parpadea miente. En las pruebas, los tres estados: nada, uno y muchos.
+
+**Error.** Se queda lo que ya se veía. `Banner tone="error"` con qué pasó y un botón para seguir. Si falló una acción, un aviso con «Reintentar».
+
+**Cargando.** Nada durante los primeros 300 ms; luego `Skeleton` con el alto real. Sin saltos al llegar los datos.
+
+## 5. Navegación
+
+Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuentas · Personas · Análisis · Control · Ajustes**.
+
+| Destino (`destination`) | Pantallas, la primera es la portada | Con módulo |
+|---|---|---|
+| Inicio (`home`) | Inicio | |
+| Movimientos (`movements`) | Movimientos, Anotar varios, Lotes | |
+| Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados, Suscripciones |
+| Cuentas (`accounts`) | Cuentas | |
+| Personas (`people`) | Personas, Deudas | Facturas (módulo `invoices`) |
+| Análisis (`analysis`) | Resumen, Informes, Libros | Impuestos |
+| Control (`control`) | Cierres, Señales, Verificar, Historial | Preguntas (cuando hay alguna) |
+| Ajustes (`settings`) | Ajustes | |
+
+- Móvil (< 600), arriba (`shell/PhoneTop`): la puerta del espacio (su marca, su nombre y ☰) y, siempre en el mismo orden, la vista en tabla, ⋯ y buscar. Debajo, el título de la pantalla y, al final de esa fila, lo que se crea en ella. Inicio no lleva título: es el espacio. La puerta abre los demás espacios, lo que no cabe en la barra con todas sus pantallas y, al pie, traer y guardar.
+- Móvil, abajo (`shell/PhoneBar`): cuatro sitios y «Anotar». Los cuatro los elige el espacio (la plantilla pone los primeros, `navBar`, y «Barra y menú» los cambia); Inicio está siempre. Si se entra en uno que no está, toma prestado el último mientras dure la visita. Hay dos disposiciones, que se eligen en Apariencia: «Al centro», con «Anotar» entre los cuatro y las pantallas hermanas como pestañas bajo el título, y «Pastilla», con «Anotar» al lado y el título en grande, que abre las hermanas. Al bajar, la cabecera se recoge; con el teclado abierto, la barra se aparta. En un espacio archivado no hay «Anotar».
+- Desde 600: riel con icono y nombre, Ajustes al pie. Desde 1024 se abre y se cierra, y se recuerda.
+- **Insignia:** un número sobre el destino cuando algo espera ahí hoy (un fijo sin registrar, una cuenta en negativo). Lo que puede esperar sale en Inicio, sin número: uno que nunca baja a cero se deja de mirar. En el teléfono, la puerta suma los de lo que no está en la barra.
+- Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
+- Buscar (`Ctrl K`, `/` o su botón) llega a todo. En el riel va bajo «Anotar», con forma de campo; en el teléfono es la lupa de arriba.
+
+**Una pantalla sin nada que enseñar no pone pestaña.** La entrada de `nav` lleva `needs` (hoy, `'questions'`): mientras el espacio no tenga ninguna pregunta, Preguntas no sale en las pestañas ni en «Más». Sigue abriéndose por un enlace, desde Pendientes, desde Buscar y con `G` `P`; estando en ella, su pestaña se ve. Quien no tiene contador ni cliente no ve una pantalla vacía.
+
+**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente.
+
+```ts
+nav: [
+  { id: 'agenda', destination: 'upcoming', to: 'por-venir', labelKey: 'upcoming.agenda', icon: CalendarClock, order: 10, goKey: 'v' },
+  { id: 'debts', destination: 'people', to: 'deudas', labelKey: 'debts.nav', icon: HandCoins, order: 20 },
+],
+```
+
+- `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
+- `within`: id de la pantalla que la contiene. Sale en Buscar y detrás de la puerta del teléfono, sin pestaña propia: deja marcada la de la otra. Suscripciones vive así dentro de Fijos.
+- `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir.
+- Lo que se configura va en `settingsSections`, no en `nav`.
+- Ids, atajos y órdenes repetidos rompen `realRegistry.test.ts`.
+
+**Volver.** Una hoja lleva ‹, que vuelve un paso, y ×, que la cierra entera; el botón y el gesto Atrás hacen lo mismo que ‹. Debajo queda la pantalla de la que se vino, con su filtro, su desplazamiento y el foco en la misma fila. Con un enlace directo, detrás va la lista natural: decláralo en la ruta con `behind` si no es la portada de su destino. Para salir de una hoja por código, `useSheet().back()` (un paso) o `.close()`; nunca `go('/…')` a la lista.
+
+**Moverse por código:** `const go = useGo(); go(resolveTo('workspace', 'cuentas', wsId))`, de `app/registry/navigation` y `app/registry/links`. `useNavigate` a secas pierde la transición y el camino de vuelta: una prueba (`architecture.test.ts`) lo impide en las features. Un enlace es `<Link viewTransition>`.
+
+**Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`). **Sin nada elegido:** `RestPanel`, del mismo sitio (§4).
+
+**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, anotar varios · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` `Q` cambian categoría, persona, duplican, anulan y preguntan por la fila enfocada o lo marcado. En una lista que se despacha (`accept`), además: las flechas recorren, `Enter` acepta, `E` empareja, `X` marca o deja fuera y `Z` deshace lo último. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda (`ctrlEnterSaves` en su `onKeyDown`; `focusFirstInvalid` lleva a lo que falta). `Ctrl Z` deshace lo que ofrezca el aviso.
+
+## 6. Movimiento
+
+Dos familias de resortes. **Espacial** (`--motion-spatial-fast`, `--motion-spatial`, `--motion-spatial-slow`) para posición, tamaño y forma: rebota un poco. **De efectos** (`--motion-effects-fast`, `--motion-effects`, `--motion-effects-slow`) para color y opacidad: nunca rebota. Cada token ya trae duración y curva.
 
 ```css
-/* ==========================================================================
-   Cuadra · tokens · dirección «Renglón y Resaltador»
-   ========================================================================== */
-
-@import "@fontsource-variable/archivo/wdth.css"; /* familia 'Archivo Variable', wght 100–900, wdth 62–125 */
-
-:root {
-  color-scheme: light dark;
-
-  /* ---------- Papel y tinta (claro: «papel de libreta») ---------- */
-  --bg:            oklch(0.975 0.010 135);  /* papel */
-  --surface:       oklch(0.995 0.004 135);  /* hoja: tarjetas, hojas inferiores, tabla */
-  --surface-2:     oklch(0.950 0.016 140);  /* filas alternas, chips en reposo, teclas */
-  --sunken:        oklch(0.930 0.020 140);  /* campos, pistas, fondo de vista previa */
-  --rule:          oklch(0.880 0.025 145);  /* renglones y separadores (decorativo) */
-  --rule-strong:   oklch(0.700 0.040 150);  /* doble raya, ejes */
-  --control:       oklch(0.620 0.035 150);  /* borde de input/checkbox: ≥3:1 */
-
-  --ink:           oklch(0.240 0.045 155);  /* texto principal 15:1 */
-  --ink-2:         oklch(0.420 0.035 155);  /* texto secundario 7.7:1 */
-  --ink-3:         oklch(0.520 0.030 155);  /* meta ≥4.7:1, nunca bajo 13px */
-
-  --forest:        oklch(0.310 0.070 155);  /* tarjeta de saldo, barra lateral */
-  --forest-2:      oklch(0.370 0.075 155);  /* hover/activo sobre forest */
-  --on-forest:     oklch(0.970 0.020 130);  /* 11.8:1 sobre forest */
-  --on-forest-2:   oklch(0.800 0.040 140);  /* 6.9:1 sobre forest */
-
-  /* ---------- Resaltador (único acento) ---------- */
-  --lime:          oklch(0.920 0.200 125);  /* SOLO relleno; encima siempre --on-lime */
-  --on-lime:       oklch(0.240 0.045 155);  /* 13:1 sobre lime */
-  --lime-press:    oklch(0.860 0.200 125);
-  --accent-ink:    oklch(0.480 0.130 140);  /* enlaces y texto de acento sobre claro 5.8:1 */
-
-  /* ---------- Semánticos (tinta de libro) ---------- */
-  --in:            oklch(0.480 0.110 165);  /* entrada: verde azulado, separado del bosque */
-  --in-wash:       oklch(0.950 0.035 165);
-  --out:           oklch(0.520 0.180 27);   /* salida: tinta roja */
-  --out-wash:      oklch(0.955 0.030 27);
-  --xfer:          oklch(0.500 0.120 255);  /* transferencia: tinta azul */
-  --xfer-wash:     oklch(0.950 0.025 255);
-  --warn-ink:      oklch(0.480 0.110 70);
-  --warn-wash:     oklch(0.930 0.070 85);
-  --void:          var(--out);              /* sello ANULADO */
-
-  /* ---------- Foco ---------- */
-  --focus-ring:    var(--ink);              /* contorno 2px */
-  --focus-halo:    oklch(0.920 0.200 125 / 0.9); /* halo lima 3px por fuera */
-
-  /* ---------- Gráficas ---------- */
-  --chart-in:      var(--in);
-  --chart-out:     var(--out);
-  --chart-line:    var(--ink);
-  --chart-grid:    var(--rule);
-  --chart-select:  var(--ink);
-  /* 8 tintas para lomos de Espacio y opciones de lista (croma baja, iguales en L) */
-  --tint-1: oklch(0.62 0.09 155); --tint-2: oklch(0.62 0.09 200);
-  --tint-3: oklch(0.62 0.09 250); --tint-4: oklch(0.62 0.09 300);
-  --tint-5: oklch(0.62 0.09 350); --tint-6: oklch(0.62 0.10 30);
-  --tint-7: oklch(0.66 0.10 75);  --tint-8: oklch(0.58 0.03 155);
-
-  /* ---------- Sombras (teñidas de bosque, nunca gris neutro) ---------- */
-  --sh-1: 0 1px 0 oklch(0.24 0.045 155 / 0.06), 0 1px 2px oklch(0.24 0.045 155 / 0.08);
-  --sh-2: 0 1px 0 oklch(0.24 0.045 155 / 0.06), 0 10px 28px -14px oklch(0.24 0.05 155 / 0.28);
-  --sh-sheet: 0 -8px 32px oklch(0.24 0.05 155 / 0.16);
-  --sh-inset: none;
-
-  /* ---------- Tipografía ---------- */
-  --font: "Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
-  --num: tabular-nums lining-nums;              /* font-variant-numeric de toda cifra */
-
-  /* Escala fluida. cqi resuelve contra el contenedor más cercano (el shell como mínimo) */
-  --t-display: clamp(3.5rem, 2rem + 10cqi, 7rem);     /* «Cuadra.» en bienvenida */
-  --t-hero:    clamp(3.25rem, 1.5rem + 11cqi, 6.5rem); /* cifra protagonista */
-  --t-amount-l: clamp(1.875rem, 1.5rem + 1.5cqi, 2.5rem); /* saldo de cuenta, detalle */
-  --t-h1:      clamp(1.75rem, 1.45rem + 1.2cqi, 2.25rem);
-  --t-h2:      clamp(1.25rem, 1.15rem + 0.4cqi, 1.5rem);
-  --t-h3:      1.0625rem;
-  --t-body:    1rem;
-  --t-small:   0.875rem;   /* tabla escritorio, detalle */
-  --t-meta:    0.8125rem;  /* meta bajo filas */
-  --t-micro:   0.75rem;    /* cabeceras de tabla en mayúsculas, nada más */
-
-  --lh-tight: 1.05;  --lh-snug: 1.25;  --lh-body: 1.45;
-
-  /* Pesos y anchos (eje wdth = font-stretch) */
-  --w-body: 420;  --w-medium: 520;  --w-strong: 650;  --w-title: 720;  --w-figure: 760;  --w-display: 820;
-  --wd-wide: 112%;  --wd-normal: 100%;  --wd-table: 88%;  --wd-tight: 75%;  --wd-min: 62%;
-
-  /* ---------- Espaciado (base 4) ---------- */
-  --s-1: 0.25rem; --s-2: 0.5rem;  --s-3: 0.75rem; --s-4: 1rem;   --s-5: 1.25rem;
-  --s-6: 1.5rem;  --s-8: 2rem;    --s-10: 2.5rem; --s-12: 3rem;  --s-16: 4rem;
-  --gutter: 1rem;                 /* 16px móvil; 24px ≥600; 32px ≥1024 (ver shell) */
-
-  /* ---------- Densidad: la fila y el renglón del fondo usan el MISMO valor ---------- */
-  --fila: 3.5rem;                 /* 56px táctil */
-  --fila-densa: 2.5rem;
-  --key: 4rem;                    /* tecla del teclado: 64px */
-  --target: 3rem;                 /* objetivo táctil mínimo: 48px */
-
-  /* ---------- Radios (regla: los datos son rectos; lo que se toca, redondeado) ---------- */
-  --r-0: 0;          /* tablas, filas, cinta, renglones */
-  --r-1: 6px;        /* inputs, chips de filtro cuadrados, celdas activas */
-  --r-2: 14px;       /* tarjetas, teclas, botones grandes */
-  --r-3: 28px;       /* SOLO borde superior de hojas inferiores */
-  --r-pill: 999px;   /* SOLO chips de selección, botón Anotar, segmentado */
-
-  /* ---------- Bordes ---------- */
-  --bw: 1px;  --bw-2: 2px;
-
-  /* ---------- Capas (casi todo lo flotante va al top layer; esto es lo que no) ---------- */
-  --z-base: 0;  --z-sticky: 10;  --z-header: 20;  --z-nav: 30;  --z-fab: 40;
-
-  /* ---------- Movimiento ---------- */
-  --d-press: 90ms;     /* pulsación de tecla/botón */
-  --d-micro: 160ms;    /* hover, chips, interruptores */
-  --d-route: 240ms;    /* cambio de vista */
-  --d-sheet: 320ms;    /* hoja inferior y diálogo */
-  --d-count: 600ms;    /* conteo de totales */
-  --d-stamp: 520ms;    /* sello de cuadre, doble raya */
-  --d-fade-rm: 120ms;  /* sustituto con movimiento reducido */
-  --ease-out: cubic-bezier(.2, .9, .1, 1);
-  --ease-inout: cubic-bezier(.65, 0, .35, 1);
-  --ease-spring: var(--ease-out);   /* respaldo; ver @supports abajo. Solo para hojas */
-
-  /* ---------- Layout ---------- */
-  --nav-h: 4rem;            /* barra inferior, sin el safe area */
-  --rail-w: 4.5rem;         /* 72px */
-  --sidebar-w: 15.5rem;     /* 248px */
-  --inspector-w: 23.75rem;  /* 380px */
-  --content-max: 75rem;     /* 1200px */
-  --sheet-max-w: 40rem;     /* hojas en tableta/escritorio */
-}
-
-/* Las custom properties no validan su valor: el respaldo se hace con @supports, no repitiendo la declaración */
-@supports (transition-timing-function: linear(0, 1)) {
-  :root { --ease-spring: linear(0, .62 14%, 1.05 31%, .99 46%, 1); }
-}
-
-@media (pointer: fine) {
-  :root { --fila: 2.5rem; --fila-densa: 2rem; } /* 40px ratón, 32px compacta */
-}
-
-:root[data-theme="light"] { color-scheme: light; }
-
-/* ---------- Oscuro: «pizarra de bosque» (no negro) ----------
-   Este bloque se aplica por elección manual (data-theme="dark").
-   El MISMO bloque se repite abajo dentro de
-   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }
-   para seguir al sistema. Un test de tokens verifica que ambos sean idénticos. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg:          oklch(0.180 0.025 155);
-  --surface:     oklch(0.220 0.030 155);
-  --surface-2:   oklch(0.260 0.035 155);
-  --sunken:      oklch(0.155 0.020 155);
-  --rule:        oklch(0.320 0.035 155);
-  --rule-strong: oklch(0.480 0.040 155);
-  --control:     oklch(0.520 0.040 155);
-  --ink:         oklch(0.950 0.015 130);
-  --ink-2:       oklch(0.780 0.025 140);
-  --ink-3:       oklch(0.680 0.025 145);
-  --forest:      oklch(0.270 0.060 155);
-  --forest-2:    oklch(0.320 0.065 155);
-  --on-forest:   oklch(0.970 0.020 130);
-  --on-forest-2: oklch(0.800 0.040 140);
-  --lime:        oklch(0.900 0.200 125);
-  --on-lime:     oklch(0.220 0.050 140);
-  --lime-press:  oklch(0.840 0.200 125);
-  --accent-ink:  oklch(0.880 0.180 125);   /* en oscuro el lima SÍ puede ser texto */
-  --in:          oklch(0.800 0.130 165);   /* menta, separada del lima */
-  --in-wash:     oklch(0.280 0.050 165);
-  --out:         oklch(0.750 0.150 30);
-  --out-wash:    oklch(0.290 0.060 30);
-  --xfer:        oklch(0.780 0.100 250);
-  --xfer-wash:   oklch(0.280 0.045 250);
-  --warn-ink:    oklch(0.840 0.130 85);
-  --warn-wash:   oklch(0.300 0.060 85);
-  --focus-ring:  oklch(0.900 0.200 125);
-  --focus-halo:  oklch(0.900 0.200 125 / 0.35);
-  --sh-1: none;
-  --sh-2: inset 0 1px 0 oklch(1 0 0 / 0.06);
-  --sh-sheet: inset 0 1px 0 oklch(1 0 0 / 0.08), 0 -8px 32px oklch(0 0 0 / 0.35);
-  --sh-inset: inset 0 1px 0 oklch(1 0 0 / 0.06);
-}
-
-/* ---------- Colores forzados ---------- */
-@media (forced-colors: active) {
-  :root {
-    --bg: Canvas; --surface: Canvas; --surface-2: Canvas; --sunken: Canvas;
-    --ink: CanvasText; --ink-2: CanvasText; --ink-3: GrayText;
-    --rule: GrayText; --rule-strong: CanvasText; --control: ButtonBorder;
-    --forest: Canvas; --on-forest: CanvasText; --on-forest-2: CanvasText;
-    --lime: Highlight; --on-lime: HighlightText; --accent-ink: LinkText;
-    --in: CanvasText; --out: CanvasText; --xfer: CanvasText; --warn-ink: CanvasText;
-    --focus-ring: Highlight; --focus-halo: transparent;
-  }
-}
-
-/* ---------- Movimiento reducido ---------- */
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --d-route: var(--d-fade-rm); --d-sheet: var(--d-fade-rm);
-    --d-count: 0ms; --d-stamp: 0ms; --d-press: 0ms;
-    --ease-spring: linear;
-  }
-}
-
-/* ---------- Base ---------- */
-html { font-family: var(--font); font-size: 100%; -webkit-text-size-adjust: 100%;
-       background: var(--bg); color: var(--ink); interpolate-size: allow-keywords; }
-body { font-size: var(--t-body); line-height: var(--lh-body); font-weight: var(--w-body); }
-:where(h1, h2, h3) { text-wrap: balance; } :where(p) { text-wrap: pretty; }
-:where(.num, data, output, td.num, [data-amount]) { font-variant-numeric: var(--num); }
-:focus-visible { outline: var(--bw-2) solid var(--focus-ring); outline-offset: 2px;
-                 box-shadow: 0 0 0 5px var(--focus-halo); }
+transition: translate var(--motion-spatial), opacity var(--motion-effects);
 ```
 
-> El bloque oscuro se escribe **dos veces, literal**: una vez como `:root[data-theme="dark"]` (arriba) y otra dentro de `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }`, inmediatamente después. Un test de Vitest lee `tokens.css` y falla si los dos bloques difieren. El interruptor de Apariencia escribe `data-theme` en `<html>` (Sistema = sin atributo).
-
-Además, en `index.html`:
-
-```html
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="text-scale" content="scale">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f7ef">
-<meta name="theme-color" media="(prefers-color-scheme: dark)"  content="#0f1d15">
-<link rel="preload" href="/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
-```
-
-(Los hex de `theme-color` son aproximaciones de `--bg`. Cuando el usuario fuerza un tema, se actualizan por JS.)
-
----
-
-## 4. Tipografía
-
-- **Una sola familia:** `@fontsource-variable/archivo` importada como `@fontsource-variable/archivo/wdth.css`. El nombre de familia es `'Archivo Variable'`, con los ejes `wght` 100–900 y `wdth` 62–125 (este último se controla con `font-stretch`). El archivo latino pesa unos 90 KB en woff2 y se precarga.
-- **Verificado en el paquete 5.3.0:** la fuente trae `tnum`, `pnum`, `frac` y el signo menos U+2212. **No trae** `zero` (cero con barra) ni flechas (U+2190–21FF), así que las flechas se dibujan con iconos y no se usa `slashed-zero`.
-- **Expresividad con el eje de ancho, no con más familias:**
-  - Títulos de pantalla (H1) a `wdth 112`, `wght 720`, con tracking de −0.015em.
-  - La cifra protagonista a `wght 760` y ancho elástico (§5).
-  - Las tablas de escritorio a `wdth 88`, para que quepan más columnas sin bajar el tamaño.
-  - La cinta de Captura y los números de movimiento a `wdth 75`, `wght 520`.
-  - La palabra «Cuadra.» de bienvenida a `wdth 125`, `wght 820`.
-- **Cuerpo** a 1rem/1.45 con `wght 420`. Etiquetas de campo a `--t-small` con `wght 520`.
-- **Mayúsculas** solo en las cabeceras de tabla (`--t-micro`, +0.06em) y en el sello ANULADO. No se pone una etiqueta pequeña en mayúsculas encima de cada título.
-- Todo se escribe en `rem`. Con `<meta name="text-scale">`, el tamaño de letra del sistema Android escala la app entera.
-
----
-
-## 5. Reglas para cifras
-
-Toda cifra de dinero se pinta con el componente `AmountText`. Nadie formatea dinero a mano.
-
-1. **Datos:** el monto es un entero en unidad menor y la moneda la define el Espacio. El formato sale de `Intl.NumberFormat(locale, { style: 'currency', currency })` con `formatToParts` para separar símbolo, entero y decimales. El ejemplo por defecto es `es-DO`/`DOP` → `RD$1,850.00`. La tecla decimal del teclado propio muestra el separador decimal del locale.
-2. **Tabulares siempre:** `font-variant-numeric: tabular-nums lining-nums`, alineadas a la derecha en listas y tablas y alineadas por la coma decimal en columnas.
-3. **Signo y glifo antes que color:**
-
-   | Tipo | Móvil y listas | Tabla de escritorio | Informe impreso | Color |
-   |---|---|---|---|---|
-   | Entrada | `+RD$1,850.00` | columna **Entra** sin signo | columna Entra | `--in` |
-   | Salida | `−RD$1,850.00` (U+2212, nunca guion) | columna **Sale** sin signo | columna Sale | `--out` |
-   | Transferencia | icono `ArrowsLeftRight` + `RD$1,850.00` | ambas columnas en sus cuentas; en vista de espacio, columna aparte | fuera de Entra/Sale | `--xfer` |
-   | Saldo inicial | etiqueta «Saldo inicial» + monto, sin signo | columna Saldo | fila de apertura | `--ink-2` |
-   | Saldo negativo | `−RD$1,200.00` | `(1,200.00)` entre paréntesis | `(1,200.00)` | `--out` |
-   | Saldo positivo | `RD$12,400.00` sin signo | sin signo | sin signo | `--ink` |
-
-   Los paréntesis se usan **solo** en tablas e informes, que es la convención del contador. En el móvil se usa el signo, que es la del dueño de negocio.
-4. **Anatomía en tamaño héroe y L:**
-   - el símbolo `RD$` va al 45% del tamaño, alineado a la altura de mayúscula, en `--ink-3` (o `--on-forest-2` sobre el bosque);
-   - el entero va al 100% con `wght 760`;
-   - los decimales van al 55% con `wght 450`, alineados arriba;
-   - el signo va al 80%, con el color del tipo.
-
-   En filas y tablas todo va al mismo tamaño.
-5. **Nunca se trunca (cifra elástica).** `AmountText` fija `--chars` con el número de caracteres del monto formateado sin el símbolo. Primero se encoge el **ancho**, y solo después el tamaño:
-   ```css
-   .amount--hero {
-     font-size: min(var(--t-hero), calc(100cqi / (var(--chars) * 0.56)));
-     font-stretch: clamp(62%, calc(100% - (var(--chars) - 9) * 6%), 100%);
-   }
-   ```
-   Así `12,400.00` (9 caracteres) sale a ancho normal y `1,234,567.89` sale condensado. Nunca se usa `…` en un monto.
-6. **Totales:** todo total de un grupo (día, cuenta, informe o lote) lleva debajo la **doble raya**: dos líneas de 1px en `--rule-strong` separadas 2px, del ancho de la cifra. Los subtotales llevan una sola raya.
-7. **Anulado:** el monto se tacha (`text-decoration: line-through 2px`) en `--ink-3`, sigue visible y **no suma**.
-8. **Lectura para lector de pantalla:** cada `AmountText` tiene `aria-label` con la lectura completa, por ejemplo «salida de mil ochocientos cincuenta pesos». Los dígitos sueltos y los glifos decorativos llevan `aria-hidden`.
-9. **Conteo:** cuando cambia un total visible, cuenta del valor viejo al nuevo en `--d-count` con `--ease-out`. Como las cifras son tabulares, el ancho no salta. Con movimiento reducido el cambio es inmediato.
-
----
-
-## 6. Color: presupuesto y uso
-
-- **Presupuesto de lima por pantalla:** **un** trazo de resaltador (bajo la cifra protagonista) y **una** acción principal rellena (Anotar, Guardar lote, Empezar, etc.). Nada más. Las pestañas activas, chips seleccionados, gráficas e iconos no usan lima.
-- **El lima nunca es texto sobre fondo claro.** Para texto de acento en claro está `--accent-ink`. En oscuro, `--accent-ink` sí es lima.
-- **El bosque (`--forest`)** cubre superficies grandes: la tarjeta de saldo en Inicio, la barra lateral de escritorio y el icono de la app. Encima solo va `--on-forest`, `--on-forest-2` y el resaltador.
-- **Los lavados semánticos** (`--in-wash`, `--out-wash`, `--xfer-wash`) tiñen el fondo de la hoja de Nuevo movimiento según el tipo y las celdas de la vista previa de importación. Nunca se usan como borde lateral de una tarjeta.
-- **Las tintas de lomo** (`--tint-1…8`) identifican Espacios y opciones de lista. Aparecen como franja o punto, nunca como fondo de texto.
-- **Aviso** (`--warn-ink`/`--warn-wash`): respaldo atrasado, saldo negativo y celdas con error en la importación. No hay rojo de error genérico: la salida ya es roja. Los errores bloqueantes usan `--warn-ink` con icono `WarningCircle` y texto.
-
----
-
-## 7. Iconos
-
-- Se usa **Lucide** (`lucide-react`, ISC), a 20px en filas y 24px en navegación. Los nombres de esta guía que vienen de Phosphor se traducen a su equivalente Lucide (p. ej. banco → `Landmark`, anular → `Ban`, historial → `History`, saldo inicial → `Scale`).
-- Los iconos siempre van con texto, salvo en `IconButton`, que lleva `aria-label`. Nunca se ponen iconos dentro de círculos de color.
-- Iconos de referencia:
-  - entrada `ArrowDownLeft`, salida `ArrowUpRight`, transferencia `ArrowsLeftRight`
-  - cuenta de caja `Wallet`, banco `Bank`, tarjeta `CreditCard`
-  - campos: texto `TextT`, número `Hash`, fecha `CalendarBlank`, lista `ListBullets`, sí/no `ToggleLeft`
-  - anular `Prohibit`, duplicar `Copy`, historial `ClockCounterClockwise`, respaldo `FloppyDisk`
-  - info `Info`, aviso `WarningCircle`
-
----
-
-## 8. Estructura y navegación
-
-### 8.1 Puntos de corte (container queries sobre el shell)
-
-El shell (`<div class="app">`) es `container-type: inline-size; container-name: shell`. Los componentes internos declaran su propio contenedor. **No se usan media queries de viewport para el layout**, solo para `pointer`, `prefers-*` y la impresión.
-
-| Clase | Ancho del shell | Navegación | Detalle | `--gutter` |
-|---|---|---|---|---|
-| Compacta | < 600px | Barra inferior + pastilla Anotar | Hoja inferior (`<dialog>`) | 16px |
-| Media | 600–1023px | Riel de 72px a la izquierda | Hoja lateral derecha (`<dialog>`, 420px) | 24px |
-| Expandida | 1024–1279px | Barra lateral de 248px en `--forest` | Hoja lateral derecha | 32px |
-| Amplia | ≥ 1280px | Barra lateral | **Inspector fijo** de 380px (panel, no modal) | 32px |
-
-### 8.2 Móvil (compacta)
-
-- **Encabezado** de 56px: chip del Espacio a la izquierda (inicial en su tinta y nombre; un toque abre el selector) y, a la derecha, buscar (`MagnifyingGlass`). En Inicio, el encabezado se encoge al hacer scroll con `animation-timeline: scroll()`: el saldo pasa a mostrarse pequeño en el encabezado.
-- **Barra inferior** de `--nav-h` + `env(safe-area-inset-bottom)`, sobre `--surface` con borde superior `--rule`. Tiene tres destinos a la izquierda: **Inicio** (`House`), **Movimientos** (`Rows`) y **Más** (`DotsThreeOutline`, que abre la página con Cuentas, Resumen, Informes, Campos y listas, Respaldo y Ajustes). A la derecha va la **pastilla Anotar**: lima, 64px de alto y unos 132px de ancho, con `Plus` en negrita y el texto «Anotar».
-  - Toque: abre Nuevo movimiento con el último tipo usado.
-  - Pulsación larga (400ms) o el botón `CaretUp` dentro de la pastilla: abre un popover anclado con Entrada, Salida, Transferencia y Ráfaga.
-- **Hojas inferiores** con `<dialog>`, radio `--r-3` arriba, asa de 36×4px y tres alturas (media, alta y completa). El gesto Atrás del sistema las cierra con `closedby="any"` más un manejador del historial.
-- **Atajos de la PWA** (manifest `shortcuts`): «Nueva entrada», «Nueva salida» y «Transferencia».
-
-### 8.3 Escritorio (expandida y amplia)
-
-- **Barra lateral** de 248px en `--forest`:
-  - arriba, el selector de Espacio (lomo con tinta, nombre y `CaretUpDown`);
-  - el botón **Anotar** (lima, ancho completo, 44px de alto);
-  - la navegación: Inicio, Movimientos, Cuentas (con la lista de cuentas y su saldo, plegable), Captura, Resumen, Informes, Campos y listas, Respaldo;
-  - abajo, Ajustes y el sello pequeño.
-
-  El ítem activo lleva fondo `--forest-2`, texto `--on-forest` e indicador de 3px en `--lime` a la izquierda. Ese indicador es la única excepción al presupuesto de lima, porque está fuera del contenido.
-- **Contenido** centrado hasta `--content-max`, con encabezado sticky (título H1 a `wdth 112` y acciones a la derecha).
-- **Inspector** de 380px (amplia) o hoja lateral (expandida) para el detalle de movimiento, Nuevo movimiento y Transferencia. Nada de eso se abre en un modal centrado.
-- **Paleta de comandos** con `Ctrl/⌘+K` (`<dialog>`): busca Espacios, cuentas, movimientos por concepto o monto, acciones y vistas guardadas.
-- **Atajos** de una letra, que solo se activan fuera de inputs:
-
-  | Tecla | Acción |
-  |---|---|
-  | `N` | Anotar |
-  | `E` / `S` / `T` | entrada / salida / transferencia |
-  | `R` | ráfaga o captura |
-  | `/` | buscar |
-  | `G` y luego `I`, `M`, `C`, `R` | ir a Inicio, Movimientos, Cuentas, Resumen |
-  | `J` / `K` | fila siguiente / anterior |
-  | `Enter` | abrir |
-  | `D` | duplicar |
-  | `A` | anular (con confirmación) |
-  | `Ctrl+Enter` | guardar |
-  | `?` | hoja de atajos |
-
-  En la rejilla de Captura, además: `Alt+↓` copia el campo de arriba y `Ctrl+D` duplica la fila de arriba.
-
----
-
-## 9. Componentes base
-
-Todos viven en `src/ui/` y usan solo tokens. Estados obligatorios en todos los interactivos: reposo, hover (solo con `@media (hover: hover)`), `:focus-visible`, activo/pulsado (`scale(.97)` en `--d-press`), deshabilitado (opacidad .45 + motivo en tooltip o texto) y cargando cuando aplique.
-
-| Componente | Variantes | Notas y medidas |
-|---|---|---|
-| **Button** | `primary` (lima, `--on-lime`), `secondary` (`--surface` + borde `--control`), `ghost` (solo texto `--ink`), `danger` (texto `--out`, borde `--out`), `on-forest` | Alto 48px táctil y 40px con ratón; padding 0 20px; radio `--r-2` (primary pill solo en Anotar); peso 650. Solo un `primary` por vista. Cargando: el texto se mantiene y se añade un spinner de 16px a la izquierda |
-| **IconButton** | `ghost`, `secondary`, `on-forest` | 48×48 táctil y 40×40 con ratón; `aria-label` obligatorio; tooltip con `interestfor`/popover hint |
-| **Card** | `plain` (surface + `--sh-1`), `forest` (saldo), `sunken` | Radio `--r-2`, padding `--s-4` móvil / `--s-6` escritorio. **Prohibido anidar Card dentro de Card** |
-| **Sheet / BottomSheet** | `bottom` (compacta), `side` (media/expandida), `full` | `<dialog>` + `showModal()`; alturas 50/85/100dvh; entra en `--d-sheet` `--ease-spring` con `@starting-style`; sale con `transition-behavior: allow-discrete`; padding inferior `env(safe-area-inset-bottom)`; foco al título al abrir y al disparador al cerrar; guarda de cambios sin guardar en el evento `cancel` |
-| **Dialog** | `confirm`, `destructive`, `info` | Centrado, máx. 28rem, radio `--r-2`. Para confirmaciones, el botón destructivo nunca está enfocado por defecto. Texto: «¿Anular este movimiento?» / «Quedará tachado en el libro y dejará de sumar. Puedes restaurarlo después.» / [Cancelar] [Anular] |
-| **Field** | `text`, `number`, `date`, `textarea` (`field-sizing: content`), `amount` | Etiqueta siempre visible encima (nunca solo placeholder); input de 48/40px, fondo `--surface`, borde 1px `--control`, radio `--r-1`; ayuda en `--ink-3` `--t-meta`; error en `--warn-ink` con icono, enlazado con `aria-describedby`. El `amount` acepta aritmética (`1500+350`) y muestra el resultado a la derecha |
-| **Select / Combobox** | `native` (móvil), `combobox` (escritorio, autocompletado) | Combobox en popover con anchor positioning; la opción desactivada no aparece al crear, pero sí al mostrar datos viejos (en gris, con «(inactiva)»); «Crear "X"» al final si el campo lo permite |
-| **Segmented** | 2 a 4 segmentos | Pista `--surface-2` pill, el segmento activo es `--surface` con `--sh-1` y texto `--ink` 650. En Nuevo movimiento el activo lleva un subrayado de 3px del color del tipo. Es `role="radiogroup"` |
-| **Chip** | `choice` (pill, seleccionable), `filter` (radio `--r-1`, con valor y ×), `info` (estático) | Alto 36px, objetivo táctil ampliado a 48 con padding invisible. Seleccionado: fondo `--ink`, texto `--bg`. Nunca lima |
-| **Table** | `ledger` (movimientos), `summary`, `grid` (captura editable) | Cabecera sticky, `--t-micro` en mayúsculas `--ink-2`, borde inferior `--rule-strong`; filas de alto `--fila`, separador `--rule`; números a la derecha; hover `--surface-2`; fila seleccionada con fondo `--surface-2` y borde izquierdo 2px `--ink`. Por debajo de 640px de contenedor se apila en filas de dos líneas (las etiquetas salen de `data-label`) |
-| **Toast** | `info`, `undo`, `warn` | Popover `manual` abajo y centrado (sobre la barra inferior en móvil), `--surface` con `--sh-2`, radio `--r-2`. Undo: «Anotado · −RD$350.00 en Caja» + [Deshacer] durante 6s; deshacer = anular con motivo «Deshecho». `role="status"`. Nunca se usa para un error que exige acción |
-| **EmptyState** | `first-use`, `no-results` | Renglones vacíos de fondo, una sola frase en `--ink-2` sobre el primer renglón y una acción. Sin ilustraciones (§10.16) |
-| **AmountText** | tamaños `hero`, `l`, `m`, `row`, `table`; notación `sign`, `parens`, `columns`; `voided`, `highlight`, `animate` | Ver §5. Solo una instancia con `highlight` por pantalla (se verifica en desarrollo con un `console.warn`) |
-| **Keypad** | `amount` (Nuevo movimiento), `opening` (saldos iniciales) | Ver §10.6. Las teclas son `<button>`, de alto `--key` y radio `--r-2`, con fondo `--surface-2` y `wght 560` 1.5rem; responden en `pointerdown`; `navigator.vibrate(8)` si existe |
-| **Sparkline / Escalera / Barras** | `sparkline` (30 días, 64×20), `escalera` (flujo diario), `bars-h` (por categoría o dimensión) | SVG propio, sin librería. Barras sin pista de fondo, radio 2px solo en el extremo libre. Salidas con **trama diagonal** (`<pattern>` a 45°, 1.5px cada 4px). Siempre con alternativa en tabla («Ver como tabla», con `<details>`) |
-| **Nav** | `bottom`, `rail`, `sidebar` | Destino activo con `aria-current="page"`; etiquetas siempre visibles en bottom y sidebar; en el riel, tooltip |
-| **InfoTip** | — | Icono `Info` 16px + popover `hint`, para explicaciones como «Las transferencias y los saldos iniciales no cuentan como entrada ni salida.» Las explicaciones van aquí, no en cajas de colores |
-| **Stamp (sello)** | `cuadra`, `anulado` | Ver §11 |
-| **DoubleRule** | `single`, `double`, `animate` | Ver §5.6 y §11 |
-| **Ledger list** | — | Contenedor con fondo de renglones: `background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--fila) - 1px), var(--rule) calc(var(--fila) - 1px) var(--fila))`. Filas y cabeceras de día miden **exactamente** `--fila`, con texto en una línea y elipsis en el concepto (nunca en el monto) |
-
----
-
-## 10. Pantallas
-
-Hay 15 pantallas más los estados vacíos. Para cada una se indica qué se ve en móvil (compacta) y qué cambia en escritorio (expandida/amplia). Los textos son ejemplos reales de UI.
-
-### 10.1 Bienvenida y plantilla (onboarding)
-
-Son tres pasos con un indicador «1 de 3» en texto (sin puntos).
-
-1. **Bienvenida.** Fondo `--bg`.
-   - La palabra **«Cuadra»** va en `--t-display`, `wdth 125`, `wght 820`. Lleva un cuadrado lima de 0.22em como punto final: es el sello, relleno y con borde `--ink` de 1.5px.
-   - Debajo se dibuja la doble raya (`--d-stamp`) y la frase «Tu libro de caja, al día y sin enredos.» en `--t-h2` `--ink-2`.
-   - Abajo: [Empezar] (primary, ancho completo) y el enlace «Ver con datos de ejemplo».
-2. **Plantilla y nombre.**
-   - Campo «Nombre del espacio» (por ejemplo «Ferretería La Esquina»), con el selector de moneda al lado (RD$ por defecto).
-   - Debajo, «¿Qué vas a llevar?» y las plantillas como **lomos**: Negocio pequeño, Despacho contable (un cliente), Organización, Finanzas personales y En blanco. Cada lomo mide 72px de alto, con franja de tinta de 8px a la izquierda, nombre en `wght 650` y una línea de resumen («3 cuentas · 14 categorías · centro de costo»).
-   - Al tocar uno, se despliega (`<details name="plantilla">` + `interpolate-size`) y muestra sus cuentas y categorías reales como chips `info`.
-   - Botón [Continuar].
-3. **Saldos iniciales.** Aparece «¿Con cuánto empiezas?» y una fila por cuenta de la plantilla (Caja, Banco). Tocar una abre el Keypad `opening` en una hoja. Hay un enlace «Lo hago después». Al pulsar [Listo], se dibuja el sello de cuadre en el centro y la vista pasa a Inicio con una view transition.
-
-**Escritorio:** columna de 36rem centrada. En el paso 2 los lomos van a la izquierda y la vista previa de la plantilla elegida a la derecha.
-
-### 10.2 Selector de espacios
-
-- **Móvil:** hoja completa con el título «Tus espacios» y un buscador fijo arriba («Buscar cliente o espacio»). Debajo van «Fijados» y «Todos», ordenados por actividad, con un segmentado «Recientes | A–Z».
-- Cada Espacio es un **lomo** de 72px:
-  - franja de tinta de 8px;
-  - la inicial a 2.5rem en `wdth 62`, `wght 800` y con la tinta del Espacio;
-  - el nombre en `--t-h3` 650 y, debajo, «Último movimiento hace 2 h» en `--ink-3`;
-  - a la derecha, el saldo total (`AmountText row`).
-
-  Pulsación larga o el botón ⋯ abre Fijar, Renombrar, Cambiar color y Archivar. Al final hay un renglón vacío con «+ Nuevo espacio», como escribir en la línea siguiente.
-- **Escritorio:** popover anclado al selector de la barra lateral (máximo 480px de alto, con scroll), con la misma lista. También se llega con `Ctrl+K`.
-
-### 10.3 Inicio del espacio
-
-- **Móvil**, de arriba abajo:
-  1. **Tarjeta de saldo** `forest` a sangre (sin margen lateral, radio `--r-3` solo abajo):
-     - la etiqueta «Saldo total» en `--on-forest-2`;
-     - el `AmountText hero highlight` en `--on-forest`, con el trazo lima *debajo* de la cifra (nunca detrás de los dígitos);
-     - debajo, «en 3 cuentas · al 26 nov» en `--on-forest-2`.
-  2. **Este mes:** dos columnas sobre `--surface`, «Entró» `+RD$84,200.00` y «Salió» `−RD$61,350.00`, cada una con el icono del tipo y debajo, en texto, «12 % más que octubre». Lleva un InfoTip sobre transferencias y saldos iniciales. El chip «Noviembre 2026» cambia el periodo.
-  3. **Escalera** del mes (§11.4), de 160px de alto.
-  4. **Cuentas:** tira horizontal con scroll-snap de fichas de 148px (icono del tipo, nombre, saldo y sparkline de 30 días). La última ficha es «+ Cuenta».
-  5. **Recientes:** 5 filas de la lista de libro y el enlace «Ver todos los movimientos».
-- **Escritorio** (rejilla de 12 columnas, separación 24px):
-  - fila 1: la tarjeta de saldo en 5 columnas y la Escalera en 7;
-  - fila 2: la tabla de cuentas (nombre, tipo, saldo y sparkline) en 5 columnas y la tabla de recientes en 7.
-
-### 10.4 Cuentas
-
-- **Móvil:** se agrupan por tipo (Efectivo, Banco, Tarjeta, Otra).
-  - Cada grupo lleva título y subtotal con raya simple.
-  - Cada cuenta es una fila de `--fila` con nombre, nota corta en `--ink-3` y el saldo a la derecha, más una sparkline de 30 días a partir de 400px de contenedor. Si el saldo es negativo, la fila muestra `−RD$4,350.00` en `--out` y un InfoTip con «Saldo negativo: revisa si falta una entrada.»
-  - El **total general** va al final con doble raya.
-  - Las cuentas archivadas van plegadas en «Archivadas (2)».
-  - El último renglón dice «+ Nueva cuenta».
-- **Escritorio:** tabla con las columnas Cuenta, Tipo, Movimientos (30 d), Saldo y Tendencia, con orden manual arrastrando la fila. Las flechas ↑/↓ son la alternativa con teclado.
-
-### 10.5 Movimientos / Detalle de cuenta
-
-Es la misma pantalla con o sin filtro de cuenta.
-
-- **Encabezado (móvil):**
-  - el nombre de la cuenta en H1 y el tipo como chip `info`;
-  - el saldo en `AmountText l` con doble raya;
-  - al hacer scroll, encoge a una línea (nombre y saldo) mediante una animación ligada al scroll.
-- **Filtros:** fila de chips `filter` con scroll horizontal: Periodo («Este mes»), Tipo, Categoría, una por cada dimensión activa (Centro, Fondo, Contacto) y los campos personalizados de tipo lista. Cada chip abre un popover anclado, o una hoja si no hay anchor positioning. Las **vistas guardadas** van como pestañas encima de los chips («Todo», «Gastos fijos», «Por cobrar») con «Guardar vista» al final.
-- **Lista de libro** sobre renglones, agrupada por día:
-  - **cabecera de día** (de alto `--fila`, sticky): «Martes 24 nov» y, a la derecha, «neto +RD$3,200.00». Cuando queda pegada, se muestra con doble raya inferior si el navegador soporta `scroll-state`;
-  - **fila**: el concepto («Compra de cemento») en `--t-body` 520, y debajo la meta «Materiales · Caja · n.º 0142» en `--ink-3`. A la derecha, el monto con signo y color y, debajo, el saldo corrido en `--ink-3` `--t-meta`;
-  - **anulada**: concepto y monto tachados, con una mini-etiqueta «Anulado» en `--out`.
-- **Acciones de fila:**
-  - deslizar a la izquierda revela [Duplicar] [Anular] mediante scroll-snap. Las acciones no se ejecutan solas: son botones reales con `tabindex` gestionado;
-  - pulsación larga o el botón ⋯ abre un menú con Ver, Editar, Duplicar y Anular;
-  - tocar la fila abre el detalle (§10.10).
-- **Escritorio:**
-  - tabla `ledger` con las columnas Fecha, N.º, Concepto, Categoría, [dimensiones activas], **Entra**, **Sale** y **Saldo**. Los saldos negativos van entre paréntesis;
-  - una casilla por fila y, al seleccionar, una barra de acciones en lote sticky abajo: «3 seleccionados · Anular · Exportar · Quitar selección»;
-  - `J`/`K` mueven la selección y `Enter` abre el detalle en el inspector;
-  - el selector de densidad (Cómoda/Compacta) está en el encabezado.
-
-### 10.6 Nuevo movimiento (interacción estrella)
-
-**Móvil:** `<dialog>` a altura completa, montado de antemano para abrir en menos de 100ms. El fondo de la hoja se tiñe con el lavado del tipo (`--out-wash` para salida) en `--d-micro`. De arriba abajo:
-
-1. **Barra superior** (56px): [×] Cerrar a la izquierda y, en el centro, el **Segmented** Entrada | Salida | Transferencia, con subrayado del color del tipo.
-2. **Monto** (unos 160px):
-   - arriba a la derecha, la expresión en `--ink-3` `--t-small` (`1,500 + 350`);
-   - debajo, el resultado en `AmountText hero highlight` alineado a la derecha, como en una calculadora, con el resaltador creciendo bajo la cifra al teclear (`background-size` de 0 a 100% en `--d-micro`);
-   - a la izquierda, la palabra del tipo grande («Salida») en el color del tipo, `wdth 112`.
-
-   El contenedor es un `<output role="status" aria-live="polite">`. El campo real es un `<input inputmode="none" enterkeyhint="done">` oculto pero enfocable, que recibe el teclado físico y el pegado.
-3. **Concepto:** campo de una línea con la etiqueta «Concepto» y el ejemplo «Compra de cemento». Al tocarlo aparece el teclado del sistema y se oculta el Keypad. Debajo salen 3 sugerencias de conceptos recientes como chips. Al pulsar Enter vuelve el Keypad.
-4. **Chips de contexto** (con scroll-snap, una fila):
-   - `Caja ▾`, que es la cuenta usada la última vez;
-   - `Hoy ▾`, que alterna Hoy, Ayer y Elegir fecha;
-   - las 6 categorías más frecuentes como chips `choice`;
-   - `Más campos`, que abre una subhoja con los campos personalizados y las dimensiones.
-
-   Tocar `Caja ▾` cambia el Keypad por una lista de cuentas **en el mismo lugar**, sin navegar.
-5. **Keypad** de 4×4 con teclas de 64px y separación de 8px:
-   ```
-   7   8   9   ⌫
-   4   5   6   ×
-   1   2   3   +
-   00  0   .   −
-   [ + otro ]  [   Anotar salida   ]
-   ```
-   - La última fila tiene «+ otro» (1 columna, `secondary`), que guarda y deja la hoja abierta con los mismos chips (es la Ráfaga), y **Anotar salida** (3 columnas, `primary` lima, 64px). El texto cambia con el tipo: «Anotar entrada», «Anotar salida», «Transferir».
-   - Mantener `⌫` borra todo. Las operaciones son `+ − ×` con la precedencia normal. Si la expresión es inválida se muestra el último resultado válido.
-   - `aria-label` de las teclas: «siete», «borrar», «por», «más», «menos», «punto decimal», «doble cero».
-6. **Validaciones suaves:**
-   - monto 0: la cifra tiembla (3 oscilaciones de 4px en 240ms) y aparece «Escribe un monto»;
-   - monto 12 veces mayor que la mediana de esa categoría: InfoTip de aviso «Es mucho más que lo usual en Materiales. ¿Está bien?», que no bloquea;
-   - fecha futura: aviso en el chip de fecha.
-7. **Al guardar:** view transition de la cifra a su nueva fila en la lista (`view-transition-name: amount-new` temporal). El total del mes cuenta hasta el nuevo valor y sale el toast `undo`: «Anotado · −RD$1,850.00 en Caja» [Deshacer].
-
-**Escritorio:** se abre en el inspector (o en una hoja lateral) como formulario vertical con este orden: Tipo (segmentado), Monto (`Field amount` grande, que acepta aritmética, con el resaltador), Concepto, Cuenta, Fecha, Categoría, dimensiones y campos personalizados, y Notas. El teclado físico va directo al campo de monto. `Ctrl+Enter` guarda y `Ctrl+Shift+Enter` guarda y abre otro. No se muestra el Keypad en pantalla (sí con `pointer: coarse` en tableta).
-
-### 10.7 Transferencia
-
-Se abre desde el segmentado de Nuevo movimiento.
-
-- Los chips de contexto se cambian por **dos fichas de cuenta**, «Desde» y «Hacia», cada una con nombre, icono y saldo actual, unidas por un `IconButton` `ArrowsDownUp` («Invertir cuentas»).
-- El monto y el Keypad no cambian. El color es `--xfer`.
-- Debajo del monto aparece una vista previa en `--ink-2` `--t-small`:
-  `Caja  RD$12,400.00 → RD$9,400.00`
-  `Banco RD$3,100.00 → RD$6,100.00`
-- InfoTip: «Una transferencia mueve dinero entre tus cuentas. No cuenta como entrada ni como salida.»
-- Si la cuenta de origen quedaría en negativo, sale un aviso suave.
-- En la lista aparece como **una sola fila**, «Caja → Banco», con el icono `ArrowsLeftRight`.
-
-(La comisión vinculada queda fuera de la demo.)
-
-### 10.8 Captura rápida (escritorio)
-
-Ruta «Captura».
-
-- **Barra de lote:**
-  - «Lote» (nombre automático editable: «Lote 26 nov, 14:32»);
-  - Cuenta por defecto, Fecha por defecto y Tipo por defecto;
-  - **Total de control** (`Field amount`).
-- **Rejilla** `Table grid` editable: Fecha | Tipo | Cuenta | Concepto | Categoría | [dimensiones] | Monto.
-  - Siempre hay una fila de entrada abierta al final.
-  - `Tab` pasa a la celda siguiente, `Enter` crea una fila nueva y `Alt+↓` copia la celda de arriba.
-  - La celda de fecha entiende `15`, `ayer`, `-2`. La de monto entiende `1500+350`.
-  - Las listas se autocompletan con la primera letra.
-  - Las celdas con aviso llevan un borde de 2px en `--warn-ink` y un tooltip.
-- **Cinta** (panel derecho de 300px, fondo `--surface`, borde perforado arriba hecho con `mask: radial-gradient(...)`):
-  - cada línea es `+ 1,500.00` / `− 350.00` en `wdth 75`, `wght 520`, tabular;
-  - al pie: «Suma RD$12,640.00», «Control RD$15,000.00» y **«Faltan RD$2,360.00»** en `--warn-ink`;
-  - cuando la diferencia llega a 0, la cinta imprime **«Cuadra.»** en `wght 800`, se dibuja la doble raya y aparece el **sello de cuadre** (§11.1).
-- **Acciones:** [Guardar lote] (primary, habilitado siempre y con confirmación si la diferencia ≠ 0: «La suma no cuadra con el control por RD$2,360.00. ¿Guardar igual?») y [Descartar].
-- **Debajo:** «Lotes recientes», con fecha, cantidad, suma y [Anular lote]. Anular un lote anula todos sus movimientos y deja rastro.
-
-### 10.9 Ráfaga (móvil)
-
-Es el modo continuo de Nuevo movimiento. Se entra con «+ otro» o desde el menú de la pastilla.
-
-- La hoja se queda abierta.
-- Sobre el monto aparece una **minicinta** de 3 líneas (las últimas anotaciones) con «Suma RD$4,200.00». Si se definió un control, también «Faltan RD$800.00».
-- Tocar la minicinta la despliega a lista completa, y tocar una línea la devuelve al visor para corregirla.
-- Un botón de texto arriba a la derecha dice «Cerrar lote (6)». Si la diferencia ≠ 0, pide confirmación.
-- Al cuadrar, el sello se dibuja sobre la minicinta.
-
-### 10.10 Detalle de movimiento e historial
-
-- **Móvil:** BottomSheet a altura alta. **Escritorio:** inspector.
-- **Cabecera:**
-  - «Salida n.º 0142 · Caja», en `--t-small` `--ink-2`;
-  - el monto en `AmountText l`;
-  - «Martes 24 nov 2026», y la fecha de registro si es distinta: «anotado el 25 nov».
-- **Campos:** lista de definición sobre renglones, en dos columnas (etiqueta en `--ink-2`, valor en `--ink`): Concepto, Categoría, Centro, Fondo, Contacto, campos personalizados, Notas y Lote. Los campos vacíos no se muestran.
-- **Acciones:** [Editar], [Duplicar] y [Anular] (`danger`). Anular pide un motivo opcional («Motivo (opcional)», con el ejemplo «Registrado dos veces»).
-- **Anulado:**
-  - el sello **ANULADO** (§11.5) va sobre la cabecera;
-  - el monto se tacha;
-  - se muestra «Anulado el 26 nov · Registrado dos veces»;
-  - la acción cambia a [Restaurar].
-- **Historial de cambios:** línea de tiempo vertical que solo crece, con trazo de 1px `--rule-strong`. Cada entrada lleva fecha y hora con la acción («26 nov 2026, 14:32 · Editado»). Debajo, cada cambio:
-  `Monto  ~~RD$1,500.00~~ → RD$1,850.00`
-  `Categoría  ~~Varios~~ → Materiales`
-
-  El valor viejo va tachado en `--ink-3` y el nuevo en `--ink`. La primera entrada siempre es «Anotado».
-
-### 10.11 Resumen
-
-- **Arriba:** el chip de periodo («Noviembre 2026», con «Este mes», «Mes anterior», «Este año» y «Personalizado») y [Editar resumen].
-- **Bloques** (cada uno es una Card, nunca anidados):
-  - **Flujo:** la Escalera, en grande;
-  - **Por categoría:** barras horizontales ordenadas de mayor a menor, con la etiqueta a la izquierda y el monto y el % a la derecha. Las salidas llevan trama;
-  - **Por dimensión:** igual, con un selector de dimensión;
-  - **Saldo por cuenta;**
-  - **Mayores salidas:** top 5;
-  - **Mes contra mes:** tabla con las columnas mes, entró, salió y neto, y doble raya.
-- **Modo edición:**
-  - cada bloque muestra un asa, ↑, ↓ y [Quitar];
-  - al final, «+ Añadir bloque» abre una hoja con los bloques disponibles y una miniatura;
-  - el orden se guarda por Espacio.
-- **Escritorio:** rejilla de 12 columnas. Los bloques miden 6 o 12 columnas según su tipo.
-
-### 10.12 Informes
-
-- **Configuración** (panel izquierdo de 320px en escritorio; en móvil, una hoja con pasos):
-  - **Tipo:** segmentado con Resumido y Detallado;
-  - **Periodo**;
-  - **Agrupar por:** hasta 2 dimensiones;
-  - **Filtros:** chips;
-  - el interruptor «Incluir anulados», apagado por defecto.
-- **Vista previa:** una hoja de papel Carta (o A4, según el ajuste) a escala, sobre `--sunken`, con `--sh-2`. Lleva un encabezado con el Espacio, «Informe resumido por categoría», «1 al 30 de noviembre de 2026», los filtros aplicados y «Emitido el 26 nov 2026, 14:32».
-  - El resumido muestra grupos con subtotal (raya simple) y total general (doble raya).
-  - El detallado muestra Fecha, N.º, Concepto, Entra, Sale y Saldo.
-  - Los negativos van entre paréntesis.
-- **Exportar:** [Imprimir / PDF] (primary), [CSV], [XLSX] y [Compartir], que solo aparece si `navigator.canShare({ files })`.
-- **`@media print`:** tinta negra sobre blanco, renglones a 0.5pt gris, sin navegación ni sombras, encabezado repetido en cada página (`thead`) y número de página.
-
-### 10.13 Campos y listas
-
-- **Lista de campos:** filas de `--fila` con el icono del tipo, el nombre («Centro de costo»), el tipo en `--ink-3` y tres chips-interruptor: «Formulario», «Filtros» y «Agrupar». A la derecha, el `Switch` Activo.
-  - Los inactivos se muestran en `--ink-3` y van al final, en «Inactivos (1)».
-  - Desactivar nunca borra.
-- **Editor de campo** (hoja o inspector):
-  - Nombre y Tipo. El tipo es fijo una vez que el campo tiene datos, y lo explica un InfoTip.
-  - Para listas, el editor de opciones: cada opción es una fila con asa de arrastre, ↑ ↓, punto de tinta (8 tintas), nombre editable en línea y menú ⋯ con Desactivar y Fusionar con…
-  - «Fusionar» pide la opción de destino y muestra «Se moverán 42 movimientos de "Varios" a "Otros gastos". Quedará en el historial.»
-- **Escritorio:** a la derecha, una vista previa en vivo del formulario de Nuevo movimiento con los campos activos.
-
-### 10.14 Respaldo, restauración e importación
-
-- **Estado del respaldo:** Card con «Último respaldo» y, en `--t-h1`, «Hace 3 días». Pasa a `--warn-ink` con el icono de aviso después de 7 días. Debajo va el nombre del archivo.
-  - [Descargar respaldo] (primary) genera `cuadra-respaldo-2026-11-26.cuadra`.
-  - Antes de cualquier restauración o importación se hace una copia automática local, y lo explica un InfoTip.
-- **Restaurar:**
-  1. [Elegir archivo];
-  2. resumen del contenido: «3 espacios · 9 cuentas · 1,284 movimientos · creado el 20 nov 2026»;
-  3. Dialog `destructive`: «Esto reemplaza los datos actuales. Antes guardaremos una copia automática.» [Cancelar] [Restaurar];
-  4. el sello de cuadre y el toast «Datos restaurados».
-- **Importar CSV**, un asistente de 4 pasos con el indicador «Paso 2 de 4»:
-  1. **Archivo:** se elige el archivo y se detectan solos el separador y la codificación.
-  2. **Columnas:** cada columna del CSV es una fila con su nombre, 3 valores de muestra en `--ink-3` y un Select «Va a: Fecha / Concepto / Monto / Entra / Sale / Cuenta / Categoría / [campo] / Ignorar».
-  3. **Vista previa:** 20 filas en `Table`. Las celdas con problema llevan fondo `--warn-wash` y tooltip («Fecha no reconocida: 31/02/2026»). El resumen dice «198 listas · 2 con avisos».
-  4. **Importar:** se crea como **lote anulable**: «Importado como Lote "Banco nov.csv". Puedes anularlo entero.»
-
-### 10.15 Más y Ajustes
-
-En móvil, la página «Más» es una lista de grupos.
-
-- **Libro:** Cuentas, Resumen, Informes, Captura (ráfaga), Historial general.
-- **Configuración:** Campos y listas, Plantilla del espacio, Respaldo e importación.
-- **Espacio:** nombre, tinta, moneda y formato.
-- **Apariencia:** segmentado Sistema | Claro | Oscuro, y la densidad (en escritorio).
-- **App:** [Instalar Cuadra] (solo si es instalable), Atajos de teclado y Acerca de.
-
-En escritorio, Ajustes es una página con dos columnas: el índice a la izquierda y el contenido a la derecha.
-
-### 10.16 Estados vacíos
-
-Llevan renglones de fondo y **una sola línea** en `--ink-2`, `--t-h3`, colocada sobre el segundo renglón, más una acción. Sin ilustraciones ni emojis.
-
-| Dónde | Texto | Acción |
-|---|---|---|
-| Movimientos, primer uso | «Aquí van tus movimientos.» | [Anotar el primero] (abre Nuevo movimiento) |
-| Inicio, espacio nuevo | «Tu libro está en blanco. Empieza por lo que entró hoy.» | [Anotar] |
-| Filtros sin resultados | «Nada con estos filtros.» | [Quitar filtros] |
-| Resumen sin datos | «Cuando anotes movimientos, aquí verás en qué se va el dinero.» | — |
-| Selector de espacios vacío | «Crea un espacio por negocio o por cliente.» | [+ Nuevo espacio] |
-| Captura sin lotes | «Los lotes que guardes aparecerán aquí y podrás anularlos enteros.» | — |
-| Errores de carga | «No pudimos abrir este espacio. Tus datos siguen en el dispositivo.» | [Reintentar] y [Ver respaldo] |
-
----
-
-## 11. Detalles de firma
-
-Son cinco y no hay más. Todos se desactivan o se muestran ya completos con `prefers-reduced-motion`.
-
-1. **Sello de cuadre.** Es un SVG de 4 trazos (`<path>` por lado) que forman un cuadrado de esquinas vivas, con trazo de 3px en `--ink` y relleno `--lime` que entra al final.
-   - **Animación:** cada lado anima `stroke-dashoffset` en secuencia (4 × 110ms) y luego el relleno aparece en 80ms, en total `--d-stamp`. Va acompañado de `navigator.vibrate([6, 40, 10])` si existe.
-   - **Aparece en:** total de control cuadrado (Captura y Ráfaga), fin del onboarding y restauración completada.
-   - **Es también el logotipo:** en el icono de la app va sobre `--forest`.
-2. **Resaltador único.** Es un trazo lima bajo la cifra protagonista: alto 0.18em, `skewX(-8deg)`, desplazado 0.08em por debajo de la línea base y con los extremos ligeramente irregulares (`border-radius: 2px 6px 3px 5px`). Se dibuja con `background-size` de `0% 100%` a `100% 100%` en `--d-micro` cuando la cifra cambia. Uno por pantalla.
-3. **Doble raya viva.** Bajo cada total van dos líneas de 1px con 2px de separación. Cuando el total cambia, se redibujan con `scaleX` de 0 a 1 desde la derecha en `--d-stamp`, a la vez que la cifra cuenta.
-4. **Gráfica Escalera.**
-   - **Trazado:** barras diarias espejadas sobre un eje horizontal, con las entradas hacia arriba en `--chart-in` y las salidas hacia abajo en `--chart-out` con trama diagonal. El saldo es una línea **escalonada** (`step-after`) de 2px en `--ink` en un eje propio.
-   - **Interacción:** al arrastrar el dedo o mover el cursor, se fija un día: su barra toma `--chart-select` y la línea vertical se marca en `--rule-strong`. Arriba se lee «Mar 24 · +RD$5,200.00 · −RD$2,000.00 · saldo RD$41,300.00» en `AmountText m`.
-   - **Teclado:** el gráfico es enfocable y ←/→ recorren los días, con un `aria-live` que anuncia cada uno.
-   - **Alternativa:** «Ver como tabla».
-5. **Correcciones visibles.** Lo que se cambia nunca se borra:
-   - el historial tacha el valor viejo;
-   - una fila anulada se tacha y queda en el libro;
-   - en el detalle, el **sello ANULADO** es un recuadro de 2px en `--void` con «ANULADO» en `wght 800` `wdth 112` mayúsculas, rotado −4°, con `mix-blend-mode: multiply` en claro y `screen` en oscuro, y opacidad .9.
-
----
-
-## 12. Accesibilidad
-
-- **Contraste** verificado (WCAG 2.x, cálculo OKLCH → sRGB):
-  - claro: `--ink` 15.1:1, `--ink-2` 7.8:1, `--ink-3` 5.1:1 (4.7 sobre `--surface-2`), `--accent-ink` 5.8:1, `--in`/`--out`/`--xfer` ≥5.2:1 sobre papel y sobre su lavado, `--on-lime` sobre `--lime` 13.3:1, `--on-forest` 11.8:1, `--control` 3.3–3.5:1;
-  - oscuro: todos los textos ≥5.4:1 y `--control` ≥3.2:1.
-  - El lima sobre papel claro mide 1.1:1, y por eso **nunca** es texto ni foco solo en claro.
-- **Foco:** contorno de 2px `--focus-ring` (tinta en claro, lima en oscuro) a 2px de distancia, más un halo lima de 3px. Se ve en los dos temas y sobre el bosque. Al cerrar un diálogo u hoja, el foco vuelve al disparador. Tras una view transition, el foco pasa al título de la vista nueva cuando termina (`finished`).
-- **Objetivos táctiles:** ≥48px, teclas de 64px, pastilla Anotar de 64px de alto.
-- **Teclado propio:** el campo real es un `<input inputmode="none">` enfocable, que acepta teclado físico, pegado (que se sanea) y lectores de pantalla. En Ajustes hay una opción «Usar el teclado del sistema para montos» (cambia a `inputmode="decimal"`) para TalkBack o para quien la prefiera.
-- **Anuncios:** el monto del visor y los totales que cambian usan `role="status"`. Los errores de formulario se anuncian con `aria-describedby` y foco al primer campo con error.
-- **Gestos:** todo gesto tiene una alternativa visible. Deslizar fila → menú ⋯. Pulsación larga en Anotar → `CaretUp`. Arrastrar en la Escalera → flechas de teclado.
-- **Escala de texto:** todo en `rem`, con `<meta name="text-scale" content="scale">`. A 200% no hay scroll horizontal. Como `--fila` está en rem, las filas y los renglones del fondo crecen juntos.
-- **Movimiento reducido:** el conteo, el sello, la doble raya y el resaltador aparecen ya completos. Las view transitions y las hojas pasan a ser fundidos de 120ms, y no hay temblor de validación (en su lugar, borde de aviso).
-- **Idioma:** `lang="es"` y `aria-label` con montos leídos en palabras (§5.8).
-
----
-
-## 13. APIs modernas de plataforma y respaldo
-
-Regla del proyecto: se puede usar lo que sea *Baseline* (incluido «newly available») si se detecta con `@supports` o en JS y degrada con elegancia, sin polyfills pesados. **Hay que probar también en WebKitGTK (Tauri en Linux)**, no solo en Chrome.
-
-| API | Uso en Cuadra | Detección | Si no hay soporte |
-|---|---|---|---|
-| Container queries + `cqi` | Shell, tarjetas, tabla, tamaño de cifra | — (amplio soporte) | — |
-| `<dialog>` + `showModal()` | Hojas, confirmaciones, paleta | — | — |
-| `closedby="any"` | Cerrar hoja tocando fuera o con Atrás | `'closedBy' in HTMLDialogElement.prototype` | Manejador propio de clic en el fondo + Esc nativo + botón Cerrar siempre visible |
-| `@starting-style` + `transition-behavior: allow-discrete` + `overlay` | Entrada y salida de hojas y popovers | `@supports` | Aparecen sin animación |
-| Popover API (`popover`, `popovertarget`) | Menús, InfoTip, toasts, combobox | — (Baseline) | — |
-| Anchor positioning (`anchor-name`, `position-anchor`, `position-try-fallbacks: flip-block`) | Menú de Anotar, filtros, InfoTip, combobox | `@supports (anchor-name: --a)` | Se muestran como hoja inferior en móvil y con posición fija calculada en escritorio |
-| View Transitions (mismo documento) | Cifra → fila, lista → detalle, lomo → encabezado, pasos del onboarding | `document.startViewTransition` | Cambio instantáneo. En React: `startViewTransition(() => flushSync(update))`; los nombres de transición se asignan justo antes y se quitan al terminar |
-| Animaciones ligadas al scroll (`animation-timeline: scroll()`) | Encabezado que se encoge en Inicio y en Cuenta | `@supports (animation-timeline: scroll())` | Encabezado estático completo |
-| `scroll-state` container queries | Doble raya en la cabecera de día pegada | `@supports (container-type: scroll-state)` | Cabecera pegada sin ese estilo |
-| Scroll snap | Chips, tira de cuentas, deslizar para revelar | — | — |
-| `interpolate-size` / `calc-size()` | Desplegar plantillas y grupos plegados | `@supports (interpolate-size: allow-keywords)` | Se abren sin animación |
-| `field-sizing: content` | Notas | `@supports` | `rows="3"` y crecimiento por JS |
-| `text-wrap: balance / pretty` | Títulos y textos | — | Ajuste normal |
-| `linear()` | Muelle de las hojas | `@supports (transition-timing-function: linear(0, 1))` redefine `--ease-spring` | `--ease-out` |
-| `env(safe-area-inset-*)` + `dvh` | Barra inferior, hojas, teclado | — | — |
-| `<meta name="text-scale">` | Escala de texto del sistema | — | Ignorado sin efecto |
-| `navigator.vibrate` | Teclas (8ms), sello | `'vibrate' in navigator` | Solo respuesta visual |
-| PWA: manifest + `shortcuts` + instalación | Instalar en Android, accesos directos | `<install>` / `navigator.install` → `beforeinstallprompt` → instrucciones | El botón «Instalar Cuadra» de Más solo aparece cuando hay vía; si no, «Cómo instalar» con pasos |
-| Web Share con archivos | Compartir informe y respaldo | `navigator.canShare({ files })` | El botón no aparece; queda Descargar |
-| `interestfor` (hint popovers) | Tooltips de IconButton | `'interestForElement' in HTMLButtonElement.prototype` | `title` + popover al enfocar |
-
----
-
-## 14. Movimiento
-
-- **Pulsación:** `scale(.97)` (teclas `.94`) en `--d-press`, que se dispara en `pointerdown`.
-- **Hojas:** suben 24px con opacidad de 0 a 1 en `--d-sheet` `--ease-spring`. Salen en 200ms `--ease-out`.
-- **Rutas:** fundido cruzado de 160ms y desplazamiento de 12px en la dirección de navegación (con `types` de view transition `adelante`/`atrás`).
-- **Datos:** el conteo de totales va en `--d-count`. Las barras de las gráficas crecen desde el eje en 320ms, solo la primera vez que entran en pantalla.
-- **Prohibido:** rebotes en datos, parallax, animar al hacer scroll algo distinto del encabezado, y animaciones en bucle salvo el cursor del visor (parpadeo de 1s, que se quita con movimiento reducido).
-
----
-
-## 15. Prohibido
-
-Son clichés de plantilla y errores que este proyecto no acepta:
-
-- Texto con degradado, degradados morado-azul y glassmorphism o `backdrop-filter` decorativo.
-- Fuentes Inter, Roboto, Poppins o la de sistema como fuente de marca. Más de una familia.
-- Iconos dentro de círculos o cuadrados de color, cuadrículas de tres «tarjetas de característica» y emojis en la UI.
-- Trío de tarjetas KPI con pastillas «+12% ↑» de colores en todas partes. Las comparaciones van en texto llano.
-- Gráficas de dona o de pastel, ejes con 8 líneas de cuadrícula y leyendas que obligan a cruzar colores.
-- Tarjetas dentro de tarjetas. Borde lateral de color como acento de tarjeta.
-- Lima como texto sobre claro, más de un resaltador por pantalla y lima en pestañas, chips o gráficas.
-- `#000` y `#fff` puros, y sombras grises neutras (todas van teñidas de bosque).
-- Etiquetas en mayúsculas pequeñas encima de cada título.
-- Placeholder usado como etiqueta, acciones visibles solo en hover y botones deshabilitados sin explicación.
-- Montos truncados con «…», montos centrados en tablas, guion en lugar de signo menos y flotantes para dinero.
-- Rojo/verde como única señal de tipo.
-- Borrar en lugar de anular. Confirmaciones genéricas («¿Estás seguro?»): se nombra la consecuencia.
-- Toasts para errores que exigen acción y modales centrados para el detalle en escritorio.
-- Saludos falsos («¡Bienvenido de nuevo, Juan!»), avatares de personas inventadas y lorem ipsum. Los datos de ejemplo van rotulados como «Ejemplo».
-- Shimmer de esqueleto en una app local: los datos cargan en milisegundos. Si tarda más de 300ms, se muestra un texto («Abriendo el libro…»).
-
----
-
-## 16. Orden de construcción
-
-Si falta tiempo, se construye en este orden:
-
-1. **P0:** tokens y base; shell con las cuatro clases de ancho; `AmountText`; Ledger list; Nuevo movimiento móvil con Keypad, Segmented y chips; Inicio (tarjeta de saldo, Este mes, recientes); Movimientos / Detalle de cuenta; Detalle de movimiento con anular e historial.
-2. **P1:** Transferencia; onboarding con plantillas; Cuentas; Captura de escritorio con cinta y sello; Informes con impresión y CSV; Respaldo y restauración.
-3. **P2:** Escalera interactiva (antes, barras simples); Resumen configurable; Campos y listas con fusión; importación CSV; deslizar para revelar; view transitions; encabezado ligado al scroll; paleta de comandos; XLSX.
-
----
-
-## 17. Origen de esta dirección
-
-Para la próxima iteración: esta dirección parte del concepto **Renglón y Resaltador**, porque es el único que respeta la paleta de las referencias del usuario (lima sobre bosque y papel claro), usa una sola familia tipográfica y convierte la marca en la acción de cuadrar. De los otros dos conceptos se injertaron estas ideas:
-
-- **De «Papel de columnas»:**
-  - la doble raya en todos los totales;
-  - los paréntesis y las columnas Entra/Sale, pero solo en tablas e informes;
-  - el renglón de fondo atado a la misma variable `--fila` que la fila, para que nunca se desalinee;
-  - la cinta de Captura que imprime «Cuadra.»;
-  - la vista previa de saldos en transferencias.
-- **De «Sumadora»:**
-  - el campo real con `inputmode="none"` bajo el teclado propio;
-  - la tecla «+ otro» como entrada visible a la ráfaga;
-  - el toast «Anotado · Deshacer»;
-  - los accesos directos del manifest;
-  - el inspector fijo en escritorio;
-  - la altura de fila según `pointer`.
-- **Se descartó:**
-  - el rosa como acento, que choca con las referencias y con un público conservador;
-  - el flick de tipo, difícil de descubrir y fácil de disparar sin querer;
-  - el odómetro dígito por dígito, sustituido por un conteo tabular;
-  - deslizar sobre la cifra para cambiar de tipo, porque ya está el segmentado;
-  - la segunda y la tercera familia tipográfica;
-  - el margen rojo de libreta, que se confundía con la tinta de salida.
+- Rápido en lo pequeño (botón, chip), normal en hojas y paneles, lento en pantalla completa.
+- Anima solo `transform`, `translate`, `scale`, `opacity` y `clip-path`. Excepción: `border-radius` al pulsar, que ya lo hacen los componentes.
+- Todo se puede interrumpir. Nada en bucle, salvo esperar. Nada se mueve al desplazar la página.
+
+| Momento | Cómo |
+|---|---|
+| Fila que se convierte en detalle | `ListItem` y `MovementRow` lo hacen solos si se navega con `useGo`. Desde otra pieza: `morphFrom(el)` y luego `go(…)` |
+| Entre destinos y pestañas | El marco. En navegación propia, `setNavDirection('forward' \| 'back', 'x' \| 'y')` antes de ir |
+| Cambio grande dentro de la página | `withTransition(() => setState(…))` |
+| Cifra que cambia | `<AmountText animate>` |
+| Resaltador que se traza | `HeroAmount`, o `highlight` en `AmountText`. Se traza al llegar; si la cifra cambia, se queda quieto. `highlightKey` lo vuelve a trazar al cambiar de periodo |
+| Algo cuadró delante de la persona | `<Stamp play={useMoment(…) === 'play'}>`: se dibuja y vibra una vez; al volver ya está puesto |
+| Un total nuevo | `<DoubleRule animate animateKey={total}>` |
+| Lo propuesto pasa al libro | `<PencilCard state="ink" play>`: el lápiz se vuelve tinta, sin moverse de sitio |
+| Fila recién anotada | `ui-enter`, con `useMomentIn('record_saved', ids)` |
+| Algo se anuló | `voided` en la fila: el tachado se traza |
+
+Con movimiento reducido nada cambia de sitio, tamaño ni forma: queda un fundido o el resultado puesto. Las transiciones se paran solas si usan los tokens espaciales. Un `@keyframes` que mueve algo lleva debajo, en la misma hoja, su versión quieta con el mismo nombre dentro de `@media (prefers-reduced-motion: reduce)`; lo comprueba `src/ui/reducedMotion.test.ts`.
+
+**En la mano.** `haptic('key' | 'hold' | 'stamp' | 'warn')` dice qué pasó y el sistema decide cómo se nota. Vibran el teclado de montos, la pulsación larga, el sello al caer y un rechazo. Nada más.
+
+## 7. Textos
+
+Español claro, de tú, para quien no sabe contabilidad.
+
+- **Escribe:** el nombre de la cosa, el dato, el verbo de la acción («Anotar salida», «Guardar», «Anular»). El mismo nombre en el menú, en el título y en el aviso.
+- **No escribas:** subtítulos, bienvenidas, «Aquí puedes…», «Gestiona tus…», ventajas de la app, ni lo que ya se ve. Si quitas la frase y la pantalla se entiende, sobra.
+- Una idea por frase. Ayuda bajo un campo solo si sin ella se equivocarían; máximo ocho palabras.
+- Error: qué pasó y qué hacer. «No se guardó. Queda sin espacio en el teléfono.» Sin culpar y sin «¡Ups!».
+- Palabras de la app: anotar (no registrar), entrada y salida (no ingreso y egreso), anular (no eliminar), espacio, lote, cuadrar.
+- Mayúscula solo al empezar. Sin punto en títulos, botones ni etiquetas. Sin signos de exclamación. Sin rayas largas: punto o coma.
+- Dinero y fechas, con los formateadores: `RD$1,850.00`, `22 dic`, «ayer».
+- Los textos viven en `src/i18n/es/<feature>.ts`. Los datos inventados se marcan «Ejemplo».
+
+## 8. Accesibilidad
+
+- Contraste AA en los dos temas y con colores forzados. Los pares de §2.1 ya cumplen: no inventes otros.
+- Todo con teclado, en orden, con el foco a la vista. No quites `outline`.
+- 48 × 48 px por toque, con 8 px entre objetivos.
+- Un `h1` por pantalla, `h2` por grupo. Listas con `List`, tablas con `Table`.
+- El monto se lee en palabras («menos cuatro mil pesos»): lo hace `AmountText`.
+- Un gesto siempre tiene su botón. Un color, su palabra o su signo. Un icono, su `label`.
+- Al abrir una hoja o un panel el foco entra: al campo con `autoFocus` o, si no hay, al título. A quien ya está escribiendo dentro no se le quita. Al cerrar vuelve. Lo hace el marco (`enterFocus`).
+- A 320 px no hay desplazamiento lateral ni texto cortado que importe. La letra al 200 % no se prueba ni se arregla mientras las pantallas sigan cambiando de forma; se repasa entera cuando estén fijas.
+
+## 9. Prohibido
+
+1. Tarjeta dentro de tarjeta, o una caja alrededor de cada cosa.
+2. Otro botón lima en una página, dos en una hoja, o lima como texto, borde o adorno.
+3. Subtítulos, párrafos de introducción y texto que explica la pantalla.
+4. Bordes para separar grupos; franja de color al lado de una tarjeta.
+5. Degradados, brillos, vidrio, sombras en lo que no flota, emojis.
+6. Fila de tarjetas iguales con icono, número y texto. Usa `InOut`, `List` o una sola cifra.
+7. Colores, tamaños, radios o duraciones sueltos. Nombres obsoletos en código nuevo.
+8. Un `<button>`, `<select>`, casilla, fecha o diálogo hechos en la feature.
+9. Dinero sin `AmountText`, centrado, cortado con «…» o alineado a la izquierda en una tabla.
+10. Todo en mayúsculas; más de dos tamaños de texto en una fila.
+11. El mismo dato, enlace o acción dos veces en la pantalla. Un botón que lleva a una pestaña visible.
+12. `ButtonGroup` o chips para navegar entre pantallas.
+13. Una pantalla a más de dos toques, o sin nombre visible en el menú.
+14. Botón deshabilitado sin decir por qué. Diálogo para avisar de un éxito.
+15. Animar alto, ancho o márgenes; rebote en opacidad o color.
+16. Iconos de adorno: si no ayuda a reconocer, fuera.
+17. El sello sin dos cuentas que coincidan: ni en «guardado», ni en una bienvenida, ni en una deuda en cero.
+
+## 10. Antes de dar por buena una pantalla
+
+1. Capturas a 360, 390, 820, 1440×900 y 1920, en claro y oscuro. **Míralas.** ¿Qué se ve primero? ¿Es lo que importa?
+2. Tapa los textos secundarios: si se entiende igual, bórralos.
+3. Cuenta los limas: «Anotar» y el resaltador en una página; el botón principal en una hoja. Ninguno más.
+4. Montos largos (`−RD$1,002,470.00`), nombres largos, lista vacía, un solo elemento, mil elementos.
+5. Solo con teclado, y con movimiento reducido.
+6. `pnpm lint`, `pnpm test` y las E2E de la pantalla.
+
+## 11. Pendiente de migrar
+
+| Feature | Qué |
+|---|---|
+| `capture` | La casilla de sí o no de la rejilla está hecha a mano → `Checkbox` |
+| `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
+| `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
+| `insights`, `reports`, `settings`, `backup` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

@@ -1,0 +1,118 @@
+/* Abrir, devolver y preguntar. Solo tokens; clases con prefijo `rev-`. */
+.rev { container: rev / inline-size; display: grid; align-content: start; gap: var(--section-gap); inline-size: 100%; min-inline-size: 0; }
+.rev--root { max-inline-size: 46rem; margin-inline: auto; padding: var(--s-4) var(--gutter); }
+.rev--narrow { max-inline-size: 46rem; }
+.rev-h2 { margin: 0; font: var(--type-title-md); }
+.rev-note { margin: 0; font: var(--type-body-lg); }
+.rev-section { display: grid; gap: var(--s-3); }
+.rev-section .rev-h2 { padding-inline: var(--s-4); }
+.rev-section__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.rev-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.rev-form { display: grid; gap: var(--s-4); }
+.rev--root .rev-form { max-inline-size: 26rem; }
+
+/* ---------- Grupos de propuestas ---------- */
+.rev-groups { display: grid; gap: var(--s-6); }
+.rev-group { display: grid; gap: var(--s-2); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.rev-group__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--touch); padding-inline: var(--s-4); }
+.rev-group__all { margin-inline-start: calc(var(--s-2) * -1); }
+.rev-group__title { font: var(--type-title-md); overflow-wrap: anywhere; }
+.rev-group__count { flex: none; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.rev-group__more { justify-self: start; }
+.rev-rows { display: grid; gap: var(--seg-gap); }
+.rev-row {
+  min-block-size: var(--row-h); margin: 0; padding: var(--s-3) var(--s-4); border: 0;
+  border-radius: var(--seg-inner); background-color: var(--card);
+}
+.rev-row:first-child { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
+.rev-row:last-child { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
+.rev-row > .ui-choice__text { flex: 1; min-inline-size: 0; }
+.rev-row:has(> .ui-check:not(:checked)) .rev-line { opacity: var(--disabled-opacity); }
+.rev-row--clash { display: grid; gap: var(--s-1); min-inline-size: 0; }
+.rev-row__legend { float: inline-start; inline-size: 100%; padding: 0; margin-block-end: var(--s-2); }
+
+.rev-line { display: grid; gap: 0; min-inline-size: 0; }
+.rev-line__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); min-inline-size: 0; }
+.rev-line__name { min-inline-size: 0; font: var(--type-body-lg-em); overflow-wrap: anywhere; }
+.rev-line__top > :last-child { flex: none; }
+.rev-line__meta { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.rev-line__entry { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(6rem, auto); gap: var(--s-3); }
+.rev-line__entry > :last-child { text-align: end; }
+.rev-line__why { margin-block-start: var(--s-1); font: var(--type-body-md); color: var(--c-warn); }
+.rev-change { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); margin-block-start: var(--s-1); font: var(--type-body-md); overflow-wrap: anywhere; }
+.rev-change__label, .rev-change del, .rev-change__none { color: var(--c-on-surface-variant); }
+.rev-change ins { font: var(--type-body-md-em); text-decoration: none; }
+
+/* De qué movimiento se pregunta. */
+.rev-about { display: grid; margin: 0; }
+
+/* ---------- Pie con la acción ---------- */
+.rev-foot {
+  position: sticky; inset-block-end: 0; z-index: var(--z-sticky);
+  display: flex; justify-content: flex-end; gap: var(--s-3);
+  margin-inline: calc(var(--gutter) * -1); padding: var(--s-3) var(--gutter) max(var(--s-3), env(safe-area-inset-bottom));
+  background: var(--page);
+}
+@media (width < 600px) { .rev-foot .ui-btn--primary { flex: 1; } }
+
+/* ---------- Libro recibido y final ---------- */
+.rev-book { display: grid; gap: var(--s-4); }
+.rev-book__name { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); overflow-wrap: anywhere; }
+.rev-book__meta { margin: calc(var(--s-3) * -1) 0 0; font: var(--type-body-lg); color: var(--c-on-surface-variant); }
+.rev-asks { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; font: var(--type-title-md); }
+.rev-done { display: grid; justify-items: center; align-content: center; gap: var(--s-6); min-block-size: 70dvh; text-align: center; }
+.rev-done__title { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); }
+.rev-done__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); }
+
+/* ---------- Devolver ---------- */
+.rev-split { display: grid; gap: var(--section-gap); align-items: start; }
+.rev-split__main { display: grid; gap: var(--section-gap); min-inline-size: 0; }
+.rev-sent { display: grid; gap: var(--s-3); font: var(--type-body-lg); overflow-wrap: anywhere; }
+.rev-sent p { margin: 0; }
+@container rev (width >= 56rem) {
+  .rev-split { grid-template-columns: minmax(0, 1fr) var(--inspector-w); gap: var(--s-8); }
+  .rev-send { position: sticky; inset-block-start: var(--s-6); }
+}
+
+/* ---------- Preguntar (la hoja) ---------- */
+.rev-ask__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.rev-ask__chips .ui-chip { min-block-size: var(--touch); }
+
+/* ---------- Preguntas: cada una, una conversación sobre un movimiento ---------- */
+.rev--questions { max-inline-size: 80rem; }
+.rev-qgroups { display: grid; gap: var(--section-gap); min-inline-size: 0; }
+.rev-qgroups:empty { display: none; }
+.rev-qgroups .rev-section__head { flex-wrap: wrap; }
+.rev-qgroups .rev-section .rev-h2 { padding-inline: var(--s-4); }
+.rev-qs { display: grid; gap: var(--s-3); align-items: start; min-inline-size: 0; }
+@container rev (width >= 64rem) {
+  .rev-qs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* La abierta mide como dos: las de al lado se apilan junto a ella y no queda un hueco. */
+  .rev-qs > .rev-q[data-open] { grid-row: span 2; }
+}
+.rev-q { display: grid; align-content: start; gap: var(--s-4); padding: var(--s-4); border-radius: var(--shape-xl); background: var(--card); min-inline-size: 0; }
+.rev-q__movs { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
+.rev-q__mov { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--s-3); min-block-size: var(--touch); padding: var(--s-1); border-radius: var(--shape-md); color: inherit; text-decoration: none; }
+.rev-q__what { display: grid; min-inline-size: 0; }
+.rev-q__line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--s-3); }
+.rev-q__line > .ui-amount { margin-inline-start: auto; }
+.rev-q__name { font: var(--type-title-md); overflow-wrap: anywhere; }
+.rev-q__where, .rev-q__when { color: var(--c-on-surface-variant); font: var(--type-body-md); }
+
+/* La pregunta a un lado y la respuesta al otro: se lee como se habló. */
+.rev-q__talk { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.rev-q__bubble { display: grid; gap: var(--s-1); max-inline-size: 90%; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg-inc); min-inline-size: 0; }
+.rev-q__bubble--ask { justify-self: start; border-end-start-radius: var(--shape-xs); background: var(--c-surface-container-highest); }
+.rev-q__bubble--answer { justify-self: end; border-end-end-radius: var(--shape-xs); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.rev-q__bubble--answer .rev-q__when { color: inherit; }
+.rev-q__text { margin: 0; font: var(--type-title-md); overflow-wrap: anywhere; white-space: pre-line; }
+
+.rev-q__reply { --field-bg: var(--c-surface-container-high); display: grid; gap: var(--s-3); min-inline-size: 0; }
+.rev-q__reply > .ui-shelf { max-inline-size: 26rem; }
+.rev-q__write { display: grid; gap: var(--s-2); }
+.rev-q__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
+.rev-q__foot > :first-child:not(:last-child) { margin-inline-end: auto; }
+
+.rev-closed { display: grid; gap: var(--s-2); justify-items: start; min-inline-size: 0; }
+.rev-closed > .ui-list { justify-self: stretch; }
+@media (forced-colors: active) { .rev-q__bubble { border: 1px solid CanvasText; } }

@@ -1,14 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { Currency, IsoDate, Minor } from '../../core/types';
 import { useT } from '../../i18n';
-import { formatDate, getLocale } from '../../i18n/format';
+import { formatDayMonth, getLocale } from '../../i18n/format';
 import { cx } from '../lib';
-import { AmountText, DEFAULT_CURRENCY } from '../domain/AmountText';
-import { amountParts } from '../domain/amountLogic';
+import { tintVars, type Tint } from '../primitives/Tint';
+import { AmountText } from '../domain/AmountText';
+import { useAmountString } from '../domain/hidden';
 import { ladderSeries, linePath, niceCeil, sparkPoints, stepPath, type DayFlow } from './chartMath';
 
 /** Ancho real del contenedor para dibujar en píxeles (trazos nítidos, sin deformar). */
-function useWidth<T extends HTMLElement>(fallback: number): [RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(fallback: number): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {
@@ -40,7 +41,7 @@ interface TableFallbackProps {
 }
 
 /** «Ver como tabla»: alternativa obligatoria de toda gráfica. */
-function TableFallback({ caption, head, rows }: TableFallbackProps) {
+export function TableFallback({ caption, head, rows }: TableFallbackProps) {
   const t = useT();
   return (
     <details className="ui-chart__table">
@@ -86,7 +87,7 @@ export interface BarsProps {
   /** Título accesible: «Salidas por categoría». */
   title: string;
   data: readonly BarDatum[];
-  currency?: Currency;
+  currency: Currency;
   /** Ordenar de mayor a menor (por defecto sí). */
   sort?: boolean;
   /** Mostrar el % del total a la derecha. */
@@ -94,7 +95,7 @@ export interface BarsProps {
 }
 
 /** Barras horizontales por categoría o dimensión: etiqueta a la izquierda, monto y % a la derecha. */
-export function Bars({ title, data, currency = DEFAULT_CURRENCY, sort = true, showShare = true }: BarsProps) {
+export function Bars({ title, data, currency, sort = true, showShare = true }: BarsProps) {
   const t = useT();
   const pid = `p${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const rows = sort ? [...data].sort((a, b) => b.minor - a.minor) : data;
@@ -142,6 +143,87 @@ export function Bars({ title, data, currency = DEFAULT_CURRENCY, sort = true, sh
   );
 }
 
+// ── Mes a mes ───────────────────────────────────────────────────────────────────────────
+
+export interface BarColumn {
+  id: string;
+  /** El nombre entero: el de la tabla y el que dice un lector de pantalla («enero 2026», «8 dic»). */
+  label: string;
+  minor: Minor;
+  /** Bajo la columna; sin decirlo, la inicial de `label`. */
+  tick?: string;
+  /** Segunda línea bajo la columna: el mes de ese día, solo donde cambia. */
+  under?: string;
+}
+
+export interface MonthBarsProps {
+  title: string;
+  /** Del más viejo al más nuevo: meses o, dentro de una ficha, veces. */
+  months: readonly BarColumn[];
+  currency: Currency;
+  /** El color de quien es, si es de alguien. */
+  tint?: Tint;
+  /** La que va en color. Sin decirlo, la última: el mes de hoy, que todavía no ha terminado. */
+  marked?: string;
+  /** El color de la marcada cuando es dinero que entra o que sale, y no de alguien. */
+  tone?: 'in' | 'out';
+  /** De un vistazo, dentro de una ficha: llena el alto que le den, sin tabla, y señalar una columna dice su monto. */
+  glance?: boolean;
+  /** Con `glance`: el monto de la marcada ya se lee al lado, así que aquí sale solo el de la que se señale. */
+  said?: boolean;
+}
+
+/** Cuánto cada mes (o cada vez), en columnas pequeñas: el ritmo de un vistazo. Los montos, en su tabla o al señalar. */
+export function MonthBars({ title, months, currency, tint, marked, tone, glance = false, said = false }: MonthBarsProps) {
+  const t = useT();
+  const [over, setOver] = useState<string | null>(null);
+  const lit = marked ?? months.at(-1)?.id;
+  const shown = over ?? (said ? undefined : lit);
+  const max = Math.max(1, ...months.map((m) => m.minor));
+  const height = (minor: Minor) => ({ '--v': minor / max }) as CSSProperties;
+  const tick = (m: BarColumn) => m.tick ?? m.label.slice(0, 1).toLocaleUpperCase();
+  return (
+    <figure
+      className={cx('ui-chart ui-monthbars', tone !== undefined && `ui-monthbars--${tone}`, glance && 'ui-monthbars--glance')}
+      style={tint === undefined ? undefined : tintVars(tint)}
+      {...(glance ? { onPointerLeave: () => setOver(null) } : {})}
+    >
+      <figcaption className="visually-hidden">{title}</figcaption>
+      {glance ? (
+        <ul role="list" style={{ '--n': months.length } as CSSProperties}>
+          {months.map((m, i) => (
+            <li key={m.id} data-lit={m.id === lit || undefined} data-shown={m.id === shown || undefined} style={{ '--i': i } as CSSProperties} onPointerEnter={() => setOver(m.id)}>
+              <span className="visually-hidden">{m.label}</span>
+              <span className={m.id === shown ? 'ui-monthbars__amount' : 'visually-hidden'}>
+                <AmountText minor={m.minor} currency={currency} size="row" neutral />
+              </span>
+              <span className="ui-monthbars__plot" aria-hidden="true">
+                <span className="ui-monthbars__bar" style={height(m.minor)} data-none={m.minor <= 0 || undefined} />
+              </span>
+              <small aria-hidden="true">
+                {tick(m)}
+                {m.under === undefined ? null : <span>{m.under}</span>}
+              </small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          <ol aria-hidden="true">
+            {months.map((m) => (
+              <li key={m.id} data-lit={m.id === lit || undefined}>
+                <span className="ui-monthbars__bar" style={height(m.minor)} data-none={m.minor <= 0 || undefined} />
+                <small>{tick(m)}</small>
+              </li>
+            ))}
+          </ol>
+          <TableFallback caption={title} head={[t('ui.chart.label'), t('ui.chart.amount')]} rows={months.map((m) => ({ key: m.id, cells: [m.label, <AmountText key="a" minor={m.minor} size="table" currency={currency} neutral />] }))} />
+        </>
+      )}
+    </figure>
+  );
+}
+
 // ── Escalera (§11.4) ────────────────────────────────────────────────────────────────────
 
 export interface LadderProps {
@@ -151,7 +233,7 @@ export interface LadderProps {
   days: readonly DayFlow[];
   /** Saldo antes del primer día. */
   openingMinor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Alto en px del área de dibujo (160 en Inicio). */
   height?: number;
   /** Etiqueta corta del día («Mar 24»); por defecto la fecha corta. */
@@ -159,13 +241,13 @@ export interface LadderProps {
 }
 
 /** Barras diarias espejadas (entradas arriba, salidas abajo con trama) y saldo escalonado; táctil y con teclado. */
-export function Ladder({ title, days, openingMinor, currency = DEFAULT_CURRENCY, height = 160, formatDay }: LadderProps) {
+export function Ladder({ title, days, openingMinor, currency, height = 160, formatDay }: LadderProps) {
   const t = useT();
   const pid = `p${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [wrapRef, width] = useWidth<HTMLDivElement>(600);
   const series = useMemo(() => ladderSeries(days, openingMinor), [days, openingMinor]);
   const [sel, setSel] = useState<number | null>(null);
-  const fmtDay = formatDay ?? ((iso: IsoDate) => formatDate(iso).replace(/ \d{4}$/, ''));
+  const fmtDay = formatDay ?? ((iso: IsoDate) => formatDayMonth(iso));
   const n = Math.max(1, series.length);
   const padTop = 8;
   const mid = height / 2;
@@ -179,7 +261,8 @@ export function Ladder({ title, days, openingMinor, currency = DEFAULT_CURRENCY,
   const barW = Math.max(2, Math.min(18, slot * 0.6));
   const yBal = (v: Minor) => padTop + (1 - (v - bMin) / bSpan) * (height - padTop * 2);
   const stepPts = series.map((d, i) => ({ x: i * slot, y: yBal(d.balance) }));
-  const money = (m: Minor, kind?: 'income' | 'expense') => amountParts(m, { locale: getLocale(), currency, kind }).text;
+  const amountString = useAmountString();
+  const money = (m: Minor, kind?: 'income' | 'expense') => amountString(m, { locale: getLocale(), currency, kind });
 
   const pickAt = (e: PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -298,14 +381,14 @@ export interface LinePoint {
 export interface LineProps {
   title: string;
   points: readonly LinePoint[];
-  currency?: Currency;
+  currency: Currency;
   height?: number;
   /** Escalonada (saldos) o recta (tendencias). */
   step?: boolean;
 }
 
 /** Serie temporal con tres guías como máximo y el último valor rotulado. */
-export function Line({ title, points, currency = DEFAULT_CURRENCY, height = 140, step = false }: LineProps) {
+export function Line({ title, points, currency, height = 140, step = false }: LineProps) {
   const t = useT();
   const [wrapRef, width] = useWidth<HTMLDivElement>(480);
   const padY = 10;

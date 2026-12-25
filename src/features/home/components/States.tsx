@@ -1,7 +1,6 @@
-// Estados del inicio: cargando (sin shimmer), error de carga y libro en blanco.
+// Estados del inicio: cargando (sin shimmer), error de carga y libro en blanco que no se puede empezar.
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { Link } from 'react-router';
 import { useT } from '../../../i18n';
 import { Button, EmptyState, Skeleton } from '../../../ui';
 
@@ -36,34 +35,13 @@ export function HomeError({ heading, onRetry }: { heading: ReactNode; onRetry: (
   );
 }
 
-export function HomeEmpty({ heading, recordHref }: { heading: ReactNode; recordHref: string }) {
+/** En blanco, y a quien mira no se le invita a escribir (montos escondidos, espacio archivado). */
+export function HomeBlank({ heading }: { heading: ReactNode }) {
   const t = useT();
-  const navigate = useNavigate();
-  const seed = useCuadraMutation((c) => c.demo.seed('colmado'));
   return (
     <div className="home home--state">
       {heading}
-      <EmptyState
-        message={t('home.empty.message')}
-        rows={6}
-        action={
-          <div className="home-state__actions">
-            {/* El relleno lima ya lo lleva el botón Anotar del shell (DESIGN §6: una acción principal por pantalla). */}
-            <Button variant="secondary" onClick={() => void navigate(recordHref)}>
-              {t('home.empty.record')}
-            </Button>
-            <Button
-              variant="ghost"
-              loading={seed.isPending}
-              onClick={() =>
-                void seed.mutateAsync(undefined).then((r) => navigate(`/e/${r.value.workspace.id}`), () => undefined)
-              }
-            >
-              {t('home.empty.demo')}
-            </Button>
-          </div>
-        }
-      />
+      <EmptyState message={t('home.empty.message')} />
     </div>
   );
 }

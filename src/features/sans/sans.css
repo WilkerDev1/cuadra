@@ -1,0 +1,91 @@
+.sans { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.sans-part { display: grid; gap: var(--s-3); }
+
+/* El número de cada quien, como en la libreta de quien lo lleva. */
+.san-number { inline-size: 2.5rem; block-size: 2.5rem; display: grid; place-items: center; flex: none; border-radius: var(--shape-md); background: var(--c-surface-container-high); color: var(--c-on-surface); font: var(--type-title-sm); }
+.san-number.is-past { background: transparent; box-shadow: inset 0 0 0 1px var(--c-outline-variant); color: var(--c-on-surface-variant); }
+.san-number.is-mine { background: var(--c-primary-container); color: var(--c-on-primary-container); }
+
+/* En su fila: la vuelta que lleva dada. */
+.san-ring { position: relative; display: grid; place-items: center; flex: none; inline-size: 2.5rem; block-size: 2.5rem; border-radius: 50%; font: var(--type-title-sm); background: radial-gradient(closest-side, var(--c-surface-container-lowest) 78%, transparent 80%), conic-gradient(var(--tint-5) calc(var(--done) * 1turn), var(--tint-5-container) 0); }
+
+/* La rueda. Cada número cae en su ángulo; el tamaño sale de cuántos son: siempre caben sin tocarse. */
+.san-wheel { --in: color-mix(in srgb, var(--tint-5) 26%, var(--tint-5-container)); container-type: inline-size; position: relative; align-self: center; justify-self: center; inline-size: 100%; max-inline-size: 32rem; aspect-ratio: 1; color: var(--c-on-surface); pointer-events: none; }
+.san-wheel ol { --chord: calc(sin(180deg / var(--n)) * 0.86); --d: min(21cqi, 100cqi * var(--chord) / (1 + var(--chord))); --r: calc(49cqi - var(--d) / 2); position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.san-wheel ol::before { content: ""; position: absolute; inset: calc(50% - var(--r)); border: 2px solid color-mix(in srgb, var(--tint-5) 40%, transparent); border-radius: 50%; }
+.san-wheel li {
+  --a: calc(360deg * var(--i) / var(--n)); position: absolute; inset-inline-start: calc(50% + var(--r) * sin(var(--a))); inset-block-start: calc(50% - var(--r) * cos(var(--a))); translate: -50% -50%;
+  inline-size: var(--d); block-size: var(--d); container-type: inline-size; display: grid; place-content: center; justify-items: center; border-radius: 50%; background: var(--card);
+}
+.san-wheel li[data-open] { cursor: pointer; pointer-events: auto; transition: scale var(--motion-spatial-fast); }
+@media (hover: hover) { .san-wheel li[data-open]:hover { scale: 1.06; } }
+.san-wheel li > b { font: var(--type-title-lg-em); font-size: min(2rem, 36cqi); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.san-wheel li > small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-inline-size: 88cqi; font: var(--type-label-sm); font-size: clamp(0.625rem, 15cqi, 0.875rem); line-height: 1.15; font-stretch: var(--wd-table); text-align: center; text-wrap: balance; overflow-wrap: anywhere; hyphens: auto; }
+@container (width < 2.75rem) { .san-wheel li > small { display: none; } }
+.san-wheel .is-past { background: var(--in); }
+.san-wheel .is-now { box-shadow: 0 0 0 0.25rem var(--tint-5); scale: 1.08; }
+.san-wheel .is-mine { background: var(--tint-5); color: var(--c-on-primary); }
+/* Lo que ha dado cada quien, camino del centro. */
+.san-wheel i { --coin: min(0.875rem, 24cqi); --off: calc(50% + var(--coin) * 0.95); position: absolute; inset-inline-start: calc(50% - var(--off) * sin(var(--a))); inset-block-start: calc(50% + var(--off) * cos(var(--a))); translate: -50% -50%; inline-size: var(--coin); block-size: var(--coin); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--tint-5); transition: background-color var(--motion-effects-fast); }
+.san-wheel i[data-gave] { background-color: var(--tint-5); }
+.san-wheel i[data-late] { background-color: var(--band-late); box-shadow: none; }
+/* Qué es cada punto. */
+.san-wheel:has(> .san-key) { margin-block-end: var(--s-8); }
+.san-key { position: absolute; inset-block-start: calc(100% + var(--s-3)); inset-inline: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1) var(--s-4); font: var(--type-label-md); }
+.san-key > span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.san-wheel .san-key i { --coin: 0.75rem; position: static; translate: none; }
+.san-now { position: absolute; inset: 28cqi; display: grid; place-content: center; justify-items: center; gap: var(--s-1); text-align: center; font: var(--type-body-md); }
+.san-now strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: var(--type-title-lg-em); overflow-wrap: anywhere; }
+.san-now .ui-amount__figure { font-size: min(1em, calc(44cqi / ((var(--chars) + var(--sym, 3)) * 0.6))); }
+@container (width >= 26rem) { .san-now strong { font: var(--type-headline-sm); } }
+/* Con más de los que caben en círculo, las rondas en fila. */
+.san-wheel--flat { aspect-ratio: auto; display: grid; gap: var(--s-4); }
+.san-wheel--flat ol { position: static; display: flex; align-items: flex-end; gap: 1px; block-size: 3rem; }
+.san-wheel--flat ol::before { content: none; }
+.san-wheel--flat li { position: static; translate: none; container-type: normal; flex: 1; inline-size: auto; block-size: 50%; border-radius: var(--shape-xs); }
+.san-wheel--flat :is(.is-now, .is-mine) { block-size: 100%; scale: none; box-shadow: none; }
+.san-wheel--flat .is-now { background: color-mix(in srgb, var(--tint-5) 70%, var(--card)); }
+.san-wheel--flat .san-now { position: static; }
+.ui-detail__media .san-wheel li:not(.is-past, .is-mine) { background: var(--c-surface-container-lowest); }
+@media (forced-colors: active) { .san-wheel li { border: 1px solid CanvasText; } .san-wheel :is(.is-now, .is-mine) { border: 3px solid Highlight; } }
+
+/* En la ficha: lo puesto y lo que falta, con su barra. */
+.san-mine { display: grid; gap: var(--s-2); padding: var(--s-4); border-radius: var(--shape-lg-inc); background: var(--tint-5-container); }
+.san-mine dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-1) var(--s-4); margin: 0; }
+.san-mine dt { font: var(--type-body-sm); }
+.san-mine dd { margin: 0; font: var(--type-title-lg); }
+.san-mine .ui-meter { --mt: var(--tint-5); background: color-mix(in srgb, var(--tint-5) 26%, transparent); }
+
+/* Quién ha dado: tocarlo lo apunta. */
+.san-givers { position: relative; display: grid; gap: var(--s-2); }
+.san-givers h3 { font: var(--type-title-sm); }
+.san-givers > div { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.san-you { color: var(--tint-5); }
+/* En estrecho, la rueda va antes que los nombres y el botón queda a la vista. */
+@container piece (width < 40rem) {
+  .san-piece > .ui-piece__main { display: contents; }
+  .san-piece :is(.ui-piece__foot, .ui-piece__facts) { order: 1; margin: 0; }
+  .san-piece .san-givers { order: 2; }
+}
+@container piece (width >= 40rem) {
+  .san-piece { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: stretch; gap: var(--s-6); }
+  .san-piece .ui-piece__head > .ui-tint { --size: 3.5rem; }
+  .ui-pieces__cell:only-child > .san-piece { min-block-size: min(100dvh - 11rem, 34rem); }
+}
+
+.san-round, .sans-form { display: grid; gap: var(--s-5); }
+.san-round__head { display: grid; justify-items: start; gap: var(--s-1); }
+.san-round__who { display: grid; gap: var(--s-1); border: 0; padding: 0; margin: 0; }
+.san-round__who legend { padding: 0; margin-block-end: var(--s-2); }
+
+/* El cuadro de los números: para tocar el tuyo, o ya con la fecha de cada uno */
+.san-ten { container: ten / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s-3); padding: var(--s-4); border-radius: var(--shape-xl-inc); background: var(--tint-5-container); }
+.san-ten ol { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(3.5rem, 1fr); gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.san-ten li { display: grid; }
+.san-ten :is(a, span) {
+  display: grid; place-content: center; justify-items: center; border-radius: var(--shape-md); background-color: var(--card); color: var(--c-on-surface);
+  font: var(--type-title-lg); font-variant-numeric: tabular-nums; text-decoration: none; touch-action: manipulation; transition: border-radius var(--motion-spatial-fast);
+}
+.san-ten a:is(:hover, :focus-visible) { border-radius: var(--shape-xl); }
+.san-ten small { font: var(--type-label-sm); font-stretch: var(--wd-table); white-space: nowrap; }
+@container ten (width >= 28rem) { .san-ten ol { gap: var(--s-3); grid-auto-rows: minmax(5rem, 1fr); } .san-ten :is(a, span) { font: var(--type-headline-md); } .san-ten small { font: var(--type-label-md); } }

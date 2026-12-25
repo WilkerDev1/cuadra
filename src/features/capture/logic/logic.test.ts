@@ -1,42 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { Money, type AccountWithBalance, type Field, type FieldOption, type Transaction } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
-import { controlGate, removeLine, remaining, sumLines, tail, toCaptureRows, upsertLine, type BurstLine } from './burst';
 import { isoToDmy, parseLooseDate } from './dates';
 import {
-  applySuggestion,
   buildPatch,
+  hideBalances,
+  lentFields,
   buildTxDraft,
+  frequent,
   isDirty,
   nextEntry,
   parseEntryParams,
   pickAccount,
   resolveDescription,
   staleValues,
+  onShelf,
   topOptions,
+  missingFields,
   validateEntry,
   visibleSuggestions,
   type EntryState,
 } from './entry';
-import {
-  applyPaste,
-  buildColumns,
-  completeOption,
-  copyFromAbove,
-  duplicateAbove,
-  emptyRow,
-  ensureTrailingRow,
-  evaluateGrid,
-  evaluateRow,
-  isTabular,
-  keepUnsaved,
-  moveFocus,
-  normalizeCell,
-  parseTsv,
-  resolveOption,
-  type GridRow,
-} from './grid';
-import { choose, defaultPair, previewBalances, swap, validateTransfer } from './transfer';
+import { completeOption, normalizeCell, parseTsv, resolveOption, type GridColumn } from './grid';
+import { choose, defaultPair, openingPair, previewBalances, swap, validateTransfer } from './transfer';
 
 const TODAY = '2026-11-27';
 
@@ -91,9 +77,12 @@ const account = (id: string, name: string, balanceMinor: number, archived = fals
   createdAt: '',
   updatedAt: '',
   balanceMinor,
+  scheduledMinor: 0,
   lastMovementDate: null,
   isNegative: balanceMinor < 0,
   openingTransactionId: null,
+  reservedMinor: 0,
+  availableMinor: balanceMinor,
 });
 const ACCOUNTS = [account('caja', 'Caja', 1_240_000), account('banco', 'Banco', 310_000), account('old', 'Vieja', 0, true)];
 
@@ -201,7 +190,8 @@ describe('montos como texto', () => {
 
 describe('parámetros y cuenta inicial', () => {
   it('lee tipo, cuenta, desde y editar', () => {
-    expect(parseEntryParams(new URLSearchParams('tipo=entrada&cuenta=caja'))).toEqual({ kind: 'income', accountId: 'caja', fromTxId: null, editId: null });
+    expect(parseEntryParams(new URLSearchParams('tipo=entrada&cuenta=caja'))).toEqual({ kind: 'income', accountId: 'caja', fromTxId: null, editId: null, contactId: null });
+    expect(parseEntryParams(new URLSearchParams('persona=ana'))).toMatchObject({ contactId: 'ana' });
     expect(parseEntryParams(new URLSearchParams('tipo=raro&desde=t1'))).toMatchObject({ kind: null, fromTxId: 't1' });
     expect(parseEntryParams(new URLSearchParams('editar=t2')).editId).toBe('t2');
   });
@@ -217,8 +207,31 @@ describe('borrador de movimiento', () => {
     const s = state({ values: { cat: { type: 'list', optionId: 'o1' } } });
     expect(resolveDescription('', s.values, FIELDS)).toBe('Materiales');
     expect(resolveDescription('  Cemento ', s.values, FIELDS)).toBe('Cemento');
-    expect(validateEntry(state(), 5000, FIELDS)).toEqual(['description']);
-    expect(validateEntry(state({ accountId: null }), 0, FIELDS)).toEqual(['amount', 'account', 'description']);
+  });
+  it('basta el monto: sin concepto ni categoría lleva la palabra del tipo y se completa después', () => {
+    expect(resolveDescription(' ', {}, FIELDS, 'Salida')).toBe('Salida');
+    expect(validateEntry(state(), 5000, FIELDS)).toEqual([]);
+    expect(buildTxDraft(state(), 5000, FIELDS, 'Salida')).toEqual({ accountId: 'caja', kind: 'expense', amountMinor: 5000, date: TODAY, description: 'Salida' });
+    expect(validateEntry(state({ accountId: null }), 0, FIELDS)).toEqual(['amount', 'account']);
+  });
+  it('los impuestos van con el borrador, y al editar solo si cambian', () => {
+    expect(buildTxDraft(state({ description: 'Pan', taxes: ['itbis'] }), 11_800, FIELDS)?.taxes).toEqual([{ taxId: 'itbis' }]);
+    const line = { taxId: 'itbis', baseMinor: 10_000, amountMinor: 1_801 };
+    const tx = { kind: 'expense', amountMinor: 11_801, date: TODAY, description: 'Pan', notes: '', values: {}, taxes: [line] } as unknown as Transaction;
+    const at = (taxes: readonly string[], minor = 11_801) => buildPatch(tx, state({ description: 'Pan', taxes }), minor, FIELDS).taxes;
+    expect(at(['itbis'])).toBeUndefined();
+    expect(at([])).toEqual([]);
+    // Lo escrito del recibo se respeta; con otro monto se vuelve a calcular.
+    expect(at(['itbis', 'propina'])).toEqual([line, { taxId: 'propina' }]);
+    expect(at(['itbis', 'propina'], 20_000)).toEqual([{ taxId: 'itbis' }, { taxId: 'propina' }]);
+    expect(isDirty(state({ taxes: ['itbis'] }), state({ taxes: [] }))).toBe(true);
+    expect(nextEntry(state({ taxes: ['itbis'] })).taxes).toBeUndefined();
+  });
+  it('lo que el espacio exige: falta si está vacío, y un sí/no nunca falta', () => {
+    const s = state({ description: 'Cemento', values: { ref: { type: 'text', value: 'B01' } } });
+    expect(validateEntry(s, 5000, FIELDS, ['cat', 'ref', 'paid', 'due'])).toEqual(['field:cat', 'field:due']);
+    expect(validateEntry(s, 5000, [CATEGORY], ['ref'])).toEqual([]);
+    expect(missingFields({}, [{ ...CATEGORY, active: false }], ['cat'])).toEqual([]);
   });
   it('arma el TxDraft solo con lo que hay', () => {
     const d = buildTxDraft(state({ description: 'Cemento', values: { cat: { type: 'list', optionId: 'o1' }, gone: { type: 'text', value: 'x' } } }), 185_000, FIELDS);
@@ -227,6 +240,7 @@ describe('borrador de movimiento', () => {
   });
   it('el parche solo lleva lo que cambió y vacía con null', () => {
     const tx = {
+      taxes: [],
       kind: 'expense',
       amountMinor: 150_000,
       date: '2026-11-20',
@@ -252,6 +266,7 @@ describe('borrador de movimiento', () => {
     const inFields = [cat([ventas, otros]), cliente, REF];
     const outFields = [cat([otros, opt('alq', 'Alquiler', { appliesTo: 'out' })]), REF];
     const tx = {
+      taxes: [],
       kind: 'income',
       amountMinor: 521_000,
       date: '2026-11-20',
@@ -277,25 +292,35 @@ describe('borrador de movimiento', () => {
     expect(isDirty(a, { ...a, values: { paid: { type: 'bool', value: true } } })).toBe(true);
     const n = nextEntry(state({ expr: '50', description: 'Pan', values: { cat: { type: 'list', optionId: 'o1' } } }));
     expect(n).toMatchObject({ expr: '', description: '', values: { cat: { type: 'list', optionId: 'o1' } } });
-    const s = applySuggestion(state({ values: { cat: { type: 'list', optionId: 'o2' } } }), {
-      description: 'Gasolina',
-      uses: 3,
-      lastValues: { cat: { type: 'list', optionId: 'o1' }, ref: { type: 'text', value: 'B02' }, gone: { type: 'text', value: 'x' } },
-    }, FIELDS);
-    expect(s.description).toBe('Gasolina');
-    expect(s.values).toEqual({ cat: { type: 'list', optionId: 'o2' }, ref: { type: 'text', value: 'B02' } });
     const list = [
-      { description: 'Pan', uses: 9, lastValues: {} },
-      { description: 'pan', uses: 2, lastValues: {} },
-      { description: 'Panela', uses: 1, lastValues: {} },
-      { description: 'Pintura', uses: 1, lastValues: {} },
-      { description: 'Pino', uses: 1, lastValues: {} },
+      { description: 'Pan', uses: 9 },
+      { description: 'pan', uses: 2 },
+      { description: 'Panela', uses: 1 },
+      { description: 'Pintura', uses: 1 },
+      { description: 'Pino', uses: 1 },
     ];
     expect(visibleSuggestions(list, 'Pan').map((x) => x.description)).toEqual(['Panela', 'Pintura', 'Pino']);
+  });
+  it('lo de siempre con su monto, solo antes de escribir', () => {
+    const list = [{ description: 'Café', usualMinor: 7500 }, { description: 'Compra', usualMinor: null }, { description: 'Pasaje', usualMinor: 3500 }];
+    expect(frequent(list, state()).map((x) => x.description)).toEqual(['Café', 'Pasaje']);
+    expect(frequent(list, state({ expr: '5' }))).toEqual([]);
+    expect(frequent(list, state({ description: 'p' }))).toEqual([]);
   });
   it('categorías más usadas y relleno', () => {
     const top = topOptions(CATEGORY.options.slice(0, 3), [{ key: 'o3', count: 9 }, { key: null, count: 50 }, { key: 'zz', count: 4 }, { key: 'o2', count: 2 }], 3);
     expect(top.map((o) => o.id)).toEqual(['o3', 'o2', 'o1']);
+  });
+  it('en el estante la elegida siempre se ve, y las demás no cambian de sitio', () => {
+    const options = CATEGORY.options.slice(0, 3);
+    const counts = [{ key: 'o3', count: 9 }, { key: 'o2', count: 2 }];
+    const ids = (chosen: string | null, n: number) => onShelf(options, counts, chosen, n).map((o) => o.id);
+    expect(ids(null, 2)).toEqual(['o3', 'o2']);
+    expect(ids('o2', 2)).toEqual(['o3', 'o2']);
+    expect(ids('o1', 2)).toEqual(['o3', 'o1']);
+    // Una que ya no está no deja un hueco.
+    expect(ids('ya-no-existe', 2)).toEqual(['o3', 'o2']);
+    expect(ids('o1', 5)).toEqual(['o3', 'o2', 'o1']);
   });
 });
 
@@ -306,6 +331,23 @@ describe('transferencia', () => {
     const p = { fromId: 'caja', toId: 'banco' };
     expect(choose(p, 'from', 'banco')).toEqual({ fromId: 'banco', toId: 'caja' });
     expect(swap(p)).toEqual({ fromId: 'banco', toId: 'caja' });
+  });
+  it('pagar la tarjeta: el dinero va a la tarjeta aunque sea la cuenta con que se abre Nuevo', () => {
+    const card = { ...account('tarjeta', 'Tarjeta', -80_000), type: 'card' as const };
+    const other = { ...account('otra', 'Otra tarjeta', -5_000), type: 'card' as const };
+    const all = [card, other, ...ACCOUNTS];
+    expect(openingPair(all, { to: 'tarjeta', usual: 'tarjeta' })).toEqual({ fromId: 'caja', toId: 'tarjeta' });
+    expect(openingPair(all, { to: 'tarjeta', usual: 'banco' })).toEqual({ fromId: 'banco', toId: 'tarjeta' });
+    // No se propone pagar una tarjeta con otra, salvo que se pida.
+    expect(openingPair(all, { to: 'tarjeta', usual: 'otra' })).toEqual({ fromId: 'caja', toId: 'tarjeta' });
+    expect(openingPair(all, { from: 'otra', to: 'tarjeta', usual: 'banco' })).toEqual({ fromId: 'otra', toId: 'tarjeta' });
+    expect(openingPair([card, other], { to: 'tarjeta', usual: 'tarjeta' })).toEqual({ fromId: 'otra', toId: 'tarjeta' });
+  });
+  it('sin destino, o con uno archivado, sale de la que se pide o de la de siempre', () => {
+    expect(openingPair(ACCOUNTS, { from: 'banco', usual: 'caja' })).toEqual({ fromId: 'banco', toId: 'caja' });
+    expect(openingPair(ACCOUNTS, { usual: 'banco' })).toEqual({ fromId: 'banco', toId: 'caja' });
+    expect(openingPair(ACCOUNTS, { to: 'old', usual: 'banco' })).toEqual({ fromId: 'banco', toId: 'caja' });
+    expect(openingPair(ACCOUNTS, {})).toEqual({ fromId: 'caja', toId: 'banco' });
   });
   it('saldos resultantes', () => {
     expect(previewBalances(ACCOUNTS, { fromId: 'caja', toId: 'banco' }, 300_000)).toEqual([
@@ -319,40 +361,16 @@ describe('transferencia', () => {
   });
 });
 
-describe('tabla de captura', () => {
-  const columns = buildColumns(FIELDS, { date: 'Fecha', description: 'Concepto', amount: 'Monto' });
+describe('celdas de la hoja', () => {
+  const columns: GridColumn[] = [
+    { key: 'date', kind: 'date', label: 'Fecha' },
+    { key: 'cat', kind: 'field', label: CATEGORY.label, field: CATEGORY },
+  ];
   const ctx = { today: TODAY, locale: 'es-DO', minorDigits: 2 };
-  let n = 0;
-  const makeId = () => `r${(n += 1)}`;
-  const row = (cells: Record<string, string>): GridRow => ({ id: makeId(), cells });
-
-  it('columnas: fecha, concepto, campos activos y monto', () => {
-    expect(columns.map((c) => c.key)).toEqual(['date', 'description', 'cat', 'ref', 'due', 'paid', 'qty', 'amount']);
-  });
 
   it('TSV de Excel con comillas, tabuladores y saltos', () => {
     expect(parseTsv('a\tb\r\nc\td\r\n')).toEqual([['a', 'b'], ['c', 'd']]);
     expect(parseTsv('"x\ty"\t"di ""no"""\n\n"multi\nlínea"\t3')).toEqual([['x\ty', 'di "no"'], ['multi\nlínea', '3']]);
-    expect(isTabular('1500')).toBe(false);
-    expect(isTabular('1500\n')).toBe(false);
-    expect(isTabular('1500\t2')).toBe(true);
-    expect(isTabular('1\n2')).toBe(true);
-  });
-
-  it('pega por posición desde la celda activa y crea filas', () => {
-    const rows = [emptyRow('a')];
-    const r = applyPaste(rows, { row: 0, col: 1 }, [['Pan', 'Mercancía'], ['Leche', 'Mat']], columns, makeId);
-    expect(r.filledRows).toBe(2);
-    expect(r.headerUsed).toBe(false);
-    expect(r.rows).toHaveLength(3);
-    expect(r.rows[0]?.cells).toEqual({ description: 'Pan', cat: 'Mercancía' });
-    expect(r.rows[1]?.cells).toEqual({ description: 'Leche', cat: 'Mat' });
-  });
-
-  it('pega por cabeceras cuando la primera fila las nombra', () => {
-    const r = applyPaste([emptyRow('a')], { row: 0, col: 4 }, [['Importe', 'Descripción', 'Otra'], ['1,500', 'Cemento', 'x']], columns, makeId);
-    expect(r.headerUsed).toBe(true);
-    expect(r.rows[0]?.cells).toEqual({ amount: '1,500', description: 'Cemento' });
   });
 
   it('opciones: exacta, prefijo único y autocompletado', () => {
@@ -364,86 +382,26 @@ describe('tabla de captura', () => {
     expect(completeOption('', CATEGORY.options)).toBeNull();
   });
 
-  it('fila válida → CaptureRow', () => {
-    const r = evaluateRow(row({ date: '15', description: '', cat: 'mat', ref: 'B01', paid: 'sí', qty: '2', amount: '1,500+350' }), 0, columns, ctx);
-    expect(r.issues).toEqual([]);
-    expect(r.capture).toEqual({
-      amount: 185_000,
-      description: 'Materiales',
-      date: '2026-11-15',
-      values: {
-        cat: { type: 'list', optionId: 'o1' },
-        ref: { type: 'text', value: 'B01' },
-        paid: { type: 'bool', value: true },
-        qty: { type: 'number', value: 2 },
-      },
-    });
-  });
-
-  it('fila con errores por celda; la vacía se ignora', () => {
-    const bad = evaluateRow(row({ date: '31/02', cat: 'nada', paid: 'quizá', qty: 'dos', amount: '' }), 3, columns, ctx);
-    expect(bad.capture).toBeNull();
-    expect(bad.issues.map((i) => `${i.col}:${i.issue}`)).toEqual(['date:date', 'amount:amount_missing', 'cat:option', 'paid:bool', 'qty:number', 'description:description']);
-    expect(evaluateRow(row({ description: '  ' }), 0, columns, ctx).blank).toBe(true);
-  });
-
-  it('suma en vivo solo de las válidas', () => {
-    const s = evaluateGrid([row({ description: 'A', amount: '100' }), row({ description: 'B', amount: 'uno' }), row({}), row({ description: 'C', amount: '50.25' })], columns, ctx);
-    expect(s.sumMinor).toBe(15_025);
-    expect(s.validCount).toBe(2);
-    expect(s.errorCount).toBe(1);
-  });
-
-  it('normaliza celdas al salir y atajos de copia', () => {
+  it('normaliza celdas al salir', () => {
     expect(normalizeCell(columns[0]!, 'ayer', ctx)).toBe('26/11/2026');
-    expect(normalizeCell(columns[2]!, 'elec', ctx)).toBe('Electricidad');
-    expect(normalizeCell(columns[2]!, 'zzz', ctx)).toBe('zzz');
-    const rows = [row({ description: 'A', cat: 'Materiales' }), row({})];
-    expect(copyFromAbove(rows, 1, 'cat')[1]?.cells).toEqual({ cat: 'Materiales' });
-    expect(duplicateAbove(rows, 1)[1]?.cells).toEqual({ description: 'A', cat: 'Materiales' });
-    expect(copyFromAbove(rows, 0, 'cat')).toEqual(rows);
-  });
-
-  it('una sola fila vacía al final y conservar las no guardadas', () => {
-    expect(ensureTrailingRow([row({ description: 'A' })], makeId)).toHaveLength(2);
-    expect(ensureTrailingRow([row({ description: 'A' }), row({}), row({})], makeId)).toHaveLength(2);
-    expect(ensureTrailingRow([], makeId)).toHaveLength(1);
-    const rows = [row({ description: 'A' }), row({ description: 'B' }), row({ description: 'C' })];
-    expect(keepUnsaved(rows, [0, 2], makeId).map((r) => r.cells['description'] ?? '')).toEqual(['B', '']);
-  });
-
-  it('navegación con flechas y Enter', () => {
-    expect(moveFocus({ row: 0, col: 0 }, 'up', 3, 4)).toEqual({ row: 0, col: 0, grow: false });
-    expect(moveFocus({ row: 1, col: 3 }, 'right', 3, 4)).toEqual({ row: 1, col: 3, grow: false });
-    expect(moveFocus({ row: 2, col: 1 }, 'enter', 3, 4)).toEqual({ row: 3, col: 1, grow: true });
-    expect(moveFocus({ row: 0, col: 1 }, 'down', 3, 4)).toEqual({ row: 1, col: 1, grow: false });
+    expect(normalizeCell(columns[1]!, 'elec', ctx)).toBe('Electricidad');
+    expect(normalizeCell(columns[1]!, 'zzz', ctx)).toBe('zzz');
   });
 });
 
-describe('ráfaga', () => {
-  const l = (id: string, minor: number): BurstLine => ({ id, minor, description: id, values: {} });
-  it('añadir, corregir, quitar y sumar', () => {
-    let lines = upsertLine([], l('a', 100), null);
-    lines = upsertLine(lines, l('b', 250), null);
-    lines = upsertLine(lines, l('c', 50), 0);
-    expect(lines.map((x) => x.id)).toEqual(['c', 'b']);
-    expect(sumLines(lines)).toBe(300);
-    expect(remaining(1000, 300)).toBe(700);
-    expect(remaining(null, 300)).toBeNull();
-    expect(removeLine(lines, 0).map((x) => x.id)).toEqual(['b']);
+describe('con el aparato prestado', () => {
+  it('no sale ningún aviso que cuente cuánto hay en la cuenta', () => {
+    const shown = hideBalances([
+      { code: 'negative_balance', accountId: 'a', balanceAfterMinor: -100 },
+      { code: 'reserved_over_balance', accountId: 'a', availableMinor: -100 },
+      { code: 'possible_duplicate', transactionId: 't', seq: 12 },
+      { code: 'far_date', days: 90 },
+    ]);
+    expect(shown.map((w) => w.code)).toEqual(['possible_duplicate', 'far_date']);
   });
-  it('minicinta: las últimas, la más reciente arriba', () => {
-    const lines = ['a', 'b', 'c', 'd'].map((id, i) => l(id, i + 1));
-    expect(tail(lines).map((x) => `${x.line.id}${x.index}`)).toEqual(['d3', 'c2', 'b1']);
-    expect(toCaptureRows([l('a', 5)])).toEqual([{ amount: 5, description: 'a' }]);
-  });
-  it('total de control: ilegible bloquea, descuadre o filas con error confirman (I-14)', () => {
-    const control = (text: string) => parseAmountText(text, 'es-DO', 2);
-    expect(controlGate(control('1,500,000 pesos'), null)).toBe('block');
-    expect(controlGate(control('10.999'), null, 2)).toBe('block');
-    expect(controlGate(control(''), null)).toBe('save');
-    expect(controlGate(control(''), null, 1)).toBe('confirm');
-    expect(controlGate(control('1,562.49'), remaining(156_249, 156_249))).toBe('save');
-    expect(controlGate(control('1,500'), remaining(150_000, 156_249))).toBe('confirm');
-  });
+});
+
+it('con el aparato prestado no hay campo de persona: ni se ve la lista ni se exige', () => {
+  const fields = [{ id: 'quien', role: 'contact' }, { id: 'cat', role: 'category' }, { id: 'nota', role: null }] as const;
+  expect(lentFields(fields).map((f) => f.id)).toEqual(['cat', 'nota']);
 });

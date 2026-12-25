@@ -1,388 +1,381 @@
-/* Captura: Nuevo movimiento, Transferencia, Captura en tabla y Ráfaga. Solo tokens; clases con prefijo `cap-`.
-   El layout responde a container queries (`cap-page`, `cap-entry`), nunca al viewport (DESIGN §8.1). */
+/* Captura: Nuevo movimiento y Transferencia. Solo tokens; clases con prefijo `cap-`.
+   El layout responde a container queries (`cap-entry`, `fields`). */
 
 /* ───────────────────────── Comunes ───────────────────────── */
-.cap-meta { font-size: var(--t-meta); color: var(--ink-3); }
-.cap-error {
-  display: flex; gap: var(--s-2); align-items: flex-start;
-  font-size: var(--t-small); font-weight: var(--w-medium); color: var(--warn-ink);
-}
-.cap-label { font-size: var(--t-small); font-weight: var(--w-medium); color: var(--ink); }
-.cap-group { display: grid; gap: var(--s-1); min-inline-size: 0; }
+.cap-meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-label { font: var(--type-label-lg); }
 .cap-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-inline-size: 0; }
-.cap-chips--scroll {
-  flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain;
-  scroll-snap-type: x proximity; scrollbar-width: none;
-  padding-block: var(--s-1);
-  /* el objetivo táctil de 48px de los chips sobresale: margen para que no se recorte */
-  margin-block: calc(var(--s-1) * -1);
-}
-.cap-chips--scroll::-webkit-scrollbar { display: none; }
-.cap-chips--scroll > * { scroll-snap-align: start; flex: none; }
-.cap-chip__inline { display: inline-flex; align-items: center; gap: var(--s-1); }
-.cap-chip__inline svg { inline-size: 1rem; block-size: 1rem; color: var(--ink-3); }
-.cap-chip--warn { box-shadow: inset 0 0 0 var(--bw-2) var(--warn-ink); }
-.cap-chip--suggest { max-inline-size: 16rem; }
-.cap-chip--suggest .ui-chip__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cap-fixed { display: inline-flex; align-items: center; gap: var(--s-1); }
+.cap-chip--warn { color: var(--c-warn); }
 .cap-state { display: grid; gap: var(--s-3); justify-items: start; padding-block: var(--s-6); }
-.cap-state__text { font-size: var(--t-h3); color: var(--ink-2); }
+.cap-state__text { font: var(--type-title-md); color: var(--c-on-surface-variant); }
+
+/* Lo que puso la costumbre, dicho en una línea y con cómo quitarlo */
+.cap-usual { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-usual > span { min-inline-size: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.cap-usual > button { position: relative; flex: none; padding: 0; font: var(--type-label-lg); color: var(--c-primary); }
+.cap-usual > button::after { content: ""; position: absolute; inset: calc((1lh - var(--touch)) / 2) calc(-1 * var(--s-2)); }
 
 /* ───────────────────────── Formulario (escritorio, inspector) ───────────────────────── */
-.cap-entry { display: grid; gap: var(--s-4); min-inline-size: 0; container: cap-entry / inline-size; }
-.cap-form { display: grid; gap: var(--s-4); min-inline-size: 0; }
-.cap-form__amount .ui-input__control {
-  font-size: var(--t-h2); font-weight: var(--w-strong); text-align: end;
-  font-variant-numeric: var(--num);
-}
-.cap-form .ui-input:has(.cap-form__amount), .cap-form__amount { min-block-size: var(--target); }
-.cap-form__result {
-  display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1);
-  min-inline-size: 0; container-type: inline-size;
-  padding-block: var(--s-2) var(--s-1);
-}
-.cap-form__expr { font-size: var(--t-small); color: var(--ink-3); min-block-size: 1.25rem; }
+.cap-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); container: cap-entry / inline-size; }
+.cap-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.cap-form__result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); margin-block-start: var(--s-1); font: var(--type-body-md); color: var(--c-on-surface-variant); font-variant-numeric: var(--num); }
+.cap-form__result:empty { display: none; }
+.cap-form__result .ui-amount { font: var(--type-title-md); color: var(--c-on-surface); }
 .cap-form__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-form__actions > * { flex: 1 1 auto; }
-.cap-form__keys { font-size: var(--t-meta); color: var(--ink-3); }
-@media (pointer: coarse) { .cap-form__keys { display: none; } }
+.cap-receipt { display: grid; gap: var(--s-2); }
+.cap-split { display: grid; gap: var(--s-2); }
+.cap-split > .ui-btn { justify-self: end; }
 
-.cap-fields { display: grid; gap: var(--s-4); }
-.cap-similar { display: grid; gap: var(--s-2); }
+/* ───────────────────────── La foto y sus datos ───────────────────────── */
+/* La miniatura va donde el dibujo de «Leído de tu texto». */
+.cap-photo__face { display: grid; flex: none; place-items: center; inline-size: var(--touch); block-size: var(--touch); padding: 0; overflow: hidden; border-radius: var(--shape-md); background: var(--c-surface-container-highest); cursor: zoom-in; }
+.cap-photo__face img, .cap-photo__large img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.cap-photo__face:focus-visible, .cap-photo__large:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: 2px; }
+.cap-photo__large { display: none; }
+/* De una hoja se ve su cabecera, no el medio; el borde separa el papel blanco del fondo claro. */
+.cap-photo[data-pdf] .cap-photo__face img { object-position: top; }
+.cap-photo[data-pdf] .cap-photo__face:not(:focus-visible) { outline: var(--bw) solid var(--c-outline-variant); outline-offset: calc(-1 * var(--bw)); }
+/* La pieza ya dice «PDF con contraseña»: el rótulo del campo queda para quien lee la pantalla, y en un teléfono bajo no
+   quita sitio a las categorías. */
+.cap-photo .rec-unlock .ui-field__head { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cap-photo .rec-unlock .ui-field__head + * { margin-block: 0; }
+.cap-photo .rec-unlock > .ui-field { justify-content: center; min-block-size: var(--touch); padding-block: var(--s-1); }
+/* El nombre que trae el papel se lee entero, aunque sea largo. */
+.cap-photo__create.cap-photo__create { justify-self: start; max-inline-size: 100%; min-block-size: var(--touch); block-size: auto; padding-block: var(--s-1); white-space: normal; text-align: start; }
+.cap-photo__create > .ui-btn__label { white-space: normal; overflow-wrap: anywhere; }
+.cap-photo__card { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.cap-photo__again { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.cap-photo__again > * { flex: 1 1 auto; }
+/* Repetida: el aviso y sus dos salidas son una sola ficha. */
+.cap-photo__card[data-warn] { padding-block-end: var(--s-1); border-radius: var(--shape-lg); background: var(--c-warn-container); }
+.cap-photo__card[data-warn] > .cap-photo__again { padding-inline: var(--s-1); }
+.cap-photo__card[data-shake] { animation: ui-shake 240ms ease-in-out; }
+.cap-photo__note { display: flex; gap: 0.375rem; align-items: flex-start; padding-inline: var(--s-1); color: var(--c-warn); font: var(--type-body-sm-em); }
+.cap-photo__note > svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-block-start: 0.0625rem; }
+.cap-photo__link { position: relative; padding: 0; font: inherit; color: var(--c-primary); text-decoration: underline; text-underline-offset: 0.2em; }
+.cap-photo__link::after { content: ""; position: absolute; inset: calc((1lh - var(--touch)) / 2) calc(-1 * var(--s-1)); }
+/* Lo que el QR no trae y no se ve en el papel: cada cosa, un botón que lleva a su campo. */
+.cap-photo__lead { padding-inline-start: var(--s-1); font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.cap-photo__lacks .ui-chip__icon { color: var(--c-warn); }
+/* De dónde salió un dato, a la derecha de su rótulo: lo leído con su QR, lo que falta con su hueco. */
+.cap-mark { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-primary); font: var(--type-label-md); white-space: nowrap; }
+.cap-mark svg { inline-size: 0.875rem; block-size: 0.875rem; }
+.cap-mark[data-lacks] { color: var(--c-warn); }
+
+/* Con la pieza puesta el monto cede el aire y el estante va en pequeño: nada de lo que se toca cambia de sitio al llegar lo leído. */
+.cap-entry--keypad:has(.cap-photo) .cap-amount .ui-keypad__display { min-block-size: 3.5rem; }
+@media (height < 60rem) {
+  .cap-entry--keypad:has(.cap-photo) .cap-shelf { --tile: 3.75rem; --tile-mark: 1.875rem; --tile-gap: 0rem; --tile-font: var(--type-label-sm); --tile-lh: 0.8125rem; min-block-size: 7.75rem; }
+}
+/* En un teléfono bajo la pieza se hace sitio: cede el aire, y las categorías una fila; quedan las primeras, la elegida y «Todas». */
+@media (height < 48rem) {
+  .cap-entry--keypad:has(.cap-photo) { gap: var(--s-1); }
+  .cap-entry--keypad:has(.cap-photo) .cap-amount .ui-keypad__display.ui-keypad__display { min-block-size: 3rem; }
+  .cap-entry--keypad:has(.cap-photo) .cap-shelf { --tile: 3.5rem; --tile-mark: 1.75rem; min-block-size: 7rem; }
+  .cap-entry--keypad:has(.cap-photo) .cap-shelf[data-shelf="category"] { min-block-size: 3.5rem; }
+  .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
+  .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
+}
+/* Con un aviso bajo la pieza (mes cerrado, lo que no coincide) la segunda fila de categorías quedaba bajo las teclas también
+   en un teléfono alto: cede igual. */
+@media (48rem <= height < 60rem) {
+  .cap-entry--keypad:has(.cap-photo__note) .cap-shelf[data-shelf="category"] { min-block-size: 3.5rem; }
+  .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
+  .cap-entry--keypad:has(.cap-photo__note) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
+}
+/* En un teléfono bajo, con un aviso o con algo que el papel no trae, las categorías se ven sin deslizar: cede el aire y la
+   cifra baja un tamaño. Con aviso, lo que falta lo señala «Más» en ámbar en lugar de ocupar su renglón; sin aviso, solo en
+   los más bajos. */
+@media (height < 48rem) {
+  .cap-entry--keypad:has(.cap-photo__note, .cap-photo__lacks) { --fig-hero: 2.5rem; padding-block-start: 0; }
+  .cap-entry--keypad:has(.cap-photo__note) .cap-photo { gap: var(--s-1); }
+  .cap-entry.cap-entry--keypad:has(.cap-photo__note, .cap-photo__lacks) .ui-keypad__keys { padding-block-start: 0; }
+  .cap-entry--keypad:has(.cap-photo__note) .cap-photo__lacks { display: none; }
+  .cap-entry--keypad:has(.cap-photo__note):has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child,
+  .cap-entry--keypad:has(.cap-photo__note):has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child > svg { color: var(--c-warn); }
+}
+@media (height < 45rem) {
+  .cap-entry--keypad .cap-photo__lacks { display: none; }
+  .cap-entry--keypad:has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child,
+  .cap-entry--keypad:has(.cap-photo__lacks) .cap-slots > .cap-slot:last-child > svg { color: var(--c-warn); }
+  .cap-entry.cap-entry--keypad:has(.cap-photo__note, .cap-photo__lacks) .ui-keypad__actions { padding-block-end: var(--s-2); }
+}
+/* En uno estrecho, «Leído de tu factura» sigue en un renglón. */
+@media (width < 23rem) {
+  .cap-photo .cap-read { gap: var(--s-1); }
+  .cap-photo .cap-read__title { font-stretch: var(--wd-table); }
+}
+
+/* Con sitio, la foto va al lado y se queda mientras se baja por los campos. */
+.cap-cols, .cap-cols__form { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-4); min-inline-size: 0; }
+/* La foto grande, solo si caben las dos columnas; si no, la miniatura, que no recorta nada. */
+@container cap-entry (width >= 38rem) {
+  .cap-cols[data-photo] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--s-5); }
+  .cap-cols > .cap-photo[data-wide] { position: sticky; inset-block-start: 0; }
+  .cap-photo[data-wide] .cap-photo__face { display: none; }
+  .cap-photo[data-wide] .cap-photo__large { display: grid; justify-items: center; align-items: start; min-block-size: 8rem; max-block-size: calc(100dvh - 18rem); margin-inline-end: var(--s-1); padding: 0; overflow: auto; border-radius: var(--shape-md); background: var(--c-surface-container-high); cursor: zoom-in; }
+  .cap-photo[data-wide] .cap-photo__large img { block-size: auto; }
+}
+/* La hoja y el panel le hacen sitio. */
+@container page (width >= 80rem) { .shell[data-inspector]:has(> .inspector .cap-cols[data-photo]) { --inspector-w: min(46rem, 52%); } }
+.ui-sheet:is(.ui-sheet--side, .ui-sheet--auto):has(.cap-cols[data-photo]) { --sheet-side-w: 46rem; }
 
 /* Avisos suaves: línea discreta con icono, nunca una caja de color */
 .cap-warnings { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
 .cap-warnings:empty { display: none; }
-.cap-warnings__item {
-  display: flex; gap: var(--s-2); align-items: flex-start;
-  font-size: var(--t-small); color: var(--warn-ink);
-}
+.cap-warnings__item { display: flex; gap: var(--s-2); align-items: flex-start; font: var(--type-body-md); color: var(--c-warn); }
 .cap-warnings__item svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-block-start: 0.2em; }
 
-/* Cuentas */
-.cap-accounts--chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.cap-accounts--list { display: grid; }
-.cap-accounts__row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-row);
-  align-items: center; gap: var(--s-3);
-  min-block-size: var(--fila); padding-inline: var(--s-2);
-  border-block-end: var(--bw) solid var(--rule);
-  text-align: start; color: var(--ink);
-  border-radius: var(--r-0);
-}
-.cap-accounts__row:active { background: var(--surface-2); }
-@media (hover: hover) { .cap-accounts__row:hover { background: var(--surface-2); } }
-.cap-accounts__icon { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--ink-2); }
-.cap-accounts__name { font-weight: var(--w-medium); }
-.cap-accounts__check { inline-size: var(--icon-row); block-size: var(--icon-row); visibility: hidden; color: var(--ink); }
-.cap-accounts__row[aria-pressed="true"] { background: var(--surface-2); }
-.cap-accounts__row[aria-pressed="true"] .cap-accounts__check { visibility: visible; }
+/* Lo que no cabe en el estante ocupa también el sitio de las teclas */
+.cap-panel { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-4); padding-block: var(--s-2); }
+.cap-panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.cap-panel__title { font: var(--type-title-lg); }
+.cap-panel__title:focus { outline: none; }
 
-.cap-panel {
-  display: grid; gap: var(--s-3);
-  padding: var(--s-3);
-  background: var(--surface); border: var(--bw) solid var(--rule); border-radius: var(--r-2);
-}
-
-/* ───────────────────────── Móvil: teclado propio y lavado del tipo ───────────────────────── */
-/* La hoja ENTERA (asa y barra del título incluidas) se tiñe con el lavado del tipo (DESIGN §6, §10.6) a través del
-   gancho `--sheet-tint` de la hoja; así no queda una franja blanca arriba ni abajo. */
-.ui-sheet:has(.cap-entry--keypad[data-kind="expense"]) { --sheet-tint: var(--out-wash); }
-.ui-sheet:has(.cap-entry--keypad[data-kind="income"]) { --sheet-tint: var(--in-wash); }
-.ui-sheet:has(.cap-entry--keypad[data-kind="transfer"]) { --sheet-tint: var(--xfer-wash); }
+/* ───────────────────────── Móvil: teclado propio ───────────────────────── */
 .cap-entry--keypad {
-  --cap-wash: var(--sheet-tint, var(--bg));
-  /* Teclas de 64 px (DESIGN §10.6) que ceden en pantallas bajas (360×740) para que «Anotar» quepa sin scroll. */
-  --cap-key: clamp(3rem, 7.4dvh, var(--key));
+  /* Teclas de 64 px que ceden en pantallas bajas para que «Anotar» quepa sin deslizar, nunca por debajo de 48. */
+  --cap-key: clamp(var(--touch), 6.2dvh, var(--key-h));
   display: flex; flex-direction: column;
   gap: var(--s-2);
   min-block-size: 100%;
   padding-block-start: var(--s-1);
 }
+.sheet-step:has(> .cap-entry--keypad) { display: grid; min-block-size: 100%; }
 .cap-entry--keypad .ui-key { min-block-size: var(--cap-key); }
-.cap-entry--keypad .ui-keypad__actions .ui-btn--key { min-block-size: var(--cap-key); }
-.cap-entry--keypad > .ui-seg { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); flex: none; }
-/* Calculadora: el visor ocupa el aire que sobra y el concepto, los chips y las teclas quedan abajo, al alcance del
-   pulgar (antes quedaba un hueco vacío bajo «Anotar»). */
+.cap-entry--keypad :is(.ui-keypad__msg:empty, .ui-keypad__expr[aria-hidden="true"]) { display: none; }
+.cap-entry--keypad .ui-keypad__actions .ui-btn--key { min-block-size: var(--cap-key); padding-inline: var(--s-3); }
+.cap-entry--keypad .ui-keypad__actions .ui-btn__label { white-space: nowrap; }
+.cap-entry--keypad > .ui-group { flex: none; }
+/* De abajo arriba: acciones, teclas, estante, papel. Solo el visor cede o crece, así que nada de lo que se toca cambia de sitio. */
 .cap-entry--keypad > .cap-amount { flex: 1 0 auto; display: flex; flex-direction: column; }
 .cap-amount { min-inline-size: 0; }
 .cap-amount .ui-keypad { gap: var(--s-2); flex: 1 0 auto; }
-.cap-amount .ui-keypad__display { min-block-size: 5.25rem; padding-block: 0; flex: 1 0 auto; }
-/* Anotar siempre a la vista: la fila de acciones se pega al pie de la hoja (sticky, no fixed) */
-.cap-entry--keypad:not(.cap-burst) .ui-keypad__actions {
-  position: sticky; inset-block-end: calc(var(--s-4) * -1); z-index: var(--z-sticky);
-  margin-inline: calc(var(--gutter) * -1);
-  padding: var(--s-2) var(--gutter) calc(var(--s-4) + var(--s-1));
-  background: var(--cap-wash);
-}
-.cap-desc { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.cap-amount .ui-keypad__display { min-block-size: 4.5rem; padding-block: 0; flex: 1 0 auto; }
+.cap-amount:has(.cap-start, .cap-sides) .ui-keypad__display { min-block-size: 4rem; }
 
-/* Filas de chips con scroll: se desvanecen por el lado donde queda más (modern-web-guidance
-   ui-atoms/scrollability-affordance-hints). Sin animaciones ligadas al scroll no hay fundido: el chip cortado
-   sigue indicando que hay más. */
-@property --cap-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --cap-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@supports (animation-timeline: scroll()) {
-  .cap-chips--scroll {
-    --cap-fade: 2.5rem;
-    scroll-padding-inline: var(--cap-fade);
-    mask:
-      linear-gradient(var(--ink), var(--ink)) no-clip subtract,
-      linear-gradient(to right, var(--ink), transparent) 0 0 / var(--cap-fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, var(--ink)) 100% 0 / var(--cap-fade-end) 100% no-repeat no-clip;
-    animation: cap-fade-in linear both, cap-fade-out linear both;
-    animation-timeline: scroll(self inline);
-    animation-range: 0 var(--cap-fade), calc(100% - var(--cap-fade)) 100%;
+/* El papel: el concepto en su renglón y debajo, en una fila, con qué, cuándo, la foto y lo demás. */
+.cap-slots { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto auto; gap: var(--seg-gap); }
+.cap-slot {
+  display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; min-block-size: var(--touch); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-4);
+  border-radius: var(--seg-inner); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--field-bg)); color: var(--c-on-surface);
+  font: var(--type-label-lg-em); text-align: start; touch-action: manipulation;
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast), color var(--motion-effects-fast), --state var(--motion-effects-fast);
+}
+.cap-slot > svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.cap-slot__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-stretch: var(--wd-table); }
+.cap-slot--small { flex-direction: column; justify-content: center; gap: 0.125rem; min-inline-size: 3.5rem; padding: var(--s-1) var(--s-2); font: var(--type-label-sm); color: var(--c-on-surface-variant); }
+.cap-slot.is-filled, .cap-slot.is-filled > svg { color: var(--c-primary); }
+.cap-slot.is-filled { font-weight: var(--w-bold); }
+.cap-slot.is-warn, .cap-slot.is-warn > svg { color: var(--c-warn); }
+/* El hueco abierto se entinta como un campo donde se está escribiendo: el estante de debajo es suyo. */
+.cap-slot[aria-expanded="true"] { border-radius: var(--shape-lg); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-secondary-container)); color: var(--c-on-secondary-container); }
+.cap-slot[aria-expanded="true"] > svg { color: var(--c-primary); }
+.cap-slot:focus-visible, .cap-side:focus-visible, .cap-divided:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+.cap-slots--wide { grid-template-columns: auto minmax(0, 1fr) auto; }
+.cap-slots--wide > .ui-field { border-radius: var(--seg-inner); padding-block: var(--s-1); }
+.cap-paper > .ui-fields__box > .ui-field { padding-block: var(--s-2); }
+.cap-paper__line { margin: 0; padding: var(--s-1) var(--s-4); font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-paper .cap-usual { padding: var(--s-1) var(--s-4); background: var(--field-bg); }
+/* Con letra grande cada hueco se lee entero: dos por fila. */
+@container fields (inline-size < 18rem) {
+  .cap-slots, .cap-slots--wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cap-slots--wide > .ui-field { grid-column: 1 / -1; order: 1; }
+}
+
+/* Con el hueco estrecho, «Falta la fecha» se lee entero: cede el dibujo, que el color ya avisa. */
+@container fields (inline-size < 22rem) {
+  .cap-slot.is-warn > svg { display: none; }
+}
+
+/* El estante mide lo mismo tenga lo que tenga: las teclas no se mueven al cambiar de cosa. */
+/* Todas las bandejas miden lo mismo: al pasar de una a otra ni el papel ni las teclas se mueven */
+.cap-shelf { display: grid; align-content: stretch; min-block-size: 11rem; }
+.cap-shelf > * { min-inline-size: 0; }
+/* Con el tipo en su propio renglón (editar, duplicar) queda menos alto: el estante, en pequeño. */
+.cap-entry--keypad > .ui-group ~ .cap-amount .cap-shelf { --tile: 3.75rem; --tile-mark: 1.875rem; --tile-gap: 0rem; --tile-font: var(--type-label-sm); --tile-lh: 0.8125rem; min-block-size: 7.75rem; }
+.cap-shelf > [data-part] { display: grid; }
+/* Lo de siempre, con su monto: el nombre cabe entero en dos líneas. */
+.cap-start .ui-shelf__item { padding-inline-end: var(--s-1); }
+.cap-start .ui-shelf__label { font: var(--type-label-md); font-stretch: var(--wd-table); line-height: 0.9375rem; hyphens: manual; }
+.cap-start .ui-shelf__detail { font: var(--type-label-sm); line-height: 0.9375rem; }
+/* Un recibo dividido: cada parte con su categoría y su monto. */
+.cap-divided {
+  display: grid; align-content: center; gap: var(--s-1); inline-size: 100%; padding: var(--s-2) var(--s-4); border-radius: var(--shape-xl);
+  background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--field-bg)); color: var(--c-on-surface); font: var(--type-body-md); text-align: start;
+}
+.cap-divided__part { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); min-block-size: 2.25rem; }
+.cap-divided__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-divided__none { display: grid; place-items: center; inline-size: 1.5rem; color: var(--c-on-surface-variant); }
+.cap-divided__none > svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+.cap-divided__more { font: var(--type-label-md); color: var(--c-on-surface-variant); padding-inline-start: var(--s-8); }
+/* Al otro lado del monto: escribirlo de una vez y lo que va en esta tanda. */
+.cap-beside { display: flex; align-items: center; gap: var(--s-1); padding-block-end: var(--s-4); }
+.cap-beside:has(> .cap-paste > span) { padding-block-end: var(--s-1); }
+.cap-paste {
+  display: flex; align-items: center; gap: var(--s-2); min-block-size: var(--touch); min-inline-size: var(--touch); padding: var(--s-1) var(--s-2); margin-inline-start: calc(-1 * var(--s-2));
+  border-radius: var(--shape-lg); background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent); color: var(--c-primary); font: var(--type-label-lg); line-height: 1.15; text-align: start;
+}
+.cap-paste > svg { flex: none; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+/* Con su texto es un botón más de la hoja; con la cuenta de lo anotado al lado, solo el icono */
+.cap-paste:has(> span) { flex: none; min-block-size: var(--touch); padding-inline: var(--s-3) var(--s-4); margin-inline-start: 0; border-radius: var(--shape-full); background-color: color-mix(in srgb, var(--c-on-secondary-container) var(--state, 0%), var(--c-secondary-container)); color: var(--c-on-secondary-container); white-space: nowrap; }
+.cap-tally { display: grid; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-tally .ui-amount { font: var(--type-label-lg-em); color: var(--c-on-surface); }
+
+/* Escribir una frase: la hoja entera es el papel. */
+.cap-text { flex: 1; display: flex; flex-direction: column; gap: var(--s-4); padding-block-start: var(--s-2); }
+.cap-text > .ui-btn { align-self: start; }
+/* «Leído de…»: lo que lo dice, cómo cambiarlo y cómo quitarlo. */
+.cap-read { display: flex; align-items: center; gap: var(--s-2); min-block-size: var(--touch); padding-inline-start: var(--s-4); border-radius: var(--shape-lg); background: var(--c-surface-container-high); font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.cap-read > svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-primary); }
+.cap-read__body { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.cap-read:has(> .cap-photo__face) { padding-block: var(--s-1); padding-inline-start: var(--s-1); }
+.cap-read__title { color: var(--c-on-surface); }
+.cap-read__detail { font: var(--type-body-sm); }
+.cap-read[data-warn] { background: var(--c-warn-container); color: var(--c-on-warn-container); }
+.cap-read[data-warn] :is(.cap-read__title, svg) { color: inherit; }
+/* Anotar siempre a la vista: la fila de acciones se pega al pie de la hoja, sobre su mismo fondo */
+.cap-entry.cap-entry--keypad .ui-keypad__actions {
+  position: sticky; inset-block-end: calc(var(--s-4) * -1); z-index: var(--z-sticky);
+  margin-inline: calc(var(--gutter) * -1); margin-block-end: calc(var(--s-4) * -1);
+  padding: var(--s-1) var(--gutter) calc(var(--s-4) + var(--s-1));
+  background: var(--sheet-bg, var(--page));
+}
+/*
+ * El monto y las teclas también se quedan: lo que no cabe pasa por detrás. Solo si dejan media pantalla libre: con la letra muy grande
+ * (20rem no caben en media altura) el desplazamiento sale enorme y negativo, y vuelven a su sitio normal.
+ */
+.cap-entry.cap-entry--keypad {
+  --cap-foot: calc(var(--cap-key) + var(--s-1) * 2);
+  --cap-free: calc(max(0px, 20rem - 50dvh) * 99);
+  & .ui-keypad__display { position: sticky; inset-block-start: calc(var(--s-1) * -1 - var(--cap-free)); z-index: var(--z-sticky); background: var(--sheet-bg, var(--page)); }
+  & .ui-keypad__keys {
+    position: sticky; inset-block-end: calc(var(--cap-foot) - var(--cap-free)); z-index: var(--z-sticky);
+    margin-inline: calc(var(--gutter) * -1); padding: var(--s-2) var(--gutter) 0;
+    background: var(--sheet-bg, var(--page));
   }
 }
-@keyframes cap-fade-in { to { --cap-fade-start: var(--cap-fade); } }
-@keyframes cap-fade-out { from { --cap-fade-end: var(--cap-fade); } }
+/* Con Tab, lo enfocado no queda detrás de las teclas ni del pie. */
+.ui-sheet__body:has(.cap-entry--keypad .ui-keypad__keys:not([hidden])) { scroll-padding-block-end: min(50dvh, 21rem); }
+.ui-sheet__body:has(.cap-entry--keypad .ui-keypad__keys[hidden]) { scroll-padding-block-end: 6rem; }
+
+/* El aviso («Anotado · Deshacer») no cae sobre el monto, que es lo que se está escribiendo: sale debajo. */
+dialog.ui-sheet[open][data-toast-below] > .ui-toasts.ui-toasts { inset-block: calc(var(--below-top) + var(--s-1)) auto; }
 
 /* ───────────────────────── Transferencia ───────────────────────── */
-.cap-xfer__head {
-  display: flex; align-items: center; gap: var(--s-2);
-  font-weight: var(--w-strong); color: var(--xfer);
-}
-.cap-entry[data-kind="opening"] .cap-xfer__head { color: var(--ink-2); }
+.cap-xfer__head { display: flex; align-items: center; gap: var(--s-2); font: var(--type-title-md); color: var(--c-transfer); }
+.cap-entry[data-kind="opening"] .cap-xfer__head { color: var(--c-on-surface-variant); }
 .cap-xfer__head svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
-.cap-xfer__pair {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; gap: var(--s-2);
+/* De un lado al otro: cada cuenta con su saldo y en qué queda; invertir, en la costura. */
+.cap-sides { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--seg-gap); }
+.cap-side {
+  display: grid; align-content: start; justify-items: start; gap: 0.125rem; min-inline-size: 0; min-block-size: 5.75rem; padding: var(--s-3) var(--s-4);
+  border-radius: var(--seg-inner); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--field-bg)); color: var(--c-on-surface); text-align: start; touch-action: manipulation;
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects-fast), --state var(--motion-effects-fast);
 }
-.cap-xfer__acct {
-  display: grid; gap: var(--s-1); align-content: center;
-  min-inline-size: 0; min-block-size: var(--s-16);
-  padding: var(--s-2) var(--s-3);
-  background: var(--surface); color: var(--ink);
-  border: var(--bw) solid var(--rule); border-radius: var(--r-2);
-  box-shadow: var(--sh-1); text-align: start;
-  transition: transform var(--d-press) var(--ease-out);
-}
-.cap-xfer__acct:active:not(:disabled) { transform: scale(var(--press-scale)); }
-.cap-xfer__acct:disabled { cursor: default; box-shadow: none; }
-@media (hover: hover) { .cap-xfer__acct:not(:disabled):hover { background: var(--surface-2); } }
-.cap-xfer__acct[aria-expanded="true"] { border-color: var(--ink); }
-.cap-xfer__caption { font-size: var(--t-meta); color: var(--ink-3); }
-.cap-xfer__name { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; font-weight: var(--w-strong); }
-.cap-xfer__name svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--ink-2); }
-.cap-xfer__name .cap-xfer__chev { inline-size: 1rem; block-size: 1rem; color: var(--ink-3); margin-inline-start: auto; }
-.cap-xfer__preview { display: grid; gap: var(--s-1); margin: 0; font-size: var(--t-small); color: var(--ink-2); }
-.cap-xfer__line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: baseline; }
-.cap-xfer__line dd { margin: 0; display: inline-flex; align-items: baseline; gap: var(--s-1); white-space: nowrap; }
-.cap-xfer__line .ui-amount { color: var(--ink-2); font-size: inherit; }
-.cap-xfer__line dt { color: var(--ink-2); }
-.cap-xfer__line .cap-xfer__before { color: var(--ink-3); }
-.cap-xfer__line .cap-xfer__after { color: var(--ink); font-weight: var(--w-medium); }
-.cap-xfer__arrow { color: var(--ink-3); }
-
-/* ───────────────────────── Cinta y minicinta ───────────────────────── */
-.cap-tape {
-  display: grid; align-content: start; gap: var(--s-3);
-  padding: var(--s-4);
-  background: var(--surface);
-  border: var(--bw) solid var(--rule);
-  border-radius: var(--r-0);
-  /* borde perforado arriba, como el papel de sumadora */
-  mask: radial-gradient(circle at 50% 0, transparent 0.25rem, var(--ink) 0.27rem) 0 0 / 0.75rem 100% repeat-x;
-  -webkit-mask: radial-gradient(circle at 50% 0, transparent 0.25rem, var(--ink) 0.27rem) 0 0 / 0.75rem 100% repeat-x;
-  padding-block-start: var(--s-5);
-}
-@media (forced-colors: active) { .cap-tape { mask: none; -webkit-mask: none; } }
-.cap-tape__lines {
-  display: grid; margin: 0; padding: 0; list-style: none;
-  max-block-size: 24rem; overflow: auto;
-}
-.cap-tape__line, .cap-tape__empty {
-  display: flex; justify-content: flex-end;
-  min-block-size: var(--fila-densa); align-items: center;
-  border-block-end: var(--bw) solid var(--rule);
-  font-stretch: var(--wd-tight); font-weight: var(--w-medium);
-}
-.cap-tape__line .ui-amount { font-stretch: var(--wd-tight); }
-.cap-tape__empty { justify-content: flex-start; font-size: var(--t-small); color: var(--ink-3); font-stretch: var(--wd-normal); border: 0; }
-.cap-tape__foot { display: grid; gap: var(--s-1); }
-.cap-tape__total {
-  display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3);
-  font-size: var(--t-small); color: var(--ink-2);
-}
-.cap-tape__total--muted .ui-amount { color: var(--ink-2); }
-.cap-tape__total--warn, .cap-tape__total--warn .ui-amount { color: var(--warn-ink); font-weight: var(--w-strong); }
-.cap-tape__square { display: grid; gap: var(--s-2); justify-items: end; }
-.cap-tape__cuadra {
-  display: flex; align-items: center; gap: var(--s-3);
-  font-size: var(--t-h2); font-weight: var(--w-display); font-stretch: var(--wd-wide);
+/* En espejo: cada lado se apoya en su borde y la costura queda libre para invertir. */
+.cap-side { padding-inline-end: var(--s-8); }
+.cap-side:nth-child(2) { justify-items: end; padding-inline: var(--s-8) var(--s-4); text-align: end; }
+.cap-side:nth-child(2) .cap-side__label { flex-direction: row-reverse; }
+.cap-side:nth-child(2) .cap-xfer__balance { justify-content: flex-end; }
+.cap-side__label { display: flex; align-items: center; gap: 0.375rem; font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.cap-side__label > svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); }
+.cap-side__name { max-inline-size: 100%; font: var(--type-title-sm-em); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.cap-side.is-warn, .cap-side.is-warn .cap-side__label { color: var(--c-warn); }
+.cap-side[aria-pressed="true"] { border-radius: var(--shape-lg); background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--c-secondary-container)); color: var(--c-on-secondary-container); }
+.cap-side[aria-pressed="true"] .cap-side__label { color: var(--c-primary); }
+.cap-sides .cap-xfer__swap { position: absolute; inset-inline-start: 50%; inset-block-start: 50%; translate: -50% -50%; box-shadow: 0 0 0 4px var(--sheet-bg, var(--page)); }
+.cap-sides .cap-xfer__swap > svg { rotate: 90deg; }
+.cap-xfer__balance { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-1); font: var(--type-body-sm); white-space: normal; color: var(--c-on-surface-variant); }
+.cap-xfer__balance .ui-amount { color: inherit; font: inherit; font-stretch: var(--wd-table); }
+.cap-xfer__balance .cap-xfer__after { color: var(--c-on-surface); font-weight: var(--w-bold); }
+/* En el panel de escritorio, uno debajo del otro. */
+.cap-xfer__pair { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--seg-gap); }
+.cap-xfer__pair > .ui-field { grid-column: 1; border-radius: var(--seg-inner); }
+.cap-xfer__pair .cap-xfer__balance { justify-content: flex-end; }
+.cap-xfer__mid { grid-column: 2; grid-row: 1 / span 2; display: grid; place-items: center; padding-inline: var(--s-1); border-radius: var(--seg-inner); background: var(--field-bg); }
+/* Sin ancho para los dos (letra muy grande, teléfonos estrechos), uno debajo del otro y los nombres enteros. */
+@container fields (inline-size < 18rem) {
+  .cap-sides, .cap-xfer__pair { grid-template-columns: minmax(0, 1fr); }
+  .cap-side:nth-child(2) { justify-items: start; padding-inline: var(--s-4) var(--s-8); text-align: start; }
+  .cap-side:nth-child(2) .cap-side__label { flex-direction: row; }
+  .cap-side:nth-child(2) .cap-xfer__balance { justify-content: flex-start; }
+  .cap-sides .cap-xfer__swap { inset-inline: auto var(--s-4); translate: 0 -50%; }
+  .cap-sides .cap-xfer__swap > svg { rotate: none; }
+  .cap-xfer__mid { grid-column: 1; grid-row: auto; padding-block: var(--s-1); }
 }
 
-.cap-mini {
-  display: grid; gap: var(--s-2);
-  padding: var(--s-3);
-  background: var(--surface); border: var(--bw) solid var(--rule); border-radius: var(--r-1);
+/* En Transferencia no hay fichas altas: ese renglón es para el aviso de cómo quedan las cuentas. */
+@media (height >= 52rem) {
+  .cap-paper:has(.cap-sides) ~ .cap-shelf { min-block-size: 10rem; }
 }
+/* En pantallas bajas el estante va en piezas de un renglón. */
+@media (height < 52rem) {
+  .cap-entry--keypad .ui-keypad { gap: var(--s-1); }
+  .cap-shelf { min-block-size: 7.75rem; }
+  .cap-amount .ui-keypad__display.ui-keypad__display { min-block-size: 3.5rem; }
+  /* El rótulo del concepto pasa a su mismo renglón. */
+  .cap-paper > .ui-fields__box > .ui-field { flex-direction: row; align-items: center; gap: var(--s-3); padding-block: 0.375rem; min-block-size: var(--touch); }
+  .cap-paper > .ui-fields__box > .ui-field > :not(.ui-field__head) { flex: 1; }
+  /* En su mismo renglón no cabe la frase: queda el círculo, y la frase para quien lee la pantalla. */
+  .cap-paper .ui-field__head .cap-mark { gap: 0; font-size: 0; }
+  .cap-side { min-block-size: 4.75rem; padding-block: var(--s-2); }
+}
+/* Con el teclado del sistema abierto, las teclas de montos no se ven enteras: el sitio es del concepto y sus sugerencias. */
+@media (height < 36rem) {
+  .cap-entry--keypad:has([data-part="description"] :focus) .ui-keypad__keys { display: none; }
+}
+/* Más bajas todavía: mientras no hay monto, lo de siempre ocupa una de las dos filas del estante, y los márgenes ceden para que ningún rótulo quede a medias. */
+@media (height < 45rem) {
+  .cap-beside { padding-block-end: 0; }
+  .cap-entry.cap-entry--keypad .ui-keypad__actions { margin-block-start: calc(var(--s-1) * -1); padding-block-end: var(--s-3); }
+  .cap-entry.cap-entry--keypad { --cap-foot: var(--cap-key); }
+  .cap-entry--keypad .ui-keypad__keys { padding-block-start: var(--s-1); }
+  .cap-start .ui-shelf__label { -webkit-line-clamp: 1; line-clamp: 1; }
+  .cap-start ~ .cap-shelf { min-block-size: 3.75rem; }
+  .cap-start ~ .cap-shelf .ui-shelf--tile .ui-shelf__item:nth-child(n + 4):not([aria-pressed="true"], .ui-shelf__item--more) { display: none; }
+  .cap-start ~ .cap-shelf .ui-shelf__grid:has(> :nth-child(n + 4)[aria-pressed="true"]) > :nth-child(3) { display: none; }
+}
+
+/* ───────────────────────── La minicinta: lo último anotado y su suma ───────────────────────── */
+.cap-mini { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-2); padding: var(--s-2) var(--s-4) var(--s-3); border-radius: var(--shape-lg-inc); background: var(--card); }
 .cap-mini__lines { display: grid; margin: 0; padding: 0; list-style: none; }
 .cap-mini__line {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: center;
-  inline-size: 100%; min-block-size: var(--target);
-  border-block-end: var(--bw) solid var(--rule);
-  font-size: var(--t-small); text-align: start; color: var(--ink-2);
+  inline-size: 100%; min-block-size: var(--row-h-dense); font: var(--type-body-md); text-align: start; color: var(--c-on-surface);
 }
-.cap-mini__line .ui-amount { font-stretch: var(--wd-tight); font-weight: var(--w-medium); }
-button.cap-mini__line[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset var(--bw-2) 0 0 var(--ink); padding-inline-start: var(--s-2); }
-.cap-mini .cap-tape__cuadra { font-size: var(--t-h3); }
+.cap-mini__line .ui-amount { font-weight: var(--w-medium); }
+.cap-tape__foot { display: grid; gap: var(--s-1); }
+.cap-tape__total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); font: var(--type-body-md); color: var(--c-on-surface-variant); }
 
-/* ───────────────────────── Página de captura ───────────────────────── */
-.cap-page {
-  container: cap-page / inline-size;
-  display: grid; gap: var(--s-6);
-  inline-size: 100%; max-inline-size: var(--content-max); margin-inline: auto;
-  min-inline-size: 0;
+/* ───────────────────────── Captura por texto ───────────────────────── */
+.cap-quick { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.cap-quick:focus { outline: none; }
+.cap-quick:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: calc(-1 * var(--bw-2)); border-radius: var(--shape-lg); }
+/* En escritorio, lo leído es una pieza más del formulario. */
+.cap-entry--form :is(.cap-quick:has(> .cap-read), .cap-photo) { padding: var(--s-1) var(--s-1) var(--s-2) var(--s-4); border-radius: var(--shape-lg); background: var(--field-bg); }
+.cap-entry--form :is(.cap-quick, .cap-photo__card) > .cap-read { padding: 0; gap: 0; border-radius: 0; background: none; }
+.cap-entry--form .cap-quick > .cap-read:has(.cap-quick__echo) { align-items: flex-start; }
+.cap-entry--form .cap-photo:has(.cap-photo__face) { padding: var(--s-2) var(--s-1) var(--s-2) var(--s-2); }
+.cap-entry--form .cap-photo__card > .cap-read { gap: var(--s-2); }
+.cap-entry--form .cap-photo__card[data-warn] { padding: var(--s-2); border-radius: var(--shape-md); }
+.cap-entry--form .cap-photo__card[data-warn] > .cap-photo__again { padding-inline: 0; }
+/* En escritorio el campo empieza en un renglón y crece con lo escrito */
+.cap-entry--form .cap-quick .ui-textarea { min-block-size: var(--touch); }
+/* Un aviso largo no empuja el formulario fuera de la pantalla: el texto se desplaza dentro de su sitio */
+.cap-quick__echo {
+  flex: 1; min-inline-size: 0; max-block-size: 7.5rem; overflow: auto; overscroll-behavior: contain;
+  line-height: 2; color: var(--c-on-surface-variant); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.cap-page__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--s-3); }
+.cap-quick__mark {
+  display: inline; padding: var(--s-1) 0; color: var(--c-on-surface); font: inherit; font-weight: var(--w-medium); text-align: start; white-space: pre-wrap;
+  text-decoration: underline; text-decoration-thickness: var(--bw-2); text-underline-offset: 0.3em;
+}
+.cap-quick__mark--check { color: var(--c-warn); text-decoration-style: dashed; }
+@media (hover: hover) { .cap-quick__mark:hover { background: var(--c-surface-container-high); } }
+.cap-quick__doubts { display: grid; gap: var(--s-1); }
+.cap-quick__note { font: var(--type-body-md); color: var(--c-warn); }
+.cap-ai__warning { font-weight: var(--w-medium); color: var(--c-on-surface); }
 
-.cap-bar {
-  display: grid; gap: var(--s-4); align-items: start; /* un error bajo el control no sube su campo */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-}
-@container cap-page (width >= 64rem) {
-  .cap-bar { grid-template-columns: minmax(12rem, 1.4fr) minmax(10rem, 1fr) auto minmax(9rem, 0.8fr) minmax(10rem, 1fr); }
-}
-.cap-bar .ui-field__help, .cap-bar .ui-datefield__future { display: none; }
-
-.cap-work { display: grid; gap: var(--s-4); min-inline-size: 0; }
-@container cap-page (width >= 60rem) {
-  .cap-work { grid-template-columns: minmax(0, 1fr) 18.75rem; align-items: start; }
-  .cap-work__tape { position: sticky; inset-block-start: var(--s-4); }
-}
-.cap-work__grid { display: grid; gap: var(--s-2); min-inline-size: 0; }
-.cap-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s-3); }
-.cap-actions .cap-error, .cap-actions .cap-meta { margin-inline-end: auto; }
-
-/* Rejilla */
-.cap-grid {
-  overflow: auto; max-inline-size: 100%; max-block-size: min(36rem, 70dvh);
-  border: var(--bw) solid var(--rule-strong); border-radius: var(--r-0);
-  background: var(--surface);
-  overscroll-behavior: contain;
-}
-.cap-grid__table {
-  inline-size: 100%; border-collapse: separate; border-spacing: 0;
-  font-size: var(--t-small); font-stretch: var(--wd-table);
-}
-.cap-grid__table thead th {
-  position: sticky; inset-block-start: 0; z-index: var(--z-sticky);
-  background: var(--surface);
-  font-size: var(--t-micro); font-weight: var(--w-strong); text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--ink-2); text-align: start; white-space: nowrap;
-  padding: var(--s-2) var(--s-2);
-  border-block-end: var(--bw) solid var(--rule-strong);
-}
-.cap-grid__table thead th.cap-grid__h--amount, .cap-grid__table thead th.cap-grid__h--number { text-align: end; }
-.cap-grid__table tbody th, .cap-grid__table td { border-block-end: var(--bw) solid var(--rule); padding: 0; }
-.cap-grid__table tbody th.cap-grid__n { padding-inline: var(--s-2); }
-.cap-grid__n {
-  position: sticky; inset-inline-start: 0; z-index: 1;
-  inline-size: 3rem; min-inline-size: 3rem;
-  background: var(--surface);
-  color: var(--ink-3); font-weight: var(--w-body); font-size: var(--t-meta);
-  text-align: end;
-  border-inline-end: var(--bw) solid var(--rule);
-}
-.cap-grid__table thead .cap-grid__n { z-index: calc(var(--z-sticky) + 1); }
-.cap-grid__n { white-space: nowrap; }
-.cap-grid__flag { display: inline-flex; vertical-align: middle; margin-inline-start: var(--s-1); color: var(--warn-ink); }
-.cap-grid__flag svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
-.cap-grid__x { inline-size: var(--target); min-inline-size: var(--target); text-align: center; }
-/* Monto y quitar fila siempre a la vista a la derecha, aunque haya muchas columnas de campos */
-.cap-grid__table :is(th, td).cap-grid__x {
-  position: sticky; inset-inline-end: 0; z-index: 1; background: var(--surface);
-}
-.cap-grid__table :is(th.cap-grid__h--amount, td.cap-cell--amount) {
-  position: sticky; inset-inline-end: var(--target); z-index: 1; background: var(--surface);
-  border-inline-start: var(--bw) solid var(--rule);
-}
-.cap-grid__table thead :is(th.cap-grid__h--amount, th.cap-grid__x) { z-index: calc(var(--z-sticky) + 1); }
-/* Con columnas pasando por debajo, el borde de Monto proyecta una sombra corta hacia ellas */
-.cap-grid[data-under] .cap-grid__table :is(th.cap-grid__h--amount, td.cap-cell--amount)::before {
-  content: ''; position: absolute; inset-block: 0; inset-inline-end: 100%;
-  inline-size: var(--s-3); pointer-events: none;
-  background: linear-gradient(to left, color-mix(in oklch, var(--ink) 14%, transparent), transparent);
-}
-:dir(rtl) .cap-grid[data-under] .cap-grid__table :is(th.cap-grid__h--amount, td.cap-cell--amount)::before {
-  background: linear-gradient(to right, color-mix(in oklch, var(--ink) 14%, transparent), transparent);
-}
-.cap-grid__x .ui-iconbtn { opacity: 0.6; }
-tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible { opacity: 1; }
-@media (hover: hover) { tr:hover .cap-grid__x .ui-iconbtn { opacity: 1; } }
-
-.cap-cell { position: relative; min-inline-size: 8rem; }
-.cap-cell--bool { min-inline-size: 6rem; }
-.cap-cell--description { min-inline-size: 14rem; }
-.cap-cell--list { min-inline-size: 11rem; }
-.cap-cell--date { min-inline-size: 7.5rem; inline-size: 7.5rem; }
-.cap-cell--amount { min-inline-size: 8rem; inline-size: 9rem; }
-.cap-cell__input {
-  display: block; inline-size: 100%;
-  min-block-size: var(--fila);
-  padding: 0 var(--s-2);
-  background: transparent; border: 0; border-radius: var(--r-0);
-  color: var(--ink); font: inherit; font-stretch: inherit;
-}
-.cap-cell__input::placeholder { color: var(--ink-3); opacity: 1; }
-.cap-cell--num .cap-cell__input { text-align: end; font-variant-numeric: var(--num); }
-.cap-cell__input:focus-visible, .cap-cell__check:focus-visible {
-  outline: var(--bw-2) solid var(--focus-ring); outline-offset: -2px; box-shadow: none;
-  background: var(--surface-2); border-radius: var(--r-1);
-}
-.cap-cell__check {
-  display: block; margin-inline: auto;
-  inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--ink);
-}
-.cap-cell--warn { box-shadow: inset 0 0 0 var(--bw-2) var(--warn-ink); }
-.cap-grid__table tbody tr.is-error .cap-grid__n { color: var(--warn-ink); }
-@media (hover: hover) { .cap-grid__table tbody tr:hover > * { background-color: var(--surface-2); } }
-.cap-grid__table tbody tr:focus-within > * { background-color: var(--surface-2); }
-.cap-work__keys { font-size: var(--t-meta); }
-
-/* Lotes recientes */
-.cap-batches { display: grid; gap: var(--s-3); min-inline-size: 0; }
-.cap-batches__title { font-size: var(--t-h3); padding-block-end: var(--s-2); border-block-end: var(--bw) solid var(--rule-strong); }
-.cap-batches__list { display: grid; margin: 0; padding: 0; list-style: none; }
-.cap-batch {
-  display: grid; gap: var(--s-2) var(--s-4); align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "main figures" "actions actions";
-  padding-block: var(--s-3);
-  border-block-end: var(--bw) solid var(--rule);
-}
-@container cap-page (width >= 40rem) {
-  .cap-batch { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "main figures actions"; padding-block: var(--s-2); }
-}
-.cap-batch__main { grid-area: main; display: grid; gap: var(--s-1); min-inline-size: 0; }
-.cap-batch__name { font-weight: var(--w-medium); color: var(--ink); text-decoration: none; }
-.cap-batch__name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-.cap-batch__figures { grid-area: figures; display: flex; align-items: center; gap: var(--s-2); justify-content: flex-end; flex-wrap: wrap; }
-.cap-batch__actions { grid-area: actions; display: flex; justify-content: flex-end; }
-.cap-batch[data-voided] .cap-batch__name { color: var(--ink-3); text-decoration: line-through; }
-
-/* ───────────────────────── Ráfaga (móvil) ───────────────────────── */
-/* Es una página bajo la barra inferior: todo debe caber para que «Añadir línea» se vea sin bajar (DESIGN §10.9). */
-.cap-burst { --cap-wash: var(--bg); }
-.cap-burst__top { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
-.cap-burst__top > .ui-seg { flex: none; }
-.cap-burst__close { margin-inline-start: auto; }
-.cap-burst__control-input .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
-.cap-burst {
-  /* Página bajo dos barras: teclas un poco más bajas que en la hoja, nunca por debajo del objetivo de 48 px */
-  --cap-key: clamp(var(--target), 6.4dvh, var(--key));
-}
-.cap-burst .ui-keypad__display { min-block-size: 4rem; }
-.cap-page:has(.cap-burst) { gap: var(--s-2); }
-/* «Añadir línea» pegado justo encima de la barra inferior: siempre al alcance, nunca debajo de ella */
-.cap-burst .ui-keypad__actions {
-  position: sticky; inset-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: var(--z-sticky);
-  margin-inline: calc(var(--gutter) * -1);
-  padding: var(--s-2) var(--gutter);
-  background: var(--bg);
-}
-/* En la Ráfaga, «Añadir línea» ya es la acción principal: la pastilla Anotar de la barra inferior sobraría
-   (un solo relleno lima por pantalla, DESIGN §6). */
-.shell:has(.cap-burst) .bottom-bar .anotar--pill { display: none; }
+.cap-part { display: contents; }
