@@ -84,7 +84,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           # Se mira el dmg, que es lo que se descarga: Tauri borra la .app suelta al terminar de armarlo.
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          # Al abrirlo enseña la licencia y espera un sí.
+          yes | hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg > /dev/null
           ls -l "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS
           for bin in cuadra cuadra-app; do lipo "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS/"$bin" -verify_arch arm64 x86_64; done
           codesign --verify --strict --verbose=2 "$RUNNER_TEMP"/dmg/*.app

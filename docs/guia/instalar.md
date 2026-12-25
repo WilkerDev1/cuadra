@@ -14,13 +14,13 @@ Los archivos están en la [página de versiones de GitHub](https://github.com/Wi
 |---|---|
 | Android | `.apk` |
 | Windows | `-setup.exe` |
-| macOS | `.dmg`, para Intel y Apple Silicon |
 | Linux | `.AppImage`, `.deb` o `.rpm` |
 
 - **Android** pide permiso para instalar desde el navegador. Se da una vez.
 - **Windows** enseña un aviso azul, porque el instalador va sin firmar: **Más información** y **Ejecutar de todas formas**.
-- **macOS** no la abre a la primera por lo mismo: ve a Ajustes del Sistema, **Privacidad y seguridad**, y pulsa **Abrir de todos modos**.
 - **Linux**, con el AppImage: dale permiso de ejecución y ábrelo.
+
+En un Mac todavía no hay instalador: úsala desde el navegador.
 
 Para cambiar de versión, descarga la nueva e instálala encima. No desinstales antes: en Android eso borra el libro.
 

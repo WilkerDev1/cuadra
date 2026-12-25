@@ -13,7 +13,7 @@ Fecha de esta tabla: 24 de diciembre de 2026, versión 0.2.0-beta.1. «Sin proba
 | Android | Compila y está recorrido en el emulador | Emulador con Android 16 (x86-64) |
 | Android en un teléfono real (ARM) | El APK lleva el código ARM de 64 bits, **sin probar** | |
 | Windows | Compila y pasa las pruebas de Rust; **nadie la ha abierto** | Las máquinas de GitHub (`release.yml`) |
-| macOS | Compila y pasa las pruebas de Rust; **nadie la ha abierto** | Las máquinas de GitHub (`release.yml`) |
+| macOS | El instalador se arma, pero no se publica: su comprobación en GitHub aún no ha pasado | Las máquinas de GitHub (`release.yml`) |
 | iOS | No existe | |
 
 ### Función por función
